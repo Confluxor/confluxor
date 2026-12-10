@@ -1,12 +1,38 @@
 Confluxor native runtime deployment
 ==================================
 
-Installation is binary-only. This private trial guide assumes an operator
-provisions the state directory, service identity, HTTPS certificate and key,
-management grants and (for workspaces) PostgreSQL and the trusted client issuer.
-Use the existing product configuration, custody and migration procedures in
-docs/deployment/portable-hosting.md, docs/deployment/portable-postgresql.md
-and deploy/pilot/README.md on the matching private source revision.
+Installation is binary-only. On Apple Silicon, use the guided local setup
+below. Other native profiles use the prepared service, credentials, database
+and identity procedures in docs/deployment/portable-hosting.md,
+docs/deployment/portable-postgresql.md and deploy/pilot/README.md on the
+matching private source revision.
+
+Guided Apple Silicon setup
+
+Open local-setup.command in Finder from the installed runtime directory.
+Prepare creates an isolated PostgreSQL 17 cluster, purpose-bound credentials,
+private HTTPS trust and the current portable schema in ~/.confluxor-local.
+It checks for the PostgreSQL 17 Homebrew binaries. An approved existing
+distribution can be selected in Terminal with
+host/ConfluxorHost local prepare --postgres-bin /absolute/bin/directory.
+Setup does not start or use a PostgreSQL service supplied by that distribution.
+
+Choose Start and select the approved identity file. This profile requires
+a trusted issuer, client registration and enrolled owner through the
+existing identity policy. Choose the approved local CLI registration template
+with origin https://127.0.0.1/ when prompted. Setup writes the registration
+with the selected loopback port and prints the CLI sign-in command after
+readiness passes. The portal requires separately approved browser trust.
+Continue by signing in and claiming the personal workspace. The initial
+profile has admission, inference and publication disabled.
+
+Check local status or Stop through the same menu. Stop unloads the user GUI
+jobs and retains the database, configuration and credentials. If an initial
+preparation fails, retry Prepare to stage a new attempt. Failed attempts
+stay in separate private preparing-* directories. If startup fails after
+preparation, inspect the private service logs in ~/.confluxor-local/profile
+and retry Start after fixing the specified prerequisite. Both jobs run in
+the signed-in Aqua session. A new session requires Start.
 
 Management supports CONFLUXOR_MANAGEMENT_CREDENTIAL_BACKEND=stdin on POSIX
 using a private supervisor-owned file for the two grant frames. Windows SCM
@@ -17,7 +43,7 @@ identify absolute paths to the TLS chain, private key and private state
 directory. Bind to loopback with the normal management HTTPS listener. Keep
 ADMISSION, DISPATCH and PUBLICATION disabled during installation or maintenance.
 
-macOS user service
+Operator-prepared macOS user service
 
 Render the bundled management.launch-agent.plist.in with the native published
 Worker executable as the sole program before the manage argument, and with

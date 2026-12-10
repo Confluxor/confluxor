@@ -1,0 +1,476 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
+using Confluxor.Persistence.PostgreSql;
+
+namespace Confluxor.Host;
+
+internal sealed class MacLocalInstallation(string root, string release, uint user)
+{
+    private const string WorkerLabel = "org.confluxor.local.management";
+    private const string DatabaseLabel = "org.confluxor.local.postgres";
+    private const string Launchctl = "/bin/launchctl";
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
+    private const string Host = "127.0.0.1";
+    private static readonly UTF8Encoding Utf8 = new(false);
+
+    private string Domain => $"gui/{user}";
+    private string Worker => Path.Combine(release, "Confluxor.Worker");
+    private string Profile => Path.Combine(root, "profile");
+    private string Database => FilePath("postgres");
+    private string FilePath(string name) => Path.Combine(Profile, name);
+
+    internal static async Task<int> RunAsync(string[] arguments, string executableDirectory)
+    {
+        if (arguments is [] or ["--help"])
+        {
+            Console.WriteLine("Usage: ConfluxorHost local prepare [--postgres-bin ABSOLUTE_DIRECTORY]");
+            Console.WriteLine("       ConfluxorHost local start --identity-file ABSOLUTE_FILE [--cli-template ABSOLUTE_FILE]");
+            Console.WriteLine("       ConfluxorHost local status | stop");
+            return 0;
+        }
+
+        try
+        {
+            if (!OperatingSystem.IsMacOS() || RuntimeInformation.ProcessArchitecture != Architecture.Arm64)
+                throw new LocalSetupException("Local setup requires Apple Silicon macOS.");
+            var user = EffectiveUser();
+            if (user == 0)
+                throw new LocalSetupException("Local setup requires the intended Apple Silicon macOS user account.");
+
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var root = Path.Combine(home, ".confluxor-local");
+            var release = Path.GetFullPath(Path.Combine(executableDirectory, ".."));
+            if (!Path.IsPathFullyQualified(home) || !PostgreSqlMountedCredential.ValidDirectory(root))
+                throw new LocalSetupException("Local setup requires a supported private home directory.");
+            var installation = new MacLocalInstallation(root, release, user);
+            using var interrupted = new CancellationTokenSource();
+            Console.CancelKeyPress += Cancel;
+            try
+            {
+                await installation.Run(arguments, interrupted.Token);
+                return 0;
+            }
+            finally
+            {
+                Console.CancelKeyPress -= Cancel;
+            }
+
+            void Cancel(object? _, ConsoleCancelEventArgs args)
+            {
+                args.Cancel = true;
+                interrupted.Cancel();
+            }
+        }
+        catch (LocalSetupException error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 2;
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("Local setup was interrupted. Run local status to inspect the retained installation.");
+            return 130;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+            or CryptographicException or SocketException or Win32Exception or JsonException)
+        {
+            Console.Error.WriteLine("Local setup failed a filesystem, process or TLS check. Inspect local status before retrying.");
+            return 1;
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task Run(string[] arguments, CancellationToken token)
+    {
+        if (arguments is not (["prepare"] or ["prepare", "--postgres-bin", _] or ["start", "--identity-file", _]
+            or ["start", "--identity-file", _, "--cli-template", _] or ["status"] or ["stop"]))
+            throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
+
+        if (arguments[0] == "prepare" && !Directory.Exists(root))
+        {
+            RequireDirectoryParent();
+            Directory.CreateDirectory(root, PrivateDirectory);
+            WritePrivate(Path.Combine(root, "installation"), Guid.NewGuid().ToString("D"));
+        }
+        if (!Directory.Exists(root))
+            throw new LocalSetupException("No local installation exists. Run local prepare first.");
+        string marker;
+        try { marker = PostgreSqlMountedCredential.Read(root, "installation", token); }
+        catch (InvalidOperationException) { throw new LocalSetupException("The local directory lacks the verified private installation marker."); }
+        if (!Guid.TryParseExact(marker, "D", out var deployment) || deployment == Guid.Empty)
+            throw new LocalSetupException("The local installation marker is invalid.");
+        using var owned = new FileStream(Path.Combine(root, "installation"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var configuration = ReadConfiguration();
+        if (arguments[0] == "prepare")
+        {
+            if (configuration is null)
+                configuration = await Prepare(arguments.Length == 3 ? arguments[2] : null, token);
+            Console.WriteLine($"The isolated PostgreSQL database is prepared in {Profile}.");
+            Console.WriteLine("Run local start with the approved identity profile. Admission, inference and publication start disabled.");
+            return;
+        }
+        if (configuration is null)
+            throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
+
+        var (bin, postgresPort, workerPort) = configuration.Value;
+        if (arguments[0] == "status")
+        {
+            var loaded = await JobLoaded(WorkerLabel, token);
+            if (loaded)
+            {
+                await WaitForWorker(workerPort, token);
+                Console.WriteLine($"Confluxor is ready at https://{Host}:{workerPort}.");
+            }
+            else
+            {
+                Console.WriteLine($"Local installation prepared and stopped. State is in {root}.");
+            }
+            return;
+        }
+
+        if ((await Process(Launchctl, ["print", Domain], token)).Code != 0)
+            throw new LocalSetupException("Sign in to the macOS desktop to manage this local installation.");
+        if (arguments[0] == "stop")
+        {
+            await Bootout(WorkerLabel, token);
+            await Bootout(DatabaseLabel, token);
+            Console.WriteLine("Confluxor is stopped. The local database and private state are preserved.");
+            return;
+        }
+
+        var identity = arguments[2];
+        if (!Path.IsPathFullyQualified(identity) ||
+            new FileInfo(identity) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 262144 })
+            throw new LocalSetupException("Select a readable absolute path to an approved identity profile.");
+        if (!File.Exists(Worker) || new FileInfo(Worker).LinkTarget is not null)
+            throw new LocalSetupException("The installed runtime Worker is missing.");
+
+        var registration = arguments.Length == 5 ? ReadLocalRegistration(arguments[4], workerPort) : null;
+        var workerWasLoaded = await JobLoaded(WorkerLabel, token);
+        if (workerWasLoaded)
+            throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
+        if (await JobLoaded(DatabaseLabel, token))
+            throw new LocalSetupException("The local database job is already loaded. Run local stop before starting again.");
+
+        await MacLocalPostgreSql.Find(bin, token);
+        var databaseProfile = WriteAgent(DatabaseLabel, [Path.Combine(bin, "postgres"), "-D", Database]);
+        Dictionary<string, string> settings = new()
+        {
+            ["PORT"] = workerPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["CREDENTIAL_BACKEND"] = "stdin",
+            ["CERT_PEM"] = FilePath("management.pem"),
+            ["KEY_PEM"] = FilePath("management.key"),
+            ["MIN_TLS"] = "1.2",
+            ["STATE_DIR"] = FilePath("state"),
+            ["IDENTITY_FILE"] = identity,
+            ["PORTAL"] = Directory.Exists(Path.Combine(release, "console")) ? "operations" : "disabled",
+            ["WORKSPACES"] = "enabled",
+            ["CLARIFICATION_DB"] = "portable",
+            ["DB_HOST"] = Host,
+            ["DB_PORT"] = postgresPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["DB_SECRET_DIRECTORY"] = FilePath("runtime"),
+            ["DB_CA_FILE"] = FilePath("postgres-ca.pem"),
+            ["GOVERNANCE_DEPLOYMENT_ID"] = deployment.ToString("D"),
+            ["ADMISSION"] = "disabled",
+            ["DISPATCH"] = "disabled",
+            ["PUBLICATION"] = "disabled",
+        };
+        if (settings["PORTAL"] != "disabled")
+            settings["CONSOLE_ASSETS"] = Path.Combine(release, "console");
+        var workerProfile = WriteAgent(WorkerLabel, [Worker, "manage"],
+            settings.ToDictionary(item => "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value),
+            FilePath("management.frames"));
+        try
+        {
+            await Bootstrap(databaseProfile, "PostgreSQL", token);
+            await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true);
+            await Bootstrap(workerProfile, "Confluxor", token);
+            await WaitForWorker(workerPort, token);
+            if (registration is not null)
+                PublishPrivate(FilePath("cli-registration.json"), registration);
+        }
+        catch
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Bootout(WorkerLabel, cleanup.Token);
+            await Bootout(DatabaseLabel, cleanup.Token);
+            throw;
+        }
+        Console.WriteLine($"Confluxor is ready at https://{Host}:{workerPort}.");
+        Console.WriteLine($"The public loopback CA for explicitly configured clients is {FilePath("management-ca.pem")}.");
+        if (registration is not null)
+            Console.WriteLine($"Sign in with: confluxor --loopback-ca {ShellQuote(FilePath("management-ca.pem"))} " +
+                $"login {ShellQuote(FilePath("cli-registration.json"))}");
+        Console.WriteLine("Sign in through your configured issuer, then claim the personal workspace. Inference remains disabled.");
+    }
+
+    internal static string ReadLocalRegistration(string path, int port)
+    {
+        if (!Path.IsPathFullyQualified(path) ||
+            new FileInfo(path) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 16384 })
+            throw new LocalSetupException("Select an approved local CLI registration template of at most 16 KiB.");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        var root = document.RootElement;
+        string[] fields = ["origin", "issuer", "discovery", "authorizationEndpoint", "tokenEndpoint",
+            "clientId", "redirectUri", "resourceParameter", "resource", "scope"];
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new LocalSetupException("The approved local CLI template must be a registration object.");
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in root.EnumerateObject())
+        {
+            if (!fields.Contains(item.Name, StringComparer.Ordinal) || item.Value.ValueKind != JsonValueKind.String ||
+                !values.TryAdd(item.Name, item.Value.GetString()!))
+                throw new LocalSetupException("The approved local CLI template contains invalid registration fields.");
+        }
+        if (values.Count != fields.Length || values["origin"] != "https://127.0.0.1/")
+            throw new LocalSetupException("The local CLI template must declare the exact origin https://127.0.0.1/.");
+        values["origin"] = FormattableString.Invariant($"https://{Host}:{port}/");
+        return JsonSerializer.Serialize(values);
+    }
+
+    private static string ShellQuote(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";
+
+    [SupportedOSPlatform("macos")]
+    private void RequireDirectoryParent()
+    {
+        var parent = new DirectoryInfo(Path.GetDirectoryName(root)!);
+        if (!parent.Exists || parent.LinkTarget is not null ||
+            (File.GetUnixFileMode(parent.FullName) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+            throw new LocalSetupException("Local setup requires a home directory without shared write permissions.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task<(string Bin, int PostgresPort, int WorkerPort)> Prepare(string? postgresBin, CancellationToken token)
+    {
+        var bin = await MacLocalPostgreSql.Find(postgresBin, token);
+        if (Directory.Exists(Profile) || File.Exists(Profile))
+            throw new LocalSetupException("The selected local profile is incomplete. Preserve it before proceeding.");
+        var staging = Path.Combine(root, "preparing-" + Guid.NewGuid().ToString("N"));
+
+        var databasePort = new TcpListener(IPAddress.Loopback, 0);
+        var workerPort = new TcpListener(IPAddress.Loopback, 0);
+        try
+        {
+            databasePort.Start();
+            workerPort.Start();
+            var pg = ((IPEndPoint)databasePort.LocalEndpoint).Port;
+            var web = ((IPEndPoint)workerPort.LocalEndpoint).Port;
+            databasePort.Stop();
+            workerPort.Stop();
+            Directory.CreateDirectory(staging, PrivateDirectory);
+            Directory.CreateDirectory(Path.Combine(staging, "state"), PrivateDirectory);
+            WriteCertificate(staging, "management");
+            WriteCertificate(staging, "postgres");
+            WritePrivate(Path.Combine(staging, "management.frames"), RandomSecret() + "\n" + RandomSecret() + "\n");
+            await MacLocalPostgreSql.Prepare(staging, bin, pg, token);
+            WritePrivate(Path.Combine(staging, "local-settings"), JsonSerializer.Serialize(new[]
+            {
+                bin, FormattableString.Invariant($"{pg}"), FormattableString.Invariant($"{web}"),
+            }));
+            Directory.Move(staging, Profile);
+            return (bin, pg, web);
+        }
+        finally
+        {
+            databasePort.Stop();
+            workerPort.Stop();
+        }
+    }
+
+    private (string Bin, int PostgresPort, int WorkerPort)? ReadConfiguration()
+    {
+        if (!File.Exists(FilePath("local-settings"))) return null;
+        var lines = JsonSerializer.Deserialize<string[]>(PostgreSqlMountedCredential.Read(Profile, "local-settings"));
+        if (lines is not [var bin, var pg, var web] || !Path.IsPathFullyQualified(bin) ||
+            !ushort.TryParse(pg, out var postgresPort) || !ushort.TryParse(web, out var workerPort) ||
+            postgresPort < 1024 || workerPort < 1024 || postgresPort == workerPort ||
+            !Directory.Exists(Database) || new DirectoryInfo(Database).LinkTarget is not null)
+            throw new LocalSetupException("The prepared local settings are incomplete or invalid.");
+        return (bin, postgresPort, workerPort);
+    }
+
+    [SupportedOSPlatform("macos")]
+    internal static void WriteCertificate(string directory, string name)
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var rsa = RSA.Create(3072);
+        var request = new CertificateRequest($"CN=Confluxor {name} loopback", rsa,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var directlyTrusted = name == "management";
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(directlyTrusted, directlyTrusted, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment |
+            (directlyTrusted ? X509KeyUsageFlags.KeyCertSign : X509KeyUsageFlags.None), true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, false));
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+
+        X509Certificate2 Sign(X500DistinguishedName issuer, RSA key, DateTimeOffset until) =>
+            request.Create(issuer, X509SignatureGenerator.CreateForRSA(key, RSASignaturePadding.Pkcs1),
+                now.AddMinutes(-2), until, RandomNumberGenerator.GetBytes(16));
+
+        if (directlyTrusted)
+        {
+            // Use a dedicated, directly trusted loopback leaf. It has no intermediate online
+            // revocation dependency and is loaded only into the application's custom trust store.
+            using var certificate = Sign(request.SubjectName, rsa, now.AddYears(1));
+            var pem = certificate.ExportCertificatePem() + "\n";
+            WritePrivate(Path.Combine(directory, name + "-ca.pem"), pem);
+            WritePrivate(Path.Combine(directory, name + ".pem"), pem);
+        }
+        else
+        {
+            using var caKey = RSA.Create(3072);
+            var caRequest = new CertificateRequest($"CN=Confluxor {name} local CA", caKey,
+                HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+            caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+            caRequest.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(caRequest.PublicKey, false));
+            using var ca = caRequest.Create(caRequest.SubjectName,
+                X509SignatureGenerator.CreateForRSA(caKey, RSASignaturePadding.Pkcs1), now.AddMinutes(-5), now.AddYears(1),
+                RandomNumberGenerator.GetBytes(16));
+            using var certificate = Sign(ca.SubjectName, caKey, now.AddYears(1).AddDays(-1));
+            WritePrivate(Path.Combine(directory, name + "-ca.pem"), ca.ExportCertificatePem() + "\n");
+            WritePrivate(Path.Combine(directory, name + ".pem"), certificate.ExportCertificatePem() + "\n");
+        }
+        WritePrivate(Path.Combine(directory, name + ".key"), rsa.ExportPkcs8PrivateKeyPem() + "\n");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private string WriteAgent(string label, string[] arguments, Dictionary<string, string>? environment = null, string? input = null)
+    {
+        var path = FilePath(label + ".plist");
+        var details = new XElement("dict",
+            Key("Label", new XElement("string", label)),
+            Key("ProgramArguments", new XElement("array", arguments.Select(item => new XElement("string", item)))),
+            Key("WorkingDirectory", new XElement("string", root)),
+            Key("LimitLoadToSessionType", new XElement("string", "Aqua")),
+            Key("RunAtLoad", new XElement("true")),
+            Key("Umask", new XElement("integer", 63)),
+            Key("ExitTimeOut", new XElement("integer", 30)),
+            Key("StandardOutPath", new XElement("string", FilePath(label + ".log"))),
+            Key("StandardErrorPath", new XElement("string", FilePath(label + ".log"))));
+        if (input is not null) details.Add(Key("StandardInPath", new XElement("string", input)));
+        if (environment is not null)
+            details.Add(Key("EnvironmentVariables", new XElement("dict", environment.Select(item =>
+                Key(item.Key, new XElement("string", item.Value))))));
+
+        var document = new XDocument(new XDeclaration("1.0", "UTF-8", null),
+            new XElement("plist", new XAttribute("version", "1.0"), details));
+        PublishPrivate(path, document.ToString());
+        return path;
+
+        static XNode[] Key(string name, XElement value) => [new XElement("key", name), value];
+    }
+
+    private async Task Bootstrap(string profile, string name, CancellationToken token)
+    {
+        if ((await Process(Launchctl, ["bootstrap", Domain, profile], token)).Code != 0)
+            throw new LocalSetupException($"The private {name} launchd job could not start. Inspect its private log.");
+    }
+
+    private async Task<bool> JobLoaded(string label, CancellationToken token)
+    {
+        var inspected = await Process(Launchctl, ["print", $"{Domain}/{label}"], token);
+        if (inspected.Code != 0) return false;
+        if (!inspected.Output.Split('\n').Any(line => line.Trim() == $"path = {FilePath(label + ".plist")}"))
+            throw new LocalSetupException("An existing launchd job has the same label and a different origin. It was left untouched.");
+        return true;
+    }
+
+    private async Task Bootout(string label, CancellationToken token)
+    {
+        if (await JobLoaded(label, token) &&
+            (await Process(Launchctl, ["bootout", $"{Domain}/{label}"], token)).Code != 0)
+            throw new LocalSetupException("The private launchd job could not stop. Inspect local status before retrying.");
+    }
+
+    private async Task WaitForWorker(int port, CancellationToken token)
+    {
+        for (var attempt = 0; attempt < 15; attempt++)
+        {
+            var result = await Process(Worker, ["ready"], token, environment: new()
+            {
+                ["CONFLUXOR_MANAGEMENT_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["CONFLUXOR_MANAGEMENT_PROBE_CA_PEM"] = FilePath("management-ca.pem"),
+            });
+            if (result.Code == 0) return;
+            await Task.Delay(300, token);
+        }
+        throw new LocalSetupException("Confluxor did not pass HTTPS readiness. Inspect the private management log.");
+    }
+
+    internal static string RandomSecret() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+    [SupportedOSPlatform("macos")]
+    private static void PublishPrivate(string path, string value)
+    {
+        var staged = path + "." + Guid.NewGuid().ToString("N");
+        WritePrivate(staged, value);
+        File.Move(staged, path, overwrite: true);
+    }
+
+    [SupportedOSPlatform("macos")]
+    internal static void WritePrivate(string path, string value)
+    {
+        using var file = new FileStream(path, new FileStreamOptions
+        {
+            Access = FileAccess.Write, Mode = FileMode.CreateNew, UnixCreateMode = PrivateFile
+        });
+        using var output = new StreamWriter(file, Utf8);
+        output.Write(value);
+    }
+
+    internal static async Task<(int Code, string Output)> Process(string executable, string[] arguments, CancellationToken token,
+        string? input = null, Dictionary<string, string>? environment = null)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
+        };
+        start.Environment.Clear();
+        start.Environment["PATH"] = "/usr/bin:/bin";
+        start.Environment["LC_ALL"] = "C";
+        if (environment is not null)
+            foreach (var item in environment) start.Environment[item.Key] = item.Value;
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Process unavailable.");
+        var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
+        var stderr = process.StandardError.ReadToEndAsync(deadline.Token);
+        try
+        {
+            if (input is not null)
+                await process.StandardInput.WriteAsync(input.AsMemory(), deadline.Token);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(deadline.Token);
+            await stderr;
+            return (process.ExitCode, await stdout);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!token.IsCancellationRequested)
+                throw new LocalSetupException("A local setup process timed out. Inspect local status before retrying.");
+            throw;
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "geteuid")]
+    private static extern uint EffectiveUser();
+}
+
+internal sealed class LocalSetupException(string message) : Exception(message);

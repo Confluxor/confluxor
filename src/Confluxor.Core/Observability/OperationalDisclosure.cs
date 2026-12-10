@@ -20,15 +20,17 @@ public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string Vi
     public IReadOnlyList<PersonalRunCase>? ExpectedRunCases { get; init; }
     public IReadOnlyList<PersonalProviderEvidence>? ExpectedProviderEvidence { get; init; }
     public IReadOnlyList<PersonalIncident>? ExpectedIncidents { get; init; }
+    public Guid? ExceptionGrant { get; init; }
     public bool IncidentsTruncated { get; init; }
     private bool IncidentAdministration => View is "incident-notifications" or "incident-policies" or
         "incident-policy-versions" or "incidents" or "incident-history";
     public bool RequiresAdministrator => IncidentAdministration || View is "execution" or "financial" or "providers" or "quality";
     public bool Valid => Workspace != Guid.Empty && Actor != Guid.Empty &&
-        (IncidentAdministration || View is "runs" or "run" or "self-unresolved" or "self-governance" or "self-provider-evidence" or "self-incidents" or "self-financial" or "execution" or "financial" or "providers" or "quality") &&
+        (IncidentAdministration || View is "runs" or "run" or "self-unresolved" or "self-governance" or "self-provider-evidence" or "self-incidents" or "self-financial" or "exception-history" or "execution" or "financial" or "providers" or "quality") &&
         (View=="self-unresolved" ? ExpectedRunCases is {Count:<=65} : ExpectedRunCases is null) &&
         (View=="self-provider-evidence" ? ExpectedProviderEvidence is {Count:<=65} : ExpectedProviderEvidence is null) &&
         (View == "self-incidents" ? ExpectedIncidents is { Count: <= 25 } : ExpectedIncidents is null && !IncidentsTruncated) &&
+        (View == "exception-history" ? ExceptionGrant.HasValue && ExceptionGrant != Guid.Empty : ExceptionGrant is null) &&
         Runs.Count <= 25 && (View switch { "run" or "self-unresolved" or "self-governance" or "self-provider-evidence" or "self-incidents" => Runs.Count == 1, "runs" => true, _ => Runs.Count == 0 }) &&
         Runs.All(r => r.Run != Guid.Empty && r.Task != Guid.Empty && !string.IsNullOrEmpty(r.Revision));
 
@@ -40,6 +42,7 @@ public sealed record OperationalDisclosure(Guid Workspace, Guid Actor, string Vi
         writer.Write(Workspace.ToByteArray());
         writer.Write(View);
         writer.Write(Query);
+        if (ExceptionGrant is { } grant) writer.Write(grant.ToByteArray());
         foreach (var target in Runs)
         {
             writer.Write(target.Task.ToByteArray());

@@ -25,8 +25,10 @@
 </details>
 <details>
 <summary>Run a local installation</summary>
-<p>Start with an operator-prepared service profile. It selects the management certificate, private credential delivery, and the optional PostgreSQL and identity configuration. Keep those files, service logs and database outside the installation folder. See the bundled <a href="deployment-guide.txt">native deployment steps</a>.</p>
-<p>For a configured service, start Confluxor using macOS launchd, Windows Services or Linux systemd. Open the optional portal at the HTTPS address in your profile, or connect with the CLI. If readiness fails, check the certificate matches the address, the service account can access the required files, and the configured port is available.</p>
+<p>On Apple Silicon, open <strong>local-setup.command</strong> from the installed runtime in Finder and choose <strong>Prepare</strong>. The setup uses installed PostgreSQL 17 tools to create a new private database, separate database logins, HTTPS credentials and the current schema. If the tools are missing, install an approved PostgreSQL 17 distribution before retrying. No .NET SDK is required.</p>
+<p>To start, choose <strong>Start</strong> and select the approved workspace identity profile. This step requires an enrolled issuer, client and owner. Select the approved local CLI registration template when prompted. The setup displays the CLI sign-in command after readiness passes. Sign in and claim the personal workspace. Start and stop require the signed-in macOS desktop session.</p>
+<p>To retry after a preparation failure, choose <strong>Prepare</strong> again. Setup preserves previous attempts separately. Use <strong>Check local status</strong> after a start failure and inspect the private log in the local profile.</p>
+<p>For a different local operating system or a separately managed service, use the <a href="deployment-guide.txt">native deployment steps</a> for prepared prerequisites.</p>
 <h2>Provider and funding</h2>
 <p>After sign-in, use the existing installation administration console to see which provider adapters and credential backends are enabled. Follow the selected adapter’s sign-in or credential custody flow. Use the installation’s funding settings to select an eligible mechanism and set any required ceilings and workspace grants. Until a funding mechanism and its required authority exist, keep inference disabled.</p>
 </details>

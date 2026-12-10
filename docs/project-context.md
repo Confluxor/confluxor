@@ -2,7 +2,7 @@
 
 V06, V06.1 and V06.2 are formally accepted. V07 starts from
 `ee5e1e4ddf667988bf8a91e6e79eabc00adece44` and prepares versioned private
-artifacts, native install paths and bounded governance history export. Exact
+artifacts, guided Apple Silicon prerequisite preparation and scoped governance history export. Exact
 verification and owner decisions are tracked independently of V08 and public
 release. [V07 handoff](implementation/milestone-v07.md)
 

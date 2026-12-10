@@ -190,6 +190,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     {
                         Governance = new(GovernanceRule.GuardrailEligibility, GovernanceOutcome.Denied,
                             request.Request, request.Actor, PolicyDigest: request.Binding, Before: (int)request.Kind)
+                            { Workspace = request.Workspace, Recipient = request.Actor }
                     }], ct);
             }
             else if (written != 1)

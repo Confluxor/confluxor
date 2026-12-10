@@ -16,6 +16,8 @@
   <ItemGroup>
     <Compile Include="../$(PortableEntryPoint)" />
     <Compile Include="../DeploymentConfiguration.cs;../HostComposition.cs;../DatabaseCredentials.cs" />
+    <Compile Include="../MacLocalInstallation.cs;../MacLocalPostgreSql.cs"
+             Condition="'$(PortableEntryPoint)' == 'ConfluxorHost.cs'" />
     <Compile Include="../verification/NativeInferenceFixture.cs"
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />
     <Compile Include="../../../src/Confluxor.Worker/Management/ScopedApiIdentity.cs;../../../src/Confluxor.Worker/Management/OfflineApiIssuers.cs;../../../src/Confluxor.Worker/Management/ManagementIdentity.cs;../../../src/Confluxor.Worker/Management/ManagementAccess.cs;../../../src/Confluxor.Worker/Management/WindowsManagementStorage.cs"

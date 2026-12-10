@@ -1606,3 +1606,9 @@ flowchart LR
   Worker --> API
   API --> Journal[Existing authorized governance journal projection]
 ```
+
+The Apple Silicon preparation helper owns its fresh local PostgreSQL cluster,
+TLS and user LaunchAgent files. It uses the existing migration and readiness
+boundary. The exact-grant governance path requires both fresh owner authority
+and current membership, and emits a bounded redacted view from the existing
+durable tables.

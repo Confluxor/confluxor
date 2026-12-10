@@ -666,3 +666,10 @@ private candidate inventory. Leave TLS validation enabled when diagnosing sign-i
 and use the same public trust anchor and port as the configured service for its
 readiness test. If an upgrade fails, keep admission disabled and use the retained
 compatible binary and recovery steps. [Private installation and recovery](deployment/distribution.md)
+
+For the individual Mac helper, diagnose a missing PostgreSQL 17 prerequisite
+before creating the private profile. Preserve an incomplete preparation and
+inspect its private diagnostics. A failed native TLS import due to Apple
+temporary Keychain restrictions needs a real owner-native session. The CLI
+loopback anchor cannot supply issuer trust or owner reauthentication.
+[Mac rehearsal and stop conditions](verification/v07-owner-native.md)

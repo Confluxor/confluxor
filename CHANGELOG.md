@@ -2,6 +2,9 @@
 
 ## V07 private packaging candidate
 
+- Guide isolated Apple Silicon PostgreSQL and loopback TLS preparation with the existing migration and GUI launchd paths. Scope the CLI loopback trust pin to the management API.
+- Expose exact-grant exception and expiry history through the current owner and workspace authorization boundaries. Record portable schema transition and separate cutoff restore evidence.
+
 - Stage self-contained engineer CLI and runtime releases, include native package definitions, and provide installed onboarding and separate service lifecycle guidance.
 - Page the retained installation governance journal and export authorized redacted governance pages from both clients. [V07 scope](docs/implementation/milestone-v07.md)
 

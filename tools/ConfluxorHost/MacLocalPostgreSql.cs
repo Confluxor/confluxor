@@ -1,0 +1,200 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Persistence.PostgreSql.Migrations;
+using static Confluxor.Host.MacLocalInstallation;
+
+namespace Confluxor.Host;
+
+internal static class MacLocalPostgreSql
+{
+    private const string Loopback = "127.0.0.1";
+    private const string Admin = "confluxor_cluster_admin";
+    private const string RuntimeCredential = "production-runtime";
+    private const string MigrationCredential = "production-migration";
+    private const UnixFileMode DirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private static readonly PostgreSqlDeploymentIdentity Identity = PostgreSqlDeploymentIdentity.Orchestrix;
+    private static readonly PostgreSqlRoleSet Roles = Identity.Production;
+
+    internal static async Task<string> Find(string? bin, CancellationToken token)
+    {
+        bin ??= "/opt/homebrew/opt/postgresql@17/bin";
+        if (!PostgreSqlMountedCredential.ValidDirectory(bin) || !Directory.Exists(bin) ||
+            bin.Any(character => character is '"' or '\'' or '\\'))
+            throw new LocalSetupException("PostgreSQL 17 was not found. Install the approved PostgreSQL 17 distribution or supply its absolute bin directory.");
+        foreach (var tool in new[] { "postgres", "initdb", "pg_ctl", "psql" })
+        {
+            var executable = Path.Combine(bin, tool);
+            if (!File.Exists(executable))
+                throw new LocalSetupException("The selected PostgreSQL 17 binary directory is incomplete.");
+            var (code, version) = await Process(executable, ["--version"], token);
+            if (code != 0 || !version.StartsWith($"{tool} (PostgreSQL) 17.", StringComparison.Ordinal))
+                throw new LocalSetupException("The selected executable is not PostgreSQL 17.");
+        }
+        return bin;
+    }
+
+    [SupportedOSPlatform("macos")]
+    internal static async Task Prepare(string root, string bin, int port, CancellationToken token)
+    {
+        var directory = Path.Combine(root, "postgres");
+        var runtime = Path.Combine(root, "runtime");
+        var migration = Path.Combine(root, "migration");
+        Directory.CreateDirectory(runtime, DirectoryMode);
+        Directory.CreateDirectory(migration, DirectoryMode);
+        var runtimePassword = RandomSecret();
+        var migrationPassword = RandomSecret();
+        WritePrivate(Path.Combine(runtime, RuntimeCredential), runtimePassword);
+        WritePrivate(Path.Combine(migration, MigrationCredential), migrationPassword);
+        var adminPassword = RandomSecret();
+        var bootstrapPassword = Path.Combine(root, "bootstrap-password");
+        var bootstrapPassfile = Path.Combine(root, "bootstrap-passfile");
+        var hba = Path.Combine(directory, "pg_hba.conf");
+        var logfile = Path.Combine(root, "postgres-setup.log");
+        var startAttempted = false;
+        try
+        {
+            WritePrivate(bootstrapPassword, adminPassword + "\n");
+            WritePrivate(bootstrapPassfile, FormattableString.Invariant($"{Loopback}:{port}:*:{Admin}:{adminPassword}\n"));
+            WritePrivate(logfile, "");
+            await Command("initdb",
+                ["--pgdata", directory, "--username", Admin, "--no-locale", "--encoding=UTF8",
+                    "--auth-local=reject", "--auth-host=scram-sha-256", "--data-checksums", "--pwfile", bootstrapPassword],
+                "PostgreSQL could not initialize its new private cluster.");
+            File.Delete(bootstrapPassword);
+            File.AppendAllText(Path.Combine(directory, "postgresql.conf"), FormattableString.Invariant($"""
+
+                listen_addresses = '{Loopback}'
+                port = {port}
+                unix_socket_directories = ''
+                ssl = on
+                ssl_cert_file = '../postgres.pem'
+                ssl_key_file = '../postgres.key'
+                ssl_min_protocol_version = 'TLSv1.2'
+                password_encryption = 'scram-sha-256'
+                log_statement = 'none'
+                log_min_error_statement = 'panic'
+                """) + "\n");
+            File.WriteAllText(hba, $"hostssl all {Admin} {Loopback}/32 scram-sha-256\n" + RuntimeHba());
+            startAttempted = true;
+            await Command("pg_ctl", ["-D", directory, "-l", logfile, "-t", "30", "-w", "start"],
+                "The new private PostgreSQL cluster could not start. Inspect postgres-setup.log.");
+            await Sql("postgres", $"""
+                BEGIN;
+                CREATE ROLE {Roles.Owner} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+                CREATE ROLE {Roles.Migrator} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 3 PASSWORD '{migrationPassword}';
+                CREATE ROLE {Roles.Runtime} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 20 PASSWORD '{runtimePassword}';
+                GRANT {Roles.Owner} TO {Roles.Migrator} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+                COMMIT;
+                CREATE DATABASE {Roles.Database} OWNER {Roles.Owner} TEMPLATE template0 ALLOW_CONNECTIONS false;
+                SET ROLE {Roles.Owner};
+                REVOKE ALL ON DATABASE {Roles.Database} FROM PUBLIC;
+                GRANT CONNECT ON DATABASE {Roles.Database} TO {Roles.Migrator}, {Roles.Runtime};
+                ALTER DATABASE {Roles.Database} ALLOW_CONNECTIONS true;
+                """);
+            await Sql(Roles.Database, $"""
+                SET ROLE {Roles.Owner};
+                REVOKE ALL ON SCHEMA public FROM PUBLIC;
+                """);
+            // Keep a separately authenticated migration login and remove the setup administrator from runtime ingress.
+            File.WriteAllText(hba, RuntimeHba());
+            await Command("pg_ctl", ["-D", directory, "reload"], "PostgreSQL could not remove setup-only ingress.");
+            await Migrate(root, port, token);
+            await VerifyRuntime(root, port, token, wait: false);
+        }
+        finally
+        {
+            try
+            {
+                if (startAttempted && File.Exists(Path.Combine(directory, "postmaster.pid")))
+                {
+                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                    var result = await Process(Path.Combine(bin, "pg_ctl"),
+                        ["-D", directory, "-m", "fast", "-t", "30", "-w", "stop"], cleanup.Token);
+                    if (result.Code != 0)
+                        throw new LocalSetupException("The private setup database could not be confirmed stopped. Inspect postgres-setup.log and preserve the directory.");
+                }
+            }
+            finally
+            {
+                File.Delete(bootstrapPassword);
+                File.Delete(bootstrapPassfile);
+            }
+        }
+
+        static string RuntimeHba() =>
+            $"hostssl {Roles.Database} {Roles.Migrator},{Roles.Runtime} {Loopback}/32 scram-sha-256\n" +
+            "local all all reject\nhost all all 0.0.0.0/0 reject\nhost all all ::/0 reject\n";
+
+        async Task Command(string tool, string[] arguments, string failure)
+        {
+            if ((await Process(Path.Combine(bin, tool), arguments, token)).Code != 0)
+                throw new LocalSetupException(failure);
+        }
+
+        async Task Sql(string database, string statement)
+        {
+            var environment = new Dictionary<string, string>
+            {
+                ["PGSSLMODE"] = "verify-full",
+                ["PGSSLROOTCERT"] = Path.Combine(root, "postgres-ca.pem"),
+                ["PGREQUIREAUTH"] = "scram-sha-256",
+                ["PGPASSFILE"] = bootstrapPassfile,
+                ["PGCONNECT_TIMEOUT"] = "5",
+            };
+            if ((await Process(Path.Combine(bin, "psql"), ["-Xwq", "-h", Loopback, "-p",
+                    FormattableString.Invariant($"{port}"), "-U", Admin, "-d", database, "-v", "ON_ERROR_STOP=1", "-f", "-"],
+                    token, statement, environment)).Code != 0)
+                throw new LocalSetupException("PostgreSQL refused the fresh database or purpose-bound roles. Inspect postgres-setup.log.");
+        }
+    }
+
+    private static async Task Migrate(string root, int port, CancellationToken token)
+    {
+        AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
+        var purpose = PostgreSqlConnectionPurpose.ProductionMigration;
+        var password = PostgreSqlMountedCredential.Read(Path.Combine(root, "migration"), MigrationCredential, token);
+        await using var source = new PostgreSqlConnectionSource(Options(root, port, purpose), password);
+        var migrations = new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1));
+        var result = await migrations.RunAsync(source, new(MigrationAction.Apply, AllowMigration: true, AllowProduction: true), token);
+        if (result.Error != MigrationError.None)
+            throw new LocalSetupException($"The isolated database migration stopped at {result.Error}. Preserve the private cluster before retrying.");
+        result = await migrations.RunAsync(source, new(MigrationAction.Validate), token);
+        if (result.Error != MigrationError.None || result.Plan is null || result.Plan.Pending.Length != 0)
+            throw new LocalSetupException("The isolated database migration did not validate.");
+    }
+
+    internal static async Task VerifyRuntime(string root, int port, CancellationToken token, bool wait)
+    {
+        AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
+        var purpose = PostgreSqlConnectionPurpose.ProductionRuntime;
+        var password = PostgreSqlMountedCredential.Read(Path.Combine(root, "runtime"), RuntimeCredential, token);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await using var source = new PostgreSqlConnectionSource(Options(root, port, purpose), password);
+                await using var connection = await source.OpenConnectionAsync(token);
+                return;
+            }
+            catch (Exception error) when (error is Npgsql.NpgsqlException or InvalidOperationException or CryptographicException)
+            {
+                if (!wait || attempt == 9)
+                    throw new LocalSetupException("The private database did not pass TLS, migration lineage and runtime privileges checks.");
+                await Task.Delay(300, token);
+            }
+        }
+    }
+
+    private static PostgreSqlConnectionOptions Options(string root, int port, PostgreSqlConnectionPurpose purpose)
+    {
+        var (database, user) = Identity.GetConnectionIdentity(purpose);
+        return new(purpose, PostgreSqlTlsMode.VerifyFull, Identity, PostgreSqlMigrationLineage.PortableV1)
+        {
+            Host = Loopback, Port = port, Database = database, Username = user,
+            RootCertificateFile = Path.Combine(root, "postgres-ca.pem"), ConnectionTimeoutSeconds = 2,
+            RequireDecisionRetention = purpose == PostgreSqlConnectionPurpose.ProductionRuntime,
+            RequireGovernanceArchive = purpose == PostgreSqlConnectionPurpose.ProductionRuntime,
+        };
+    }
+}

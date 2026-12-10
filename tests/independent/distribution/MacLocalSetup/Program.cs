@@ -1,0 +1,143 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Confluxor.Host;
+
+if (!OperatingSystem.IsMacOS() || RuntimeInformation.ProcessArchitecture != Architecture.Arm64)
+{
+    Console.WriteLine("SKIP Apple Silicon local setup fixtures require macOS with an ARM64 process.");
+    return 77;
+}
+
+if (args is not ([_, "--offline"] or [_, "--native-postgres"]))
+    throw new ArgumentException("Supply an absolute fixture parent directory and --offline or --native-postgres.");
+
+var native = args[1] == "--native-postgres";
+var parent = args[0];
+if (!Path.IsPathFullyQualified(parent) || !Directory.Exists(parent))
+    throw new ArgumentException("Supply an existing absolute fixture parent directory.");
+
+var scratch = Path.Combine(parent, "confluxor-local-fixture-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(scratch, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+var complete = false;
+try
+{
+    foreach (var boundary in new[] { "management", "postgres" })
+        MacLocalInstallation.WriteCertificate(scratch, boundary);
+    VerifyTrust("management");
+    VerifyTrust("postgres");
+    using (var certificate = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(scratch, "management.pem"))))
+    using (var unrelatedCa = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(scratch, "postgres-ca.pem"))))
+        Require(!Trusted(certificate, unrelatedCa), "Management and PostgreSQL must have separate trust anchors.");
+    Console.WriteLine("PASS generated loopback TLS certificates, matching private keys and independent CA trust");
+
+    var template = Path.Combine(scratch, "registration.json");
+    const string localTemplate = """
+        {
+          "origin": "https://127.0.0.1/",
+          "issuer": "https://idp.example.invalid/",
+          "discovery": "https://idp.example.invalid/.well-known/openid-configuration",
+          "authorizationEndpoint": "https://idp.example.invalid/authorize",
+          "tokenEndpoint": "https://idp.example.invalid/oauth/token",
+          "clientId": "fixture-public-client",
+          "redirectUri": "http://127.0.0.1:49876/cli-callback",
+          "resourceParameter": "audience",
+          "resource": "https://management.example.invalid/",
+          "scope": "openid"
+        }
+        """;
+    File.WriteAllText(template, localTemplate);
+    using (var source = JsonDocument.Parse(localTemplate))
+    using (var result = JsonDocument.Parse(MacLocalInstallation.ReadLocalRegistration(template, 41234)))
+    {
+        foreach (var field in source.RootElement.EnumerateObject())
+        {
+            var expected = field.Name == "origin" ? "https://127.0.0.1:41234/" : field.Value.GetString();
+            Require(result.RootElement.GetProperty(field.Name).GetString() == expected, $"Registration changed {field.Name}.");
+        }
+    }
+    File.WriteAllText(template, localTemplate.Replace("https://127.0.0.1/", "https://hosted.example.invalid/"));
+    await Refused(() => Task.FromResult(MacLocalInstallation.ReadLocalRegistration(template, 41234)),
+        "Hosted registration must be refused on the local path.");
+    File.WriteAllText(template, localTemplate.Replace("\"scope\":", "\"origin\": \"https://127.0.0.1/\", \"scope\":"));
+    await Refused(() => Task.FromResult(MacLocalInstallation.ReadLocalRegistration(template, 41234)),
+        "Duplicate registration fields must be refused.");
+    Console.WriteLine("PASS approved local registration preserves issuer and rejects hosted or ambiguous input");
+
+    await Refused(() => MacLocalPostgreSql.Find(Path.Combine(scratch, "absent"), CancellationToken.None),
+        "An unavailable PostgreSQL prerequisite must be refused.");
+    Require(!Directory.Exists(Path.Combine(scratch, "postgres")), "A failed prerequisite must not create a cluster.");
+    Console.WriteLine("PASS missing database tooling fails before cluster creation");
+
+    if (native)
+    {
+        var bin = await MacLocalPostgreSql.Find(null, CancellationToken.None);
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        int port;
+        try
+        {
+            listener.Start();
+            port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally { listener.Stop(); }
+        await MacLocalPostgreSql.Prepare(scratch, bin, port, CancellationToken.None);
+        Require(!File.Exists(Path.Combine(scratch, "postgres", "postmaster.pid")), "The setup database must be stopped.");
+        Require(!File.Exists(Path.Combine(scratch, "bootstrap-password")) &&
+                !File.Exists(Path.Combine(scratch, "bootstrap-passfile")), "The one-time administrator files must be removed.");
+        var hba = File.ReadAllText(Path.Combine(scratch, "postgres", "pg_hba.conf"));
+        Require(hba.Contains("hostssl orchestrix orchestrix_migrator,orchestrix_app 127.0.0.1/32 scram-sha-256", StringComparison.Ordinal) &&
+                !hba.Contains("confluxor_cluster_admin", StringComparison.Ordinal), "The final network rules must admit only the purpose-bound logins.");
+        Console.WriteLine("PASS isolated native PostgreSQL setup, TLS validation, portable migrations and runtime privileges");
+    }
+    complete = true;
+}
+finally
+{
+    if (complete || !native)
+        Directory.Delete(scratch, recursive: true);
+    else
+        Console.Error.WriteLine($"Failed native fixture retained at {scratch}.");
+}
+
+return 0;
+
+void VerifyTrust(string name)
+{
+    using var certificate = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(scratch, name + ".pem")));
+    using var key = RSA.Create();
+    key.ImportFromPem(File.ReadAllText(Path.Combine(scratch, name + ".key")));
+    using var publicKey = certificate.GetRSAPublicKey();
+    using var ca = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(scratch, name + "-ca.pem")));
+    Require(publicKey is not null && key.ExportSubjectPublicKeyInfo().SequenceEqual(publicKey.ExportSubjectPublicKeyInfo()) &&
+            certificate.MatchesHostname("127.0.0.1", allowWildcards: false, allowCommonName: false) &&
+            !certificate.MatchesHostname("localhost", allowCommonName: false) &&
+            Trusted(certificate, ca, name == "management" ? X509RevocationMode.Offline : X509RevocationMode.NoCheck),
+        "The generated private key and loopback certificate must satisfy verified name and chain checks.");
+}
+
+static bool Trusted(X509Certificate2 certificate, X509Certificate2 ca, X509RevocationMode revocation = X509RevocationMode.NoCheck)
+{
+    using var chain = new X509Chain();
+    chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+    chain.ChainPolicy.RevocationMode = revocation;
+    chain.ChainPolicy.DisableCertificateDownloads = true;
+    chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+    chain.ChainPolicy.CustomTrustStore.Add(ca);
+    return chain.Build(certificate);
+}
+
+static void Require(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
+
+static async Task Refused<T>(Func<Task<T>> action, string failure)
+{
+    try { await action(); }
+    catch (LocalSetupException) { return; }
+    throw new InvalidOperationException(failure);
+}

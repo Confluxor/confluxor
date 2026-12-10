@@ -46,7 +46,7 @@ V06 Batch 2 adds an optional Windows guest executor and portable Windows cutoff 
 
 V06 closure is in development. The original guardrail restoration and installed prepaid-only checks passed on the reference Mac at `8dad2175`. Both corrected authority cases passed on the reference Mac at `35081cf`. Registration adoption, Windows engineering and recovery, independent cryptographic coverage, matched performance and exact cumulative verification remain open. [Closure ledger](docs/verification/v06-implementation-closure.md)
 
-V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Preserve the historical Object Lock attribution and organizational custody limitations. Continue to substantiate security claims and resolve demonstrated evidence-integrity defects. The owner accepts single-owner operation throughout V1. See the [V07 handoff](docs/implementation/milestone-v07.md) for the private distribution candidate and proposed acceptance scope.
+V06 is in development on its milestone branch. The 39 dispositions, intermediate native results and integration blockers are recorded in the [V06 report](docs/implementation/milestone-v06.md). Preserve the historical Object Lock attribution and organizational custody limitations. Continue to substantiate security claims and resolve demonstrated evidence-integrity defects. The owner accepts single-owner operation throughout V1. See the [V07 handoff](docs/implementation/milestone-v07.md) for the private distribution candidate and approved acceptance scope.
 
 Both Windows architectures passed scoped native management qualification on their recorded revisions. ARM64 also passed the complete fresh fixture provisioning path. Broader Windows workspace, database and engineering acceptance gates remain open. [Windows ARM64 evidence](docs/verification/v06-windows-arm64.md) · [Windows x64 evidence](docs/verification/v06-windows-x64.md)
 
@@ -75,7 +75,7 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | --- | --- |
 | V06 / V06.1 | Mandatory backend and portal functionality, reference-Mac functional acceptance, security and correctness |
 | V06.2 | Mechanical technical rename and affected regression |
-| V07 | Private installation, packaging and distribution candidate. [Evidence and owner disposition](docs/verification/v07-distribution.md) |
+| V07 | Private installation, packaging and distribution candidate. [Evidence and native acceptance](docs/verification/v07-distribution.md) |
 | V08 | Integrated local verification |
 | V08.1 | Authorised native ChatGPT subscription and Bedrock verification |
 | V08.2 | Hosted EC2 portal and engineer CLI verification |

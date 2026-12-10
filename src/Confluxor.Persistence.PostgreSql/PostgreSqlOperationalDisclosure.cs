@@ -34,6 +34,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     var member = await CurrentMembershipAsync(db, input.Workspace, input.Actor, ct);
                     var allowed = currentIdentity() && member is { Status: MembershipStatus.Active } &&
                         (!input.RequiresAdministrator || member.Role == WorkspaceRole.Administrator);
+                    if (allowed && input.ExceptionGrant is { } grant)
+                        allowed = await OwnsGuardrailGrantAsync(db, input.Workspace, input.Actor, grant, ct) is true;
                     // The registration for each run is immutable. Task assignment, revision, freshness and
                     // recipient membership may have changed while the page was assembled.
                     DateTimeOffset? earliestExpiry = null;

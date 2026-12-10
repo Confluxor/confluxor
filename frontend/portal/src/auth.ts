@@ -46,25 +46,29 @@ export function callbackCode(event: MessageEvent, origin: string, popup: Window,
     ? data.code as string : null;
 }
 
-const bootstrapScope = 'installation:bootstrap';
-function ownerContext(config: ReturnType<typeof record>) {
+const ownerPurposes = {
+  bootstrap: { path: '/console/owner-registration', scope: 'installation:bootstrap' },
+  exception: { path: '/console/exception-owner-registration', scope: 'governance:exception' },
+};
+type OwnerPurpose = keyof typeof ownerPurposes;
+function ownerContext(config: ReturnType<typeof record>, purpose: OwnerPurpose) {
   const context = text(config.authenticationContext);
-  if (config.scope !== bootstrapScope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
+  if (config.scope !== ownerPurposes[purpose].scope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
     throw new Error('Invalid owner registration');
   return context;
 }
 
-export async function ownerRegistrationAvailable(signal: AbortSignal) {
-  const response = await bounded('/console/owner-registration', { signal }, 16_384);
-  ownerContext(record(parse(response.body)));
+export async function ownerRegistrationAvailable(signal: AbortSignal, purpose: OwnerPurpose = 'bootstrap') {
+  const response = await bounded(ownerPurposes[purpose].path, { signal }, 16_384);
+  ownerContext(record(parse(response.body)), purpose);
 }
 
-export async function signIn(signal: AbortSignal, purpose: 'session' | 'bootstrap' = 'session'): Promise<{ secret: string; expires: number | null; canReadIdentity: boolean }> {
+export async function signIn(signal: AbortSignal, purpose: 'session' | OwnerPurpose = 'session'): Promise<{ secret: string; expires: number | null; canReadIdentity: boolean }> {
   const popup = window.open('about:blank', '_blank', 'popup,width=600,height=750');
   if (!popup) throw new ApiError(0, 'Allow the sign-in popup and try again.');
   try {
-    const config = record(parse((await bounded(purpose === 'bootstrap' ? '/console/owner-registration' : '/console/registration', { signal }, 16_384)).body));
-    const context = purpose === 'bootstrap' ? ownerContext(config) : null;
+    const config = record(parse((await bounded(purpose === 'session' ? '/console/registration' : ownerPurposes[purpose].path, { signal }, 16_384)).body));
+    const context = purpose === 'session' ? null : ownerContext(config, purpose);
     const issuer = secureUrl(config.issuer);
     const discovery = secureUrl(config.discovery);
     const authorization = secureUrl(config.authorizationEndpoint);
@@ -119,7 +123,7 @@ export async function signIn(signal: AbortSignal, purpose: 'session' | 'bootstra
     }, 32_768)).body));
     if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
       !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error();
-    if (context && result.scope !== undefined && result.scope !== bootstrapScope) throw new Error();
+    if (purpose !== 'session' && result.scope !== undefined && result.scope !== ownerPurposes[purpose].scope) throw new Error();
     const expiry = result.expires_in;
     return { secret: result.access_token, canReadIdentity: scope.split(/\s+/).includes('identity:read'), expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
       ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };

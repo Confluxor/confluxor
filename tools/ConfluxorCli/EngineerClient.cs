@@ -33,7 +33,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 "model-qualification" or "provider-config" or "provider-registration" or "routing" or "execution" or
                 "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] or
             ["bootstrap", "status" or "personal-workspace", ..] or
-            ["workspace", "list"] or
+            ["workspace", "list"] or ["observe", "exception-history", ..] or
             ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or
                 "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or
                 "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift"];
@@ -350,6 +350,18 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     when Id(evidenceTask, out var et) && Id(evidenceRun, out var er):
                     path = root + $"/self/provider-evidence?task={et:D}&run={er:D}";
                     break;
+                case ["observe", "exception-history", var exceptionWorkspace, var exceptionGrant, .. var continuation]
+                    when Id(exceptionWorkspace, out var historyWorkspace) && Id(exceptionGrant, out var historyGrant) &&
+                         (continuation.Length == 0 || continuation.Length == 1 && ExceptionHistoryCursor(continuation[0])):
+                    path = $"api/v1/workspaces/{historyWorkspace:D}/governance/exception-history/{historyGrant:D}";
+                    if (continuation.Length == 1) path += "?after=" + Uri.EscapeDataString(continuation[0]);
+                    expectedWorkspacePolicy = data =>
+                    {
+                        try { return ValidExceptionHistory(data, historyWorkspace, historyGrant); }
+                        catch (Exception error) when (error is InvalidOperationException or KeyNotFoundException or FormatException)
+                        { return false; }
+                    };
+                    break;
                 case ["observe","run-governance",var governanceTask,var governanceRun] when Id(governanceTask,out var gt) && Id(governanceRun,out var gr):
                     path = root+"/self/governance?task="+gt.ToString("D")+"&run="+gr.ToString("D");
                     if (paging.Count>0) { path+="&"+string.Join("&",paging);paging.Clear(); }
@@ -539,6 +551,26 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             return Emit("unavailable-or-invalid-input", 503, null, json);
         }
     }
+
+    private static bool ExceptionHistoryCursor(string value) => value.Length is > 0 and <= 80 &&
+        value.Split('.') is [var ticks, "0" or "1", var key, var ordinal] &&
+        ticks.Length <= 19 && ticks.All(char.IsAsciiDigit) && Guid.TryParseExact(key, "N", out var request) &&
+        request != Guid.Empty && ordinal.Length <= 19 && ordinal.All(char.IsAsciiDigit);
+
+    private static bool ValidExceptionHistory(JsonElement? payload, Guid workspace, Guid grant) =>
+        payload is { ValueKind: JsonValueKind.Object } page && page.EnumerateObject().Count() == 5 &&
+        page.GetProperty("workspace").GetGuid() == workspace && page.GetProperty("grant").GetGuid() == grant &&
+        page.GetProperty("source").GetString() == "retained-exception-decisions" &&
+        (page.GetProperty("nextAfter") is { ValueKind: JsonValueKind.Null } ||
+            page.GetProperty("nextAfter").GetString() is { } cursor && ExceptionHistoryCursor(cursor)) &&
+        page.GetProperty("rows") is { ValueKind: JsonValueKind.Array } rows && rows.GetArrayLength() <= 25 &&
+        rows.EnumerateArray().All(row => row.ValueKind == JsonValueKind.Object && row.EnumerateObject().Count() == 5 &&
+            row.GetProperty("request").GetGuid() != Guid.Empty &&
+            row.GetProperty("action").GetString() is "Preview" or "Activate" or "Use" or "Request" or "Restore" or "Reconcile" &&
+            row.GetProperty("outcome").GetString() is "Allowed" or "Denied" or "Exceptional" or "Expired" or "Restored" or
+                "Unconfirmed" or "Resolved" or "Reconciled" &&
+            row.GetProperty("at").GetDateTimeOffset().Offset == TimeSpan.Zero &&
+            row.GetProperty("expiresAt").GetDateTimeOffset().Offset == TimeSpan.Zero);
 
     private static bool MatchesTeamWorkspaceReceipt(JsonElement? payload, Guid operation) =>
         payload is { ValueKind: JsonValueKind.Object } receipt && receipt.EnumerateObject().Count() == 3 &&

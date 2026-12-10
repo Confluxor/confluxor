@@ -4,6 +4,8 @@
 #:include DeploymentConfiguration.cs
 #:include HostComposition.cs
 #:include DatabaseCredentials.cs
+#:include MacLocalInstallation.cs
+#:include MacLocalPostgreSql.cs
 #:project ../../src/Confluxor.Core/Confluxor.Core.csproj
 #:project ../../src/Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj
 #:project ../../src/Confluxor.Providers.OpenAICompatible/Confluxor.Providers.OpenAICompatible.csproj
@@ -12,6 +14,9 @@
 using System.Runtime.InteropServices;
 using Confluxor.Core;
 using Confluxor.Host;
+
+if (args is ["local", ..])
+    return await MacLocalInstallation.RunAsync(args[1..], AppContext.BaseDirectory);
 
 var check = args is ["check"] or ["check", _];
 var infer = args is ["infer", _, _, _, "--approve-one-local-slot"];

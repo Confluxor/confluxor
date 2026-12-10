@@ -27,6 +27,10 @@ Ask the installation administrator for the public registration file. Run
 `confluxor login /absolute/path/to/registration.json`. Select a workspace after
 sign-in. The API origin must use HTTPS and the issuer registration must match
 the deployment. Machine commands use private redirected stdin for tokens.
+The local startup output identifies the public loopback anchor. Use
+`confluxor --loopback-ca /absolute/path/to/management-ca.pem login /absolute/path/to/local-registration.json`
+with a registration for the prepared origin. The explicit pin applies only to the
+127.0.0.1 management API. The issuer still uses normal HTTPS verification.
 [Engineer CLI and exit codes](../../tools/ConfluxorCli/README.md)
 
 ## Install a runtime
@@ -36,13 +40,22 @@ bundled `onboarding.html`. The macOS runtime package places it in
 `/Applications/Confluxor`. The Windows definition provides a Start Menu
 shortcut. The Linux package uses `/usr/lib/confluxor/runtime`. The runtime
 ships the management Worker, configuration probe, and portable database
-operator. The Worker portal may be packaged separately from headless
-operation at build time. Setup action, service ownership, TLS and credentials
-remain under the existing [native hosting](portable-hosting.md) and
-[PostgreSQL isolation](portable-postgresql.md) procedures. On Mac the
-`macos-service.sh` helper supervises an operator-reviewed GUI LaunchAgent.
-The Windows and Linux paths use their intended service managers. The helper
-`Confluxor.Worker ready` uses verified loopback TLS and public trust settings.
+operator. The Worker portal is an optional build input.
+On Apple Silicon, open the bundled local setup helper to prepare a new private
+PostgreSQL 17 cluster, generate loopback TLS material, apply the existing portable
+schema and use the current user's graphical launchd domain. Obtain a supported
+PostgreSQL 17 build if the helper reports it is missing. The path never attaches
+to a running PostgreSQL service. A supported pinned issuer and a separately
+enrolled owner registration are still required for the personal workspace.
+The current build does not supply that authority on a clean individual host.
+[Native verification and the identity boundary](../verification/v07-owner-native.md)
+
+Hosted and enterprise runtime accounts keep their prepared prerequisites.
+On Mac the `macos-service.sh` helper supervises an operator-reviewed
+LaunchAgent in that profile. Windows and Linux use their existing service
+managers. `Confluxor.Worker ready` verifies the loopback TLS identity under
+the supplied trust policy. [Native hosting](portable-hosting.md) ·
+[PostgreSQL isolation](portable-postgresql.md)
 
 Configure provider authentication and funding in the existing deployment and
 administration surfaces. A missing funding selection supplies no execution
@@ -112,6 +125,6 @@ Docker reuses the [probe](portable-hosting.md#container-configuration-probe)
 and the [management service profile](../../deploy/management/README.md);
 use their distinct entrypoints and state handling.
 
-The [V07 decision register](../implementation/milestone-v07.md#consolidated-owner-decision-proposed)
-lists requested deferrals. Use the [qualification receipt](../verification/v07-distribution.md)
+The [V07 decision register](../implementation/milestone-v07.md#nine-binding-owner-decisions)
+lists the owner-approved deferrals. Use the [qualification receipt](../verification/v07-distribution.md)
 for exact tested configurations.

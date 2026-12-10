@@ -9,6 +9,7 @@ import { RunHistory } from './run-history';
 import { PersonalIncidents } from './personal-incidents';
 import { PersonalCases } from './personal-cases';
 import { PersonalGovernance } from './personal-governance';
+import { ExceptionHistory } from './exception-history';
 import { PersonalProviderEvidence } from './personal-provider-evidence';
 import { Investigation, StageGraph } from './execution';
 import { CandidateReview } from './engineering-review';
@@ -44,6 +45,7 @@ function Overview({ workspace }: { workspace: string }) {
       {!runs.error && runs.data?.length === 0 && <Feedback empty="No runs in this workspace."/>}</Panel></div>
     <div className="link-grid">{[['clarifications','Answer current questions'],['usage','Inspect usage and credits'],['quality','Review engineering outcomes'],['recovery','Recover a draft']].map(([page, title]) =>
       <Link key={page} className="tile-link" to={link(workspace, page!)}>{title}</Link>)}</div>
+    <ExceptionHistory key={workspace} workspace={workspace}/>
   </>;
 }
 function Task({ workspace, task }: { workspace: string; task: string }) {

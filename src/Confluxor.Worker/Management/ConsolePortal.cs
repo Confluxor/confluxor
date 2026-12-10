@@ -13,6 +13,7 @@ internal sealed partial class ConsolePortal
     private readonly Dictionary<string, (byte[] Bytes, string MediaType)> assets = new(StringComparer.Ordinal);
     private readonly TeamPortalRegistration? registration;
     private readonly byte[]? ownerRegistration;
+    private readonly byte[]? exceptionOwnerRegistration;
     private readonly string origin;
     private readonly string policy;
 
@@ -61,6 +62,8 @@ internal sealed partial class ConsolePortal
             var node = JsonSerializer.SerializeToNode(value, TeamPortalJson.Default.TeamPortalRegistration)!.AsObject();
             node["authenticationContext"] = owner.AuthenticationContext;
             ownerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
+            node["scope"] = "governance:exception";
+            exceptionOwnerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
             policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback", value) + "; object-src 'none'";
         }
 
@@ -94,6 +97,8 @@ internal sealed partial class ConsolePortal
             ? Results.Json(registration, TeamPortalJson.Default.TeamPortalRegistration) : Results.NotFound());
         app.MapGet("/console/owner-registration", (HttpContext context) => Allowed(context) && ownerRegistration != null
             ? Reply(context, ownerRegistration, "application/json; charset=utf-8", false) : Results.NotFound());
+        app.MapGet("/console/exception-owner-registration", (HttpContext context) => Allowed(context) && exceptionOwnerRegistration != null
+            ? Reply(context, exceptionOwnerRegistration, "application/json; charset=utf-8", false) : Results.NotFound());
         app.MapGet("/console/assets/{name}", (HttpContext context, string name) => Allowed(context) && assets.TryGetValue(name, out var asset)
             ? Reply(context, asset.Bytes, asset.MediaType, true) : Results.NotFound());
     }

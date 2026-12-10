@@ -48,27 +48,42 @@ The probe selects a separate OpenSSL executable and supplies SNI. Lines 80–99 
 
 ## V07 installation, distribution and onboarding
 
-The [V07 implementation and decision register](../implementation/milestone-v07.md) maps this contract to the practical backlog and records the consolidated owner amendment for review.
+The [nine binding owner decisions](../implementation/milestone-v07.md#nine-binding-owner-decisions)
+define this acceptance scope. Retain R-DST-001–007, applicable R-PLT and
+R-DEP, R-T06-004, R-DOC-001 and R-GOV-007. Preserve historical evidence at
+its tested revision.
 
-Extend R-DST-001–007, R-PLT-001–008, R-T06-004 and R-DEP-001–007. On a clean supported target the native graphical installer provisions secure prerequisites, detects unsupported configurations, uses self-contained .NET where appropriate and manages the native background service. A nontechnical user must complete ordinary installation, first task and diagnostics without Git, shell commands, source builds, manual PostgreSQL or .NET administration, Docker expertise or config edits. First run explicitly selects provider, authentication and funding. Unset funding must never authorize paid work.
+The individual Apple Silicon profile requires a guided personal installation
+without manual PostgreSQL, certificate or raw configuration administration.
+It must exercise a secure personal workspace, supported provider authentication
+and an explicit funding choice. Hosted and enterprise deployments can use
+operator-prepared infrastructure. Unset funding supplies no paid authority.
 
-Verify automatic upgrade, failure recovery, rollback and uninstall with explicit preserve/delete choices on synthetic data. Verify both choices, a failed upgrade before and after state migration, signed artifact identity, integrity, standalone CLI operation without web assets, SBOM, applicable CBOM, notices, resource permissions and version compatibility. Independently assess each target architecture. Signed distribution, publication credentials and third-party/public publication require separate authority.
+Use explicit upgrades. Rehearse safe binary replacement, failure before a
+transition, failure after an existing schema transition, compatible rollback
+or isolated restore, and removal preserving user data by default. Exercise
+only separately authorized, narrowly scoped data deletion where applicable.
+Verify exact artifact identity, integrity, privileges, notices, dependencies
+and standalone CLI behavior. Production signing, final dependency
+reconciliation and publication retain their V09–V11 gates.
 
-| New ID | Implement | Scope | Acceptance at the stated milestone |
-|---|---|---|---|
-| R-DST-008 | V07 | Channel and architecture coverage | Record support status, native/service/CLI applicability, architecture, installation evidence or concrete technical exclusion for every channel below. Install and verify the exact artifact through every advertised channel and test upgrade and removal. |
-| R-DST-009 | V07 | Offline and enterprise installation | Perform an unattended policy-controlled install and an offline install on supported clean targets, confirm package/signature verification without network, deny missing offline prerequisites with actionable diagnostics, and round-trip configuration import/export without revealing credentials. Record technically unsupported offline paths. |
-| R-DST-010 | V07 | Independent nontechnical acceptance | Have independent nontechnical users complete graphical install, select credentials and funding, run a first task, diagnose a seeded failure, upgrade, recover, roll back and uninstall. Record per-step completion, interventions, data-preservation choices and observed errors. Repeat failed steps on the corrected installer without engineer or terminal assistance. |
+| ID | Acceptance at V07 |
+|---|---|
+| R-DST-008 | Record per-channel, per-architecture packaging results, installation evidence and concrete external tooling gates. Use representative Apple Silicon acceptance and retain prior qualification reductions. |
+| R-DST-009 | Defer advanced unattended, fully offline graphical, enterprise policy/import/export and fleet management. Verify prerequisite errors, secure custody and configuration in the retained workflow. |
+| R-DST-010 | Record one owner-assisted installation and onboarding rehearsal, including interventions, seeded diagnostics, upgrade, recovery and removal. Independent automated security and correctness verification remain mandatory. |
 
-| Target | Evaluated channels | Evidence |
-|---|---|---|
-| macOS | DMG, PKG, Homebrew | ARM64 and x64 applicability, native service and clean first run |
-| Windows | Native installer, WinGet, Chocolatey, Scoop | ARM64 and x64 applicability, service account permissions and rollback |
-| Debian family, RPM family, Arch | DEB/APT, RPM/DNF, AUR | Per-family package and repository lifecycle on applicable architectures |
-| Portable Linux | Portable bundle or AppImage | State prerequisites and exercise the selected format with the installed service or standalone CLI as applicable |
-| Containers | OCI images | Linux ARM64/x64, image digest, state persistence, stop/restart and rollback |
-| Engineer CLI | NuGet tool | Install independently and exercise authenticated remote operations |
-| General releases | GitHub Releases | Verify signed manifest, downloadable artifacts and notices in a private rehearsal before any authorized publication |
+| Target | Retained channels and evidence boundary |
+|---|---|
+| macOS | PKG and Homebrew. Representative Apple Silicon graphical install and onboarding. Intel artifacts may be built without reopening native qualification. |
+| Windows | MSI and WinGet definitions, with exact packages if compatible tooling is available. Windows ARM64/x64 native qualification stays closed to additional work in V07. |
+| Linux | Portable archives and DEB/APT. Existing representative evidence and practical artifact checks. |
+| Containers | Existing OCI packaging and historical scope. |
+| Releases | Private GitHub asset staging with revision and checksum verification. Optional NuGet tool remains a development channel. |
+
+Chocolatey, Scoop, RPM/DNF, Arch/AUR, AppImage and duplicate installer formats
+without a concrete benefit are owner-approved deferrals. V07 grants no
+publication or signing authority.
 
 ## V08 integrated implementation and live gates
 

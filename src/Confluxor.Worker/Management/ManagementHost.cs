@@ -487,6 +487,8 @@ public static class ManagementHost
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
+                    if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)
+                        GuardrailHistoryApi.Map(app, identity, exceptionHistory, Transport, epoch is null ? null : epoch.HoldActiveEpoch);
                     var providerGrants = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");
                     WorkspaceProviderPolicyApi.Baseline? InstalledProviders() =>
                         engineeringProviders == null || catalog == null || !infrastructure.Current() ? null :

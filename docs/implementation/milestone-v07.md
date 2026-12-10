@@ -3,21 +3,26 @@
 V07 starts at `ee5e1e4ddf667988bf8a91e6e79eabc00adece44`. V06, V06.1 and
 V06.2 acceptance keeps its original receipts. The V07 branch is
 `v07-packaging-distribution`, created in a task-owned clone because the main
-checkout's Git metadata is read-only in the development session.
+checkout's Git metadata is read-only in the development session. The prior
+review artifacts are bound to `95b8b99e19fa159d973a3e1f5db2edc69d192630`.
+The branch merged authoritative main `61e6339b80c46d79b5d0c2368694a5868172d6ae`
+without rewriting history. The owner's exact README blob is
+`0db83465e2cd181af57cfa215196eb299805879f`.
 
 ## Requirements and evidence
 
 | Requirement | V07 delivery and acceptance boundary |
 | --- | --- |
-| R-DST-001–002, R-DOC-001 | Native package prerequisites, a bundled local/hosted onboarding guide, packaged configuration check, and stock readiness. Local workspace prerequisites use the existing operator configuration procedure. |
+| R-DST-001–002, R-DOC-001 | Native package prerequisites, a bundled local/hosted onboarding guide, packaged configuration check, and stock readiness. Guided Apple Silicon provisioning implements private PostgreSQL and TLS preparation. Clean individual workspace activation is blocked on issuer authority. Operator preparation is supported for hosted and enterprise deployments. |
 | R-DST-003, R-DST-007, R-T06-004 | Versioned self-contained .NET 10 CLI and Worker bundles. The CLI has its own archive and installs without SDK, source or portal. The existing SDK-dependent NuGet tool remains an optional channel. |
 | R-DST-004–005 | Candidate commit, SHA-256 checksums, package and runtime inventories, attribution and explicit unsigned status. Reconcile the full supply chain at V09. Sign and attest the exact approved release bytes under V10/V11. |
 | R-DST-006, R-DEP-005–006 | Use the existing service supervisors and migrator. Stage binaries separately from state. Inspect/rehearse start, readiness, stop, replacement, recovery and removal on disposable data. |
 | R-DST-008 | Use the channel and architecture matrix in the [private distribution guide](../deployment/distribution.md). Scope claims to the evidence. |
-| R-DST-009–010 | Proposed owner disposition below. |
+| R-DST-009 | Owner-approved deferral for advanced enterprise and offline/unattended permutations. Retain secure prerequisite checks and diagnostics. |
+| R-DST-010 | Owner-assisted onboarding is mandatory. Independent automated security and correctness verification retain their scope. |
 | R-PLT-001–008 | Publish per runtime identifier and preserve historical native/platform evidence. The representative V07 Mac and container checks do not replace native qualification for each configuration. |
 | R-DEP-001–004, R-DEP-007 | Reuse the existing PostgreSQL, backup, separate service identity and verified TLS procedures. Preserve the earlier evidence and V08.1/V08.2 target scopes. |
-| R-GOV-007 | Existing installation grant and scoped personal-run authority, journal ordering, request correlation, continued installation pages and redacted JSON in both clients. Installation pages explicitly exclude workspace-recipient and privileged payloads. Personal-run pages return the latest applicable decision per request. No generic access to exception archives or cross-workspace timelines is granted. |
+| R-GOV-007 | Existing installation grant and scoped personal-run authority, journal ordering, request correlation, continued installation pages and redacted JSON in both clients. Installation pages exclude workspace-recipient and privileged payloads. Personal-run pages return the latest applicable decision per request. A separate exact-grant history route uses the existing reauthenticated owner, activation actor and current workspace membership with a journaled response handoff. |
 
 An installation cursor is a string representing the next exclusive journal
 boundary. The query validates the anchor within the current deployment and
@@ -27,35 +32,45 @@ headless CLI use the same installation projection. The run panel and
 `confluxor observe run-governance TASK RUN` use the same run projection.
 The [V06 journal coverage](../audit/v06-governance-event-coverage.md) retains
 the records and stricter authority for exceptional and expired effects.
-Full exception/expiry timeline parity with the restricted archive is an open
-R-GOV-007 acceptance item.
+The existing lifecycle table and nonpruned security decisions supply the
+restricted route. Its cursor ties each page to the exact workspace and grant.
+The portal and CLI use the same redacted, ordered projection. Independent
+authority and exact artifact evidence are recorded separately.
 
-## Consolidated owner decision proposed
+## Nine binding owner decisions
 
-Keep PKG, Windows MSI, Linux tar.gz, Homebrew, WinGet, DEB/APT, private GitHub
-release asset preparation, and the existing Docker build. Keep the existing
-NuGet tool available for development. Under R-DST-008, verify a representative
-Apple Silicon path and record platform or channel evidence individually.
-Carry unsigned or unexercised external channels as unqualified through V07.
+1. Retain macOS PKG, Windows MSI, Linux portable archives, Homebrew,
+   WinGet, DEB/APT, private GitHub release preparation and existing Docker
+   packaging. The optional NuGet development tool may remain available.
+2. Defer Chocolatey, Scoop, RPM/DNF, Arch/AUR, AppImage and duplicate
+   installer formats without concrete benefit to a subsequent release.
+3. Defer advanced unattended installation, fully offline graphical install,
+   enterprise policy provisioning, elaborate configuration import/export and
+   fleet management. Retain prerequisite validation, secure configuration,
+   credential custody and actionable diagnostics.
+4. Use one practical owner-assisted installation and onboarding rehearsal.
+   Independent automated security and correctness verification remain mandatory.
+5. Retain the previously approved platform reductions. Leave Windows and
+   Linux native qualification, Intel Mac qualification, additional container
+   qualification, controlled performance, remote transport, unattended and
+   system launchd, and dedicated Firefox qualification in their historical
+   dispositions. Build target artifacts where practical and report unbuilt
+   or unvalidated channels without claiming availability.
+6. Use explicit upgrades with binary compatibility checks, backup, recovery,
+   rollback and data-preserving removal. An automatic updater is deferred.
+7. Individual Apple Silicon onboarding must guide users through secure
+   PostgreSQL and TLS preparation and require no SQL, certificate
+   administration, raw config edits, SDK or source build. Hosted and enterprise
+   installations retain operator-managed infrastructure. This replaces the
+   earlier proposal to require operator-prepared infrastructure for individuals.
+8. Preserve mandatory security, isolation, finance, custody, recovery,
+   governance completeness, independent technical verification and exact
+   publication authority.
+9. Preserve README.md byte-for-byte from authoritative main. Record V07
+   onboarding in dedicated guides. V09 owns comprehensive README reconciliation.
 
-Under R-DST-009 and R-DST-010, replace independent participants and the
-full offline, unattended and enterprise permutations with one owner-assisted
-rehearsal. Use a clean personal profile and a prepared existing installation or
-an operator-prepared native service. Rehearse installation, sign-in, an
-authorized synthetic task, a seeded setup failure, recovery and data-preserving
-removal. Record interventions. Keep operator provisioning, destructive data
-removal, live inference and external publishing as separately authorized actions.
-This also narrows the graphical clean-install language to package installation
-and guided onboarding against prepared prerequisites. Interactive PostgreSQL,
-TLS, issuer and secure credential provisioning remain operator duties. Binary
-replacement is explicit and schema rollback follows the recovery runbook.
-
-Defer Chocolatey, Scoop, RPM/DNF, Arch/AUR, AppImage, a duplicate disk-image
-installer, advanced enterprise policy/import/export, and fully offline
-graphical and elaborate unattended setup. This proposal supplements the existing
-[qualification contract](../audit/v1-qualification-contracts.md#v07-installation-distribution-and-onboarding)
-and requires owner disposition. V09, V10 and V11 retain their published gates.
-V08 remains outside this milestone.
+Owner decisions define scope. The [focused acceptance record](../verification/v07-distribution.md)
+tracks implementation and evidence separately. V08 remains outside V07.
 
 ## Architecture and dependencies
 

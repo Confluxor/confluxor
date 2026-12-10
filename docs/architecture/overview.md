@@ -515,3 +515,10 @@ the Worker. The optional portal uses the same management API as the CLI.
 A package installer writes the program files. The operator and existing host
 service own configuration, credentials, readiness and runtime state.
 [Artifact and host boundaries](diagrams.md#v07-installed-clients-and-runtime)
+
+The guided Apple Silicon setup composes stock PostgreSQL and Worker binaries,
+uses a private desktop-user LaunchAgent and pins a loopback listener trust
+anchor at the client. Identity enrollment remains independently governed.
+Privileged exception history reuses the lifecycle and durable security
+decision tables with fresh owner authentication and current membership at
+delivery. It does not give the runtime new archive access.

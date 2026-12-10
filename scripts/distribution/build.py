@@ -79,7 +79,7 @@ def regular_files(directory):
 def bundle_mode(path):
     if path.name in {"confluxor", "Confluxor.Worker", "ConfluxorHost", "DatabaseOperations"}:
         return 0o755
-    if path.suffix == ".sh" and (os.name == "nt" or path.stat().st_mode & stat.S_IXUSR):
+    if path.suffix in {".sh", ".command"} and (os.name == "nt" or path.stat().st_mode & stat.S_IXUSR):
         return 0o755
     return 0o644
 
