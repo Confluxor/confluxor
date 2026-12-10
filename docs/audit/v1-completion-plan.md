@@ -114,11 +114,36 @@ Reproduce and fix the defects from both reference environments. Verify both the 
 
 After V08.3 classify every tracked path, remove justified low-value material under the applicable protection rules, generate semantically equivalent human and machine documentation from one authoritative contract source, and reconcile licence and provenance obligations to shipped artifacts. Rerun applicable regression and installation acceptance on the cleaned candidate. [Acceptance criteria](v1-qualification-contracts.md#v09-repository-quality-documentation-and-redistribution)
 
+### Mandatory README audit and reconciliation
+
+Keep all tracked READMEs frozen in pre-V09 implementation milestones except
+for specific owner-authorized corrections. Keep specifications, configuration,
+architecture, milestone records, verification and the changelog current in
+their authoritative files.
+
+At V09, inventory tracked root and nested README files for all components,
+deployments, tooling and integrations. Reconcile capabilities, executable
+commands, configuration, prerequisites, dependencies, architecture diagrams,
+provider support and security claims with exact implementation and evidence.
+Classify verified behavior, unverified configurations, external prerequisites,
+approved deferrals and roadmap items. Validate links, anchors, assets and
+relative paths. Remove obsolete checkpoints, contradictions, duplication and
+inappropriate internal references. Preserve required licensing, attribution,
+security reporting, historical evidence and immutable compatibility
+identities. Check current Confluxor branding, presentation, hierarchy and
+readability. Exercise executable examples with safe non-destructive checks
+where applicable.
+
+Record a disposition for every README and verify zero unreviewed files against
+the inventory. Preserve the clean owner-selected root structure absent specific
+owner approval for a presentation change. Keep journals, milestone reports and
+evidence ledgers in their dedicated records. [Qualification contract](v1-qualification-contracts.md#repository-wide-readme-reconciliation)
+
 ## V10 · Restore release governance and verify exact distribution
 
 **Prerequisites** V09. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
 
-**Acceptance and definition of done** Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Require explicit public-release decision after all gates pass.
+**Acceptance and definition of done** Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Check documentation drift since the V09 audit against the exact candidate. Require explicit public-release decision after all gates pass.
 
 **Deployment coverage** Exact release artifacts and private remote. **Decision and authority** Operator chooses independent enforcement and signing authority and separately authorises any publication.
 
@@ -136,6 +161,6 @@ V05 candidate implementation now includes receipt-bound reconciliation, signing-
 
 V10 freezes the independently verified private candidate. V11 assesses the
 complete release candidate on the authorised scope, validates findings
-independently and requalifies the exact candidate after remediation.
+independently and requalifies the exact candidate after remediation. Check documentation drift introduced by later release-candidate and remediation changes.
 Public V1 requires successful V11 acceptance, closure of both custody
 exceptions and explicit release authorisation. [V11 specification](../implementation/milestone-v11.md)

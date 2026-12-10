@@ -101,6 +101,41 @@ R-T07-001–004, R-TST-006, R-DEP-002/004/006/007 and the R-RUN provider contrac
 | R-DOC-006 | V09 | Independent documentation usability | Deliver compact token-efficient structured rules and a searchable, accessible human view with progressive disclosure, examples, diagrams and interactive scenarios where useful. For each subject explain meaning, reason, prevented failure, permitted/blocked actions, extra approval, exceptions and retained evidence. Independent readers must reach the same decision using either view on allowed, denied and exceptional examples. Verify local/offline navigation and technical completeness without duplicate hand-maintained trees or unnecessary services. |
 | R-DST-011 | V09 | Artifact supply chain and licensing | Reconcile every direct and transitive dependency and each installer, container and binary to locked source and binary provenance, SBOM, applicable CBOM, licence compatibility, copyright, redistribution obligations and shipped notices. Rebuild and compare manifests with shipped bytes, resolve discrepancies and preserve the Apache-2.0 root licence and upstream notices. |
 
+### Repository-wide README reconciliation
+
+Owner decision for the remaining milestones before V09. Freeze every tracked
+README unless the owner explicitly authorizes a specific correction. Keep
+development history, milestone reports, test evidence and implementation logs
+in the dedicated project records. Maintain authoritative specifications,
+configuration, architecture, verification and changelog documentation normally.
+This requirement takes effect now. The repository-wide audit runs in V09.
+
+V09 must reconcile the README inventory to the exact Git tree under R-QLT-001
+and the applicable R-DOC contracts. For that inventory:
+
+1. Include every tracked README, including nested component, deployment,
+   tooling and integration files.
+2. Check documented capabilities, commands, configuration, prerequisites,
+   dependencies, architecture diagrams, provider support and security claims
+   against actual implementation.
+3. Distinguish verified behavior, unverified configurations, external release
+   prerequisites, owner-approved deferrals and future roadmap items.
+4. Validate internal links, anchors, assets and repository-relative paths.
+5. Remove obsolete development checkpoints, contradictions, unnecessary
+   duplication and inappropriate internal project references.
+6. Preserve required licensing, attribution, security reporting and
+   historical evidence.
+7. Maintain Confluxor branding while preserving immutable historical and
+   compatibility identities.
+8. Review presentation, information hierarchy and readability.
+9. Safely verify executable examples where applicable and record outcomes.
+10. Record a disposition for every README and prove zero unreviewed files.
+
+Retain the owner-selected root README structure unless an owner explicitly
+approves a presentation change. Keep the root README a product entry point.
+V10 and V11 each compare their exact candidate with the V09 documentation
+receipt and verify drift caused by later release-candidate changes.
+
 ## V10 deterministic governance and exact private candidate freeze
 
 The V06 architecture and preventive controls apply during normal operation. The implementation milestone below is the latest delivery point for release-only gates. If a control protects an earlier enabled action, implement and qualify it before that action is enabled. The release owner blocks public release on any missing mandatory preventive control or unresolved performance qualification.

@@ -17,7 +17,7 @@ await using var source = new PostgreSqlConnectionSource(new(PostgreSqlConnection
     PostgreSqlTlsMode.DisableOnLoopback, deployment, portable ? PostgreSqlMigrationLineage.PortableV1 : PostgreSqlMigrationLineage.Legacy)
 {
     Host = "127.0.0.1", Port = databasePort, Database = deployment.Test.Database, Username = deployment.Test.Runtime,
-    RequireDecisionRetention = true
+    RequireDecisionRetention = portable
 }, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
 var workspace = Guid.NewGuid();

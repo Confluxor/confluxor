@@ -158,7 +158,7 @@ This section is authoritative and supersedes conflicting earlier instructions. F
 - Keep concrete providers outside Core and platform-specific dependencies behind adapters. Keep subscriptions, hardware choices and individual integrations optional.
 - Compose providers and platform adapters from configuration. Validate capability-based execution and preserve mandatory security, disclosure, credential and financial boundaries across deployments.
 - Audit new work for inappropriate provider and platform coupling. Correct confirmed historical coupling when encountered within the authorised scope. Preserve accepted behaviour and avoid unnecessary refactoring of legitimate adapters.
-- Distinguish implemented, verified and target design. Maintain README, every affected diagram, and configuration and deployment guidance. Review all affected ADRs and Markdown documents.
+- Distinguish implemented, verified and target design. Maintain every affected diagram and the configuration and deployment guidance. Follow the owner-approved README freeze below. Review all affected ADRs and Markdown documents.
 - In each milestone report state whether provider-specific or platform-specific dependencies were introduced, whether new defaults are configurable, whether the original default behaviour was preserved, whether independence checks passed, what coupling remains, and what documentation and diagrams were reviewed and updated.
 
 ### Permanent platform requirements
@@ -287,23 +287,23 @@ unverified and planned capabilities.
 
 Document limitations rather than hiding them.
 
-Every milestone must update README.md when it changes architecture,
-dependencies, installation, configuration, CLI commands, runtime behaviour,
-provider support, database migrations, security controls, testing commands,
-implementation status or known limitations. Review documented installation
-commands against the actual scripts and keep architecture diagrams consistent
-with the implementation. Clearly distinguish implemented, verified and planned
-functionality, including the scope of live verification.
+#### README freeze through the start of V09
 
-Keep README.md concise, with a clickable table of contents and a prominent
-Start Here section. Verify its installation and startup commands against
-the current entry points. Put detailed architecture, configuration, the
-capability matrix and historical evidence in the linked technical
-documentation. Preserve meaningful architecture diagrams and update
-affected flows, trust boundaries and status labels as the system changes.
-Maintain documentation continuously. Distinguish implemented, verified
-and planned capabilities and explain how provider and platform independence
-coexist with configurable original defaults.
+The owner freezes every tracked README across all remaining pre-V09
+implementation milestones. A particular README correction requires explicit
+owner authorization for that correction. README files are not development
+journals, milestone reports, test evidence ledgers or incremental logs.
+Maintain authoritative specifications, configuration documentation,
+architecture and diagrams, milestone reports, verification evidence and the
+changelog in their dedicated locations. Verify their commands, paths and
+claims against the implementation.
+
+V09 must audit and reconcile every tracked README and record a disposition
+for each file with zero unreviewed files. This audit includes nested
+component, deployment, tooling and integration READMEs. Preserve the
+owner-selected clean root structure unless the owner approves a presentation
+change. V10 and V11 must verify documentation drift introduced after the V09
+reconciliation on their respective candidates. [V09 README acceptance](audit/v1-qualification-contracts.md#repository-wide-readme-reconciliation)
 
 ### Context management
 
@@ -526,7 +526,7 @@ bash scripts/verify-milestone-offline.sh
 
 The test project runs an executable harness. Look for the named passes, a nonzero test count and the command exit status. Add synthetic fixtures and fake subprocesses where needed. Keep live inference and account responses out of default tests.
 
-Keep the README and diagrams current under [AGENTS.md](../AGENTS.md). Update the implementation record, architecture, ADRs where decisions change, changelog, roadmap, troubleshooting and verification evidence for each implementation phase. Record the commands used and distinguish offline checks from live observations. Review every Git candidate for private data before staging and follow the [security guidance](../SECURITY.md).
+Follow the [README freeze](#readme-freeze-through-the-start-of-v09) and keep the diagrams current. Update the implementation record, architecture, ADRs where decisions change, changelog, roadmap, troubleshooting and verification evidence for each implementation phase. Record the commands used and distinguish offline checks from live observations. Review every Git candidate for private data before staging and follow the [security guidance](../SECURITY.md).
 
 Source: [SECURITY.md](../SECURITY.md).
 
