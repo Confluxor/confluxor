@@ -1,12 +1,27 @@
 ---
 import Guide from "../layouts/Guide.astro";
+import Diagram from "../components/Diagram.astro";
 import { futureDirections, releaseScope } from "../content/product";
 import { href } from "../config/publication.mjs";
+const [changeGovernance, augmentation] = futureDirections;
 ---
 
 <Guide path="roadmap/">
-  <section class="prose-block">
-    <h2>V1.0 capabilities</h2>
+  <section class="prose-block" id="v1">
+    <h2>V1.0 capabilities · Governed engineering</h2>
+    <p>
+      An engineer requests work in a workspace. Confluxor selects an eligible
+      execution route, records independent checks and gives reviewers evidence
+      tied to the exact change. Deployment requires its own authority. Durable
+      run records support recovery, cost tracking and service maturity reviews.
+    </p>
+    <Diagram
+      id="roadmap-v1"
+      alt="V1 connects authorised work, policy-based execution, independent review and controlled deployment to retained evidence and service maturity."
+      width={560}
+      height={444}
+      eager
+    />
     <dl class="definition-list">
       {releaseScope.map(([title, text]) => (
         <div>
@@ -15,17 +30,31 @@ import { href } from "../config/publication.mjs";
         </div>
       ))}
     </dl>
+    <p>
+      When a company controls the integration path, it can apply its own data
+      and routing rules before a request reaches an external provider.
+      <a href={href("features/#policy-routing")}>See the routing decision</a>.
+    </p>
     <a href={href("releases/")}>Check release availability</a>
   </section>
-  <section class="prose-block">
-    <h2>Future directions</h2>
-    <dl class="definition-list">
-      {futureDirections.map(([title, text]) => (
-        <div>
-          <dt>{title}</dt>
-          <dd>{text}</dd>
-        </div>
-      ))}
-    </dl>
+  <section class="prose-block" id="v2">
+    <h2>{changeGovernance[0]}</h2>
+    <p>{changeGovernance[1]}</p>
+    <Diagram
+      id="roadmap-v2"
+      alt="V2 retains the V1 workflow and adds a pull request gate before approval to select required checks, reviewers and escalation."
+      width={560}
+      height={532}
+    />
+  </section>
+  <section class="prose-block" id="v3">
+    <h2>{augmentation[0]}</h2>
+    <p>{augmentation[1]}</p>
+    <Diagram
+      id="roadmap-v3"
+      alt="V3 retains orchestration and the change gate. Review and deployment outcomes feed improvement proposals back into the governed workflow."
+      width={560}
+      height={620}
+    />
   </section>
 </Guide>

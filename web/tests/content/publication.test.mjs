@@ -123,7 +123,20 @@ test("pre-launch output is discoverable and every public resource remains closed
       read("index.html"),
       /Orchestrate AI\.\s*<span[^>]*>Keep engineering in control\./,
     );
-    assert.match(read("roadmap/index.html"), /V1\.0 capabilities/);
+    const roadmap = read("roadmap/index.html");
+    assert.match(roadmap, /V1\.0 capabilities/);
+    assert.match(roadmap, /V2 · AI change governance/);
+    assert.match(roadmap, /V3 · AI augmentation and continuous improvement/);
+    for (const stage of ["v1", "v2", "v3"]) {
+      assert.ok(roadmap.includes(`/diagrams/roadmap-${stage}.svg`));
+    }
+    assert.match(roadmap, /href="\/features\/#policy-routing"/);
+    const features = read("features/index.html");
+    assert.match(features, /id="policy-routing"/);
+    assert.match(
+      features,
+      /src="\/assets\/[a-f0-9]{64}\/diagrams\/policy-routing\.svg"/,
+    );
     const portal = read("portal/index.html");
     assert.equal(
       (portal.match(/Design preview with synthetic data/g) ?? []).length,

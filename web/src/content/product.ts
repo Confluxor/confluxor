@@ -3,7 +3,7 @@ export const features = [
     id: "providers",
     title: "Route across providers and models",
     summary:
-      "Provider adapters keep model choice, credentials and funding separate from orchestration.",
+      "Apply workspace policy before sending a request to a provider. Choose eligible models independently of credentials and funding.",
     points: [
       "Routing ranks eligible provider and model combinations using capabilities, workspace policy, execution limits and available funding.",
       "Choose tool-free inference, managed agents or delegated runtimes. Agent execution requires appropriate filesystem, network, tool and disclosure controls.",
@@ -246,11 +246,11 @@ export const releaseScope = [
 
 export const futureDirections = [
   [
-    "More provider and runtime integrations",
-    "Extend the adapter model to additional provider protocols and compatible execution runtimes.",
+    "V2 · AI change governance",
+    "When a pull request is ready for review, a planned AI-assisted gate will assess its scope, the affected services and the available test evidence against company policy. A routine change could follow standard review, while a change to access controls could require security review and additional checks. The decision and its rationale will travel with the candidate through approval and deployment.",
   ],
   [
-    "More choices for operators",
-    "Explore new deployment profiles and telemetry integrations as operator needs emerge. Broader browser-based configuration can be considered separately.",
+    "V3 · AI augmentation and continuous improvement",
+    "After deployment, Confluxor will use review findings and operational outcomes to identify gaps. A recurring incident, for example, could prompt a proposal for a regression test, a monitor with an alert, or a runbook update. Each proposal will return through the V2 change gate for verification and approval before adoption.",
   ],
 ] as const;

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="460" viewBox="0 0 560 460" role="img" aria-labelledby="title desc">
+<title id="title">Policy before provider dispatch</title>
+<desc id="desc">A company-controlled integration can allow, reroute or withhold a request. Each decision contributes to audit evidence.</desc>
+<defs>
+  <pattern id="paper" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".8" fill="#ced9cf"/></pattern>
+  <marker id="end" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="m1 1 5 3-5 3" fill="none" stroke="#426552" stroke-width="1.5"/></marker>
+</defs>
+<style>
+text {font-family:system-ui, sans-serif;fill:#18382b}
+.kicker,.tag {font:700 13px ui-monospace,monospace;letter-spacing:1px;fill:#315c46}
+.tag {fill:#eaf5e9;letter-spacing:.4px}
+.head,.inverse {font-size:21px;font-weight:650}
+.sub,.sub-inverse {font-size:16px;fill:#3b5548}
+.inverse,.sub-inverse {fill:#fff}
+.flow,.trace {fill:none;stroke:#426552;stroke-width:1.7;marker-end:url(#end)}
+.trace {stroke-dasharray:4 4}
+</style>
+<rect width="560" height="460" fill="#f3f6ef"/><rect width="560" height="460" fill="url(#paper)"/>
+<text x="24" y="30" class="kicker">V1  /  BEFORE PROVIDER DISPATCH</text>
+<rect x="25" y="46" width="510" height="52" rx="6" fill="#fbfcf8" stroke="#bacbbb"/>
+<text x="43" y="78" class="head">Engineer or automated workflow</text>
+<path d="M68 99v18" class="flow"/>
+<rect x="25" y="118" width="510" height="84" rx="6" fill="#295d45" stroke="none"/>
+<text x="43" y="142" class="tag">COMPANY-CONTROLLED INTEGRATION</text>
+<text x="43" y="169" class="inverse">Apply routing and disclosure policy</text>
+<text x="43" y="191" class="sub-inverse">Evaluate the request class, data and intended operation.</text>
+<path d="M68 202v155.5" fill="none" stroke="#426552" stroke-width="1.7"/>
+<path d="M68 245h23" class="flow"/>
+<rect x="93" y="225" width="442" height="42" rx="6" fill="#fbfcf8" stroke="#bacbbb"/>
+<text x="106" y="252" class="head">Allow</text>
+<text x="218" y="251" class="sub">Selected external provider</text>
+<path d="M68 301h23" class="flow"/>
+<rect x="93" y="281" width="442" height="42" rx="6" fill="#fbfcf8" stroke="#bacbbb"/>
+<text x="106" y="308" class="head">Reroute</text>
+<text x="218" y="307" class="sub">Eligible alternative or internal handling</text>
+<path d="M68 357h23" class="flow"/>
+<rect x="93" y="337" width="442" height="42" rx="6" fill="#fbfcf8" stroke="#bacbbb"/>
+<text x="106" y="364" class="head">Withhold</text>
+<text x="218" y="363" class="sub">Request stays inside the company</text>
+<path d="M535 246h10v131h-10 M535 302h10" fill="none" stroke="#426552" stroke-width="1.5" stroke-dasharray="4 4"/>
+<path d="M545 377v13q0 7-7 7h-22v4" class="trace"/>
+<rect x="25" y="401" width="510" height="42" rx="6" fill="#e1ebde" stroke="none"/>
+<text x="42" y="427" class="kicker">AUDIT</text>
+<text x="108" y="428" class="sub">Record the policy decision and route.</text>
+</svg>

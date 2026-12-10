@@ -21,6 +21,10 @@ const diagrams = [
   "workflow",
   "governance",
   "signals",
+  "roadmap-v1",
+  "roadmap-v2",
+  "roadmap-v3",
+  "policy-routing",
   ...deployments.map(({ id }) => id),
 ];
 const leak =

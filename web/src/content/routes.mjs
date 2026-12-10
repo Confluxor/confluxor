@@ -57,7 +57,7 @@ export const routes = [
   [
     "roadmap/",
     "Roadmap",
-    "Explore the Confluxor V1.0 capabilities and future product directions.",
+    "V1 governs engineering work from request to deployment. Two planned stages extend that workflow to pull request review and improvements informed by production outcomes.",
   ],
   [
     "contributing/",

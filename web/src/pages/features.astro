@@ -1,4 +1,5 @@
 ---
+import Diagram from "../components/Diagram.astro";
 import Guide from "../layouts/Guide.astro";
 import { features, providers } from "../content/product";
 ---
@@ -20,6 +21,29 @@ import { features, providers } from "../content/product";
       </ul>
       {feature.id === "providers" && (
         <>
+          <h3 id="policy-routing">Company policy before provider dispatch</h3>
+          <p>
+            An enterprise provider agreement gives teams access to models. Teams
+            still need to decide which requests may leave the company. In V1,
+            teams can connect an internal API hook to Confluxor in a workflow
+            they control. The integration classifies the data, prompt or
+            requested operation, then applies company rules before provider
+            selection.
+          </p>
+          <Diagram
+            id="policy-routing"
+            alt="A company-controlled workflow classifies the request. Policy permits an eligible provider, selects an authorised alternative, or withholds the request without external dispatch. Each decision contributes audit evidence."
+            width={560}
+            height={460}
+          />
+          <p>
+            For example, a team could send public documentation to an approved
+            external model, keep restricted source analysis on an eligible
+            in-house runtime, and withhold a request that contains customer
+            records. The team defines the classifications and rules at its
+            integration point. Decision records let reviewers trace which rule
+            applied and where an allowed request went.
+          </p>
           <h3>Execution and funding options</h3>
           <dl class="definition-list">
             {providers.map(([name, text]) => (
