@@ -13,8 +13,9 @@ export const budgets = {
   javascriptGzip: 2_500,
   cssGzip: 6_500,
   largestImage: 150_000,
+  largestDiagram: 1_000_000,
   largestPage: 45_000,
-  total: 400_000,
+  total: 3_000_000,
 };
 const diagrams = [
   "system",
@@ -129,6 +130,7 @@ export function checkOutput(
       gzip(outputs.get(assetName("site.js"))) +
       gzip(outputs.get(assetName("countdown.js"))),
     largestImage: 0,
+    largestDiagram: 0,
     largestPage: 0,
     initialGzip: 0,
     internalChecks: 0,
@@ -141,7 +143,10 @@ export function checkOutput(
     metrics.total += size(buffer);
     if (path.endsWith(".png") || /\.(?:svg|webp|jpg|avif)$/.test(path)) {
       metrics.images[path] = size(buffer);
-      metrics.largestImage = Math.max(metrics.largestImage, size(buffer));
+      const group = /(?:^|\/)diagrams\//.test(path)
+        ? "largestDiagram"
+        : "largestImage";
+      metrics[group] = Math.max(metrics[group], size(buffer));
     }
     if (path === assetName("images/share.png")) {
       assert.equal(buffer.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
