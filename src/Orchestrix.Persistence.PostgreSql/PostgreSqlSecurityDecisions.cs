@@ -121,15 +121,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalSec
 
         if (operation is SchedulingMutation.DraftReceipt receipt &&
             stored.DraftIntents.SingleOrDefault(i => i.Digest == receipt.Digest && i.Manifest.Run == receipt.Run) is { } receiptIntent)
+        {
+            // An exact receipt replay also returns Applied. Only the winning transaction completed the reconciliation.
+            var completed = receipt.IsReconciliation && result.Status == SchedulingStatus.Applied &&
+                !stored.DraftEvents.Any(entry => entry.Digest == receipt.Digest && entry.Receipt is not null);
             return Draft(receiptIntent.Manifest, receipt.Request,
                 receipt.IsReconciliation ? GovernanceRule.DraftReconciliation : GovernanceRule.DraftPublication,
-                result.Status == SchedulingStatus.Applied ? GovernanceOutcome.Resolved : outcome, "draft-publication");
+                result.Status == SchedulingStatus.Applied ? GovernanceOutcome.Resolved : outcome, "draft-publication",
+                completed ? DraftGovernanceStage.ReconciliationCompleted : null);
+        }
 
         return DeniedTransition(operation, result, stored, now);
 
-        OperationalEvent Draft(DraftReviewManifest manifest, Guid request, GovernanceRule rule, GovernanceOutcome outcome, string kind) =>
+        OperationalEvent Draft(DraftReviewManifest manifest, Guid request, GovernanceRule rule, GovernanceOutcome outcome,
+            string kind, DraftGovernanceStage? stage = null) =>
             new OperationalEvent(0, 1, kind, manifest.Workspace, manifest.Task, manifest.Run, manifest.Run, null, null, manifest.Reviewer,
-                null, null, (int)result.Reason, now, default, null, null)
+                null, (int?)stage, (int)result.Reason, now, default, null, null)
             {
                 Governance = new(rule, outcome, request == Guid.Empty ? Guid.NewGuid() : request, manifest.Reviewer,
                     manifest.Seal(), manifest.PolicyDigest)
