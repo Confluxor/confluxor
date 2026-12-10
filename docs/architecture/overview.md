@@ -54,6 +54,8 @@ The [canonical context](../project-context.md) reconciles decisions and evidence
 Deterministic quality verification, review and escalation are product boundaries:
 model success alone never establishes accepted engineering work. The scoped source workflow records the graph and exact review evidence. [Current graph](diagrams.md#v03-engineering-stages)
 
+The graph projects accounting resource rows in lease-epoch and account order. The trusted Git adapter classifies executable preflight failures before launch and keeps source-path and Git-object refusals independently attributed.
+
 ## Default profile and deployment model
 
 The reference profile is an always-on Apple Silicon Mac mini running natively on macOS with local PostgreSQL and macOS Keychain. It prefers subscription-backed inference and Codex, and keeps commercial APIs explicitly budgeted and AWS, Ergo and local inference optional. The configuration probe loads these preferences explicitly. Native service management, integrated routing and unattended operation remain planned. The current worker is a heartbeat scaffold and the database operator tooling is macOS-specific. [Original default profile](../deployment/default-profile.md)

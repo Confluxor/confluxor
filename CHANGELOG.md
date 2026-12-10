@@ -2,6 +2,8 @@
 
 ## Private V06 and V06.1 integration
 
+- Keep run graph resources in stable lease and account order. Attribute refused POSIX Git executables to the process adapter before launch. [P39 verification](docs/verification/v06-native-closure-progress.md#p39-engineering-graph-and-adapter-attribution)
+
 - Commit operational disclosure authorization and completion in the same workspace stream after a full response handoff.
 - Preserve the accent background and readable text on a hovered primary portal button.
 

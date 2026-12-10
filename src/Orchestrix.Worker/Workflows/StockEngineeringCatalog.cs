@@ -676,7 +676,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         try { result = await ReadAsync(); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         { result = Refused(GovernanceAdapter.Git, GovernanceOutcome.Unavailable); }
-        catch (System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IsolatedGitRepository.ExecutableUnavailableException)
         { result = Refused(GovernanceAdapter.Process, GovernanceOutcome.Unavailable); }
         catch (Exception error) when (error is UnauthorizedAccessException ||
             OperatingSystem.IsWindows() && error is InvalidOperationException)

@@ -1,5 +1,32 @@
 # V06 native remediation and implementation evidence
 
+## P39 engineering graph and adapter attribution
+
+The disposable native qualification at `773dd8317dd1` confirmed that the
+post-restart graph changes consisted only of reordered resource rows. It also
+confirmed that executable custody refusal retained the actor and Unavailable
+outcome but was attributed to Git instead of Process.
+
+The in-process probe built the production Worker and projected unchanged
+Analyze and Build graph snapshots with reversed reservations and accounts. It
+also exercised the installed Git reader's POSIX executable preflight, linked
+source, indirect object store and unavailable object store using a synthetic
+journal. The baseline build succeeded and the probe exited 1 with five failed
+and three passed assertions. The corrected build succeeded and the probe
+exited 0 with eight passed assertions. The corrected Worker and probe build
+produced seven projects, four warnings and zero errors. The warnings were
+existing Worker platform/package analysis and one POSIX-only probe
+analysis warning. The build ran with NuGet audit enabled. The probe ran without
+PostgreSQL or inference. The affected native fixtures still require exact
+reverification.
+
+The graph sorts by lease epoch and account identity before projecting visible
+resource rows. The Git reader distinguishes executable verification failure
+from generic Git I/O before the program can launch. The existing actor, outcome,
+request and zero-admission predicates remain in the native fixture. No new
+provider, platform dependency, configuration or migration was required. The
+existing graph and trust-boundary diagrams continue to describe the same flows.
+
 Starting product `8457a7cf3b8e8937305360e79d012862259555f0` has tree
 `127bbd4e2ff83bc37c067772d152512ef89a55f8`. The canonical manifest was generated
 with `git ls-tree -r -z --full-tree REVISION` and its SHA-256 was

@@ -47,7 +47,8 @@ internal sealed class IsolatedGitRepository : IDisposable
         else
         {
             CheckObjectSource(source);
-            executable = PosixPrivateStorage.VerifyTool(executable);
+            try { executable = PosixPrivateStorage.VerifyTool(executable); }
+            catch (IOException error) { throw new ExecutableUnavailableException(error); }
             repository = new(executable, source, GitScratchScope.Create(scratchParent, operation, executable, source));
         }
         try
@@ -59,6 +60,9 @@ internal sealed class IsolatedGitRepository : IDisposable
         }
         catch { repository.Dispose(); throw; }
     }
+
+    internal sealed class ExecutableUnavailableException(IOException cause)
+        : IOException("The Git executable could not be verified.", cause);
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static IsolatedGitRepository OpenWindows(string executable, string source, string? scratch,

@@ -93,6 +93,7 @@ public sealed partial class EngineeringWorkflowService
             ScheduledStepInputs? checkpoint, string stageState, string? digest)
         {
             var resources = job is null ? [] : snapshot.Reservations.Where(r => r.JobId == job.Work.Id)
+                .OrderBy(r => r.Epoch).ThenBy(r => r.AccountId)
                 .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) =>
                     new EngineeringStageResource(r.Epoch, a.Definition.WorkspaceFundingOwner.HasValue ? "Workspace" : a.Definition.Scope.ToString(), a.Definition.Resource.Kind.ToString(),
                         a.Definition.Resource.Currency, a.Definition.Resource.QuotaWindow, r.Reserved, r.Held, r.Actual)).ToImmutableArray();

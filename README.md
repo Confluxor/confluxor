@@ -174,6 +174,8 @@ These rules describe the intended system. A capability is ready only when its mi
 
 ## Capabilities
 
+Engineering run graphs preserve resource row order across identical reads. The Worker journals a refused POSIX Git executable under the process adapter before launch. [Verification scope](docs/verification/v06-native-closure-progress.md#p39-engineering-graph-and-adapter-attribution)
+
 - Define execution requirements, register providers and evaluate authorisation
   and budget before dispatch.
 - Discover Codex models and quota through the delegated provider adapter.

@@ -1,5 +1,7 @@
 # Orchestrix roadmap
 
+The P39 engineering corrections passed deterministic resource ordering and adapter attribution checks. Native restart and refusal acceptance remain open for the corrected application. [Evidence](docs/verification/v06-native-closure-progress.md#p39-engineering-graph-and-adapter-attribution)
+
 Guarded hybrid HTTPS for typed work sources has disposable Jira and GitHub wire evidence. Native PostgreSQL and target artifact qualification remain open. [Source invocation](docs/verification/v06-work-source-invocation.md)
 
 The optional POSIX provider withdrawal has synthetic stock gateway and upstream denial evidence. External service administration and composed ingress rollover still require target qualification. [Provider withdrawal](docs/verification/v06-provider-credential-withdrawal.md)
