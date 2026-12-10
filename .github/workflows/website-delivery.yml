@@ -60,7 +60,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER_ID: ${{ github.actor_id }}
-          QUALIFICATION_WORKFLOW_BLOB: d38633d94798ec67f20dd2905ea5dac81eefa701
+          QUALIFICATION_WORKFLOW_BLOB: 20bf4da4ed2235cd5355e6d28db49725475f7a5c
         run: |
           [[ "$QUALIFY_RUN" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFY_RUN" > "$RUNNER_TEMP/run.json"
