@@ -37,6 +37,9 @@ replacement public artifact is required for this candidate.
   portable configuration probe exited 0. Its focused lineage suite passed
   15 checks, the persistence executable passed 94, the telemetry executable
   passed 24, and the migration schema tests passed three.
+- Existing Docker launcher identities passed 14 synthetic recovery checks. The
+  recovery-side prefix retains the previously assigned container name. The
+  receipt fixture passed with mode-0600 synthetic receipts under umask 077.
 - The portal built and passed 834 unit tests. The built bundle rendered the
   Confluxor sign-in callback and its invalid-callback refusal in a DOM
   harness. Native Chromium and Worker TLS hosting were unavailable under the
