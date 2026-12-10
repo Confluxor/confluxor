@@ -1,6 +1,5 @@
 ---
 import Guide from "../layouts/Guide.astro";
-import Diagram from "../components/Diagram.astro";
 import { futureDirections, releaseScope } from "../content/product";
 import { href } from "../config/publication.mjs";
 const [changeGovernance, augmentation] = futureDirections;
@@ -15,13 +14,22 @@ const [changeGovernance, augmentation] = futureDirections;
       tied to the exact change. Deployment requires its own authority. Durable
       run records support recovery, cost tracking and service maturity reviews.
     </p>
-    <Diagram
-      id="roadmap-v1"
-      alt="V1 connects authorised work, policy-based execution, independent review and controlled deployment to retained evidence and service maturity."
-      width={560}
-      height={444}
-      eager
-    />
+    <figure class="diagram">
+      <a href={href("diagrams/roadmap-v1.png")}>
+        <img
+          src={href("diagrams/roadmap-v1.png")}
+          alt="Engineering teams submit work and context. Workspace policy checks disclosure, authority and spending before routing to an eligible external or local model. Verification, audit and human approval span the workflow."
+          width="1752"
+          height="897"
+          loading="eager"
+        />
+      </a>
+      <figcaption>
+        <a href={href("diagrams/roadmap-v1.png")}>
+          Open the full-resolution V1 roadmap
+        </a>
+      </figcaption>
+    </figure>
     <dl class="definition-list">
       {releaseScope.map(([title, text]) => (
         <div>
@@ -40,21 +48,41 @@ const [changeGovernance, augmentation] = futureDirections;
   <section class="prose-block" id="v2">
     <h2>{changeGovernance[0]}</h2>
     <p>{changeGovernance[1]}</p>
-    <Diagram
-      id="roadmap-v2"
-      alt="V2 retains the V1 workflow and adds a pull request gate before approval to select required checks, reviewers and escalation."
-      width={560}
-      height={532}
-    />
+    <figure class="diagram">
+      <a href={href("diagrams/roadmap-v2.png")}>
+        <img
+          src={href("diagrams/roadmap-v2.png")}
+          alt="On the V1 foundation, a pull request passes deterministic checks, contextual risk assessment and policy evaluation. Reviewer routing selects human review or an approved low-risk path. Post-merge audit informs future decisions."
+          width="1774"
+          height="887"
+          loading="lazy"
+        />
+      </a>
+      <figcaption>
+        <a href={href("diagrams/roadmap-v2.png")}>
+          Open the full-resolution V2 roadmap
+        </a>
+      </figcaption>
+    </figure>
   </section>
   <section class="prose-block" id="v3">
     <h2>{augmentation[0]}</h2>
     <p>{augmentation[1]}</p>
-    <Diagram
-      id="roadmap-v3"
-      alt="V3 retains orchestration and the change gate. Review and deployment outcomes feed improvement proposals back into the governed workflow."
-      width={560}
-      height={620}
-    />
+    <figure class="diagram">
+      <a href={href("diagrams/roadmap-v3.png")}>
+        <img
+          src={href("diagrams/roadmap-v3.png")}
+          alt="V3 builds on V1 orchestration and V2 change governance. Service signals reveal gaps, proposed improvements pass isolated evaluation and review, and measured outcomes guide the next round."
+          width="1752"
+          height="897"
+          loading="lazy"
+        />
+      </a>
+      <figcaption>
+        <a href={href("diagrams/roadmap-v3.png")}>
+          Open the full-resolution V3 roadmap
+        </a>
+      </figcaption>
+    </figure>
   </section>
 </Guide>

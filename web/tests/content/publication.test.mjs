@@ -128,7 +128,13 @@ test("pre-launch output is discoverable and every public resource remains closed
     assert.match(roadmap, /V2 · AI change governance/);
     assert.match(roadmap, /V3 · AI augmentation and continuous improvement/);
     for (const stage of ["v1", "v2", "v3"]) {
-      assert.ok(roadmap.includes(`/diagrams/roadmap-${stage}.svg`));
+      const asset = new RegExp(
+        `/assets/[a-f0-9]{64}/diagrams/roadmap-${stage}\\.png`,
+      );
+      const image = roadmap.match(asset)?.[0];
+      assert.ok(image);
+      assert.ok(roadmap.includes(`href="${image}"`));
+      assert.ok(roadmap.includes(`src="${image}"`));
     }
     assert.match(roadmap, /href="\/features\/#policy-routing"/);
     const features = read("features/index.html");
