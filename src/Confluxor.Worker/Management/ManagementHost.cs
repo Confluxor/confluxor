@@ -299,6 +299,18 @@ public static class ManagementHost
                 HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
                 RequireInvocationAuthority = true
             };
+            var githubTriggerFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE");
+            var githubTriggerPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_SHA256");
+            GitHubIssueLabelTrigger? githubTrigger = null;
+            if (githubTriggerFile is not null || githubTriggerPin is not null)
+            {
+                if (OperatingSystem.IsWindows() || githubTriggerFile is null || githubTriggerPin is null ||
+                    identity is null || backlog is null || !workspaceEnabled || projectsMode is null || profilePolicies is null ||
+                    catalog is null || workflow is null || localSource is null || remoteSourcePolicies is null || localBuildFile is null ||
+                    scheduling is not IEngineeringRunSourceStore)
+                    throw new InvalidOperationException("GitHub issue triggers require pinned remote Build and durable work sources.");
+                githubTrigger = new(githubTriggerFile, githubTriggerPin);
+            }
             if (database!=null && scheduling is not IClarificationDecisionStore)
                 throw new InvalidOperationException("Installed clarification requires durable effect-time decisions.");
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled,
@@ -606,6 +618,9 @@ public static class ManagementHost
                                     catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent,
                                     allowLocalDelivery: localSourcePolicies is not null,
                                     allowRemoteReview: remoteSourcePolicies is not null);
+                                if (!OperatingSystem.IsWindows())
+                                    githubTrigger?.Map(app, backlog!, localBuildStore, profilePolicies, workflow, localSource, Transport,
+                                        epoch is null ? null : epoch.Current, catalog.IsOfflineRehearsal);
                             }
                         }
                     }

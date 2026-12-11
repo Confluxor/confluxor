@@ -88,6 +88,18 @@ internal sealed partial class LocalDirectorySourceCapture
     }
 
     [UnsupportedOSPlatform("windows")]
+    internal bool RemoteTriggerRepositoryMatches(EngineeringProfilePolicy profile, Guid principal, long repositoryId,
+        string repositoryName, bool allowLoopbackFixture)
+    {
+        try
+        {
+            var policy = ReadRemotePolicy(profile.SourcePolicy, profile.Repository, principal, allowLoopbackFixture);
+            return profile.SourceKind == "remote-git" && policy.RepositoryId == repositoryId && policy.RepositoryName == repositoryName;
+        }
+        catch (Exception error) when (RemoteUnavailable(error)) { return false; }
+    }
+
+    [UnsupportedOSPlatform("windows")]
     internal bool RemotePolicyCurrent(EngineeringRunIntent intent, bool allowLoopbackFixture)
     {
         try

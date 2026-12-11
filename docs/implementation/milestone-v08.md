@@ -459,8 +459,33 @@ revision binds the title and body. Inference receives the exact bounded
 body, or the title if the body is blank, only while its assignment,
 membership, source, profile and SCM authority remain current. The
 offline recipient and disposable persistence probe verified the
-retrieved instruction, expected edit and preimage. Signed GitHub
-trigger acceptance remains open.
+retrieved instruction, expected edit and preimage.
+
+The opt-in GitHub issues endpoint accepts a configured `labeled` event
+under a pinned deployment policy and independently stored webhook secret.
+It re-reads the repository, exact current issue and label, and the
+sender's GitHub collaborator permission through the authorized work
+source. Ordinary synchronization and current account mapping establish
+the imported issue revision and workspace principal. The Worker then
+uses the existing project profile, remote source, and source-bound Build
+admission. The exact provider issue revision gives duplicate deliveries
+one operation identity. Comments and other actions cannot start a run.
+Focused verification passed 17 assertions plus the retained WorkSources
+regression. Installed joined AT05 verification remains pending.
+
+The portal now admits eligible imported remote Builds and exposes the
+protected candidate for the exact direct run. Direct remote review binds
+the acquired repository and source digest to the independent report and
+exact draft manifest before enabling separate approval. The portal build
+and lint passed, and 863 jsdom tests passed including four focused route
+cases. The joined browser and stock Worker AT04 gate remains pending.
+
+The first joined native stock remote packet entered both AT03 and AT06.
+AT03 failed before observing authenticated Git upload. AT06 returned
+HTTP 409 at source capture. The disposable Worker and database shut
+down cleanly. A separate managed probe of the same revision sealed the
+exact Git source with fresh database authority at 63 protected
+boundaries. Its pass leaves the native failure unresolved.
 
 ## Focused diagnostic dispositions
 

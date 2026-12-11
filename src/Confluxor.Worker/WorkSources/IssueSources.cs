@@ -154,7 +154,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             JsonSerializer.SerializeToUtf8Bytes(issue, IssueSourceJsonContext.Default.SourceIssue)))
     };
 
-    private sealed class SourceUnavailable(DateTimeOffset? retryAt, bool restart) : Exception
+    private protected sealed class SourceUnavailable(DateTimeOffset? retryAt, bool restart) : Exception
     {
         public DateTimeOffset? RetryAt { get; } = retryAt;
         public bool Restart { get; } = restart;
@@ -220,6 +220,9 @@ public sealed class JiraIssueSource(HttpClient http, AuthenticationHeaderValue c
     }
 }
 
+internal sealed record GitHubLabelIssue(string Repository, long RepositoryId, long Number, long IssueId,
+    string Actor, long ActorId, long LabelId, string Label, JsonElement Issue);
+
 public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue credential, TimeProvider clock,
     string owner, string repository, string repositoryId) : HttpIssueSource(http, credential, clock)
 {
@@ -250,16 +253,63 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
             if (!string.Equals(Required(issue.GetProperty("repository_url")), endpoint, StringComparison.OrdinalIgnoreCase))
                 throw new FormatException("Unexpected issue repository.");
             if (issue.TryGetProperty("pull_request", out _)) continue;
-            var number = NumericId(issue.GetProperty("number"));
-            issues.Add(Version(new(NumericId(issue.GetProperty("id")), number, $"https://github.com/{path}/issues/{number}",
-                issue.GetProperty("created_at").GetDateTimeOffset(), issue.GetProperty("updated_at").GetDateTimeOffset(),
-                "", Required(issue.GetProperty("title")), issue.GetProperty("body").GetString(),
-                Required(issue.GetProperty("state")), issue.GetProperty("assignees").EnumerateArray()
-                    .Select(account => NumericId(account.GetProperty("id"))).Distinct().Order(StringComparer.Ordinal).ToImmutableArray())));
+            issues.Add(ReadIssue(issue));
         }
         var (confirmed, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
         if (NumericId(confirmed.GetProperty("id")) != repositoryIdentity)
             throw new FormatException("GitHub repository changed during import.");
         return new(issues.ToImmutable(), more ? checked(page + 1).ToString(CultureInfo.InvariantCulture) : null);
     }
+    internal async Task<SourceIssue?> ReadCurrentLabeledIssueAsync(GitHubLabelIssue trigger,
+        WorkSourceInvocation invocation, CancellationToken token)
+    {
+        try { return await ObserveAsync(trigger, invocation, token); }
+        catch (SourceUnavailable) { return null; }
+    }
+
+    private async Task<SourceIssue?> ObserveAsync(GitHubLabelIssue trigger, WorkSourceInvocation invocation, CancellationToken token)
+    {
+        if (trigger.Repository != path || trigger.RepositoryId.ToString(CultureInfo.InvariantCulture) != repositoryIdentity)
+            return null;
+
+        var endpoint = "https://api.github.com/repos/" + path;
+        var (repository, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
+        if (NumericId(repository.GetProperty("id")) != repositoryIdentity ||
+            Required(repository.GetProperty("full_name")) != path)
+            return null;
+
+        var (issue, _) = await GetAsync(endpoint + "/issues/" + trigger.Number.ToString(CultureInfo.InvariantCulture),
+            false, token, ApiVersion, invocation);
+        if (issue.TryGetProperty("pull_request", out _) || trigger.Issue.TryGetProperty("pull_request", out _) ||
+            Required(issue.GetProperty("repository_url")) != endpoint ||
+            Required(trigger.Issue.GetProperty("repository_url")) != endpoint ||
+            NumericId(issue.GetProperty("id")) != trigger.IssueId.ToString(CultureInfo.InvariantCulture) ||
+            NumericId(issue.GetProperty("number")) != trigger.Number.ToString(CultureInfo.InvariantCulture) ||
+            Required(issue.GetProperty("state")) != "open" ||
+            !issue.GetProperty("labels").EnumerateArray().Any(label =>
+                NumericId(label.GetProperty("id")) == trigger.LabelId.ToString(CultureInfo.InvariantCulture) &&
+                Required(label.GetProperty("name")) == trigger.Label))
+            return null;
+        var observed = ReadIssue(issue);
+        if (observed.Revision != ReadIssue(trigger.Issue).Revision) return null;
+
+        var (permission, _) = await GetAsync(endpoint + "/collaborators/" + Segment(trigger.Actor) + "/permission",
+            false, token, ApiVersion, invocation);
+        var account = permission.GetProperty("user");
+        return Required(permission.GetProperty("permission")) is "write" or "maintain" or "admin" &&
+            NumericId(account.GetProperty("id")) == trigger.ActorId.ToString(CultureInfo.InvariantCulture) &&
+            string.Equals(Required(account.GetProperty("login")), trigger.Actor, StringComparison.OrdinalIgnoreCase)
+            ? observed : null;
+    }
+
+    private SourceIssue ReadIssue(JsonElement issue)
+    {
+        var number = NumericId(issue.GetProperty("number"));
+        return Version(new(NumericId(issue.GetProperty("id")), number, $"https://github.com/{path}/issues/{number}",
+            issue.GetProperty("created_at").GetDateTimeOffset(), issue.GetProperty("updated_at").GetDateTimeOffset(),
+            "", Required(issue.GetProperty("title")), issue.GetProperty("body").GetString(),
+            Required(issue.GetProperty("state")), issue.GetProperty("assignees").EnumerateArray()
+                .Select(account => NumericId(account.GetProperty("id"))).Distinct().Order(StringComparer.Ordinal).ToImmutableArray()));
+    }
+
 }
