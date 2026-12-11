@@ -37,7 +37,7 @@ static async Task<int> MainAsync(string[] args)
             if (Console.IsInputRedirected || Console.IsOutputRedirected) return Failure("Interactive login requires a terminal.");
             var registration = ReadRegistration(path);
             using var apiRoot = loopbackCa is null ? null : ReadLoopbackTrust(registration.Origin, loopbackCa);
-            using var interactiveHttp = apiRoot is null ? PublicClientSignIn.CreateClient() : CreateLoopbackClient(apiRoot, EngineerClient.PrivateBuildDeadline);
+            using var interactiveHttp = CreateManagementClient(apiRoot);
             var client = new EngineerClient(interactiveHttp, registration.Origin, Console.Out, privateLoopback: apiRoot is not null);
             client.SignIn(await new PublicClientSignIn(registration.Identity).SignInAsync(CancellationToken.None));
             return await RunSessionAsync(client);
@@ -51,7 +51,7 @@ static async Task<int> MainAsync(string[] args)
                 return Failure(usage);
             using var apiRoot = ReadLoopbackTrust(localOrigin, loopbackCa);
             using var proofHttp = CreateLoopbackClient(apiRoot, TimeSpan.FromMinutes(2));
-            using var interactiveHttp = CreateLoopbackClient(apiRoot, EngineerClient.PrivateBuildDeadline);
+            using var interactiveHttp = CreateLoopbackClient(apiRoot, EngineerClient.ExtendedOperationDeadline);
             var endpoint = new Uri(localOrigin, "/api/v1/local-identity");
             var client = new EngineerClient(interactiveHttp, localOrigin, Console.Out, privateLoopback: true);
             var localToken = await LocalSignInAsync(proofHttp, endpoint, owner.Length == 0 ? "session" : owner[1]);
@@ -83,7 +83,7 @@ static async Task<int> MainAsync(string[] args)
         }
         // Never prompt for or accept credentials on the argument vector/environment.
         using var rootCertificate = loopbackCa is null ? null : ReadLoopbackTrust(origin, loopbackCa);
-        using var http = rootCertificate is null ? PublicClientSignIn.CreateClient() : CreateLoopbackClient(rootCertificate, EngineerClient.PrivateBuildDeadline);
+        using var http = CreateManagementClient(rootCertificate);
         var token = await ReadTokenAsync().WaitAsync(TimeSpan.FromSeconds(15));
         if (token is null) return Failure("Credential input unavailable.", json);
         var machine = new EngineerClient(http, origin, Console.Out, privateLoopback: rootCertificate is not null);
@@ -164,6 +164,14 @@ static X509Certificate2 ReadLoopbackTrust(Uri origin, string file)
     if (origin.Host != "127.0.0.1" || !Path.IsPathFullyQualified(file) || new FileInfo(file).Length is <= 0 or > 32768)
         throw new ArgumentException("Explicit trust requires an IPv4 loopback origin and a bounded PEM file.");
     return X509Certificate2.CreateFromPem(File.ReadAllText(file));
+}
+
+static HttpClient CreateManagementClient(X509Certificate2? loopbackRoot)
+{
+    if (loopbackRoot is not null) return CreateLoopbackClient(loopbackRoot, EngineerClient.ExtendedOperationDeadline);
+    var client = PublicClientSignIn.CreateClient();
+    client.Timeout = EngineerClient.ExtendedOperationDeadline;
+    return client;
 }
 
 static HttpClient CreateLoopbackClient(X509Certificate2 root, TimeSpan? timeout = null)

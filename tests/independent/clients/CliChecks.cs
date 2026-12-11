@@ -104,19 +104,44 @@ output.GetStringBuilder().Clear();
 Check(await client.ExecuteAsync(["balance"], true, false) == 0 && !output.ToString().Contains('\u001b'), "table keys cannot emit terminal controls");
 Console.WriteLine($"CLI checks: {checks} passed; 0 failed.");
 
+var beforePublicationChecks = checks;
+using (var slowHandler = new Handler())
+using (var slowHttp = new HttpClient(slowHandler))
+using (var slowOutput = new StringWriter())
+{
+    var local = new EngineerClient(slowHttp, new("https://127.0.0.1/"), slowOutput, privateLoopback: true);
+    local.SignIn(credential);
+    Check(await local.SelectWorkspaceAsync(w), "loopback publication checks current workspace membership");
+    slowHandler.BeforeResponse = (request, token) =>
+        request.RequestUri!.AbsolutePath.EndsWith("/publish", StringComparison.Ordinal)
+            ? Task.Delay(TimeSpan.FromMilliseconds(10_500), token)
+            : Task.CompletedTask;
+    slowHandler.Reply = _ => (503, "{}");
+    Check(await local.ExecuteAsync(["candidate", "publish", t.ToString(), r.ToString(), digest], true, true) != 0 &&
+        slowHandler.Paths.Count(path => path.EndsWith("/publish", StringComparison.Ordinal)) == 1,
+        "slow publication sends only one exact request");
+    using var outcome = JsonDocument.Parse(slowOutput.ToString());
+    Check(outcome.RootElement.GetProperty("status").GetString() == "unavailable" &&
+        outcome.RootElement.GetProperty("httpStatus").GetInt32() == 503,
+        "publication receives the authoritative response after the ordinary loopback header deadline");
+}
+Console.WriteLine($"CLI publication deadline checks: {checks - beforePublicationChecks} passed; 0 failed.");
+
 sealed class Handler : HttpMessageHandler
 {
     internal List<string> Paths = [];
     internal Action? During;
     internal string LastQuery = "";
+    internal Func<HttpRequestMessage, CancellationToken, Task>? BeforeResponse;
     internal Func<HttpRequestMessage,(int,string)> Reply = _ => (200,"{}");
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Paths.Add(request.RequestUri!.AbsolutePath);
         LastQuery = request.RequestUri.Query;
         During?.Invoke();
         if (request.RequestUri.Query.Contains("Bearer", StringComparison.OrdinalIgnoreCase)) throw new Exception("credential query");
+        if (BeforeResponse is not null) await BeforeResponse(request, cancellationToken);
         var (status, body) = Reply(request);
-        return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8,"application/json") });
+        return new((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8,"application/json") };
     }
 }

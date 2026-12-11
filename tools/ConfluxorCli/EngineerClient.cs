@@ -11,7 +11,7 @@ namespace Confluxor.Cli;
 public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter output, bool privateLoopback = false)
 {
     public const int MaximumBytes = 1024 * 1024;
-    internal static readonly TimeSpan PrivateBuildDeadline = TimeSpan.FromSeconds(150);
+    internal static readonly TimeSpan ExtendedOperationDeadline = TimeSpan.FromSeconds(150);
     private string? bearer;
     private Guid workspace;
     private long generation;
@@ -666,14 +666,16 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (beforeGovernance != null) path += "?before=" + beforeGovernance;
             if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
             var privateBuild = privateLoopback && origin.IsLoopback && args is ["run", "execute-intent", _];
+            var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _];
+            var extended = privateBuild || publicationCommand;
             var guardedApply = privateLoopback && origin.IsLoopback && args is ["run", "apply-intent", _, _];
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(privateBuild ? PrivateBuildDeadline : TimeSpan.FromSeconds(60));
+            deadline.CancelAfter(extended ? ExtendedOperationDeadline : TimeSpan.FromSeconds(60));
             Response response = new("unavailable", 503, null);
             for (var attempt = 0; attempt < poll; attempt++)
             {
                 if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
-                response = await Send(method, path, body, deadline.Token, privateBuild, guardedApply);
+                response = await Send(method, path, body, deadline.Token, extended, guardedApply);
                 if (response.Code != 401 && commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
                 if (response.Status != "waiting" || attempt + 1 == poll) break;
                 await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
@@ -943,13 +945,13 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         return bytes;
     }
 
-    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token, bool privateBuild = false, bool guardedApply = false)
+    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token, bool extended = false, bool guardedApply = false)
     {
         var requestGeneration = Volatile.Read(ref generation);
         var requestBearer = bearer;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(privateBuild ? PrivateBuildDeadline : TimeSpan.FromSeconds(15));
-        using var headerDeadline = privateLoopback && !privateBuild
+        deadline.CancelAfter(extended ? ExtendedOperationDeadline : TimeSpan.FromSeconds(15));
+        using var headerDeadline = privateLoopback && !extended
             ? CancellationTokenSource.CreateLinkedTokenSource(deadline.Token) : null;
         headerDeadline?.CancelAfter(TimeSpan.FromSeconds(10));
         using var request = new HttpRequestMessage(method, new Uri(origin, path));

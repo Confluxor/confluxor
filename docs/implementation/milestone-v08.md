@@ -492,7 +492,22 @@ Git upload. Remote source authority and stock classical publication
 now use the existing bounded TLS receive handling from the gateway
 provider. The exact source route returned 200 with Network.framework
 enabled after the repair. Certificate and Git peer-key checks remain
-in force. Joined native AT03 and AT06 still require a passing run.
+in force. The repaired native packet reached both stock journeys at revision
+`57382645b39723a418e5856f08f01048dc752e54`. The AT06 test passed:
+both authors overlapped on a shared capacity account, settled, kept
+their independently verified results, and could not publish after
+the base moved. Member-account attribution and the remaining
+same-base publication evidence are tracked separately.
+AT03 captured the source after the CLI disconnected and reached
+exact approval. The draft count was zero where the fixture expected
+one draft with a lost acknowledgement. The failed receipt records
+zero Git write and draft-create requests. A focused reproduction
+returned a client-generated 503 after the ordinary loopback
+ten-second header deadline, before the stock publication service
+could create a branch. The CLI now uses its existing bounded extended
+deadline for publication and reconciliation while keeping one
+request per explicit operation. The joined AT03 continuation retains
+the same exact approval, fault and replay predicates.
 
 ## Focused diagnostic dispositions
 
