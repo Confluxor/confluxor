@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
 
@@ -38,7 +39,16 @@ public sealed partial class SchedulingTransaction
 {
     public static bool IsDueAndAuthorized(JobAuthorityEvidence evidence, DateTimeOffset now) =>
         evidence.Job.State is ScheduledState.Queued or ScheduledState.Deferred &&
-        evidence.Job.EligibleAt <= now && MembershipAllows(evidence, now) &&
+        evidence.Job.EligibleAt <= now && CurrentJobAuthority(evidence, now);
+
+    public static bool MayResumeRemoteBuildVerification(JobAuthorityEvidence evidence, DateTimeOffset now) =>
+        evidence.Job is { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: not null } &&
+        evidence.Latest is { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent.Intent:
+            { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent } &&
+        intent.Run == evidence.Job.Work.Id && CurrentJobAuthority(evidence, now);
+
+    private static bool CurrentJobAuthority(JobAuthorityEvidence evidence, DateTimeOffset now) =>
+        MembershipAllows(evidence, now) &&
         (evidence.ProviderPolicy is null || evidence.ProviderPolicy.Valid && evidence.Latest is { } latest &&
             TryWorkspace(latest.Inputs.Authority.Scope.Workspace, out var workspace) &&
             evidence.ProviderPolicy.Workspace == workspace &&

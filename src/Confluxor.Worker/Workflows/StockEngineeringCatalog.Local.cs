@@ -199,8 +199,11 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var sourceId = intent.Policy.Repository.ToString("D");
         var requirement = new StepInputRequirement("source-baseline", "Authorized source baseline", TimeSpan.FromDays(30),
             [new(ContextOrigin.Repository, sourceId)], [source.Digest]);
-        var definition = new StepInputDefinition(1, selected.Pin, "local-author", WorkflowMode.Build,
-            [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry, WorkflowBoundary.Resume], [requirement]);
+        ImmutableArray<WorkflowBoundary> boundaries =
+            [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry, WorkflowBoundary.Resume];
+        if (intent.Policy.SourceKind == "remote-git" && RemoteDraftsEnabled && DraftTarget!.Reviewers.Contains(intent.Principal))
+            boundaries = boundaries.Add(WorkflowBoundary.PreparePublication);
+        var definition = new StepInputDefinition(1, selected.Pin, "local-author", WorkflowMode.Build, boundaries, [requirement]);
         var checks = build.Policy.Baseline.Checks;
         var step = new EngineeringWorkflowStep(definition, [sourceId], [], [RehearsalProvider],
             [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
@@ -307,39 +310,56 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         return policy.Valid ? (policy, snapshot.CapturedAt) : null;
     }
 
-    public async Task<SchedulingResult> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
+    public async Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token)
     {
+        var remote = binding.Intent.Policy.SourceKind == "remote-git";
+        var unavailable = remote ? new SchedulingResult(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred)
+            : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
         if (SelectLocal(binding.Intent) is not { } selected || !ExactLocalGrant(selected, binding) ||
             await PlanLocalAsync(selected, binding.Intent, binding.Source, token) is not { } plan ||
-            plan.Policy.Apply(response) is not { } candidate ||
-            !await currentAuthority()) return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+            !await currentAuthority()) return new(unavailable);
+        var denied = new EngineeringIntentVerification(new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable));
+        if (plan.Policy.Apply(response) is not { } candidate) return denied;
         using var verificationLease = selected.Artifacts.TryHoldLocalVerification(binding.Intent.Run);
-        if (verificationLease is null) return new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred);
-        if (await selected.Artifacts.ReadLocalReviewAsync(binding.Intent.Run, dispatch, token) is { } existing)
-            return existing.Candidate.RequiredChecksPassed(candidate.Checks)
-                ? new(SchedulingStatus.AlreadyApplied) : new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+        if (verificationLease is null) return new(new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred));
+        if (await selected.Artifacts.ReadLocalReviewReceiptAsync(binding.Intent.Run, dispatch, remote, token) is { } existing)
+        {
+            if (existing.Review.Candidate.RequiredChecksPassed(candidate.Checks))
+                return new(new(SchedulingStatus.AlreadyApplied), existing.Reference);
+            if (!remote || !existing.Review.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
+                return denied;
+        }
         var reviewed = await EngineeringBuild.RunVerifiedReviewAsync(selected.Backend, candidate,
             _ => currentAuthority(), token);
-        if (reviewed is null || !await currentAuthority()) return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
-        await selected.Artifacts.StageLocalReviewAsync(reviewed, dispatch, token);
+        if (reviewed is null || !await currentAuthority() ||
+            remote && reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
+            return new(unavailable);
+        var reference = await selected.Artifacts.StageLocalReviewAsync(reviewed, dispatch, remote, token);
         return reviewed.Candidate.RequiredChecksPassed(candidate.Checks)
-            ? new(SchedulingStatus.Applied) : new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+            ? new(new(SchedulingStatus.Applied), reference) : denied;
     }
 
-    internal async Task<ReviewedBuild?> ReadLocalVerifiedBuildAsync(EngineeringRunIntent intent, CancellationToken token)
+    internal Task<ReviewedBuild?> ReadLocalVerifiedBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: true, token);
+
+    private async Task<ReviewedBuild?> ReadIntentVerifiedBuildAsync(EngineeringRunIntent intent,
+        bool verifyCurrentRemoteSource, CancellationToken token)
     {
         if (SelectLocal(intent) is not { } selected) return null;
+        var remote = intent.Policy.SourceKind == "remote-git";
         var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
         if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
             !ExactLocalGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             !state.HasExactReceipt || state.HasConflictingReceipt ||
-            await selected.Artifacts.ReadLocalReviewAsync(intent.Run, dispatch, token) is not { } review ||
-            !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)))
+            await selected.Artifacts.ReadLocalReviewReceiptAsync(intent.Run, dispatch, remote, token) is not { } receipt ||
+            !receipt.Review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)))
             return null;
-        if (intent.Policy.SourceKind == "remote-git" && (OperatingSystem.IsWindows() ||
-            await selected.Capture.ReadAsync(binding.Source, token) is not { } snapshot ||
-            !await selected.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token))) return null;
-        return review;
+        if (remote && (OperatingSystem.IsWindows() ||
+            selected.Runs is not IRemoteBuildVerification verification ||
+            await verification.ReadRemoteBuildVerificationAsync(intent.Run, dispatch, token) != receipt.Reference ||
+            verifyCurrentRemoteSource && (await selected.Capture.ReadAsync(binding.Source, token) is not { } snapshot ||
+                !await selected.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token)))) return null;
+        return receipt.Review;
     }
 }

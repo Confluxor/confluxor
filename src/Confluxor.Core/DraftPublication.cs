@@ -25,6 +25,14 @@ public interface IDraftPublicationPlans
     Task<DraftPublicationPlan?> PrepareDraftPublicationAsync(StepInputAuthority authority, Guid run, CancellationToken token);
 }
 
+public interface IIntentDraftPublication
+{
+    Task<DraftReviewManifest?> PrepareIntentDraftAsync(Guid workspace, Guid task, Guid run, Guid actor,
+        DraftReviewManifest? prior, CancellationToken token);
+
+    Task<bool> CheckIntentDraftAuthorityAsync(DraftReviewManifest manifest, bool requireCurrentBase, CancellationToken token);
+}
+
 public sealed record DraftPublicationPlan(EngineeringSubmissionPlan Initial,
     Func<StepInputAuthority, CancellationToken, Task<EngineeringSubmissionPlan?>> Recheck);
 
@@ -37,7 +45,7 @@ public sealed record DraftReviewManifest(Guid Workspace, Guid Task, Guid Run, Gu
         Git.RepositoryKey, Git.RepositoryId, Git.Repository, Git.TargetBranch, Git.BaseCommit, Git.CandidateCommit,
         DiffDigest, ReportDigest, PolicyDigest, AcceptedEvidence, RequiredChecks), WorkflowJsonContext.Default.DraftManifestV1)));
 
-    internal static string Report(EngineeringCandidate candidate) =>
+    public static string Report(EngineeringCandidate candidate) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new DraftReportV1(
             candidate.ChangedFiles, candidate.Checks.OrderBy(c => c.Name, StringComparer.Ordinal).ToImmutableArray(),
             candidate.OutstandingRisks), WorkflowJsonContext.Default.DraftReportV1)));

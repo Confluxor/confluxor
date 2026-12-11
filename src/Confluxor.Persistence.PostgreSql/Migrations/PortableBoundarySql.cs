@@ -76,7 +76,8 @@ internal static class PortableBoundarySql
                    to_regclass('orchestration.engineering_project_membership_events') AS member_table,
                    to_regclass('orchestration.engineering_code_profiles') AS profile_table,
                    to_regclass('orchestration.engineering_run_intents') AS intent_table,
-                   to_regclass('orchestration.engineering_source_baselines') AS baseline_table
+                   to_regclass('orchestration.engineering_source_baselines') AS baseline_table,
+                   to_regclass('orchestration.remote_build_verification') AS verification_table
         ), expected_tables(namespace, name) AS (
             VALUES ('orchestration', 'projects'), ('orchestration', 'tasks'),
                    ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
@@ -111,6 +112,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','engineering_code_profiles' FROM projects WHERE profile_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_run_intents' FROM projects WHERE intent_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_source_baselines' FROM projects WHERE baseline_table IS NOT NULL
+            UNION ALL SELECT 'orchestration','remote_build_verification' FROM projects WHERE verification_table IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -153,6 +155,10 @@ internal static class PortableBoundarySql
                 ('incident_transitions','delivery_attempts'), ('incident_transitions','next_delivery_at'),
                 ('incident_transitions','delivered_at'), ('incident_transitions','delivery_status')
             ) incidents(table_name,name) WHERE $15
+            UNION ALL SELECT 'remote_build_verification', name, privilege FROM (VALUES
+                ('run_id','INSERT'), ('dispatch_id','INSERT'), ('next_attempt_at','UPDATE'),
+                ('verified','UPDATE'), ('candidate_reference','UPDATE')
+            ) verification(name,privilege) WHERE to_regclass('orchestration.remote_build_verification') IS NOT NULL
         ), application_functions AS (
             SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
             WHERE p.oid IS DISTINCT FROM to_regprocedure('observability.archive_governance_event()')
@@ -705,6 +711,7 @@ internal static class PortableBoundarySql
                - CASE WHEN projects.profile_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.intent_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.baseline_table IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN projects.verification_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL THEN 1 ELSE 0 END
@@ -730,14 +737,14 @@ internal static class PortableBoundarySql
                   OR t.relrowsecurity <> (retention.enabled AND t.relname='operational_events') OR t.relforcerowsecurity OR t.relispartition
                   OR NOT has_table_privilege(i.runtime_oid, t.oid, 'SELECT')
                   OR (t.relname IN ('reporting_events','operational_events','incident_transitions') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'DELETE'))
-                  OR (t.relname NOT IN ('executions', 'scheduler_state')
+                  OR (t.relname NOT IN ('executions', 'scheduler_state', 'remote_build_verification')
                       AND (t.relname <> 'engineering_project_membership_events' OR projects.profile_table IS NOT NULL)
                       AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
                   OR EXISTS (
                       SELECT FROM aclexplode(COALESCE(t.relacl, acldefault('r', t.relowner))) a
                       WHERE a.grantee <> i.owner_oid
                         AND (a.grantee <> i.runtime_oid OR a.grantor <> i.owner_oid OR a.is_grantable
-                             OR (a.privilege_type <> 'SELECT' AND NOT (t.relname IN ('reporting_events','operational_events','incident_transitions') AND a.privilege_type = 'DELETE') AND (t.relname IN ('executions', 'scheduler_state') OR a.privilege_type <> 'INSERT' OR
+                             OR (a.privilege_type <> 'SELECT' AND NOT (t.relname IN ('reporting_events','operational_events','incident_transitions') AND a.privilege_type = 'DELETE') AND (t.relname IN ('executions', 'scheduler_state', 'remote_build_verification') OR a.privilege_type <> 'INSERT' OR
                                  (t.relname = 'engineering_project_membership_events' AND projects.profile_table IS NULL))))
                   )
                   OR EXISTS (

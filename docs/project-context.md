@@ -139,6 +139,18 @@ The 227-row V05 planning baseline is reconciled to 248 unique requirements. All 
 
 V04.1 and V05 closure uses [exact native suite evaluation](verification/native-closure.md). The prior V04.1 gate recorded 60/61 mandatory passes. Its two successful growth receipts and the failed ON-first throughput comparison remain preserved. The latest V05 stack retains the separate replay audit requirement. Native acceptance, private integration and external qualification each require their own evidence.
 
+## V08 remote engineering checkpoint
+
+The remote Build scheduler resumes protected verification after a
+settled author interruption. PostgreSQL commits the pending verification
+record with author settlement and acknowledges the exact independently
+verified artifact. The same candidate can prepare an explicitly
+approved remote draft with a separate publication configuration.
+Deterministic component and joined disposable evidence remain distinct
+from installed Worker and shipped CLI acceptance. Historical AT01 and
+AT02 receipts stay at their exact tested revisions.
+[Implementation and verification state](implementation/milestone-v08.md#managed-remote-source-acquisition)
+
 ## Current scheduling and security milestones
 
 V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. The milestone branch was retired and both checkouts synchronized. The evidence in the retained V04 checkout remains available. The historical V04 checkpoints below describe earlier revisions.

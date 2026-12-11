@@ -414,11 +414,31 @@ The deterministic component used fixed loopback GitHub-shaped API
 responses and an actual local smart Git HTTPS server. It proved
 repository-ID and ref denial, exact commit/tree/blob identity and
 absence of a push. Remote verification checks current authority at
-dispatch and at protected effects. A settled author operation can
-explicitly resume verification under the same intent. Automatic
-verification recovery after an author-settlement interruption and
-existing exact draft publication for the remote intent remain open.
-AT03 still requires a joined production result.
+dispatch and at protected effects. Paired migrations 40 and 1040 add
+a verification record tied to the exact settled dispatch. The same
+scheduler transaction commits the settlement and makes the protected
+checks due. A restarted pump resumes from the sealed response, checks
+current authority and retains the exact independently verified candidate
+reference. A claim defers another attempt for 30 seconds. Incomplete
+protected checks stay pending. A conclusive failure does not authorize
+delivery. The two supported PostgreSQL lineages and the deterministic
+stock planner and pump were exercised with disposable fixtures.
+
+Configure the existing pinned publication selection with
+`remoteBuildsOnly` for the opted-in remote Build target. This selection
+uses Git HTTPS publication authority, its own Git and API credentials,
+the configured repository numeric ID, branch and reviewer allowlist,
+and the existing publication controls. It authorizes draft preparation
+for new admitted remote Builds. The draft manifest binds the sealed
+candidate and reviewed diff to the exact acquired commit, generated Git
+commit, target and reviewer. Git objects stay in private custody during
+the branch push. A lost acknowledgement is handled by the existing
+lookup-only publication reconciliation. A moved live base prevents
+creation. Lookup can still accept an authoritative receipt for the
+original approved base. Missing or mismatched receipts leave the
+effect unresolved. AT03 retains its joined Worker
+and shipped client acceptance requirement. Live GitHub qualification
+remains assigned to V09.2.
 
 ## Focused diagnostic dispositions
 
@@ -428,7 +448,12 @@ accepted baseline. WorkflowControl reached the same failing manifest
 condition. Separate disposable probes passed the original exact-commit
 checks using an explicit private scratch parent. Stock draft publication
 already configures an explicit scratch parent. The bounded probes preserve
-the full fixture failure results.
+the full fixture failure results. The registered macOS DraftPublisher
+suite now uses the same private physical parent for its own isolated
+scratch. The mounted-credential P2 cases require an owned directory
+with trusted ancestry. A sticky `/private/tmp` ancestor still fails the
+credential boundary. The isolated P2 rerun passed from an owned
+workspace scratch directory.
 
 T06 stalled independently in ASP.NET host construction before Git review.
 T05, T06 and operational controls later passed their original full scopes

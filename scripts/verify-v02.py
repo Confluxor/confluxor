@@ -27,6 +27,7 @@ PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
 MACOS_PRIVATE_GIT_SCRATCH = {
+    "portable-T05DraftPublisher",
     "portable-T05ExactApproval",
     "tests-independent-clients-test_t06_journey",
     "tests-independent-pilot-test_operational_controls",

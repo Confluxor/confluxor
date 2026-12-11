@@ -169,6 +169,20 @@ public interface ISchedulingMutations
     Task<int> RecoverExpiredAsync(CancellationToken token);
 }
 
+/// <summary>Durable verification after the remote author has settled.</summary>
+public interface IRemoteBuildVerification
+{
+    Task<bool> RemoteBuildVerificationAvailableAsync(CancellationToken token);
+
+    Task<SchedulingStatus> ClaimRemoteBuildVerificationAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        Guid dispatch, CancellationToken token);
+
+    Task<bool> CompleteRemoteBuildVerificationAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        Guid dispatch, string? candidateReference, CancellationToken token);
+
+    Task<string?> ReadRemoteBuildVerificationAsync(Guid run, Guid dispatch, CancellationToken token);
+}
+
 public interface IEngineeringIntentScheduling
 {
     Task<SchedulingResult> RegisterEngineeringIntentAsync(SchedulingMutation.RegisterEngineeringIntent mutation,

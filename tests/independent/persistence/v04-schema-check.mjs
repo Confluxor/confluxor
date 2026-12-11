@@ -243,9 +243,9 @@ async function healthAndReviewSql(db) {
 }
 
 const stages = readdirSync(sqlDirectory).filter(f => f.startsWith('portable.')).sort();
-assert.equal(stages.length, 39);
-assert.deepEqual(stages.slice(-4), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql']);
-const historicalStages = stages.slice(0, -4);
+assert.equal(stages.length, 40);
+assert.deepEqual(stages.slice(-5), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql']);
+const historicalStages = stages.slice(0, -5);
 const db = new PGlite();
 try {
     const version = (await db.query('SHOW server_version')).rows[0].server_version;

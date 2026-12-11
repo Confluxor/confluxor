@@ -526,6 +526,14 @@ host can use its existing authorized management ingress. Bind distinct
 read credentials, their expiry, the enrolled Confluxor principal and
 GitHub actor, the numeric repository identity, and an exact branch and
 commit before acquisition.
+Remote Build requires the current verification recovery schema.
+For draft delivery, set `remoteBuildsOnly` in the independently pinned
+publication selection and configure its Git HTTPS transport. The
+selected reviewer and numeric repository target must also match the
+authorized remote source policy. Git and API publication credentials
+are separate from the acquisition configuration. The existing
+publication toggle and explicit manifest approval still apply.
+
 [Remote source policy and verification](implementation/milestone-v08.md#managed-remote-source-acquisition)
 
 ## V04 management observability

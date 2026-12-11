@@ -121,17 +121,23 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         return null;
     }
 
-    internal async Task StageLocalReviewAsync(ReviewedBuild review, Guid dispatch, CancellationToken token)
+    internal async Task<string> StageLocalReviewAsync(ReviewedBuild review, Guid dispatch, bool remote, CancellationToken token)
     {
         var accepted = review with { Candidate = review.Candidate with { AuthorDispatch = dispatch } };
         var reference = await StageReviewAsync(accepted, token);
-        await WriteImmutableAsync(LocalReviewPath(accepted.Candidate.Run, dispatch),
+        await WriteImmutableAsync(LocalReviewPath(accepted.Candidate.Run, dispatch, remote),
             System.Text.Encoding.ASCII.GetBytes(reference[Prefix.Length..]), dispatch, "stage-local-review", token);
+        return reference;
     }
 
-    internal async Task<ReviewedBuild?> ReadLocalReviewAsync(Guid run, Guid dispatch, CancellationToken token)
+    internal async Task<(ReviewedBuild Review, string Reference)?> ReadLocalReviewReceiptAsync(Guid run, Guid dispatch,
+        bool remote, CancellationToken token)
     {
-        var reference = await ReadArtifactAsync(LocalReviewPath(run, dispatch), 64, 64, token);
+        var reference = await ReadArtifactAsync(LocalReviewPath(run, dispatch, remote), 64, 64, token);
+        // Older private versions could retain an incomplete remote check under the local
+        // reference. Preserve it while allowing a later authoritative check to complete.
+        if (reference is null && remote)
+            reference = await ReadArtifactAsync(LocalReviewPath(run, dispatch, remote: false), 64, 64, token);
         if (reference is null) return null;
         var digest = System.Text.Encoding.ASCII.GetString(reference);
         if (!digest.All(char.IsAsciiHexDigit)) return null;
@@ -140,13 +146,14 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         try
         {
             var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
-            return candidate?.Run == run && candidate.AuthorDispatch == dispatch
-                ? await ReadReviewAsync(candidate, token) : null;
+            return candidate?.Run == run && candidate.AuthorDispatch == dispatch &&
+                await ReadReviewAsync(candidate, token) is { } review ? (review, Prefix + digest) : null;
         }
         catch (JsonException) { return null; }
     }
 
-    private string LocalReviewPath(Guid run, Guid dispatch) => Path.Combine(directory, $"{run:N}-{dispatch:N}.local-review");
+    private string LocalReviewPath(Guid run, Guid dispatch, bool remote) =>
+        Path.Combine(directory, $"{run:N}-{dispatch:N}.{(remote ? "remote-review" : "local-review")}");
 
     public async Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token)
     {

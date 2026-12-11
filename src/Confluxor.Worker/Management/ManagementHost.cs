@@ -258,6 +258,8 @@ public static class ManagementHost
             }
             var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
             var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
+            if (catalog?.RemoteDraftsEnabled == true && (localBuildFile is null || remoteSourcePolicies is null))
+                throw new InvalidOperationException("Remote Build draft publication requires an approved remote Build configuration.");
             IEngineeringExecutionRecovery? localBuildRecovery = null;
             if (localBuildFile is not null || localBuildPin is not null)
             {
@@ -265,6 +267,13 @@ public static class ManagementHost
                     profilePolicies is null || engineeringProviders is null ||
                     scheduling is not (IEngineeringRunSourceStore and IEngineeringSchedulingReads))
                     throw new InvalidOperationException("A local Build requires approved stock source and execution settings.");
+                if (remoteSourcePolicies is not null)
+                {
+                    using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    if (scheduling is not IRemoteBuildVerification verification ||
+                        !await verification.RemoteBuildVerificationAvailableAsync(probe.Token))
+                        throw new InvalidOperationException("Remote Build requires durable verification recovery storage.");
+                }
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
                     engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null);

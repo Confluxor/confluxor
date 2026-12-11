@@ -8,8 +8,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
 {
     // The order includes a unique final key. Continue past denied candidates instead of limiting before authority.
     private const string DueJobs = """
-         WHERE j.state IN (0,1) AND j.eligible_at <= $1 AND
+         WHERE (j.state IN (0,1) AND j.eligible_at <= $1 {0}) AND
             ($2::integer IS NULL OR (-j.priority,j.enqueued_at,j.job_id) > (-$2,$3::timestamptz,$4::uuid))
+        """;
+    private const string PendingRemoteVerification = """
+         OR (j.state=5 AND j.terminal_confirmed AND EXISTS (
+            SELECT FROM orchestration.remote_build_verification v
+            WHERE v.run_id=j.job_id AND v.dispatch_id=j.dispatch_id
+                AND v.verified IS NULL AND v.next_attempt_at <= $1))
         """;
     private const string EngineeringParents = """
          AND j.governed AND j.work_reference NOT LIKE 'v02-stage:%' AND EXISTS (
@@ -34,7 +40,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                 throw new InvalidOperationException("Unsupported scheduling storage format.");
             var eligible = ImmutableArray.CreateBuilder<EligibleSchedulingCandidate>();
             ScheduledJob? cursor = null;
-            var query = JobSelect + " " + DueJobs + (engineering ? " " + EngineeringParents : "") + QueueOrder;
+            // The historical supported schemas predate profile-bound remote verification.
+            var remoteVerification = engineering && await db.ScalarAsync(
+                "SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", ct) is true;
+            var due = string.Format(System.Globalization.CultureInfo.InvariantCulture, DueJobs,
+                remoteVerification ? PendingRemoteVerification : "");
+            var query = JobSelect + " " + due + (engineering ? " " + EngineeringParents : "") + QueueOrder;
             while (true)
             {
                 var size = Math.Min(32, limit - eligible.Count ?? 32);
@@ -50,7 +61,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                     if (checkpoint?.Inputs.EngineeringIntent is { } intent &&
                         (!engineering || !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct))) continue;
                     var authority = await ReadJobAuthorityAsync(db, job, checkpoint, ct);
-                    if (SchedulingTransaction.IsDueAndAuthorized(authority, now)) eligible.Add(new(job, checkpoint));
+                    if (job.State == ScheduledState.Completed
+                        ? SchedulingTransaction.MayResumeRemoteBuildVerification(authority, now)
+                        : SchedulingTransaction.IsDueAndAuthorized(authority, now))
+                        eligible.Add(new(job, checkpoint));
                 }
                 if (page.Count < size || eligible.Count == limit) break;
                 cursor = page[^1];

@@ -23,10 +23,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
                        EXISTS (SELECT FROM orchestration.scheduled_jobs j WHERE {EngineeringPredicate})
                 FROM orchestration.scheduler_state WHERE singleton AND format_version = 1
                 """);
-            await using var rows = await query.ExecuteReaderAsync(ct);
-            if (!await rows.ReadAsync(ct))
-                throw new InvalidOperationException("Unsupported scheduling storage format.");
-            return (rows.GetBoolean(0), rows.GetBoolean(1));
+            bool expired;
+            bool eligible;
+            await using (var rows = await query.ExecuteReaderAsync(ct))
+            {
+                if (!await rows.ReadAsync(ct))
+                    throw new InvalidOperationException("Unsupported scheduling storage format.");
+                expired = rows.GetBoolean(0);
+                eligible = rows.GetBoolean(1);
+            }
+            return (expired, eligible || !expired && await HasDueRemoteVerificationAsync(db, ct));
         }, token);
 
     // The existing eligibility index leads with state. Read only the existence bit.
@@ -40,10 +46,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
             SchedulingProbe.Expired => ExpiredPredicate,
             _ => throw new ArgumentOutOfRangeException(nameof(probe))
         };
-        return ReadAsync(async (db, ct) => await db.ScalarAsync($"""
-            SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs j WHERE {predicate})
-            FROM orchestration.scheduler_state WHERE singleton AND format_version = 1
-            """, ct) is bool found ? found : throw new InvalidOperationException("Unsupported scheduling storage format."), token);
+        return ReadAsync(async (db, ct) =>
+        {
+            if (await db.ScalarAsync($"""
+                SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs j WHERE {predicate})
+                FROM orchestration.scheduler_state WHERE singleton AND format_version = 1
+                """, ct) is not bool found)
+                throw new InvalidOperationException("Unsupported scheduling storage format.");
+            return found || probe == SchedulingProbe.Engineering && await HasDueRemoteVerificationAsync(db, ct);
+        }, token);
     }
 
     public Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token) =>

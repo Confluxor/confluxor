@@ -88,15 +88,14 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and reverification |
 | Public V1 | Successful V12 acceptance and explicit owner authorisation for the exact candidate |
 
-V08 has a private local Build implementation for one authorized file
-replacement. It binds the versioned project and profile to a sealed local
-directory snapshot and uses the existing scheduler, offline provider,
-independent verification and exact guarded delivery. The joined AT01
-journey passed on its exact owner-native candidate. The same path now
-supports dirty Git capture and guarded apply, with joined AT02 passing
-on its exact native candidate. Managed remote acquisition has
-deterministic component evidence. Joined remote execution and
-exact-approved draft delivery remain open.
+V08 uses versioned project and profile bindings, sealed local and
+remote source, the existing scheduler, and independent protected
+verification. AT01 directory delivery and AT02 dirty Git capture and
+stale apply refusal passed on their exact native candidates. The
+controlled multi-file native delivery case remains open. Deterministic
+verification covers detached author recovery after settlement. Stock
+remote draft delivery has a separately configured exact approval path.
+AT03 and subsequent joined acceptance gates remain open.
 [V08 status](docs/implementation/milestone-v08.md)
 
 The [execution pack](milestones/00-index.md) maps previous internal numbers

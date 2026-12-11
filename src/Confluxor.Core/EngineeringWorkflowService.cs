@@ -203,11 +203,30 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 }
                 var evidence = await scheduler.ReadEngineeringRunAsync(run, token);
                 if (evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatchId } ||
-                    !evidence.HasExactReceipt || evidence.HasConflictingReceipt || !await MayDiscloseAsync())
+                    evidence.Current is not { Kind: ClarificationEventKind.Dispatched } dispatched ||
+                    dispatched.Inputs.EngineeringIntent != intent || !evidence.HasExactReceipt || evidence.HasConflictingReceipt)
                     return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
-                var response = await outputs.ReadAsync(dispatchId, token);
-                if (response is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
-                return (await localBuild.VerifyIntentBuildAsync(intent, dispatchId, response, MayDiscloseAsync, token), null);
+                var verification = intent.Intent.Policy.SourceKind == "remote-git" ? storage as IRemoteBuildVerification : null;
+                if (verification is not null)
+                {
+                    var claim = await verification.ClaimRemoteBuildVerificationAsync(intent, dispatched.Id, dispatchId, token);
+                    if (claim != SchedulingStatus.Applied)
+                        return (new(claim, claim == SchedulingStatus.Deferred
+                            ? SchedulingReason.PolicyDeferred : SchedulingReason.None), null);
+                }
+                if (!await MayDiscloseAsync() || await outputs.ReadAsync(dispatchId, token) is not { } response)
+                    return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                var verified = await localBuild.VerifyIntentBuildAsync(intent, dispatchId, response, MayDiscloseAsync, token);
+                if (verification is not null &&
+                    (verified.Result.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Denied))
+                {
+                    var verificationPassed = verified.Result.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied;
+                    if (!await MayDiscloseAsync() || (verificationPassed && verified.CandidateReference is null) ||
+                        !await verification.CompleteRemoteBuildVerificationAsync(intent, dispatched.Id, dispatchId,
+                            verified.CandidateReference, token))
+                        return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred), null);
+                }
+                return (verified.Result, null);
             }
             if (definition.Mode == WorkflowMode.Build)
             {
@@ -348,13 +367,21 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Guid run, CancellationToken token, EngineeringPresentationRows? presentation) =>
         (await PrepareDraftDetailsAsync(workspace, task, principal, run, token, presentation))?.Manifest;
 
-    private sealed record PreparedDraft(DraftReviewManifest Manifest, DraftPublicationPlan? Publication);
+    private sealed record PreparedDraft(DraftReviewManifest Manifest, DraftPublicationPlan? Publication, bool RemoteIntent = false);
 
     private async Task<PreparedDraft?> PrepareDraftDetailsAsync(Guid workspace, Guid task, Guid principal,
         Guid run, CancellationToken token, EngineeringPresentationRows? presentation = null,
         bool preparePublication = false, PreparedDraft? prior = null)
     {
         if (gitReviews is null) return null;
+        if (plans is IIntentDraftPublication intentDrafts &&
+            await intentDrafts.PrepareIntentDraftAsync(workspace, task, run, principal, prior?.Manifest, token) is { } remote)
+        {
+            var remoteReference = presentation?.Binding.CandidateReference ??
+                (storage is IDraftPublicationEvidenceReader evidence ? await evidence.ReadPublicationEvidenceAsync(
+                    workspace, task, principal, run, remote.TaskRevision, remote.PolicyDigest, token) : null);
+            return remoteReference == remote.AcceptedEvidence ? new(remote, null, RemoteIntent: true) : null;
+        }
         var candidate = presentation == null ? null : await ReadAcceptedCandidateAsync(presentation,token);
         if (presentation != null && candidate == null) return null;
         if (await InspectReviewAsync(workspace, task, principal, run, token, candidate, preparePublication,
@@ -467,7 +494,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
         var result = useScopedChecks
-            ? await checkedPublisher!.ContinueWithEffectChecksAsync(intent, claimed, stages, StillCurrent, StillApproved, ClaimBranch, Advance, token)
+            ? await checkedPublisher!.ContinueWithEffectChecksAsync(intent, claimed, stages, StillCurrent,
+                StillApproved, ClaimBranch, Advance, token)
             : continuation is null ? await publisher.PublishAsync(intent, StillApproved, ClaimBranch, token, claimed) :
                 await continuation.ContinueAsync(intent, claimed, stages, StillApproved, ClaimBranch, Advance, token);
 
@@ -511,7 +539,13 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             JournalDraftAsync(stage, manifest, state, GovernanceRule.DraftPublication, outcome, principal, request, token);
 
         Task<bool> StillCurrent(CancellationToken ct) => CheckApproval(ct, useScopedChecks ? prepared : null);
-        Task<bool> StillApproved(CancellationToken ct) => CheckApproval(ct, null);
+        Task<bool> StillApproved(CancellationToken ct) => prepared?.RemoteIntent == true
+            ? CheckRemoteApprovalAsync(ct) : CheckApproval(ct, null);
+
+        async Task<bool> CheckRemoteApprovalAsync(CancellationToken ct) =>
+            await StillCurrent(ct) && plans is IIntentDraftPublication remote &&
+            await remote.CheckIntentDraftAuthorityAsync(intent.Manifest, requireCurrentBase: true, ct) &&
+            Controls.PublicationEnabled && hasCurrentIdentity();
 
         async Task<bool> CheckApproval(CancellationToken ct, PreparedDraft? prior) =>
             Controls.PublicationEnabled && hasCurrentIdentity() &&
@@ -568,6 +602,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
         async Task<bool> StillAuthorized(CancellationToken ct) => Controls.PublicationEnabled && hasCurrentIdentity() &&
             await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue, ct) &&
+            ((await scheduler.ReadEngineeringRunAsync(run, ct)).Current?.Inputs.EngineeringIntent is null ||
+                plans is IIntentDraftPublication remote && await remote.CheckIntentDraftAuthorityAsync(claim.Value.Intent.Manifest, requireCurrentBase: false, ct)) &&
             Controls.PublicationEnabled && hasCurrentIdentity();
     }
 

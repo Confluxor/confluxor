@@ -16,11 +16,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDraftSchedulin
     private static async Task<WorkspaceProjection.PublishedReceipt?> ReadPublishedReceiptAsync(Session db, Guid workspace,
         Guid task, Guid reviewer, Guid run, string digest, CancellationToken ct)
     {
-        if (await ReadBacklogWindowAsync(db, workspace, task, reviewer, ct) is not { } current)
+        if (await ReadDraftPresentationWindowAsync(db, workspace, task, reviewer, run, ct) is not { } current)
             return null;
         var checkpoint = await ReadCheckpointEventAsync(db, run, false, ct);
         var member = await CurrentMembershipAsync(db, workspace, reviewer, ct);
         var history = await ReadDraftRowsAsync(db, digest, ct);
+        if (checkpoint?.Inputs.EngineeringIntent is not null &&
+            (history.Intents is not [var intent] ||
+             await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", ct) is not true ||
+             await ReadCurrentRemoteDraftEvidenceAsync(db, run, ct) != intent.Manifest.AcceptedEvidence))
+            return null;
         return PublishedDraftReceipt.Bind(workspace, task, reviewer, run, digest, current.Authority,
             current.Until, checkpoint, member, history);
     }

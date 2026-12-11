@@ -13,7 +13,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
-            if (await ReadBacklogWindowAsync(db, workspace, task, actor, ct) is not { } source) return null;
+            if (await ReadDraftPresentationWindowAsync(db, workspace, task, actor, run, ct) is not { } source) return null;
             var binding = await ReadPresentationBindingAsync(db, workspace, task, actor, run,
                 EngineeringPresentationKind.PublicationManifest, source.Authority, source.Until, ct);
             return binding?.Revision == revision && binding.Policy == policy ? binding.CandidateReference : null;
@@ -23,7 +23,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         EngineeringPresentationKind kind, CancellationToken token) =>
         ReadEngineeringAsync<EngineeringPresentationRows?>(async (db,ct) =>
         {
-            if (await ReadBacklogWindowAsync(db,workspace,task,actor,ct) is not { } window || window.Authority.Requester!=actor) return null;
+            if (await ReadDraftPresentationWindowAsync(db,workspace,task,actor,run,ct) is not { } window || window.Authority.Requester!=actor) return null;
             var authority=window.Authority;
             var binding = await ReadPresentationBindingAsync(db,workspace,task,actor,run,kind,authority,window.Until,ct);
             if (binding == null) return null;
@@ -47,6 +47,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             return new(binding,authority,snapshot);
         },token);
 
+    private static async Task<(StepInputAuthority Authority, DateTimeOffset Until)?> ReadDraftPresentationWindowAsync(
+        Session db, Guid workspace, Guid task, Guid actor, Guid run, CancellationToken token)
+    {
+        var checkpoint = await ReadCheckpointEventAsync(db, run, false, token);
+        if (checkpoint?.Inputs.EngineeringIntent is not { } binding)
+            return await ReadBacklogWindowAsync(db, workspace, task, actor, token);
+        var intent = binding.Intent;
+        if (intent.Imported) return await ReadBacklogWindowAsync(db, workspace, task, actor, token);
+        return intent is { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
+            intent.Workspace == workspace && intent.Task == task && intent.Principal == actor && intent.Run == run &&
+            await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)
+            ? (intent.DirectAuthority(), DateTimeOffset.MaxValue) : null;
+    }
+
     private static async Task<EngineeringPresentationBinding?> ReadPresentationBindingAsync(Session db,Guid workspace,
         Guid task,Guid actor,Guid run,EngineeringPresentationKind kind,StepInputAuthority authority,DateTimeOffset until,CancellationToken ct)
     {
@@ -54,7 +68,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         var checkpoint=await ReadCheckpointEventAsync(db,run,false,ct);
         new JobCheckpoint(job,checkpoint,null,[]).Validate();
         string? reference=null;
-        if (kind!=EngineeringPresentationKind.Graph)
+        if (kind != EngineeringPresentationKind.Graph && checkpoint?.Inputs.EngineeringIntent is not null)
+        {
+            if (await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", ct) is not true)
+                return null;
+            reference = await ReadCurrentRemoteDraftEvidenceAsync(db, run, ct);
+        }
+        else if (kind!=EngineeringPresentationKind.Graph)
         {
             using var accepted=db.Command("""
                 SELECT evidence_reference FROM accounting.settlement_events WHERE job_id=$1 AND terminal_confirmed
@@ -75,7 +95,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         EngineeringPresentationBinding expected,CancellationToken ct)
     {
         if (expected.Actor!=actor) return SchedulingStatus.Denied;
-        if (await ReadBacklogWindowAsync(db,expected.Workspace,expected.TaskId,actor,ct) is not { } window) return SchedulingStatus.Denied;
+        if (await ReadDraftPresentationWindowAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,ct) is not { } window) return SchedulingStatus.Denied;
         var actual=await ReadPresentationBindingAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,expected.Kind,window.Authority,window.Until,ct);
         return actual==null ? SchedulingStatus.Denied : actual==expected ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
     }

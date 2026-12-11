@@ -14,7 +14,7 @@ internal sealed partial class StockDraftPublication
 {
     internal sealed record Selection(int Version, Guid Workspace, string RepositoryKey, string RepositoryId,
         string Repository, string TargetBranch, string ApiTransport, string ApiCredentialFile, string GitTransport,
-        string? GitHttpsCredentialFile, string? GitHttpsPublicKeyPin, GitOpenSshProfile? Ssh, bool BranchContinuationApproved);
+        string? GitHttpsCredentialFile, string? GitHttpsPublicKeyPin, GitOpenSshProfile? Ssh, bool BranchContinuationApproved, bool RemoteBuildsOnly = false);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
@@ -35,10 +35,18 @@ internal sealed partial class StockDraftPublication
                 AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
                 SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }
             };
-        return new GitHubDraftPublisher([binding.Target], http, new GitCreateDraftBranch(catalog.GitExecutable));
+        var target = binding.Target;
+        if (binding.RemoteBuildsOnly)
+        {
+            if (!catalog.IsOfflineRehearsal || target.HttpsBranchCredential is null)
+                throw new InvalidDataException("Remote Build drafts require the approved profile-bound execution and HTTPS publication policies.");
+            catalog.ConfigureRemoteDrafts(target.ReviewTarget.RepositoryKey);
+            target = target with { BranchSource = catalog.UseRemoteDraftObjectsAsync };
+        }
+        return new GitHubDraftPublisher([target], http, new GitCreateDraftBranch(catalog.GitExecutable));
     }
 
-    internal static (string ApiTransport, GitHubPublishTarget Target) Bind(string file, string pin, Guid workspace,
+    internal static (string ApiTransport, GitHubPublishTarget Target, bool RemoteBuildsOnly) Bind(string file, string pin, Guid workspace,
         string repositoryKey, string mirror, string output, string objects, StockDraftTarget catalog, Func<bool>? epochCurrent)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -122,7 +130,7 @@ internal sealed partial class StockDraftPublication
         {
             HttpsBranchCredential = https ? token => ReadToken(credentialPath, token) : null,
             BranchContinuationApproved = selection.BranchContinuationApproved, Current = Current
-        });
+        }, selection.RemoteBuildsOnly);
     }
 
     private static FileStream OpenSecret(string path)

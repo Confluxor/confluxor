@@ -149,8 +149,13 @@ file bytes for tracked paths in deployment policy. Additional untracked
 paths require explicit selection and must pass repository ignore rules.
 A private Git metadata copy supplies provenance. Guarded delivery checks the original selection
 and Git metadata before writing approved working-tree paths. Multi-file
-delivery journals individual effects for recovery. The directory journey passed owner-native
-AT01. The Git path requires its joined AT02 evidence.
+delivery journals individual effects for recovery. The directory and
+dirty Git journeys passed owner-native AT01 and AT02 at their exact
+tested revisions. A completed remote author leaves a verification
+record in the same PostgreSQL transaction as settlement. The existing
+engineering pump can resume checks using the sealed output and the
+current source and project authority. The protected candidate reference
+then anchors draft preparation and separate exact publication approval.
 [Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
 
 ## V08 execution architecture target

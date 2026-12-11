@@ -118,6 +118,55 @@ internal sealed partial class LocalDirectorySourceCapture
     }
 
     [UnsupportedOSPlatform("windows")]
+    internal async Task<bool> RemoteRepositoryCurrentAsync(EngineeringIntentExecution binding, bool allowLoopbackFixture,
+        CancellationToken token)
+    {
+        var intent = binding.Intent;
+        try
+        {
+            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
+            return await VerifyRemoteAuthorityAsync(policy, _ => Task.FromResult(RemotePolicyCurrent(intent, allowLoopbackFixture)),
+                token, requireCurrentBase: false);
+        }
+        catch (Exception error) when (RemoteUnavailable(error) || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    // Read grants are used only for reacquisition. The consumer owns any independently
+    // authorized effect and must finish using the private Git objects before it returns.
+    [UnsupportedOSPlatform("windows")]
+    internal async Task<T?> WithReviewedRemoteSourceAsync<T>(EngineeringIntentExecution binding,
+        bool allowLoopbackFixture, Func<CancellationToken, Task<bool>> currentAuthority,
+        Func<GitAcquiredCommit, RemoteSource, CancellationToken, Task<T?>> consume, CancellationToken token)
+        where T : class
+    {
+        var intent = binding.Intent;
+        try
+        {
+            if (await ReadAsync(binding.Source, token) is not { Remote: { } source }) return null;
+            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
+            if (policy.RepositoryId != source.RepositoryId || policy.RepositoryName != source.RepositoryName ||
+                policy.Branch != source.Branch || policy.Commit != source.Commit || !await Current(token)) return null;
+
+            return await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
+                Target(policy), new(intent.Workspace, intent.Run, "reacquire-reviewed-source", binding.Source.Digest),
+                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
+                async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
+                async (acquired, ct) => acquired.Commit == source.Commit && acquired.Tree == source.Tree &&
+                    await VerifyRemoteAuthorityAsync(policy, Current, ct) ? await consume(acquired, source, ct) : null, token);
+
+            async Task<bool> Current(CancellationToken ct) =>
+                RemotePolicyCurrent(intent, allowLoopbackFixture) && await currentAuthority(ct);
+        }
+        catch (Exception error) when (RemoteUnavailable(error) || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
     private RemotePolicy ReadRemotePolicy(string pin, Guid repository, Guid principal, bool allowLoopbackFixture)
     {
         if (!EngineeringGenerationInventory.Digest(pin)) throw new InvalidDataException("Invalid remote source policy pin.");
@@ -174,7 +223,7 @@ internal sealed partial class LocalDirectorySourceCapture
 
     [UnsupportedOSPlatform("windows")]
     private static async Task<bool> VerifyRemoteAuthorityAsync(RemotePolicy policy, Func<CancellationToken, Task<bool>> current,
-        CancellationToken token)
+        CancellationToken token, bool requireCurrentBase = true)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -204,6 +253,7 @@ internal sealed partial class LocalDirectorySourceCapture
         if (repository is null || !repository.RootElement.GetProperty("id").TryGetInt64(out var id) || id != policy.RepositoryId ||
             repository.RootElement.GetProperty("full_name").GetString() != policy.RepositoryName)
             return false;
+        if (!requireCurrentBase) return await current(token);
         using var branch = await ReadAsync(root + "/git/ref/heads/" + string.Join("/", policy.Branch.Split('/').Select(Uri.EscapeDataString)),
             policy.ApiCredential);
         if (branch is null) return false;

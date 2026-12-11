@@ -34,11 +34,13 @@ public interface IEngineeringIntentWorkflowPlans : IEngineeringWorkflowPlans
         ScheduledWork work, ScheduledStepInputs inputs, CancellationToken token);
 }
 
+public sealed record EngineeringIntentVerification(SchedulingResult Result, string? CandidateReference = null);
+
 public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
 {
     IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent);
 
-    Task<SchedulingResult> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
+    Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token);
 }
 

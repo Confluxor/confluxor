@@ -325,10 +325,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         }
         var drafts = selected is null || digest is not null ? await ReadDraftRowsAsync(db, digest, token) :
             new DraftSchedulingHistory([], []);
+        var remoteDraftEvidence = ImmutableDictionary.CreateBuilder<Guid, string>();
+        var remoteDraftRuns = clarifications.Where(c => c.Inputs.EngineeringIntent?.Intent.Policy.SourceKind == "remote-git")
+            .Select(c => c.JobId).Distinct();
+        if ((digest is not null || selected is null) && remoteDraftRuns.Any() &&
+            await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", token) is true)
+            foreach (var run in remoteDraftRuns)
+                if (await ReadCurrentRemoteDraftEvidenceAsync(db, run, token) is { } reference)
+                    remoteDraftEvidence.Add(run, reference);
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
         {
             Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable(),
             WorkSources = sources.ToImmutable(),
+            CurrentRemoteDraftEvidence = remoteDraftEvidence.ToImmutable(),
             DraftEvents = drafts.Events,
             DraftIntents = drafts.Intents,
             DraftContinuations = drafts.Continuations,
@@ -478,6 +487,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 VALUES ($1, $2, $3, $4, $5, $6, $7)
                 """, token, Uuid(e.Id), Uuid(e.JobId), Small((short)e.FormatVersion), Bool(e.TerminalConfirmed),
                 Json(JsonSerializer.Serialize(e.Observations, SchedulingTypes.ImmutableArrayResourceObservation)), Text(e.EvidenceReference), Time(item.RecordedAt));
+            if (after.Jobs.Any(job => job.Work.Id == e.JobId && job.State == ScheduledState.Completed && job.Governed) &&
+                await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", token) is true)
+                await QueueRemoteBuildVerificationAsync(db, e.JobId, token);
         }
         return changed;
     }

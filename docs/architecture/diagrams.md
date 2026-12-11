@@ -1646,6 +1646,8 @@ flowchart TD
     Workspace --> Queue[Durable scheduling and financial controls]
     Queue --> Execution[Scoped operations and integration]
     Execution --> Verify[Independent protected checks on exact candidate]
+    Execution -->|Remote author settles| Pending[Durable verification continuation]
+    Pending -->|Existing pump on restart| Verify
     Verify --> Approval[Current authority and exact approval]
     Approval --> Export[Local reviewable delivery or guarded apply]
     Approval --> Draft[Remote draft publication and reconciliation]

@@ -1,5 +1,14 @@
 # Changelog
 
+## V08 private remote Build recovery
+
+- Resume protected verification through the existing engineering pump after a
+  detached author has settled, using the exact dispatch and stored output.
+  Bind a passing review to its immutable candidate reference.
+- Materialize a verified manifest on its authorized Git commit in private Git
+  custody. Reuse the exact draft approval and reconciliation journal with
+  separately configured publication authority.
+
 ## V08 private multi-file Build checkpoint
 
 - Add an opt-in protected local Build policy for create, replace, delete,
