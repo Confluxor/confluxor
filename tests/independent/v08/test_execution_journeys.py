@@ -205,9 +205,8 @@ class LocalSourceDelivery(unittest.TestCase):
                          tuple(snapshot[key] for key in ("workspace", "run", "repository", "policy")))
         return configuration, route, operation, sealed, snapshot
 
-    def review(self, route, operation, sealed):
-        result = self.route("POST", route + "/execute", 202)
-        self.assertEqual("Applied", result["status"])
+    def review(self, operation, sealed):
+        self.assertEqual("Applied", self.execute_intent(operation)["status"])
         candidate = self.runtime.cli("run", "review-intent", operation)
         self.assertEqual([{"path": self.runtime.source_path,
                            "before": {"encoding": "utf-8", "content": self.before.decode()},
@@ -218,16 +217,24 @@ class LocalSourceDelivery(unittest.TestCase):
         self.assertEqual([{"name": "python-boundaries", "exitCode": 0, "outcome": 0}], evidence["checks"])
         return candidate
 
-    def assert_machine_apply_denied(self, operation, digest):
+    def machine_command(self, *command, timeout=15):
         fixture = self.runtime
         result = subprocess.run([fixture.tools["dotnet"], str(fixture.root / "cli/confluxor.dll"),
             "--loopback-ca", str(fixture.tls_cert), "--origin", f"https://127.0.0.1:{fixture.web_port}",
-            "--workspace", fixture.workspace, "--token-stdin", "--json", "run", "apply-intent", operation, digest],
-            input=fixture.jwt("owner") + "\n", text=True, capture_output=True, timeout=15, cwd=fixture.root,
+            "--workspace", fixture.workspace, "--token-stdin", "--json", *command],
+            input=fixture.jwt("owner") + "\n", text=True, capture_output=True, timeout=timeout, cwd=fixture.root,
             env={"HOME": str(fixture.root), "PATH": os.defpath})
-        response = json.loads(result.stdout)
+        return result.returncode, json.loads(result.stdout)
+
+    def execute_intent(self, operation):
+        code, response = self.machine_command("run", "execute-intent", operation, timeout=160)
+        self.assertEqual((0, 202, "ok"), (code, response["httpStatus"], response["status"]))
+        return response["data"]
+
+    def assert_machine_apply_denied(self, operation, digest):
+        code, response = self.machine_command("run", "apply-intent", operation, digest)
         self.assertEqual((5, 403, "interactive-approval-required", None),
-                         (result.returncode, response["httpStatus"], response["status"], response["data"]))
+                         (code, response["httpStatus"], response["status"], response["data"]))
 
     def assert_ledger(self, sealed, candidate):
         # Query one exact run. The shared disposable fixture also seeds unrelated backlog work.
@@ -256,7 +263,7 @@ class LocalSourceDelivery(unittest.TestCase):
         self.assertEqual(self.before, base64.b64decode(snapshot["files"][0]["content"], validate=True))
         self.assertNotIn("git", snapshot)
         self.assertFalse((self.source / ".git").exists())
-        candidate = self.review(route, operation, sealed)
+        candidate = self.review(operation, sealed)
         self.assertEqual(self.before, self.editable.read_bytes())
         self.route("GET", route + "/candidate", 404, subject="outsider")
         digest = candidate["evidence"]["diffDigest"]
@@ -271,7 +278,7 @@ class LocalSourceDelivery(unittest.TestCase):
         receipt = marker.read_bytes()
         self.runtime.stop()
         self.runtime.start_worker(engineering_env=config)
-        self.assertEqual("AlreadyApplied", self.route("POST", route + "/execute", 202)["status"])
+        self.assertEqual("AlreadyApplied", self.execute_intent(operation)["status"])
         self.assertEqual(candidate, self.runtime.cli("run", "review-intent", operation))
         self.route("POST", target, 204)
         self.assertEqual([marker], list(self.artifacts.glob("delivery-*.complete")))
@@ -315,7 +322,7 @@ class LocalSourceDelivery(unittest.TestCase):
         # off its captured preimage. The candidate must still be authored from frozen bytes.
         intervening = self.before + b"# owner edit after seal\n"
         self.editable.write_bytes(intervening)
-        candidate = self.review(route, operation, sealed)
+        candidate = self.review(operation, sealed)
         self.assertEqual(intervening, self.editable.read_bytes())
         target = route + "/candidate/" + candidate["evidence"]["diffDigest"] + "/apply"
         self.route("POST", target, 409)

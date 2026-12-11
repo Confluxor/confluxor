@@ -129,7 +129,11 @@ export function scopedRequest(secret: string, lifetime: AbortSignal, rejected: (
       const headers = new Headers({ Accept: 'application/json' });
       if (!options.public && secret) headers.set('Authorization', 'Bearer ' + secret);
       if (options.body !== undefined) headers.set('Content-Type', 'application/json');
-      const result = await bounded(url, { signal, headers, method: options.method, body: options.body && JSON.stringify(options.body) });
+      const privateBuild = options.method === 'POST' && !url.search &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+        /^\/api\/v1\/workspaces\/[0-9a-f-]{36}\/engineering\/intents\/[0-9a-f-]{36}\/execute$/i.test(url.pathname);
+      const result = await bounded(url, { signal, headers, method: options.method, body: options.body && JSON.stringify(options.body) },
+        undefined, privateBuild ? 150_000 : undefined);
       signal.throwIfAborted();
       return decode(parse(result.body));
     } catch (error) {

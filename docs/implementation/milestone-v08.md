@@ -210,7 +210,9 @@ the captured and writable source.
 
 The CLI sequence uses `run intent … Build … prompt FILE`,
 `run capture-source OPERATION RUN`, `run execute-intent OPERATION`,
-and `run review-intent OPERATION`. A review appears only after attributable
+and `run review-intent OPERATION`. The shipped clients allow a bounded
+150-second deadline for stock loopback execution so the verified Build can
+finish within a single request. A review appears only after attributable
 inference settlement, exact output binding and successful independent
 checks. `run apply-intent OPERATION DIGEST` prompts for the complete
 reviewed candidate digest. Delivery additionally requires the local
