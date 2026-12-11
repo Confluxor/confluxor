@@ -65,6 +65,11 @@ class CountedResult(runner.DatabaseResult):
         setattr(test, name, counted)
         super().startTest(test)
 
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        if type(test).__module__ == "test_execution_journeys" and type(test).__name__ == "Admission":
+            print("v08-admission-case-passed " + test._testMethodName)
+
     def stopTest(self, test):
         name = test._testMethodName
         if self.original_method is None:
