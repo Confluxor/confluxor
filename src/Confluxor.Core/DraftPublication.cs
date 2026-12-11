@@ -25,8 +25,14 @@ public interface IDraftPublicationPlans
     Task<DraftPublicationPlan?> PrepareDraftPublicationAsync(StepInputAuthority authority, Guid run, CancellationToken token);
 }
 
+public sealed record RemoteDraftSource(Guid Repository, string SourceDigest, string RepositoryKey,
+    string RepositoryId, string Commit, string CandidateReference);
+
 public interface IIntentDraftPublication
 {
+    Task<(ReviewedBuild Review, RemoteDraftSource Source)?> ReadIntentDraftReviewAsync(
+        EngineeringPresentationBinding presentation, CancellationToken token);
+
     Task<DraftReviewManifest?> PrepareIntentDraftAsync(Guid workspace, Guid task, Guid run, Guid actor,
         DraftReviewManifest? prior, CancellationToken token);
 

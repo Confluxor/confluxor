@@ -393,6 +393,17 @@ confirmation code. The interrupted evidence remains archived. The
 focused APFS suite passed 33 assertions, including recovery after a
 native exchange, and the portal suite passed 855 tests.
 
+The separate owner-native controlled six-file case passed on
+`58f4a141e35ea11d019e9def3441c3be2a8bfe02`, tree
+`c48ab533b20b9bc7aa39266be216f0db5522aaeb`. The independently
+recomputed approval digest is
+`E16E37DFF51FBBC257451545F0CBCB2D7F94F06BB957B1F1D8C41A7AD722D3B7`.
+The run recorded stale-source refusal, guarded delivery of the exact
+six-file manifest, seven journal steps, replay after an orderly Worker
+restart and disposable resource cleanup. The earlier terminal handoff
+failure remains on record. Mid-effect interruption coverage retains
+its separate focused evidence and AT09 gate.
+
 ### Managed remote source acquisition
 
 An opted-in `remote-git` profile binds a protected policy with one

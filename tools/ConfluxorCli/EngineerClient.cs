@@ -877,8 +877,24 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 manifest.GetProperty("run").GetGuid() == run && evidence.GetProperty("run").GetGuid() == run &&
                 evidence.GetProperty("taskRevision").GetString() is { Length: > 0 } revision && revision == manifest.GetProperty("taskRevision").GetString() &&
                 diff == manifest.GetProperty("diffDigest").GetString() && report == manifest.GetProperty("reportDigest").GetString() &&
-                evidence.GetProperty("baseRevisions").GetProperty(repositoryKey).GetString() is { Length: > 0 } basis &&
-                basis == git.GetProperty("baseCommit").GetString();
+                ExactReviewSource();
+
+            bool ExactReviewSource()
+            {
+                var revisions = evidence.GetProperty("baseRevisions");
+                if (!review.TryGetProperty("remoteSource", out var source))
+                    return revisions.GetProperty(repositoryKey!).GetString() is { Length: > 0 } basis &&
+                        basis == git.GetProperty("baseCommit").GetString();
+                var entries = revisions.EnumerateObject().ToArray();
+                return entries.Length == 1 && source.GetProperty("repository").TryGetGuid(out var repository) &&
+                    repository != Guid.Empty && entries[0].Name == repository.ToString("D") &&
+                    source.GetProperty("sourceDigest").GetString() is { } digest && Digest(digest) &&
+                    entries[0].Value.GetString() == digest &&
+                    source.GetProperty("repositoryKey").GetString() == repositoryKey &&
+                    source.GetProperty("repositoryId").GetString() == git.GetProperty("repositoryId").GetString() &&
+                    source.GetProperty("commit").GetString() == git.GetProperty("baseCommit").GetString() &&
+                    source.GetProperty("candidateReference").GetString() == manifest.GetProperty("acceptedEvidence").GetString();
+            }
         }
         catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
         { return false; }

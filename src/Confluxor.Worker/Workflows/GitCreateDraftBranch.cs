@@ -62,8 +62,13 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
             !branch.StartsWith(prefix, StringComparison.Ordinal) || branch.Length != prefix.Length + 64 ||
             !branch[prefix.Length..].All(char.IsAsciiHexDigit) || branch == target.TargetBranch)
             throw new InvalidOperationException("Invalid publication target.");
-        var url = target.Transport == GitBranchTransport.Ssh
-            ? $"ssh://git@github.com/{target.Repository}.git" : $"https://github.com/{target.Repository}.git";
+        var fixture = target.Fixture;
+        if (fixture is not null && (OperatingSystem.IsWindows() || target.Transport != GitBranchTransport.Https ||
+            target.HttpsPublicKeyPin is null || GitFetchAuthorizedCommit.LoopbackAddress(fixture.Origin) is null))
+            throw new InvalidOperationException("Invalid Git publication fixture transport.");
+        var url = fixture is not null ? new Uri(fixture.Origin, target.Repository + ".git").AbsoluteUri :
+            target.Transport == GitBranchTransport.Ssh
+                ? $"ssh://git@github.com/{target.Repository}.git" : $"https://github.com/{target.Repository}.git";
         var reference = "refs/heads/" + branch;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
@@ -81,6 +86,13 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
             return;
         }
         start.Environment["GIT_ALLOW_PROTOCOL"] = "https";
+        if (fixture is not null && !OperatingSystem.IsWindows())
+        {
+            using var certificate = GitFetchAuthorizedCommit.ReadFixtureCertificate(fixture);
+            var localCa = Path.Combine(start.WorkingDirectory, "publication-fixture-ca.pem");
+            await File.WriteAllTextAsync(localCa, certificate.ExportCertificatePem(), timeout.Token);
+            start.Environment["GIT_SSL_CAINFO"] = localCa;
+        }
         start.Environment["GIT_CONFIG_COUNT"] = target.HttpsPublicKeyPin is null ? "1" : "2";
         start.Environment["GIT_CONFIG_KEY_0"] = $"http.{url}.extraHeader";
         start.Environment["GIT_CONFIG_VALUE_0"] = "Authorization: Basic " +

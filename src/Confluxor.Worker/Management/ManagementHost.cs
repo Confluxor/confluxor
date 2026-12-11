@@ -176,7 +176,7 @@ public static class ManagementHost
             var publicationFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_FILE");
             var publicationPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
             if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
-                (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
+                (engineeringFile == null || rehearsalPublisher != null))
                 throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
             var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
             var providerCustody = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
@@ -227,7 +227,7 @@ public static class ManagementHost
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
                 var publisher = publicationFile is null ? rehearsalPublisher?.Invoke() :
-                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current);
+                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current, rehearsalDatabase);
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,

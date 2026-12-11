@@ -92,7 +92,8 @@ V08 uses versioned project and profile bindings, sealed local and
 remote source, the existing scheduler, and independent protected
 verification. AT01 directory delivery and AT02 dirty Git capture and
 stale apply refusal passed on their exact native candidates. The
-controlled multi-file native delivery case remains open. Deterministic
+separate native six-file case passed guarded apply and replay after an
+orderly Worker restart. Deterministic
 verification covers detached author recovery after settlement. Stock
 remote draft delivery has a separately configured exact approval path.
 AT03 and subsequent joined acceptance gates remain open.

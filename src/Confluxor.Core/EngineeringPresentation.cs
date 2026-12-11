@@ -62,4 +62,7 @@ public interface IEngineeringPresentationReader
         EngineeringPresentationKind kind, CancellationToken token);
 }
 
-public sealed record PresentedEngineering<T>(EngineeringPresentationBinding Binding, T Value) where T : class;
+public sealed record PresentedEngineering<T>(EngineeringPresentationBinding Binding, T Value) where T : class
+{
+    public RemoteDraftSource? RemoteSource { get; init; }
+}

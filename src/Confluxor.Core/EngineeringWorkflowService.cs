@@ -324,6 +324,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     {
         var rows=await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.Review,token);
         if (rows==null) return null;
+        if (plans is IIntentDraftPublication intentDrafts &&
+            await intentDrafts.ReadIntentDraftReviewAsync(rows.Binding, token) is { } remote)
+            return new(rows.Binding, remote.Review) { RemoteSource = remote.Source };
         var candidate = await ReadAcceptedCandidateAsync(rows,token);
         if (candidate == null) return null;
         var inspected = await InspectReviewAsync(rows.Binding.Workspace,rows.Binding.TaskId,rows.Binding.Actor,rows.Binding.Run,token,candidate);

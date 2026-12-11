@@ -43,10 +43,14 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
 
     // Transport injection for trusted host composition and offline conformance fixtures.
     public GitHubDraftPublisher(IEnumerable<GitHubPublishTarget> targets, HttpMessageHandler transport, ICreateDraftBranch branches)
+        : this(targets, transport, branches, new("https://api.github.com/")) { }
+
+    internal GitHubDraftPublisher(IEnumerable<GitHubPublishTarget> targets, HttpMessageHandler transport,
+        ICreateDraftBranch branches, Uri apiOrigin)
     {
         this.targets = targets.ToDictionary(t => (t.ReviewTarget.Workspace, t.ReviewTarget.RepositoryKey));
         this.branches = branches;
-        http = new(transport) { BaseAddress = new("https://api.github.com/"), Timeout = TimeSpan.FromSeconds(30),
+        http = new(transport) { BaseAddress = apiOrigin, Timeout = TimeSpan.FromSeconds(30),
             MaxResponseContentBufferSize = 1024 * 1024 };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Confluxor/1.0");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
@@ -317,7 +321,11 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                     throw new IOException("Publication authority changed before the repository operation.");
                 using var request = new HttpRequestMessage(method, path);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-                if (body is not null) request.Content = JsonContent.Create(body, GitHubDraftJsonContext.Default.GitHubDraftRequest);
+                if (body is not null)
+                {
+                    request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, GitHubDraftJsonContext.Default.GitHubDraftRequest));
+                    request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                }
                 return await http.SendAsync(request, ct);
             }
             async Task<JsonElement> Parse(HttpResponseMessage response, CancellationToken? effectToken = null) =>

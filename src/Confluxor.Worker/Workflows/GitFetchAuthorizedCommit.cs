@@ -139,7 +139,7 @@ internal sealed class GitFetchAuthorizedCommit(string gitExecutable)
     }
 
     [UnsupportedOSPlatform("windows")]
-    private static X509Certificate2 ReadFixtureCertificate(GitAcquisitionLoopback fixture)
+    internal static X509Certificate2 ReadFixtureCertificate(GitAcquisitionLoopback fixture)
     {
         using var file = PosixPrivateStorage.OpenDeploymentFile(fixture.CertificatePath);
         var size = file.Length;
@@ -178,7 +178,7 @@ internal sealed class GitFetchAuthorizedCommit(string gitExecutable)
         return true;
     }
 
-    private static IPAddress? LoopbackAddress(Uri? origin) =>
+    internal static IPAddress? LoopbackAddress(Uri? origin) =>
         origin is { IsAbsoluteUri: true } && origin.Scheme == Uri.UriSchemeHttps && origin.Port is >= 1024 and <= 65535 &&
         origin.UserInfo.Length == 0 && origin.Query.Length == 0 && origin.Fragment.Length == 0 && origin.AbsolutePath == "/" &&
         IPAddress.TryParse(origin.IdnHost, out var address) &&

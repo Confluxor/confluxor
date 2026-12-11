@@ -534,6 +534,13 @@ authorized remote source policy. Git and API publication credentials
 are separate from the acquisition configuration. The existing
 publication toggle and explicit manifest approval still apply.
 
+The stock offline rehearsal fixture can exercise the same pinned
+publication selection on disposable loopback test storage. Its
+optional `fixture` selects one literal loopback HTTPS origin, an exact
+certificate file and its SHA-256 digest. Git also requires the
+certified peer key pin. Only the offline test catalog accepts this
+selection. Publication credentials retain their own custody.
+
 [Remote source policy and verification](implementation/milestone-v08.md#managed-remote-source-acquisition)
 
 ## V04 management observability

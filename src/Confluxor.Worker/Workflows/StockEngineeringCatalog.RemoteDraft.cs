@@ -31,6 +31,26 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
         return (binding, checkpoint, reference);
     }
 
+    public async Task<(ReviewedBuild Review, RemoteDraftSource Source)?> ReadIntentDraftReviewAsync(
+        EngineeringPresentationBinding presentation, CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows() || presentation.Kind != EngineeringPresentationKind.Review ||
+            await ReadRemoteDraftAsync(presentation.Workspace, presentation.TaskId, presentation.Run, presentation.Actor, token)
+                is not { } admission ||
+            admission.Reference != presentation.CandidateReference ||
+            admission.Checkpoint.Inputs.EngineeringPolicyDigest != presentation.Policy ||
+            admission.Binding.Intent.TaskRevision != presentation.Revision ||
+            SelectLocal(admission.Binding.Intent) is not { } selected ||
+            remoteDraftRepositoryKey is not { } key || DraftTarget is not { } target ||
+            await ReadLocalVerifiedBuildAsync(admission.Binding.Intent, token) is not { } review ||
+            await selected.Capture.ReadAsync(admission.Binding.Source, token) is not { Remote: { } source } ||
+            source.RepositoryId.ToString(CultureInfo.InvariantCulture) != target.RepositoryId ||
+            source.RepositoryName != target.Repository || source.Branch != target.TargetBranch)
+            return null;
+        return (review, new(admission.Binding.Source.Repository, admission.Binding.Source.Digest, key, target.RepositoryId,
+            source.Commit, admission.Reference));
+    }
+
     public async Task<DraftReviewManifest?> PrepareIntentDraftAsync(Guid workspace, Guid task, Guid run, Guid actor,
         DraftReviewManifest? prior, CancellationToken token)
     {
