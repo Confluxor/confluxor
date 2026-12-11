@@ -87,16 +87,20 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
     {
         var request = Guid.NewGuid();
-        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
-        if (authority is null || hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        if (hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
-        if (context.Job is not { Governed: true } job ||
+        var intent = checkpoint?.Inputs.EngineeringIntent;
+        var direct = intent?.Intent is { Imported: false };
+        var authority = direct
+            ? intent!.Intent.Workspace == workspace && intent.Intent.Task == task && intent.Intent.Principal == principal &&
+                intent.Intent.Run == run ? intent.Intent.DirectAuthority() : null
+            : await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
+        if (authority is null || context.Job is not { Governed: true } job ||
             job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
-        var intent = checkpoint.Inputs.EngineeringIntent;
         var scoped = plans as IEngineeringIntentWorkflowPlans;
         if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
             !scoped.IsIntentCurrent(intent) || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
@@ -153,7 +157,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         async Task<bool> MayDiscloseAsync() => hasCurrentIdentity?.Invoke() != false &&
             (intent is null || scoped?.IsIntentCurrent(intent) == true && storage is IEngineeringIntentScheduling intentStore &&
                 await intentStore.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)) &&
-            (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope &&
+            (direct || (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope) &&
             hasCurrentIdentity?.Invoke() != false && (intent is null || scoped?.IsIntentCurrent(intent) == true);
 
         Task RecordOutcomeAsync(GovernanceOutcome outcome, SchedulingReason? reason,
@@ -176,6 +180,29 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
         async Task<(SchedulingResult, EngineeringModeOutput?)> InvokeAsync()
         {
+            if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
+            {
+                if (outputs is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                if (job.State != ScheduledState.Completed)
+                {
+                    var scheduled = new ScheduledExecution(scheduler, persistence, registry,
+                        new InferenceResolver(plans, registry, checkpoint.Inputs, clock), clock, Controls,
+                        (dispatch, result, ct) => outputs.StageAsync(dispatch, result.FinalResponse!, ct),
+                        result => result.Outcome == CoordinatedExecutionOutcome.Succeeded &&
+                            result.FinalResponse is { Length: > 0 and <= 32768 }, CurrentIdentity)
+                        { EngineeringIntent = intent };
+                    var authored = await scheduled.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
+                    if (authored.Scheduling.Job?.State != ScheduledState.Completed)
+                        return (authored.Scheduling, null);
+                }
+                var evidence = await scheduler.ReadEngineeringRunAsync(run, token);
+                if (evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatchId } ||
+                    !evidence.HasExactReceipt || evidence.HasConflictingReceipt || !await MayDiscloseAsync())
+                    return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                var response = await outputs.ReadAsync(dispatchId, token);
+                if (response is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                return (await localBuild.VerifyIntentBuildAsync(intent, dispatchId, response, MayDiscloseAsync, token), null);
+            }
             if (definition.Mode == WorkflowMode.Build)
             {
                 if (plans is IGeneratedEngineeringCatalog)
@@ -574,7 +601,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                     ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
                     : await plans.ResolveAsync(work, inputs, cancellationToken);
             if (proposal is null || inputs.Definition is not { } definition ||
-                definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||
+                (definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) &&
+                    !(definition.Mode == WorkflowMode.Build && intent is not null && plans is IEngineeringIntentBuildPlans)) ||
                 proposal.Step.Bind(proposal.Action) != inputs.EngineeringPolicyDigest ||
                 proposal.Step.Inputs.DefinitionRevision != definition.DefinitionRevision ||
                 proposal.Step.Inputs.Step != definition.Step || proposal.Action.Mode != definition.Mode ||

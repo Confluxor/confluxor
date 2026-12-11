@@ -253,6 +253,19 @@ public static class ManagementHost
                     throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
                 localSource = new(localSourcePolicies, localSourceArtifacts);
             }
+            var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
+            var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
+            IEngineeringExecutionRecovery? localBuildRecovery = null;
+            if (localBuildFile is not null || localBuildPin is not null)
+            {
+                if (localBuildFile is null || localBuildPin is null || catalog is null || localSource is null ||
+                    profilePolicies is null || engineeringProviders is null ||
+                    scheduling is not (IEngineeringRunSourceStore and IEngineeringSchedulingReads))
+                    throw new InvalidOperationException("A local Build requires approved stock source and execution settings.");
+                localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
+                    (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
+                    engineeringProviders);
+            }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
                 scheduling is Confluxor.Core.Persistence.IOrchestrationPersistence receipts
@@ -316,6 +329,12 @@ public static class ManagementHost
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
             if (localSource is not null && (!directListener || ingressPort != 0 || consolePublicOrigin is not null))
                 throw new InvalidOperationException("Local source capture requires private direct loopback management without forwarding.");
+            if (localBuildRecovery is not null)
+            {
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                if (!await localBuildRecovery.ReconcileExecutionAsync(probe.Token))
+                    throw new InvalidOperationException("The isolated local Build backend could not reconcile.");
+            }
             startupStage = "listener-credential";
             using var listenerLease = epoch?.HoldManagementListener(port, minimumTls, directListener, ingressPort);
             using var certificate = LoadEpochListener(epoch);
@@ -562,6 +581,15 @@ public static class ManagementHost
                                 EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
                             if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)
                                 EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport);
+                            if (localBuildFile is not null && workflow is not null && localSource is not null && catalog is not null &&
+                                projectStore is IEngineeringRunSourceStore localBuildStore)
+                            {
+                                EngineeringWorkflowApi.MapLocalExecution(app, localBuildStore, profilePolicies, workflow, identity, Transport,
+                                    app.Lifetime.ApplicationStopping);
+                                EngineeringWorkflowApi.MapLocalDelivery(app, localBuildStore, profilePolicies,
+                                    new LocalEngineeringDelivery(localSource), workflow.Controls, identity, Transport,
+                                    catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent);
+                            }
                         }
                     }
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)

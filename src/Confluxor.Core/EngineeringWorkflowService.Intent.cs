@@ -31,6 +31,15 @@ public interface IEngineeringIntentWorkflowPlans : IEngineeringWorkflowPlans
         ScheduledWork work, ScheduledStepInputs inputs, CancellationToken token);
 }
 
+public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
+{
+    IEngineeringBuildBackend? IntentBuildBackend { get; }
+
+
+    Task<SchedulingResult> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
+        Func<Task<bool>> currentAuthority, CancellationToken token);
+}
+
 public sealed partial class EngineeringWorkflowService
 {
     public async Task<SchedulingResult> SubmitIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
@@ -40,8 +49,8 @@ public sealed partial class EngineeringWorkflowService
         ArgumentNullException.ThrowIfNull(resolvePolicy);
         ArgumentNullException.ThrowIfNull(hasCurrentIdentity);
         if (plans is not IEngineeringIntentWorkflowPlans scoped || storage is not IEngineeringIntentScheduling intents ||
-            intent is not { Imported: true, Mode: WorkflowMode.Analyze or WorkflowMode.Assist } ||
-            intent.Policy is not { WorkSource: not null } ||
+            (intent.Imported && intent.Policy.WorkSource is null) ||
+            intent.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist or WorkflowMode.Build) ||
             !Controls.AdmissionEnabled || !hasCurrentIdentity() ||
             source is not { Valid: true } || source.Workspace != intent.Workspace || source.Run != intent.Run ||
             source.Repository != intent.Policy.Repository || source.SourcePolicy != intent.Policy.SourcePolicy)
@@ -51,7 +60,9 @@ public sealed partial class EngineeringWorkflowService
             !hasCurrentIdentity() || resolvePolicy(intent.Policy.Binding) != intent.Policy)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
-        var authority = await scheduler.ReadBacklogAuthorityAsync(intent.Workspace, intent.Task, intent.Principal, token);
+        var authority = intent.Imported
+            ? await scheduler.ReadBacklogAuthorityAsync(intent.Workspace, intent.Task, intent.Principal, token)
+            : intent.DirectAuthority();
         if (authority?.Scope.Revision != intent.TaskRevision)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
@@ -79,7 +90,9 @@ public sealed partial class EngineeringWorkflowService
         bool Current() => hasCurrentIdentity() && Controls.AdmissionEnabled && Controls.MayDispatch(plan.Work.ProviderId) &&
             scoped.IsIntentCurrent(binding);
 
-        return await new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend, Controls)
+        var verification = intent.Mode == WorkflowMode.Build && scoped is IEngineeringIntentBuildPlans localBuild
+            ? localBuild.IntentBuildBackend : backend;
+        return await new EngineeringWorkflowAdmission(scheduler, registry, estimates, verification, Controls)
             .EnqueueIntentAsync(binding, plan, resolvePolicy, Current, token);
     }
 }

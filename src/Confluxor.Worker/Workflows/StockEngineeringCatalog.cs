@@ -369,6 +369,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     }
 
     public MemberUsageQuote? Find(ScheduledWork work) =>
+        local is { } current && work.WorkReference == LocalBuildReference + current.Pin &&
+        work.ProviderId == RehearsalProvider && work.Funding == ExecutionFunding.Local
+            ? new(current.Pin, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(500), 0, true) :
         gateways is not null ? (work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal) ? gateways.Quote(work, clock.GetUtcNow()) : null) :
         IsOfflineRehearsal && work.ProviderId == ProviderId && work.Funding == ExecutionFunding.Local &&
         work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal)

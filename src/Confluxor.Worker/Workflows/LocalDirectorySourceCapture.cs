@@ -15,7 +15,8 @@ internal sealed partial class LocalDirectorySourceCapture
     private const int MaxArtifactBytes = 12 * 1024 * 1024;
 
     private sealed record Policy([property: JsonRequired] int Version, [property: JsonRequired] Guid Repository,
-        [property: JsonRequired] string Directory, [property: JsonRequired] string[] Files);
+        [property: JsonRequired] string Directory, [property: JsonRequired] string[] Files,
+        bool AllowGuardedDelivery = false);
     internal sealed record Entry(string Path, bool Executable, string Digest, byte[] Content);
     internal sealed record Snapshot(int Version, Guid Workspace, Guid Run, Guid Repository, string Policy,
         string RootIdentity, DateTimeOffset CapturedAt, Entry[] Files);

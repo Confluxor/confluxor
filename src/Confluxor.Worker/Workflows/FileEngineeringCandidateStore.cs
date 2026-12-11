@@ -104,6 +104,50 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         return await StageAsync(build.Candidate, token);
     }
 
+    internal IDisposable? TryHoldLocalVerification(Guid run)
+    {
+        if (OperatingSystem.IsWindows() || run == Guid.Empty) return null;
+        var handle = PosixPrivateStorage.OpenLockFile(directory, $"local-verify-{run:N}.lock");
+        try
+        {
+            if (PosixPrivateStorage.TryLock(handle)) return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+        handle.Dispose();
+        return null;
+    }
+
+    internal async Task StageLocalReviewAsync(ReviewedBuild review, Guid dispatch, CancellationToken token)
+    {
+        var accepted = review with { Candidate = review.Candidate with { AuthorDispatch = dispatch } };
+        var reference = await StageReviewAsync(accepted, token);
+        await WriteImmutableAsync(LocalReviewPath(accepted.Candidate.Run, dispatch),
+            System.Text.Encoding.ASCII.GetBytes(reference[Prefix.Length..]), dispatch, "stage-local-review", token);
+    }
+
+    internal async Task<ReviewedBuild?> ReadLocalReviewAsync(Guid run, Guid dispatch, CancellationToken token)
+    {
+        var reference = await ReadArtifactAsync(LocalReviewPath(run, dispatch), 64, 64, token);
+        if (reference is null) return null;
+        var digest = System.Text.Encoding.ASCII.GetString(reference);
+        if (!digest.All(char.IsAsciiHexDigit)) return null;
+        var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".json"), 1, 1024 * 1024, token);
+        if (bytes is null || Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
+        try
+        {
+            var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
+            return candidate?.Run == run && candidate.AuthorDispatch == dispatch
+                ? await ReadReviewAsync(candidate, token) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private string LocalReviewPath(Guid run, Guid dispatch) => Path.Combine(directory, $"{run:N}-{dispatch:N}.local-review");
+
     public async Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token)
     {
         if (accepted.DiffDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)) return null;

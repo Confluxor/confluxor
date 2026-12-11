@@ -193,6 +193,41 @@ financial reservation or provider invocation occurs during capture.
 Ordinary dirty Git, remote acquisition and stock execution of captured
 profiles remain open.
 
+## Stock local Build path
+
+Configure `CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE` and its exact
+`CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256` alongside the protected source
+settings. This path is scoped to private loopback, the existing offline
+rehearsal recipient, direct Build prompts and a single protected
+ordinary source replacement. Set the profile's `executionPolicy` to the
+same Build file digest. The Build configuration pins the stock catalog,
+recipient, model, local funding with a zero monetary ceiling, one writable
+source file and the approved isolated verification backend. The engine
+rejects unqualified or unavailable configurations. The controlled Docker
+backend uses a pre-existing image pinned by digest, with no network or host
+mounts. Verification commands originate in deployment policy, outside
+the captured and writable source.
+
+The CLI sequence uses `run intent … Build … prompt FILE`,
+`run capture-source OPERATION RUN`, `run execute-intent OPERATION`,
+and `run review-intent OPERATION`. A review appears only after attributable
+inference settlement, exact output binding and successful independent
+checks. `run apply-intent OPERATION DIGEST` prompts for the complete
+reviewed candidate digest. Delivery additionally requires the local
+descriptor's `allowGuardedDelivery` flag and the existing effect toggle.
+The guarded native path requires an exclusively owned private source root
+and an ordinary local filesystem. It refuses changed preimages and assumes
+other service-UID writers stay quiescent during apply. The adapter preserves
+group and mode. It accepts ordinary permissions with no extended attributes,
+or identical system-assigned APFS provenance on the original and staged
+file, and refuses other additional metadata.
+
+Provider authority and candidate delivery remain distinct. A retry uses
+the original operation, source and run. It can recover completed inference
+and candidate receipts without repeating the provider effect. The path and
+guarded delivery still require exact production-host verification before
+AT01 can be accepted.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location

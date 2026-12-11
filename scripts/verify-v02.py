@@ -30,6 +30,7 @@ MACOS_PRIVATE_GIT_SCRATCH = {
     "portable-T05ExactApproval",
     "tests-independent-clients-test_t06_journey",
     "tests-independent-pilot-test_operational_controls",
+    "sdk-Workflows",
 }
 PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
             "Providers.Codex Routing RuntimeTelemetry WorkSources Workflows").split()

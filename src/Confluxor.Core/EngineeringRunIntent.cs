@@ -22,7 +22,11 @@ public sealed record EngineeringRunIntentRequest(Guid Operation, Guid Project, G
 /// <summary>A server-issued intake receipt awaiting source and effect authority. It has no scheduling or spending authority.</summary>
 public sealed record EngineeringRunIntent(Guid Workspace, Guid Principal, Guid Operation, Guid Project, Guid Profile,
     long ProfileRevision, Guid Task, string TaskRevision, bool Imported, Guid Run, WorkflowMode Mode, EngineeringProfilePolicy Policy,
-    string RequestDigest);
+    string RequestDigest)
+{
+    public StepInputAuthority DirectAuthority() =>
+        new(new(Workspace.ToString("D"), Task.ToString("D"), TaskRevision), Principal, Principal, []);
+}
 
 public sealed record EngineeringRunIntentResult(SchedulingStatus Status, EngineeringRunIntent? Intent = null);
 
@@ -49,10 +53,16 @@ public sealed record EngineeringSourceAcquisition(EngineeringRunIntent Intent, E
 public interface IEngineeringRunSourceStore : IEngineeringRunIntentStore
 {
     Task<bool> EngineeringSourceBaselinesAvailableAsync(CancellationToken token);
+    Task<string?> ReadEngineeringIntentPromptAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token);
 
     Task<EngineeringSourceAcquisition?> ReadEngineeringSourceAcquisitionAsync(Guid workspace, Guid principal, Guid operation,
         Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy, Func<bool> currentAuthority,
         CancellationToken token);
+
+    Task<T?> WithEngineeringLocalDeliveryAuthorityAsync<T>(EngineeringRunIntent intent, EngineeringSourceBaseline baseline,
+        Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolve, Func<bool> current,
+        Func<CancellationToken, Task<T>> effect, CancellationToken token) where T : class;
 
     Task<EngineeringSourceBaseline?> SealEngineeringSourceAsync(EngineeringRunIntent intent, EngineeringSourceBaseline captured,
         Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy, Func<bool> currentAuthority,

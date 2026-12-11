@@ -40,7 +40,9 @@ public abstract record SchedulingMutation
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
             if (HasCurrentIdentity?.Invoke() == false)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            var authority = tx.ResolveBacklogAuthority(Workspace, Task, Requester);
+            var authority = intent?.Intent is { Imported: false } direct && direct.Workspace == Workspace &&
+                direct.Task == Task && direct.Principal == Requester
+                ? direct.DirectAuthority() : tx.ResolveBacklogAuthority(Workspace, Task, Requester);
             if (authority is null || tx.GetMemberCredit(Workspace, Requester) is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
             if (intent is { Intent: var exact } &&

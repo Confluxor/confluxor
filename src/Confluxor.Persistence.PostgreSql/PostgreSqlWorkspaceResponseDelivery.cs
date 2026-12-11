@@ -22,6 +22,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.OutcomeReport => 16 * megabyte,
             WorkspaceProjection.RegisteredRun {View.HistoryVersion:not null} => WorkspaceRunHistoryPage.MaximumWireBytes,
             // JSON escaping can expand one source byte to six bytes; include the bounded metadata and JSON framing.
+            WorkspaceProjection.EngineeringLocalReview => 13 * megabyte,
             WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Review} => 6 * (ReviewedBuild.MaximumDiffBytes + 2 * megabyte),
             WorkspaceProjection.EngineeringRead {Binding.Kind: EngineeringPresentationKind.Candidate} => 7 * megabyte,
             _ => megabyte
@@ -87,6 +88,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 $"workflow:run/intent/{created.Intent.Workspace:N}/{created.Intent.Run:N}",
             WorkspaceProjection.EngineeringSourceSealed source =>
                 $"workflow:run/source/{source.Baseline.Workspace:N}/{source.Baseline.Run:N}",
+            WorkspaceProjection.EngineeringLocalReview review =>
+                $"workflow:run/local-review/{review.Baseline.Workspace:N}/{review.Baseline.Run:N}/{review.CandidateDigest}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
             _ => throw new ArgumentException("Unknown workspace response.")
@@ -130,12 +133,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.EngineeringCodeProfileSaved saved => saved.Workspace,
             WorkspaceProjection.EngineeringIntentCreated created => created.Intent.Workspace,
             WorkspaceProjection.EngineeringSourceSealed source => source.Baseline.Workspace,
+            WorkspaceProjection.EngineeringLocalReview review => review.Baseline.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
         };
         var rule = projection switch
         {
             WorkspaceProjection.PublishedReceipt or WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.EngineeringLocalReview => GovernanceRule.DraftReview,
             WorkspaceProjection.EngineeringIntentCreated => GovernanceRule.EngineeringAdmission,
             WorkspaceProjection.EngineeringSourceSealed => GovernanceRule.SourceAuthority,
             WorkspaceProjection.FundingAllocation => GovernanceRule.FundingAllocationAuthority,
@@ -413,6 +418,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 if (sourceDecision != SchedulingStatus.Applied) return sourceDecision;
                 var sourceBaseline = await ReadEngineeringSourceBaselineAsync(db, sealedSource.Intent.Workspace, sealedSource.Intent.Run, ct);
                 return sourceBaseline == sealedSource.Baseline ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.EngineeringLocalReview localReview:
+                var reviewDecision = await ValidateEngineeringIntentProjectionAsync(db, actor, localReview.Intent, ct);
+                return reviewDecision == SchedulingStatus.Applied && localReview.CandidateDigest is { Length: 64 } localDigest &&
+                    localDigest.All(char.IsAsciiHexDigitUpper) && await HasCompletedLocalBuildAsync(db, localReview.Intent, localReview.Baseline, ct)
+                        ? SchedulingStatus.Applied : SchedulingStatus.Denied;
             case WorkspaceProjection.TeamCreation team:
                 var teamMember = await CurrentMembershipAsync(db, team.Receipt.Workspace, actor, ct);
                 if (teamMember is not { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator })

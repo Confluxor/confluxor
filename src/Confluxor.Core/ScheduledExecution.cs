@@ -76,7 +76,8 @@ public sealed class ScheduledExecution(
             if (resolver is not IGovernedScheduledExecutionResolver governed)
                 return await RefusePreparationAsync(SchedulingReason.None, CoordinationReason.PolicyBindingUnsupported,
                     checkpoint?.Inputs).ConfigureAwait(false);
-            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: WorkflowMode.Build })
+            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: WorkflowMode.Build } &&
+                (EngineeringIntent is null || checkpoint.Inputs.EngineeringIntent != EngineeringIntent))
                 return await RefusePreparationAsync(SchedulingReason.None, CoordinationReason.ExecutionModeUnsupported,
                     checkpoint.Inputs).ConfigureAwait(false);
             inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);

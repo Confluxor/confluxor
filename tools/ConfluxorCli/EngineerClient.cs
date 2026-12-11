@@ -523,6 +523,26 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = Run(root, task, run) + "/output"; break;
                 case ["run", "show", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run); break;
+                case ["run", "review-intent", var reviewedOperationArg] when Id(reviewedOperationArg, out var reviewedOperation):
+                    path = root + $"/engineering/intents/{reviewedOperation:D}/candidate";
+                    break;
+                case ["run", "apply-intent", var applyOperationArg, var approvedDigest]
+                    when Id(applyOperationArg, out var applyOperation) && approvedDigest is { Length: 64 } &&
+                         approvedDigest.All(char.IsAsciiHexDigitUpper):
+                {
+                    if (machine || confirm is null) return Emit("interactive-approval-required", 403, null, json);
+                    var answer = await confirm("Confirm this exact local delivery by typing the complete candidate digest:");
+                    if (!string.Equals(answer, approvedDigest, StringComparison.Ordinal))
+                        return Emit("approval-cancelled", 409, null, json);
+                    method = HttpMethod.Post;
+                    path = root + $"/engineering/intents/{applyOperation:D}/candidate/{approvedDigest}/apply";
+                    break;
+                }
+                case ["run", "execute-intent", var executionOperationArg]
+                    when Id(executionOperationArg, out var executionOperation):
+                    method = HttpMethod.Post;
+                    path = root + $"/engineering/intents/{executionOperation:D}/execute";
+                    break;
                 case ["run", "capture-source", var sourceOperationArg, var expectedRunArg]
                     when Id(sourceOperationArg, out var sourceOperation) && Id(expectedRunArg, out var expectedRun):
                     method = HttpMethod.Post;

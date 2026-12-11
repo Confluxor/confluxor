@@ -1,0 +1,85 @@
+using System.Net;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Persistence.PostgreSql;
+using Confluxor.Worker.Workflows;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Confluxor.Worker.Management;
+
+internal static partial class EngineeringWorkflowApi
+{
+    internal static void MapLocalDelivery(WebApplication app, IEngineeringRunSourceStore store, EngineeringProfilePolicies policies,
+        LocalEngineeringDelivery delivery, EngineeringOperationalControls controls, ManagementIdentity identity,
+        Func<HttpContext, CryptoEvidence> transport, Func<EngineeringRunIntent, CancellationToken, Task<ReviewedBuild?>> readCandidate,
+        CancellationToken effectDrain = default, Func<EngineeringRunIntent, bool>? currentBuildPolicy = null)
+    {
+        const string route = "/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/candidate";
+        app.MapGet(route, (HttpContext context, Guid workspace, Guid operation) => Handle(context, workspace, operation, null));
+        app.MapPost(route + "/{digest}/apply", (HttpContext context, Guid workspace, Guid operation, string digest) =>
+            Handle(context, workspace, operation, digest));
+
+        async Task<IResult> Handle(HttpContext context, Guid workspace, Guid operation, string? approval)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!Loopback()) return Results.NotFound();
+            if (Actor() is not { } actor) return Results.Unauthorized();
+            if (approval is not null && (!controls.PublicationEnabled || effectDrain.IsCancellationRequested)) return Results.StatusCode(503);
+            if (workspace == Guid.Empty || operation == Guid.Empty || HasBody(context) || context.Request.Query.Count != 0 ||
+                approval is not null && (approval.Length != 64 || !approval.All(char.IsAsciiHexDigitUpper)))
+                return Results.BadRequest();
+
+            bool Current() => Loopback() && (approval is null || controls.PublicationEnabled && !effectDrain.IsCancellationRequested) && Actor() == actor;
+            EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
+                policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
+                policy.Binding == binding ? policy : null;
+
+            var ct = context.RequestAborted;
+            try
+            {
+                var acquisition = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor.PrincipalId,
+                    operation, Resolve, Current, ct);
+                if (acquisition is not { Intent.Policy.SourceKind: "local-directory", Baseline: { } baseline } ||
+                    await readCandidate(acquisition.Intent, ct) is not { } build ||
+                    !LocalEngineeringDelivery.Matches(acquisition.Intent, baseline, build))
+                    return Results.NotFound();
+                var intent = acquisition.Intent;
+                bool Scoped() => Current() && Resolve(intent.Project, intent.Policy.Binding) == intent.Policy &&
+                    currentBuildPolicy?.Invoke(intent) != false;
+                var digest = build.Candidate.DiffDigest;
+                if (approval is null)
+                {
+                    var response = new EngineeringReviewResponse(build.Candidate, build.ReadChanges(), build.ReportDigest);
+                    return await WorkspaceResponse.Write(context, store, actor.PrincipalId,
+                        new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest), Scoped,
+                        response, EngineeringOutputJson.Default.EngineeringReviewResponse);
+                }
+
+                if (approval != digest) return Results.Conflict();
+                using var effect = CancellationTokenSource.CreateLinkedTokenSource(ct, effectDrain);
+                var result = await store.WithEngineeringLocalDeliveryAuthorityAsync(intent, baseline, Resolve, Scoped,
+                    async token => new LocalApplyReceipt(await delivery.ApplyAsync(baseline, build, Scoped, token)), effect.Token);
+                if (!Scoped() || result is null) return Results.NotFound();
+                return result.Outcome switch
+                {
+                    LocalDeliveryOutcome.Delivered => Results.NoContent(),
+                    LocalDeliveryOutcome.Conflict => Results.Conflict(),
+                    LocalDeliveryOutcome.Denied => Results.NotFound(),
+                    _ => Results.StatusCode(503)
+                };
+            }
+            catch (Exception error) when (error is PostgreSqlPersistenceException or IOException or InvalidDataException or OperationCanceledException)
+            {
+                return Results.StatusCode(503);
+            }
+
+            bool Loopback() => context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
+                context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);
+            ApiActor? Actor() => identity.Authorize(context.Request.Headers.Authorization, "workflow:run",
+                ApiIdentityKind.User, transport(context));
+        }
+    }
+
+    private sealed record LocalApplyReceipt(LocalDeliveryOutcome Outcome);
+}

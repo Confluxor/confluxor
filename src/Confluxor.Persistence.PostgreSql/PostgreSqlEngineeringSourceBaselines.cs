@@ -76,6 +76,47 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         }, token);
     }
 
+    public Task<T?> WithEngineeringLocalDeliveryAuthorityAsync<T>(EngineeringRunIntent intent, EngineeringSourceBaseline baseline,
+        Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolve, Func<bool> current,
+        Func<CancellationToken, Task<T>> effect, CancellationToken token) where T : class =>
+        UseAsync<T?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            var db = new Session(connection, transaction);
+            if (await db.ScalarAsync("SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE", ct)
+                is not short version || version != SchedulingTransaction.FormatVersion)
+                throw new InvalidOperationException("Unsupported scheduling storage format.");
+            var acquisition = await ReadAuthorizedSourceAcquisitionAsync(db, intent.Workspace, intent.Principal,
+                intent.Operation, resolve, current, ct);
+            if (acquisition?.Intent != intent || acquisition.Baseline != baseline ||
+                !await HasCompletedLocalBuildAsync(db, intent, baseline, ct) || !current() ||
+                resolve(intent.Project, intent.Policy.Binding) != intent.Policy) return null;
+            return await effect(ct);
+        }, token);
+
+    private static async Task<bool> HasCompletedLocalBuildAsync(Session db, EngineeringRunIntent intent,
+        EngineeringSourceBaseline baseline, CancellationToken token)
+    {
+        var result = await ReadEngineeringRunAsync(db, intent.Run, token);
+        return result is { HasExactReceipt: true, HasConflictingReceipt: false,
+                Job: { State: ScheduledState.Completed, TerminalConfirmed: true } } &&
+            result.Current?.Inputs.EngineeringIntent is { } binding && binding.Intent == intent && binding.Source == baseline &&
+            await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == baseline;
+    }
+
+    public Task<string?> ReadEngineeringIntentPromptAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token) =>
+        UseAsync<string?>(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            if (intent.Imported || !await IntentBindingIsCurrentAsync(db, intent, source, ct)) return null;
+            return await db.ScalarAsync("""
+                SELECT prompt FROM orchestration.engineering_run_intents
+                WHERE workspace_id=$1 AND principal_id=$2 AND operation_id=$3 AND run_id=$4
+                """, ct, Uuid(intent.Workspace), Uuid(intent.Principal), Uuid(intent.Operation), Uuid(intent.Run)) as string;
+        }, token);
+
     private static async Task<SchedulingStatus> ValidateEngineeringIntentProjectionAsync(Session db, Guid actor,
         EngineeringRunIntent intent, CancellationToken ct)
     {
