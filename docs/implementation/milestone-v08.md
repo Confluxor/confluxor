@@ -224,9 +224,7 @@ file, and refuses other additional metadata.
 
 Provider authority and candidate delivery remain distinct. A retry uses
 the original operation, source and run. It can recover completed inference
-and candidate receipts without repeating the provider effect. The path and
-guarded delivery still require exact production-host verification before
-AT01 can be accepted.
+and candidate receipts without repeating the provider effect. The owner-native evidence below accepts the joined directory path at its tested revision.
 
 The signed-in portal exposes execute, review and guarded apply for direct
 Build intents with a sealed local source on loopback. It displays the
@@ -263,9 +261,34 @@ in a private receipt directory. A failed run keeps its diagnostic
 receipts and cleans its own resources. If cleanup cannot prove their
 disposition, it retains the private fixture for reconciliation.
 
-AT01 remains environment-blocked pending a successful native journey.
-No provider or platform dependency or default routing change was added
-for this checkpoint.
+**AT01 passed** on the exact runtime revision above. Owner-native stock
+TLS startup, Docker containment and the disposable database seed passed.
+The receipt records 35 unique checkpoints, with final exit 0. Independent
+review verified all 76 package file hashes, five tool executables, the
+reconstructed candidate diff and report, the resulting source bytes and
+the delivery marker. The CLI and Worker bound the authorized project
+and exact profile revision to a single immutable source baseline.
+Provisional execution and review returned 404. The offline recipient
+and model used the pinned local policy with a zero monetary ceiling.
+One attempt and one terminal settlement were attributed to the run with
+zero dollars, credits and residual holds.
+
+The original source was unchanged before approval. Machine-mode apply
+returned exit 5 and HTTP 403. Wrong digest and intervening edit attempts
+returned 409, preserving the original or intervening bytes. Approved
+delivery returned 204, then replay returned 204 after Worker restart.
+An unrelated file was unchanged. Resource cleanup succeeded. The
+accepted candidate digest was
+`C842581E450C632B9BBE34527F4536A097BA159FED5D56402673A2B440B81E22`.
+The successful private receipt has SHA-256
+`ce0a326ba51c77368f3ed7d15f60527b61ceb7d7516c61b2664e0a9eaa3b4b29`.
+The earlier empty approval completed cleanup with no delivery, an
+expected approval refusal. Its separate receipt has SHA-256
+`d7b0c323d0eb4eb80996af210b3a4e5feb449f0216e434f1d0e4d4d93f7ca956`.
+
+This evidence covers the deterministic native directory journey.
+AT02 and later installer, live-provider and hosted qualification remain open.
+No provider or platform dependency or default routing change was added.
 
 ## Focused diagnostic dispositions
 
