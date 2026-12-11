@@ -397,8 +397,9 @@ native exchange, and the portal suite passed 855 tests.
 
 An opted-in `remote-git` profile binds a protected policy with one
 repository identity, branch, exact commit and approved read paths.
-The Worker checks the numeric GitHub repository identity and exact ref
-under the enrolled read credential, then fetches into private bare
+The Worker verifies that both read credentials belong to the enrolled
+GitHub actor for the exact Confluxor principal. It checks the numeric
+repository identity and exact ref, then fetches into private bare
 scratch with a pinned Git HTTPS key and a bounded object pack. Only
 verified Git blob bytes and credential-free provenance reach the
 immutable source artifact. The server seals authorized remote source

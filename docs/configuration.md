@@ -523,8 +523,9 @@ baseline custody. When local and remote capture are enabled together,
 the two policy settings must point to the same protected policy
 directory and the host remains private loopback. A remote-only
 host can use its existing authorized management ingress. Bind distinct
-read credentials, their expiry, the numeric repository identity, and
-an exact branch and commit before acquisition.
+read credentials, their expiry, the enrolled Confluxor principal and
+GitHub actor, the numeric repository identity, and an exact branch and
+commit before acquisition.
 [Remote source policy and verification](implementation/milestone-v08.md#managed-remote-source-acquisition)
 
 ## V04 management observability

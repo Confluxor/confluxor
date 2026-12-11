@@ -21,6 +21,7 @@ internal sealed partial class LocalDirectorySourceCapture
     private sealed record RemotePolicy(
         [property: JsonRequired] int Version, [property: JsonRequired] Guid Repository,
         [property: JsonRequired] long RepositoryId, [property: JsonRequired] string RepositoryName,
+        [property: JsonRequired] Guid Principal, [property: JsonRequired] long ScmActorId,
         [property: JsonRequired] string Branch, [property: JsonRequired] string Commit,
         [property: JsonRequired] string[] Files, [property: JsonRequired] string GitExecutable,
         [property: JsonRequired] string ApiCredential, [property: JsonRequired] string GitCredential,
@@ -39,7 +40,7 @@ internal sealed partial class LocalDirectorySourceCapture
         if (intent.Policy.SourceKind != "remote-git") return null;
         try
         {
-            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, allowLoopbackFixture);
+            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             if (!await Current(token)) return null;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromMinutes(2));
@@ -92,7 +93,7 @@ internal sealed partial class LocalDirectorySourceCapture
         try
         {
             if (intent.Policy.SourceKind != "remote-git") return false;
-            _ = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, allowLoopbackFixture);
+            _ = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             return true;
         }
         catch (Exception error) when (RemoteUnavailable(error)) { return false; }
@@ -105,7 +106,7 @@ internal sealed partial class LocalDirectorySourceCapture
         try
         {
             if (snapshot.Remote is not { } remote || intent.Policy.SourceKind != "remote-git") return false;
-            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, allowLoopbackFixture);
+            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             return remote.RepositoryId == policy.RepositoryId && remote.RepositoryName == policy.RepositoryName &&
                 remote.Branch == policy.Branch && remote.Commit == policy.Commit &&
                 await VerifyRemoteAuthorityAsync(policy, _ => Task.FromResult(RemotePolicyCurrent(intent, allowLoopbackFixture)), token);
@@ -117,7 +118,7 @@ internal sealed partial class LocalDirectorySourceCapture
     }
 
     [UnsupportedOSPlatform("windows")]
-    private RemotePolicy ReadRemotePolicy(string pin, Guid repository, bool allowLoopbackFixture)
+    private RemotePolicy ReadRemotePolicy(string pin, Guid repository, Guid principal, bool allowLoopbackFixture)
     {
         if (!EngineeringGenerationInventory.Digest(pin)) throw new InvalidDataException("Invalid remote source policy pin.");
         using var input = PosixPrivateStorage.OpenDeploymentFile(Path.Combine(policyDirectory, pin + ".json"));
@@ -127,8 +128,9 @@ internal sealed partial class LocalDirectorySourceCapture
         input.ReadExactly(bytes);
         if (input.ReadByte() != -1 || Digest(bytes) != pin) throw new InvalidDataException("Remote source policy changed.");
         var policy = JsonSerializer.Deserialize(bytes, RemoteSourceWire.Default.RemotePolicy);
-        if (policy is not { Version: 1, RepositoryId: > 0, Files.Length: > 0, RepositoryName.Length: > 0,
-                GitExecutable.Length: > 0, ApiCredential.Length: > 0, GitCredential.Length: > 0 } || policy.Repository != repository ||
+        if (policy is not { Version: 1, RepositoryId: > 0, ScmActorId: > 0, Files.Length: > 0, RepositoryName.Length: > 0,
+                GitExecutable.Length: > 0, ApiCredential.Length: > 0, GitCredential.Length: > 0 } ||
+            policy.Repository != repository || principal == Guid.Empty || policy.Principal != principal ||
             !GitCreateDraftBranch.ValidRepository(policy.RepositoryName) || !ValidRemoteBranch(policy.Branch) || !Oid(policy.Commit) ||
             !ValidSelection(policy.Files.Concat(policy.AbsentPaths ?? [])) || !Path.IsPathFullyQualified(policy.GitExecutable) ||
             !CredentialPath(policy.ApiCredential) || !CredentialPath(policy.GitCredential) ||
@@ -193,12 +195,17 @@ internal sealed partial class LocalDirectorySourceCapture
         };
         using var http = new HttpClient(handler) { BaseAddress = policy.FixtureApiOrigin ?? new("https://api.github.com/"),
             Timeout = TimeSpan.FromSeconds(15) };
+        // Distinct read credentials must belong to the exact enrolled SCM actor.
+        using var apiActor = await ReadAsync("user", policy.ApiCredential);
+        using var gitActor = await ReadAsync("user", policy.GitCredential);
+        if (!MatchesActor(apiActor) || !MatchesActor(gitActor)) return false;
         var root = "repos/" + policy.RepositoryName;
-        using var repository = await ReadAsync(root);
+        using var repository = await ReadAsync(root, policy.ApiCredential);
         if (repository is null || !repository.RootElement.GetProperty("id").TryGetInt64(out var id) || id != policy.RepositoryId ||
             repository.RootElement.GetProperty("full_name").GetString() != policy.RepositoryName)
             return false;
-        using var branch = await ReadAsync(root + "/git/ref/heads/" + string.Join("/", policy.Branch.Split('/').Select(Uri.EscapeDataString)));
+        using var branch = await ReadAsync(root + "/git/ref/heads/" + string.Join("/", policy.Branch.Split('/').Select(Uri.EscapeDataString)),
+            policy.ApiCredential);
         if (branch is null) return false;
         var reference = branch.RootElement;
         var target = reference.GetProperty("object");
@@ -206,14 +213,17 @@ internal sealed partial class LocalDirectorySourceCapture
             target.GetProperty("type").GetString() == "commit" && target.GetProperty("sha").GetString() == policy.Commit &&
             await current(token);
 
-        async Task<JsonDocument?> ReadAsync(string path)
+        bool MatchesActor(JsonDocument? evidence) => evidence is not null &&
+            evidence.RootElement.GetProperty("id").TryGetInt64(out var id) && id == policy.ScmActorId;
+
+        async Task<JsonDocument?> ReadAsync(string path, string credential)
         {
             if (!await current(token)) return null;
             using var request = new HttpRequestMessage(HttpMethod.Get, path);
             request.Headers.UserAgent.ParseAdd("Confluxor");
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ReadRemoteCredential(policy.ApiCredential));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ReadRemoteCredential(credential));
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 262144 || !await current(token))
                 return null;
