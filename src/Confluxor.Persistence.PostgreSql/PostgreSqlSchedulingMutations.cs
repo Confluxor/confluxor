@@ -30,7 +30,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         // The engineering cancellation visits all child stages and requester authority.
         mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
         TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
-            MutationDependencies.For(mutation), token, mutation);
+            MutationDependencies.For(mutation), token, mutation,
+            mayApply: mutation.Registration is { } registration ?
+                (db, ct) => MayUseLegacyRunIdAsync(db, registration.Work.Id, ct) : null,
+            deny: () => new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+
+    private static async Task<bool> MayUseLegacyRunIdAsync(Session db, Guid run, CancellationToken ct)
+    {
+        // Legacy registration cannot consume a provisional server-issued run identifier.
+        // Both intake and scheduling hold the same scheduler writer fence.
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.engineering_run_intents') IS NOT NULL", ct) is not true)
+            return true;
+        return await db.ScalarAsync(
+            "SELECT NOT EXISTS (SELECT FROM orchestration.engineering_run_intents WHERE run_id=$1)", ct, Uuid(run)) is true;
+    }
 
     private async Task<SchedulingResult> ApplyWorkspaceFundingAsync(SchedulingMutation.ConfigureWorkspaceFunding funding,
         CancellationToken token)

@@ -83,6 +83,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 $"workspace:read/code-profiles/{profiles.Workspace:N}/{profiles.Project:N}/{profiles.After:N}/{profiles.Limit}"),
             WorkspaceProjection.EngineeringCodeProfileSaved saved =>
                 $"workspace:code-profile/{saved.Workspace:N}/{saved.Project:N}/{saved.Profile.Id:N}",
+            WorkspaceProjection.EngineeringIntentCreated created =>
+                $"workflow:run/intent/{created.Intent.Workspace:N}/{created.Intent.Run:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
             _ => throw new ArgumentException("Unknown workspace response.")
@@ -124,12 +126,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.EngineeringProjectMemberChanged change => change.Workspace,
             WorkspaceProjection.EngineeringCodeProfilePage profiles => profiles.Workspace,
             WorkspaceProjection.EngineeringCodeProfileSaved saved => saved.Workspace,
+            WorkspaceProjection.EngineeringIntentCreated created => created.Intent.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
         };
         var rule = projection switch
         {
             WorkspaceProjection.PublishedReceipt or WorkspaceProjection.EngineeringOutput or WorkspaceProjection.EngineeringRead or WorkspaceProjection.RegisteredRun => GovernanceRule.EngineeringDisclosure,
+            WorkspaceProjection.EngineeringIntentCreated => GovernanceRule.EngineeringAdmission,
             WorkspaceProjection.FundingAllocation => GovernanceRule.FundingAllocationAuthority,
             WorkspaceProjection.Finance or WorkspaceProjection.ReconciliationPage or WorkspaceProjection.ReconciliationReceipt or WorkspaceProjection.TerminalRecovery
                 => GovernanceRule.FinancialAuthority,
@@ -226,6 +230,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
 
     private static Guid DisclosureRequest(WorkspaceProjection projection) => projection switch
     {
+        WorkspaceProjection.EngineeringIntentCreated created => created.Intent.Operation,
         WorkspaceProjection.OutcomeMutationReceipt mutation => mutation.Entry.EventId,
         WorkspaceProjection.Finance.CreditReceipt credit => credit.Entry.Command.Operation,
         WorkspaceProjection.FundingAllocation a when a.Operation is { } operation => operation,
@@ -396,6 +401,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 var latestProfile = await ReadLatestCodeProfileAsync(db, savedProfile.Workspace, savedProfile.Project,
                     savedProfile.Profile.Id, ct);
                 return latestProfile == savedProfile.Profile ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.EngineeringIntentCreated createdIntent:
+                var intent = createdIntent.Intent;
+                if (intent.Principal != actor ||
+                    await ReadEngineeringProjectAsync(db, intent.Workspace, actor, intent.Project, ct) is null)
+                    return SchedulingStatus.Denied;
+                var intentProfile = await ReadLatestCodeProfileAsync(db, intent.Workspace, intent.Project, intent.Profile, ct);
+                if (intentProfile?.Revision != intent.ProfileRevision || intentProfile.Binding != intent.Policy.Binding ||
+                    intent.Imported && !await AuthorizesImportedIntentAsync(db, intent.Workspace, actor, intent.Task,
+                        intent.TaskRevision, intent.Policy.WorkSource, ct))
+                    return SchedulingStatus.Denied;
+                var savedIntent = await ReadRunIntentAsync(db, intent.Workspace, actor, intent.Operation, intent.Policy, ct);
+                return savedIntent == intent ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.TeamCreation team:
                 var teamMember = await CurrentMembershipAsync(db, team.Receipt.Workspace, actor, ct);
                 if (teamMember is not { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator })

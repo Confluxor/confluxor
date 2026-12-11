@@ -91,7 +91,8 @@ credential withdrawal before writing the response body. [Verification scope](doc
 V08 development has reached a private project administration checkpoint.
 The stock management API and clients support scoped projects, shared project
 membership and versioned profile configuration under deployment policy.
-Multi-profile admission and the joined user journey remain open. [V08 status](docs/implementation/milestone-v08.md)
+Server-created provisional intake records the exact profile. Source binding,
+effect-authorized admission and the joined user journey remain open. [V08 status](docs/implementation/milestone-v08.md)
 
 The [execution pack](milestones/00-index.md) maps previous internal numbers
 to the active sequence. Historical receipts and suite IDs retain their original

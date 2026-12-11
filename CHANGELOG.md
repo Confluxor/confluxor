@@ -1,5 +1,12 @@
 # Changelog
 
+## V08 private run intake checkpoint
+
+- Issue server-side task and run IDs for direct prompts and authorized imported
+  work items. Bind provisional receipts to an exact project, profile revision
+  and requester. Protect concurrent retries and deny legacy registration under
+  the reserved run ID. Intake creates no jobs, reservations or provider calls.
+
 ## V08 private project administration checkpoint
 
 - Add shared project membership administration with exact revision and replay checks. Withdraw prior project grants after workspace membership changes.

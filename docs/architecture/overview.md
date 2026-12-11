@@ -53,9 +53,11 @@ transaction. A personal project is visible to its owner. Shared project access
 uses active administration, ownership or a current explicit membership grant.
 Each stored code-profile revision binds one operator-pinned source and
 execution policy entry. A workspace membership change invalidates an earlier
-grant. Profile configuration does not issue repository credentials. Binding a
-run to that revision and its authorized source baseline remains part of V08
-admission. [Configuration and implementation status](../implementation/milestone-v08.md#project-administration-and-profile-configuration)
+grant. Profile configuration issues no repository credentials. Provisional intake
+records the exact principal, task, mode and profile revision under the
+scheduler writer fence. It creates no job or funding reservation. Stock
+admission must seal the authorized source baseline and effect authority
+before enqueueing the prepared request. [Configuration and implementation status](../implementation/milestone-v08.md#project-administration-and-profile-configuration)
 
 Confluxor is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 

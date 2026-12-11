@@ -234,6 +234,12 @@ public static class ManagementHost
                     backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts,
                     generatedCandidates: draftArtifacts, executableCheck: catalog.ExecutableCheck);
             }
+            if (workflow is not null && profilePolicies is not null)
+            {
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (scheduling is not IEngineeringRunIntentStore intents || !await intents.EngineeringRunIntentsAvailableAsync(probe.Token))
+                    throw new InvalidOperationException("Project run intents require their append-only runtime schema.");
+            }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
                 scheduling is Confluxor.Core.Persistence.IOrchestrationPersistence receipts
@@ -535,7 +541,11 @@ public static class ManagementHost
                             allowPersonalProjects: projectsMode == "personal-and-shared");
                         EngineeringProjectMembersApi.Map(app, projectStore, identity, Transport);
                         if (profilePolicies is not null)
+                        {
                             EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies);
+                            if (workflow is not null && projectStore is IEngineeringRunIntentStore intents)
+                                EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
+                        }
                     }
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)
                         GuardrailHistoryApi.Map(app, identity, exceptionHistory, Transport, epoch is null ? null : epoch.HoldActiveEpoch);

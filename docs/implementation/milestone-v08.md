@@ -120,12 +120,46 @@ positive revision and the same project. A personal owner can save a profile
 when explicitly listed in the policy. Shared settings require active
 workspace administration and explicit policy membership.
 
-Profile administration is implemented. Stock execution still requires
-admission and source adapters to consume an exact profile revision,
-enforce source authorization and bind the run to its immutable baseline.
+Profile administration is implemented. Stock execution still requires source and admission adapters to enforce
+source authorization and bind the recorded profile revision to an immutable
+baseline and current effect authority.
 The checkpoint changes no inference provider, platform dependency or
 subscription routing default. Gate A, AT01–AT11 and full V08 acceptance
 remain open. AT12 remains assigned to later milestones.
+
+## Server-created provisional run intents
+
+The Worker exposes provisional intake when project profiles and the stock
+engineering workflow are configured, admission is enabled and the
+append-only intent schema is present. Migration 38 or 1038 adds the schema
+after the existing profile pair. The intake route is
+`POST /api/v1/workspaces/{workspace}/engineering/intents`.
+
+The caller submits a project, exact code-profile revision, mode and
+operation UUID. A direct prompt creates its task identity on the server.
+An imported work item requires its exact current revision and a profile
+explicitly bound to the work-source connection and container. Configure both
+optional policy fields `workSourceConnection` and `workSourceContainer`
+to allow that mapping. The existing backlog owner or delegate must hold
+current project and profile authority. Project membership shares no
+repository or provider credentials.
+
+The server issues the run ID and records a durable
+`AwaitingSourceAndAuthority` receipt under the scheduler writer fence.
+An identical authorized retry returns the same IDs. A conflicting reuse
+changes no state. Intake creates zero jobs, reservations and settlements.
+Legacy scheduling rejects use of a reserved intent run ID. The direct
+prompt is stored only in the intent row. Receipts and audit events exclude it.
+
+In the CLI, use `run intent PROJECT PROFILE PROFILE_REVISION MODE OPERATION
+prompt FILE` or `run intent PROJECT PROFILE PROFILE_REVISION MODE OPERATION
+task TASK REVISION`. Use the same operation UUID and input for an
+interrupted request. In the portal, submit a direct prompt from Projects, or submit a bound
+intent from an imported task page.
+An intake receipt identifies the request. Source capture, provider/funding
+authority and atomic consumption through the scheduler remain open.
+Admission, acceptance, and the existing legacy workflow retain distinct
+status and verification evidence.
 
 ## Focused diagnostic dispositions
 

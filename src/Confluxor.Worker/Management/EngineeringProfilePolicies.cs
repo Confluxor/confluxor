@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core;
 using Confluxor.Core.Workflows;
+using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Worker.Management;
 
@@ -19,7 +20,9 @@ internal sealed partial class EngineeringProfilePolicies
         [property: JsonRequired] string SourceKind,
         [property: JsonRequired] string SourcePolicy,
         [property: JsonRequired] string ExecutionPolicy,
-        [property: JsonRequired] Guid[] Principals);
+        [property: JsonRequired] Guid[] Principals,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkSourceConnection = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkSourceContainer = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -57,7 +60,10 @@ internal sealed partial class EngineeringProfilePolicies
                 !EngineeringGenerationInventory.Digest(policy.SourcePolicy) ||
                 !EngineeringGenerationInventory.Digest(policy.ExecutionPolicy) ||
                 policy.Principals is not { Length: > 0 and <= 128 } || Array.Exists(policy.Principals, id => id == Guid.Empty) ||
-                policy.Principals.Distinct().Count() != policy.Principals.Length)
+                policy.Principals.Distinct().Count() != policy.Principals.Length ||
+                (policy.WorkSourceConnection is null) != (policy.WorkSourceContainer is null) ||
+                policy.WorkSourceConnection == Guid.Empty ||
+                policy.WorkSourceContainer is { } container && (container.Length is 0 or > 256 || container.Any(char.IsControl)))
                 throw new InvalidDataException("Invalid engineering profile policy.");
             var canonical = JsonSerializer.SerializeToUtf8Bytes(policy with { Principals = policy.Principals.Order().ToArray() },
                 EngineeringProfilePoliciesWire.Default.Policy);
@@ -68,14 +74,21 @@ internal sealed partial class EngineeringProfilePolicies
         return new(path, pin, entries);
     }
 
-    internal EngineeringProfileBinding? Resolve(Guid workspace, Guid project, Guid actor, Guid policy)
+    internal EngineeringProfileBinding? Resolve(Guid workspace, Guid project, Guid actor, Guid policy) =>
+        ResolvePolicy(workspace, project, actor, policy)?.Binding;
+
+    internal EngineeringProfilePolicy? ResolvePolicy(Guid workspace, Guid project, Guid actor, Guid policy)
     {
         if (!entries.TryGetValue(policy, out var entry) || entry.Policy.Workspace != workspace || entry.Policy.Project != project ||
             !entry.Policy.Principals.Contains(actor))
             return null;
         try
         {
-            return EngineeringGenerations.FileMatches(path, pin, MaximumBytes) ? entry.Binding : null;
+            if (!EngineeringGenerations.FileMatches(path, pin, MaximumBytes)) return null;
+            var picked = entry.Policy;
+            var source = picked.WorkSourceConnection is { } connection && picked.WorkSourceContainer is { } container
+                ? new WorkSourceKey(workspace, connection, container) : null;
+            return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, picked.ExecutionPolicy, source);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

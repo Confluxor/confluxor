@@ -45,23 +45,6 @@ behavioral coverage, document justified contract changes, report every failure,
 correct root causes and rerun affected checks. Never weaken assertions merely to
 pass, fabricate evidence, modify historical migration checksums or discard user work.
 
-### Mechanical migration inventory
-
-During private V1, the owner grants standing authorization to reconcile
-exact migration inventories for legitimate additive migrations within an
-authorized implementation. Append exact IDs and filenames, extend exact
-counts and ordered ranges, and add corresponding application and transaction
-receipt events. Update diagnostics consistently and add focused coverage
-under the private development profile. Record the files and exact changes,
-prove all prior SQL bytes, checksums, identities and ordering are unchanged,
-and independently verify the inventory and applicable behavior.
-
-Preserve historical verification cutoffs and current-schema security,
-financial, authority, recovery, isolation and correctness coverage.
-Existing behavioral assertions and mandatory acceptance requirements remain
-binding. Destructive schema or data transformations require specific
-authority. V11 still restores strict governance.
-
 Product authentication, authorization, workspace/credential isolation, containment,
 financial controls, explicit exact-revision publication approval, draft restrictions,
 provider/platform independence and runtime auditability remain mandatory.
@@ -88,6 +71,23 @@ candidate. `python3 -I -B governance/development.py release` must reject the pri
 profile. A successful local receipt check alone is not independent verification
 or release authority. Explicit operator public-release approval remains necessary.
 See `docs/development/private-v1.md` for the restoration checklist and current evidence.
+
+### Mechanical migration inventory
+
+During private V1, the owner grants standing authorization to reconcile
+exact migration inventories for legitimate additive migrations within an
+authorized implementation. Append exact IDs and filenames, extend exact
+counts and ordered ranges, and add corresponding application and transaction
+receipt events. Update diagnostics consistently and add focused coverage
+under the private development profile. Record the files and exact changes,
+prove all prior SQL bytes, checksums, identities and ordering are unchanged,
+and independently verify the inventory and applicable behavior.
+
+Preserve historical verification cutoffs and current-schema security,
+financial, authority, recovery, isolation and correctness coverage.
+Existing behavioral assertions and mandatory acceptance requirements remain
+binding. Destructive schema or data transformations require specific
+authority. V11 still restores strict governance.
 
 
 These are product rules for the intended end state, including the Builvero pilot. For what has actually been demonstrated, use the milestone evidence in the repository. A configured feature is not proof that it works.

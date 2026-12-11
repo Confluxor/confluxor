@@ -5,6 +5,7 @@ import { useAction, useRead, useScope, useWorkspace } from '../session';
 import { Confirm, Feedback, Heading, Panel, Refresh, Table } from '../ui';
 import { keyColumns } from './data';
 import { ProjectSettings } from './project-settings';
+import { EngineeringIntent } from './engineering-intent';
 
 type Visibility = 'personal' | 'shared';
 const pageSize = 50;
@@ -53,6 +54,7 @@ export function Projects({ workspace, principal }: { workspace: string; principa
     setPages(next);
   }
   return <><Heading title="Projects" description="View projects and manage project access and code profiles."/>
+    <EngineeringIntent principal={principal} available={active && !!data?.projects.length}/>
     <Panel title="Visible projects" actions={<Refresh query={result}>Refresh projects</Refresh>}>
       {unavailable ? <Feedback empty="Projects are unavailable in this workspace."/> :
         <Feedback error={result.error} pending={result.isPending}/>}

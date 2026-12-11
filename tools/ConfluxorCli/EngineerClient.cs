@@ -105,7 +105,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var paging = new List<string>();
             string? beforeGovernance = null;
             int? requestedPageSize = null;
-            while (args is not ["project", "create" or "set-member" or "save-profile", ..] && HasPaginationSuffix(args))
+            while (args is not ["project", "create" or "set-member" or "save-profile", ..] &&
+                args is not ["run", "intent", ..] && HasPaginationSuffix(args))
             {
                 var name = args[^2]; var value = args[^1];
                 if (name == "--before")
@@ -455,7 +456,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post;
                     path = root + $"/projects/{membershipProject:D}/members";
                     var active = action == "grant";
-                    body = EncodeProjectSetting(writer =>
+                    body = EncodeCommandBody(writer =>
                     {
                         writer.WriteString("principal", membershipPrincipal);
                         writer.WriteString("operation", membershipOperation);
@@ -475,7 +476,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     var profile = profileRevision == 0 ? (Guid?)null : Guid.Parse(profileArg);
                     method = HttpMethod.Post;
                     path = root + $"/projects/{profileProject:D}/profiles";
-                    body = EncodeProjectSetting(writer =>
+                    body = EncodeCommandBody(writer =>
                     {
                         if (profile.HasValue) writer.WriteString("profile", profile.Value);
                         writer.WriteString("operation", profileOperation);
@@ -522,6 +523,47 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = Run(root, task, run) + "/output"; break;
                 case ["run", "show", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run); break;
+                case ["run", "intent", var intentProjectArg, var intentProfileArg, var profileVersionArg,
+                    ("Analyze" or "Assist" or "Build") and var intentMode, var intentOperationArg, .. var intentInput]
+                    when Id(intentProjectArg, out var intentProject) && Id(intentProfileArg, out var intentProfile) &&
+                         ProjectRevision(profileVersionArg, out var profileVersion) && profileVersion > 0 &&
+                         Id(intentOperationArg, out var intentOperation):
+                {
+                    Guid? importedTask = null;
+                    string? taskRevision = null;
+                    string? prompt = null;
+                    if (intentInput is ["prompt", var promptPath])
+                        prompt = await ReadIntentPromptAsync(promptPath, cancellationToken);
+                    else if (intentInput is ["task", var importedArg, var expectedRevision] &&
+                             Id(importedArg, out var imported) && expectedRevision.Length is > 0 and <= 256 &&
+                             !expectedRevision.Any(char.IsControl))
+                    {
+                        importedTask = imported;
+                        taskRevision = expectedRevision;
+                    }
+                    else return Emit("invalid-command", 400, null, json);
+                    if (prompt is null && importedTask is null) return Emit("invalid-prompt", 400, null, json);
+
+                    method = HttpMethod.Post;
+                    path = root + "/engineering/intents";
+                    body = EncodeCommandBody(writer =>
+                    {
+                        writer.WriteString("operation", intentOperation);
+                        writer.WriteString("project", intentProject);
+                        writer.WriteString("profile", intentProfile);
+                        writer.WriteNumber("profileRevision", profileVersion);
+                        writer.WriteString("mode", intentMode);
+                        if (importedTask is { } taskId)
+                        {
+                            writer.WriteString("importedTask", taskId);
+                            writer.WriteString("expectedTaskRevision", taskRevision);
+                        }
+                        else writer.WriteString("prompt", prompt);
+                    });
+                    expectedWorkspaceResponse = data => MatchesIntent(data, intentProject, intentProfile, profileVersion,
+                        intentMode, importedTask, taskRevision);
+                    break;
+                }
                 case ["run", "start", var task, var run, var mode] when Id(task, out _) && Id(run, out _) && mode is "Analyze" or "Assist" or "Build":
                     path = Run(root, task, run) + "?mode=" + mode; method = HttpMethod.Post; break;
                 case ["assist" or "run", "continue", var task, var run] when Id(task, out _) && Id(run, out _):
@@ -614,7 +656,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 !WorkspaceDelegationCommand.MatchesReceipt(response.Data, expectedDelegation))
                 return Emit("invalid-response", 502, null, json);
             if (expectedWorkspaceResponse is not null && response.Code is >= 200 and < 300 &&
-                (args is ["project", ..] || response.Code is 200 or 201) && !expectedWorkspaceResponse(response.Data))
+                (args is ["project", ..] or ["run", "intent", ..] || response.Code is 200 or 201) && !expectedWorkspaceResponse(response.Data))
                 return Emit("invalid-response", 502, null, json);
             if (args is ["run", "cancel", _, _] && response.Code == 202 &&
                 response.Data is { ValueKind: JsonValueKind.Object } cancelled &&
@@ -632,7 +674,45 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         }
     }
 
-    private static byte[] EncodeProjectSetting(Action<Utf8JsonWriter> encode)
+    private static async Task<string?> ReadIntentPromptAsync(string path, CancellationToken token)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: true);
+        var length = file.Length;
+        if (length is <= 0 or > 8192) return null;
+        var bytes = new byte[(int)length];
+        await file.ReadExactlyAsync(bytes, token);
+        if (file.ReadByte() != -1) return null;
+        try
+        {
+            var prompt = new System.Text.UTF8Encoding(false, true).GetString(bytes);
+            return string.IsNullOrWhiteSpace(prompt) || prompt.Contains('\0') ? null : prompt;
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return null;
+        }
+    }
+
+    private static bool MatchesIntent(JsonElement? payload, Guid project, Guid profile, long revision, string mode,
+        Guid? importedTask, string? expectedTaskRevision) =>
+        payload is { ValueKind: JsonValueKind.Object } row && row.EnumerateObject().Count() == 8 &&
+        row.TryGetProperty("project", out var projectValue) && projectValue.ValueKind == JsonValueKind.String &&
+        projectValue.TryGetGuid(out var projectId) && projectId == project &&
+        row.TryGetProperty("profile", out var profileValue) && profileValue.ValueKind == JsonValueKind.String &&
+        profileValue.TryGetGuid(out var profileId) && profileId == profile &&
+        row.TryGetProperty("profileRevision", out var profileRevision) && profileRevision.ValueKind == JsonValueKind.Number &&
+        profileRevision.TryGetInt64(out var version) && version == revision &&
+        row.TryGetProperty("task", out var task) && task.ValueKind == JsonValueKind.String &&
+        task.TryGetGuid(out var taskId) && taskId != Guid.Empty && (!importedTask.HasValue || taskId == importedTask) &&
+        row.TryGetProperty("taskRevision", out var taskRevision) && taskRevision.ValueKind == JsonValueKind.String &&
+        taskRevision.GetString() is { Length: > 0 and <= 256 } value &&
+        (expectedTaskRevision is null ? Digest(value) : value == expectedTaskRevision) &&
+        row.TryGetProperty("run", out var run) && run.ValueKind == JsonValueKind.String &&
+        run.TryGetGuid(out var runId) && runId != Guid.Empty && runId != taskId &&
+        row.TryGetProperty("mode", out var modeValue) && modeValue.ValueKind == JsonValueKind.String && modeValue.ValueEquals(mode) &&
+        row.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String && state.ValueEquals("AwaitingSourceAndAuthority");
+
+    private static byte[] EncodeCommandBody(Action<Utf8JsonWriter> encode)
     {
         using var payload = new MemoryStream();
         using (var writer = new Utf8JsonWriter(payload))

@@ -6,7 +6,7 @@ using Confluxor.Persistence.PostgreSql;
 
 namespace Confluxor.Worker.Management;
 
-internal static class EngineeringWorkflowApi
+internal static partial class EngineeringWorkflowApi
 {
     public static void Map(WebApplication app, EngineeringWorkflowService workflows, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain = default) =>

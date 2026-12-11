@@ -57,7 +57,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
         CancellationToken cancellationToken, SchedulingMutation? operation = null,
         Func<T, DateTimeOffset, OperationalEvent>? acknowledged = null, Action<T>? beforeCommit = null,
-        Func<Session,T,CancellationToken,Task>? checkBeforeCommit = null)
+        Func<Session,T,CancellationToken,Task>? checkBeforeCommit = null,
+        Func<Session,CancellationToken,Task<bool>>? mayApply = null, Func<T>? deny = null)
     {
         ArgumentNullException.ThrowIfNull(transition);
         return UseAsync(async (connection, markCommitting, token) =>
@@ -72,7 +73,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var outside = selected is null || before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
-            var result = transition(changes);
+            var result = mayApply is null || await mayApply(db, token)
+                ? transition(changes) : (deny ?? throw new InvalidOperationException("A scheduling authority gate requires a denial outcome."))();
             var after = changes.Snapshot;
             // Recheck published rows and account conservation including independently summed omitted reservations.
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);

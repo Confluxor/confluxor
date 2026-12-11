@@ -74,6 +74,7 @@ public abstract record WorkspaceProjection
         ImmutableArray<Workflows.EngineeringCodeProfile> Profiles) : WorkspaceProjection;
     public sealed record EngineeringCodeProfileSaved(Guid Workspace, Guid Project,
         Workflows.EngineeringCodeProfile Profile) : WorkspaceProjection;
+    public sealed record EngineeringIntentCreated(Workflows.EngineeringRunIntent Intent) : WorkspaceProjection;
     public abstract record SchedulerResource(long SchedulerVersion, DateTimeOffset? SourceUntil) : WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => SourceUntil;

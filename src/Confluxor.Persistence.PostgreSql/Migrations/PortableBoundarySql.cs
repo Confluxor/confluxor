@@ -74,7 +74,8 @@ internal static class PortableBoundarySql
         ), projects AS (
             SELECT to_regclass('orchestration.engineering_projects') AS project_table,
                    to_regclass('orchestration.engineering_project_membership_events') AS member_table,
-                   to_regclass('orchestration.engineering_code_profiles') AS profile_table
+                   to_regclass('orchestration.engineering_code_profiles') AS profile_table,
+                   to_regclass('orchestration.engineering_run_intents') AS intent_table
         ), expected_tables(namespace, name) AS (
             VALUES ('orchestration', 'projects'), ('orchestration', 'tasks'),
                    ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
@@ -107,6 +108,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','engineering_projects' FROM projects WHERE project_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_project_membership_events' FROM projects WHERE member_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_code_profiles' FROM projects WHERE profile_table IS NOT NULL
+            UNION ALL SELECT 'orchestration','engineering_run_intents' FROM projects WHERE intent_table IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -470,6 +472,34 @@ internal static class PortableBoundarySql
                       'CHECK (length(display_name) >= 1 AND length(display_name) <= 120 AND btrim(display_name) = display_name)']))
                     FROM pg_constraint c WHERE c.conrelid=projects.profile_table)
            ))
+           AND (projects.intent_table IS NULL OR (
+               projects.profile_table IS NOT NULL
+               AND (SELECT bool_and(a.attnotnull=(a.attname<>'prompt') AND NOT a.atthasdef AND a.attidentity=''
+                       AND a.attgenerated='' AND a.atttypmod=-1
+                       AND (a.atttypid<>'text'::regtype OR a.attcollation='pg_catalog."C"'::regcollation))
+                    AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                        ARRAY['workspace_id:uuid','principal_id:uuid','operation_id:uuid','project_id:uuid','profile_id:uuid',
+                              'profile_revision:bigint','task_id:uuid','task_revision:text','run_id:uuid','mode:smallint',
+                              'repository_id:uuid','source_kind:text','source_policy:text','execution_policy:text',
+                              'request_digest:text','prompt:text','created_at:timestamp with time zone']
+                    FROM pg_attribute a WHERE a.attrelid=projects.intent_table AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=10 AND count(DISTINCT pg_get_constraintdef(c.oid,true))=10
+                    AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                      'PRIMARY KEY (workspace_id, principal_id, operation_id)', 'UNIQUE (run_id)',
+                      'FOREIGN KEY (workspace_id, project_id, profile_id, profile_revision) REFERENCES orchestration.engineering_code_profiles(workspace_id, project_id, profile_id, revision) ON DELETE RESTRICT',
+                      'CHECK (length(task_revision) >= 1 AND length(task_revision) <= 256)',
+                      'CHECK (mode >= 0 AND mode <= 2)',
+                      'CHECK (source_kind = ANY (ARRAY[''local-directory''::text, ''local-git''::text, ''remote-git''::text]))',
+                      'CHECK (source_policy ~ ''^[a-f0-9]{64}$''::text)', 'CHECK (execution_policy ~ ''^[a-f0-9]{64}$''::text)',
+                      'CHECK (request_digest ~ ''^[a-f0-9]{64}$''::text)',
+                      'CHECK (octet_length(prompt) >= 1 AND octet_length(prompt) <= 8192)']))
+                    FROM pg_constraint c WHERE c.conrelid=projects.intent_table)
+               AND NOT EXISTS (SELECT FROM pg_class c WHERE c.oid=projects.intent_table AND (c.relhasrules OR c.relhassubclass))
+               AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid=projects.intent_table)
+               AND (SELECT count(*)=2 AND bool_and(idx.indisvalid AND idx.indisready AND idx.indislive
+                      AND idx.indisunique AND idx.indexprs IS NULL AND idx.indpred IS NULL)
+                    FROM pg_index idx WHERE idx.indrelid=projects.intent_table)
+           ))
            AND (to_regclass('orchestration.workspace_name_events') IS NULL OR (
                (SELECT count(*)=7 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -650,6 +680,7 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('orchestration.team_workspace_creation') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.project_table IS NOT NULL THEN 2 ELSE 0 END
                - CASE WHEN projects.profile_table IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN projects.intent_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL THEN 1 ELSE 0 END

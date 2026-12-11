@@ -98,7 +98,6 @@ behavioral assertions. Independently verify exact inventories, immutable
 prior migrations and applicable current-schema behavior. Registration and
 behavioral oracle changes retain their existing approval requirements.
 
-
 Use existing transactions, claim fences, durable effect intents and receipt-based reconciliation. Define database/artifact consistency, ownership, retry/cancel behavior and cleanup reachability across process failure. Schema migration IDs/lineages and upgrade paths must be coordinated and verified under existing rules; no destructive reset, skipped lineage or opportunistic migration rewrites. Keep one authoritative scheduler/ledger and effect journal. Distinguish authoritative no-effect/terminal evidence from uncertain effect; hold uncertain exposure and prevent duplicate dispatch/publication. Define visibility across CLI/portal, correlation IDs, least-privilege observability and sanitized failure classes.
 
 ## 6. Workstream execution packets (dependency-ordered)
