@@ -82,7 +82,7 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 **Prerequisites** V06. **Delivery** Package a versioned server and CLI, generate manifest/checksums, SBOM/CBOM and notices, and document first run, upgrades and removal.
 
-**Acceptance and definition of done** From an empty supported environment install verified bytes, execute a first task, upgrade keeping data, roll back and uninstall preserving operator data. Verify signatures, vulnerability review and licence obligations on each shipped artifact.
+**Acceptance and definition of done** Verify the owner-assisted Apple Silicon installation, personal sign-in, portal and CLI access, nonbillable first task, restart, graceful shutdown and data-preserving removal. Reuse accepted isolated upgrade and recovery evidence. The owner accepted the provider-free and unfunded V07 journey. Production signing, final supply-chain review and publication retain their later gates. [V07 requirement dispositions](v07-requirement-dispositions.md)
 
 **Deployment coverage** All advertised packages/architectures. **Decision and authority** Evaluate every named distribution channel against the platform and architecture matrix. Independently exercise every advertised installation lifecycle. Third-party publication and signing credentials require separate authority.
 
@@ -100,7 +100,14 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 ## V08.1 · Native Mac mini acceptance
 
-Run the complete native control plane and exercise the separately authorized ChatGPT subscription and Bedrock paths. Capture protocol, identity, funding and recovery receipts at the exact candidate.
+Run the complete native control plane. V08.1 owns the outstanding V07 transfer:
+exercise actual supported ChatGPT subscription authentication and actual Amazon
+Bedrock authentication, explicitly select provider and funding, verify
+authorization and enforcement, and demonstrate subscription-first operation.
+Invoke both supported providers under separate authorization, reconcile actual
+usage and continue to reject unauthorized paid execution. Capture protocol,
+identity, funding, accounting and recovery receipts for the exact candidate.
+These exercises remain open. [Qualification contract](v1-qualification-contracts.md#v081-provider-and-funding-acceptance-transferred-from-v07)
 
 ## V08.2 · AWS EC2 acceptance
 

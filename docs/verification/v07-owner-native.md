@@ -157,3 +157,33 @@ only with the sealed diagnostics failure receipt. It updates the affected
 runtime, starts directly in diagnostics mode, and verifies the task, clean
 stop, ordinary restart, denial in ordinary mode and data-preserving removal.
 It retains the earlier portal, workspace, CLI and no-paid-funding evidence.
+
+## Final owner-native acceptance
+
+The owner accepted the completed provider-free and unfunded native journey.
+The final receipt `owner-native.NbgvdA89` ends with `COMPLETE exit=0` and
+binds the immediately preceding successful portal and CLI evidence from
+`owner-native.hNQeXdhD`. The final continuation verified the nonbillable
+diagnostic, byte-preserved completed task after ordinary restart, diagnostic
+admission denied in ordinary mode, graceful shutdown, package removal and
+database, configuration and credential preservation. Independent read-only
+reconciliation found both jobs unregistered, both package receipts removed,
+the database cleanly shut down and one completed diagnostic record retained.
+
+| Evidence | Exact identity |
+| --- | --- |
+| Tested implementation | `570000e4d779523a1bd709f3615419bf38124390` |
+| Tested implementation tree | `0174871a075989588c99ef43fdac9919c75863b8` |
+| Authoritative main incorporated | `fa003acdb1d953cb38286fb2ccfc4fd955d4e940` |
+| Apple Silicon runtime PKG SHA-256 | `eb7fd44cb22eca23a54811ff2345f4cc692f274e3b6374a512c8c8733c446c20` |
+| Runtime inventory SHA-256 | `820ba64b8031b778a3c0d0ea9f8edde8f709cb1a06701400242f95b1887e5d82` |
+| Final owner-native receipt SHA-256 | `448c91876920be1204c2326818883d1e9285d62d629e03e4162811d172c79808` |
+| Bound portal and CLI receipt SHA-256 | `d869a24a02bc1aa63898d40b34a9fd631eb4f13cce22e5e8f887efe9ec507b61` |
+
+The earlier failed native attempts retain their original status and evidence.
+The native PKG retains the tested implementation commit as its source.
+Actual provider authentication and explicit funding selection remain open in
+V08.1. Production signing, notarization and external distribution retain
+their separate release prerequisites. Exact private integration still requires
+separate authorization.
+[Requirement dispositions](../audit/v07-requirement-dispositions.md)

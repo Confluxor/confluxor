@@ -13,7 +13,7 @@ without rewriting history. The owner's exact README blob is
 
 | Requirement | V07 delivery and acceptance boundary |
 | --- | --- |
-| R-DST-001–002, R-DOC-001 | Native package prerequisites, a bundled local/hosted onboarding guide, packaged configuration check, and stock readiness. Guided Apple Silicon provisioning implements private PostgreSQL and TLS preparation. Native personal enrollment and fresh authentication use a Secure Enclave key on Apple Silicon. Exact installed acceptance remains outstanding. Operator preparation is supported for hosted and enterprise deployments. |
+| R-DST-001–002, R-DOC-001 | Native package prerequisites, a bundled local/hosted onboarding guide, packaged configuration check, and stock readiness. Guided Apple Silicon provisioning implements private PostgreSQL and TLS preparation. Native personal enrollment and fresh authentication use a Secure Enclave key on Apple Silicon. The owner accepted the provider-free, unfunded native installation and onboarding. Operator preparation is supported for hosted and enterprise deployments. |
 | R-DST-003, R-DST-007, R-T06-004 | Versioned self-contained .NET 10 CLI and Worker bundles. The CLI has its own archive and installs without SDK, source or portal. The existing SDK-dependent NuGet tool remains an optional channel. |
 | R-DST-004–005 | Candidate commit, SHA-256 checksums, package and runtime inventories, attribution and explicit unsigned status. Reconcile the full supply chain at V09. Sign and attest the exact approved release bytes under V10/V11. |
 | R-DST-006, R-DEP-005–006 | Use the existing service supervisors and migrator. Stage binaries separately from state. Inspect/rehearse start, readiness, stop, replacement, recovery and removal on disposable data. |
@@ -69,6 +69,16 @@ authority and exact artifact evidence are recorded separately.
 9. Preserve README.md byte-for-byte from authoritative main. Record V07
    onboarding in dedicated guides. V09 owns comprehensive README reconciliation.
 
+### Final owner acceptance and scope transfer
+
+The owner accepted the provider-free and unfunded native installation on
+`570000e4d779523a1bd709f3615419bf38124390`. Actual supported provider
+authentication and explicit funding selection remain mandatory in V08.1.
+The transfer preserves provider, financial, accounting and security
+requirements and grants no live execution authority.
+[Requirement dispositions](../audit/v07-requirement-dispositions.md) ·
+[Final owner-assisted receipt record](../verification/v07-owner-native.md#final-owner-native-acceptance)
+
 Owner decisions define scope. The [focused acceptance record](../verification/v07-distribution.md)
 tracks implementation and evidence separately. V08 remains outside V07.
 
@@ -100,5 +110,5 @@ separate scopes and short lifetimes. Ordinary sessions expire or can be ended
 explicitly. A withdrawn owner cannot be reactivated by restoring old public
 enrollment bytes. The packaged portal verifies the exact literal loopback
 origin using its local certificate anchor. Core and the hosted OIDC contract
-remain independent of the macOS adapter. Native enrollment and service
-behavior require the exact owner-assisted package rehearsal.
+remain independent of the macOS adapter. The owner-assisted native receipts cover enrollment, personal authentication
+and the private service lifecycle across the exact tested packages.

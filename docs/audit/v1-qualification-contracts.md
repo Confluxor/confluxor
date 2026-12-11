@@ -55,9 +55,12 @@ its tested revision.
 
 The individual Apple Silicon profile requires a guided personal installation
 without manual PostgreSQL, certificate or raw configuration administration.
-It must exercise a secure personal workspace, supported provider authentication
-and an explicit funding choice. Hosted and enterprise deployments can use
-operator-prepared infrastructure. Unset funding supplies no paid authority.
+The owner accepted the provider-free and unfunded native journey for V07,
+including personal authentication, a secure workspace and a nonbillable first
+task. Hosted and enterprise deployments can use operator-prepared
+infrastructure. Unset funding supplies no paid authority. Actual provider
+authentication and explicit funding selection transfer to V08.1 and remain
+outstanding. [V07 requirement dispositions](v07-requirement-dispositions.md)
 
 Use explicit upgrades. Rehearse safe binary replacement, failure before a
 transition, failure after an existing schema transition, compatible rollback
@@ -90,6 +93,18 @@ publication or signing authority.
 V08 reconciles applicable earlier requirements using the retained evidence and representative deployment exercises. Apply the existing separate statuses for implementation, deterministic tests, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility. Register all deferred, excluded and failed items with an owner, target and evidence. A fixture cannot satisfy live model quality. Complete implementation, preventive controls and applicable local verification before the live gate.
 
 R-T07-001–004, R-TST-006, R-DEP-002/004/006/007 and the R-RUN provider contracts retain their existing IDs. V08.1 exercises a native 24 GB Apple Silicon Mac mini, PostgreSQL, authorized ChatGPT subscription and Bedrock. Capture real orchestration, authorization, routing, quotas, exact funding boundaries, recovery and operational visibility per route. V08.2 exercises the full EC2 backend and portal with authenticated remote API and engineer CLI, provider connectivity, tenant isolation, financial limits, remote containment, monitoring, backup, restore, restart and recovery. V08.3 remediates demonstrated defects and reruns the affected acceptance checks. Every mandatory live defect blocks progression to release readiness. Live inference, provisioning, credits and spending each need applicable separate authority. [Live gate register](../verification/v03-live-acceptance-register.md)
+
+### V08.1 provider and funding acceptance transferred from V07
+
+On the exact reference Mac candidate, exercise actual supported ChatGPT
+subscription authentication and actual Amazon Bedrock authentication. Explicitly
+select provider and funding, verify correct funding authorization and
+enforcement, then demonstrate subscription-first operation. Invoke both
+supported providers under their separately approved envelopes and reconcile
+actual usage and charges or retained uncertainty with existing accounting.
+Continue rejecting unauthorized paid execution. Preserve applicable provider,
+security, financial and accounting controls. These checks remain open and
+require separate live authority.
 
 ## V09 repository quality, documentation and redistribution
 

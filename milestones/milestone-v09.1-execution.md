@@ -6,6 +6,18 @@
 **Purpose:** Qualify the real reference-Mac installation with both supported Sign in with ChatGPT/subscription execution and AWS Bedrock, using the production orchestration and accounting path.  
 **Status:** prospective target-specific qualification; live effects require explicit authorization.
 
+## Transferred V07 acceptance
+
+The owner accepted the provider-free and unfunded personal installation for
+V07. This plan, under its canonical V08.1 identity, owns actual ChatGPT
+subscription authentication, actual Amazon Bedrock authentication, explicit
+provider and funding selection, funding authorization and enforcement,
+subscription-first operation, actual supported invocation and usage
+reconciliation, and continued rejection of unauthorized paid execution.
+All are outstanding. Existing provider, security, financial and accounting
+requirements and separate live-effect authority apply.
+[V07 disposition and scope transfer](../docs/audit/v07-requirement-dispositions.md)
+
 ## 1. Entry and boundaries
 
 Execute the mandatory execution contract below. Read the canonical live acceptance register, current provider adapters, actual authentication mechanisms, provider qualification and financial contracts, owner-approved scope and V09 receipt. Confirm the exact installed candidate, reference Mac profile, authorized identity, selected isolated backend, expected source/profile and real management host. Reuse V08/V09 deterministic evidence; do not repeat the entire local acceptance or installation qualification without identified impact. No broad cross-platform, container, performance/soak, transport or launchd program. Provider-specific live effects are the reason for this milestone.

@@ -1,6 +1,6 @@
 # Confluxor roadmap
 
-V07 adds native Apple Silicon personal identity to guided local preparation. The exact installed Mac journey requires owner-assisted acceptance before integration. [Native acceptance](docs/verification/v07-owner-native.md)
+The owner accepted the provider-free and unfunded V07 Apple Silicon installation and lifecycle. Exact private integration awaits separate authorization. Actual provider authentication and explicit funding selection remain open in V08.1. [Native acceptance](docs/verification/v07-owner-native.md#final-owner-native-acceptance)
 
 V06 and V06.1 are accepted. V06.2 is the Confluxor technical rename and the owner-controlled private repository and website trust cutover. [V06.2 status](docs/implementation/milestone-v06-2.md)
 

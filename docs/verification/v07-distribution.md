@@ -32,6 +32,8 @@ use synthetic data or public package metadata.
 No live provider calls, deployment, credential changes, production migrations
 or external product publication are part of this evidence. The full V06
 qualification suites retain their original receipts. Native Windows installation,
-package-manager publication, public signing and owner-assisted onboarding require their own evidence. The prior
-Mac TLS startup failure remains recorded pending a successful owner-native run.
-[Consolidated native procedure](v07-owner-native.md)
+package-manager publication and public signing retain their existing prerequisites.
+The owner accepted the provider-free and unfunded native Mac journey. Prior native
+failures and their corrective receipts remain at their original revisions.
+[Final owner-native acceptance](v07-owner-native.md#final-owner-native-acceptance) ·
+[Requirement dispositions](../audit/v07-requirement-dispositions.md)

@@ -4,7 +4,10 @@ V06, V06.1 and V06.2 are formally accepted. V07 starts from
 `ee5e1e4ddf667988bf8a91e6e79eabc00adece44` and prepares versioned private
 artifacts, guided Apple Silicon prerequisite preparation and scoped governance history export. Exact
 verification and owner decisions are tracked independently of V08 and public
-release. [V07 handoff](implementation/milestone-v07.md)
+release. The owner accepted the provider-free native installation and lifecycle.
+Exact private integration awaits separate authorization. Actual provider
+authentication and explicit funding selection remain open in V08.1.
+[V07 handoff](implementation/milestone-v07.md)
 
 Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 

@@ -2,6 +2,8 @@
 
 ## V07 private packaging candidate
 
+- Record owner acceptance of the provider-free native installation and transfer the outstanding actual provider authentication and explicit funding selection acceptance to V08.1.
+
 - Wait for the exact private PostgreSQL cluster to report ready before verifying the local runtime connection, and resume native acceptance at the diagnostics checkpoint.
 
 - Wait for the owned Worker and a bounded PostgreSQL smart shutdown before reporting local services stopped.
