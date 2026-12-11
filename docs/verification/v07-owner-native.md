@@ -69,3 +69,29 @@ the already verified CLI and provider-free profile. The rehearsal resumes at
 native service startup, rechecks TLS and runs protected sign-in, workspace
 creation, diagnostics, restart and data-preserving removal. The corrected
 launchd job and subsequent steps require a fresh successful native receipt.
+
+### Second continuation
+
+The resumed candidate `31a534cc6241560c683e34a787c9271f834eeba5`
+passed PostgreSQL listener, TLS and runtime privilege verification before
+launching the Worker. Database preparation had previously validated the
+migration history. The Worker log recorded `[io]` at `[console]`, before
+the listener loaded its HTTPS certificate or bound the port. Read-only
+execution of the installed asset loader reproduced the filesystem failure:
+the deployment reader rejected the admin-writable system Applications
+directory on the path to the root-owned installed console.
+
+The fixed reader handles the exact macOS PKG console subtree. Descriptor
+checks require root ownership, ordinary unlinked files and non-writable
+metadata for other users throughout the bundle. Only the system Applications
+directory may be writable by the admin group. Configured registration files,
+credentials and other asset locations continue to use their existing checks.
+The Worker reports separate stages for console, queue state, listener key
+loading and listener startup.
+
+The private continuation inventory identifies the retained CLI and current
+runtime separately and binds the second failed receipt. Only the replacement
+Apple Silicon runtime PKG is needed. Earlier receipts and cold cutoffs remain
+available. Native HTTPS binding, portal authentication and subsequent owner
+steps still require a successful receipt. Software-only verification cannot
+exercise native Apple temporary Keychain creation in the agent sandbox.

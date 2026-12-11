@@ -43,7 +43,7 @@ else
   [[ -d "$profile" && ! -L "$profile" && -O "$profile" &&
      $(/usr/bin/stat -f %Lp "$profile") == 700 && ! -e "$profile/postgres/postmaster.pid" &&
      ! -L "$profile/postgres/postmaster.pid" ]] || fail 'The retained disposable cluster must be private and stopped.'
-  previous=$("$python" -I -B - "$artifact/release-assets.json" "$failed_receipt" "$profile" <<'PY'
+  revisions=$("$python" -I -B - "$artifact/release-assets.json" "$failed_receipt" "$profile" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -59,8 +59,13 @@ assert not any(path.is_symlink() for path in profile.parents)
 for path, expected in [(receipt, retained["failedReceiptSha256"]), *((profile / name, digest) for name, digest in files.items())]:
     assert not path.is_symlink() and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == expected
 print(retained["sourceRevision"])
+cli_revision = retained.get("cliRevision", retained["sourceRevision"])
+assert re.fullmatch(r"[0-9a-f]{40}", cli_revision)
+print(cli_revision)
 PY
   ) || fail 'The failed receipt, enrollment or public trust anchors differ from the retained rehearsal.'
+  previous=${revisions%%$'\n'*}
+  previous_cli=${revisions#*$'\n'}
   [[ "$revision" != "$previous" ]] || fail 'Select the corrected replacement candidate.'
   for id in cli runtime; do /usr/sbin/pkgutil --pkg-info "$prefix.$id" >/dev/null; done
   installed=$(installed_source)
@@ -73,7 +78,7 @@ fi
 for label in management postgres; do
   if /bin/launchctl print "$domain/org.confluxor.local.$label" >/dev/null 2>&1; then fail "Service label already occupied: $label"; fi
 done
-tree=$("$python" -I -B - "$artifact" "$revision" "$inventory_digest" <<'PY'
+tree=$("$python" -I -B - "$artifact" "$revision" "$inventory_digest" "$failed_receipt" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -81,7 +86,7 @@ import re
 import sys
 
 root = pathlib.Path(sys.argv[1]).resolve()
-revision, digest = sys.argv[2:]
+revision, digest, prior = sys.argv[2:]
 assert re.fullmatch(r"[0-9a-f]{40}", revision)
 assert re.fullmatch(r"[0-9a-f]{64}", digest)
 manifest = root / "release-assets.json"
@@ -90,9 +95,13 @@ inventory = json.loads(manifest.read_bytes())
 assert inventory["sourceRevision"] == revision and inventory["version"] == "0.7.0"
 assert inventory["signature"] == "unsigned-private-development"
 rows = inventory["artifacts"]
-expected = {f"native/confluxor-{product}-0.7.0-osx-arm64.pkg" for product in ("cli", "runtime")}
-assert len(rows) == len({row["path"] for row in rows}) == 21
-assert expected <= {row["path"] for row in rows}
+paths = {row["path"] for row in rows}
+runtime = "native/confluxor-runtime-0.7.0-osx-arm64.pkg"
+if inventory.get("scope") == "native-runtime-continuation":
+    assert prior and len(rows) == 1 and paths == {runtime}
+else:
+    assert len(rows) == len(paths) == 21
+    assert {runtime, "native/confluxor-cli-0.7.0-osx-arm64.pkg"} <= paths
 for row in rows:
     path = root / row["path"]
     assert path.resolve().is_relative_to(root) and path.is_file() and not path.is_symlink()
@@ -119,7 +128,7 @@ cleanup() {
 }
 trap cleanup EXIT
 record "candidate=$revision tree=$tree inventory_sha256=$inventory_digest"
-record 'PASS preflight and all 21 artifacts'
+record 'PASS preflight and all inventoried artifacts'
 step=install
 if [[ -z "$failed_receipt" ]]; then
   confirm 'Install the two private PKGs. Enter administrative approval in Installer and close its window after each installation.' INSTALL
@@ -131,6 +140,9 @@ else
   evidence=$(/usr/bin/mktemp -d "$artifact/retained-native.XXXXXXXX")
   /bin/cp "$failed_receipt" "$evidence/failed-receipt"
   /bin/cp "$profile/postgres-setup.log" "$profile/org.confluxor.local.postgres.log" "$evidence/"
+  if [[ -f "$profile/org.confluxor.local.management.log" ]]; then
+    /bin/cp "$profile/org.confluxor.local.management.log" "$evidence/"
+  fi
   /usr/bin/ditto "$profile/postgres" "$evidence/postgres-cutoff"
   record "PASS retained failure receipt and clean PostgreSQL cutoff preserved at $evidence"
   products=(runtime)
@@ -142,7 +154,7 @@ done
 [[ -x "$host" && -x "$worker" && -x "$cli" && -x "$runtime/local-identity-signer" && -x "$runtime/local-portal" ]]
 version=$(/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --version)
 cli_revision=$revision
-if [[ -n "$failed_receipt" ]]; then cli_revision=$previous; fi
+if [[ -n "$failed_receipt" ]]; then cli_revision=$previous_cli; fi
 [[ "$version" == "0.7.0+$cli_revision" && $(installed_source) == "$revision" ]] || fail "Unexpected installed CLI or runtime revision."
 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --help >/dev/null
 record 'PASS graphical installation and standalone CLI version/help'

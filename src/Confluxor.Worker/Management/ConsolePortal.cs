@@ -29,17 +29,18 @@ internal sealed partial class ConsolePortal
             publicOrigin != publicUri.GetLeftPart(UriPartial.Authority))
             throw new InvalidOperationException("The public console origin must be an exact HTTPS origin.");
         var bundle = new DirectoryInfo(directory);
+        var installed = OperatingSystem.IsMacOS() && directory == PosixPrivateStorage.InstalledConsoleRoot;
         RefuseLinks(bundle);
         var files = new DirectoryInfo(Path.Combine(directory, "assets"));
         RefuseLinks(files);
-        index = Read(new FileInfo(Path.Combine(directory, "index.html")), 65_536);
+        index = Read(new FileInfo(Path.Combine(directory, "index.html")), 65_536, installed);
 
         var total = index.Length;
         foreach (var file in files.EnumerateFiles().Take(101))
         {
             if (assets.Count == 100 || !AssetName().IsMatch(file.Name))
                 throw new InvalidOperationException("Unexpected console asset identity.");
-            var bytes = Read(file, Math.Min(2_097_152, 8_388_608 - total));
+            var bytes = Read(file, Math.Min(2_097_152, 8_388_608 - total), installed);
             total += bytes.Length;
             assets.Add(file.Name, (bytes, file.Extension == ".js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8"));
         }
@@ -131,12 +132,13 @@ internal sealed partial class ConsolePortal
         return Results.Bytes(bytes, mediaType);
     }
 
-    private static byte[] Read(FileInfo file, int limit)
+    private static byte[] Read(FileInfo file, int limit, bool installed = false)
     {
         RefuseLinks(file);
         using var stream = OperatingSystem.IsWindows()
             ? WindowsManagementStorage.OpenPrivateFile(file.FullName)
-            : PosixPrivateStorage.OpenDeploymentFile(file.FullName);
+            : installed ? PosixPrivateStorage.OpenInstalledConsoleAsset(file.FullName) :
+                PosixPrivateStorage.OpenDeploymentFile(file.FullName);
         var length = stream.Length;
         if (length < 1 || length > limit)
             throw new InvalidOperationException("The console asset exceeded its size bound.");

@@ -17,7 +17,12 @@ internal static class PosixPrivateStorage
 
     internal static uint User => NativeMetadata.EffectiveUser();
 
-    internal static SafeFileHandle OpenDirectory(string path, bool requirePrivate = true, bool toolPath = false)
+    internal const string InstalledConsoleRoot = "/Applications/Confluxor/console";
+
+    internal static SafeFileHandle OpenDirectory(string path, bool requirePrivate = true, bool toolPath = false) =>
+        OpenDirectory(path, requirePrivate, toolPath, installedConsole: false);
+
+    private static SafeFileHandle OpenDirectory(string path, bool requirePrivate, bool toolPath, bool installedConsole)
     {
         if ((!Mac && !OperatingSystem.IsLinux()) ||
             RuntimeInformation.ProcessArchitecture is not (Architecture.Arm64 or Architecture.X64) ||
@@ -27,12 +32,24 @@ internal static class PosixPrivateStorage
         try
         {
             VerifyDirectory(current, onlyOwner: false, toolPath);
+            var componentIndex = 0;
             foreach (var component in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
                 var next = OpenAt(Fd(current), component, Flags | DirectoryFlag);
                 current.Dispose();
                 current = next;
-                VerifyDirectory(current, onlyOwner: false, toolPath);
+                if (installedConsole)
+                {
+                    var entry = Read(current);
+                    // The native installer owns this fixed bundle. Permit only the
+                    // system Applications directory to have the admin write bit.
+                    if (entry.Owner != 0 || (entry.Mode & 0xF000) != 0x4000 || (entry.Mode & 0x2) != 0 ||
+                        (entry.Mode & 0x10) != 0 && (componentIndex != 0 || entry.Group != 80) ||
+                        !HasDenyOnlyDarwinAcl(current))
+                        throw Refused();
+                }
+                else VerifyDirectory(current, onlyOwner: false, toolPath);
+                componentIndex++;
             }
             if (requirePrivate) VerifyDirectory(current, onlyOwner: true, toolPath: false);
             return current;
@@ -54,15 +71,26 @@ internal static class PosixPrivateStorage
         return result;
     }
 
-    internal static FileStream OpenDeploymentFile(string path)
+    internal static FileStream OpenDeploymentFile(string path) => OpenDeploymentFile(path, installedConsole: false);
+
+    internal static FileStream OpenInstalledConsoleAsset(string path)
     {
-        using var directory = OpenDirectory(Path.GetDirectoryName(path)!, requirePrivate: false);
+        if (!Mac || !path.StartsWith(InstalledConsoleRoot + "/", StringComparison.Ordinal))
+            throw Refused();
+        return OpenDeploymentFile(path, installedConsole: true);
+    }
+
+    private static FileStream OpenDeploymentFile(string path, bool installedConsole)
+    {
+        var parent = Path.GetDirectoryName(path)!;
+        using var directory = OpenDirectory(parent, requirePrivate: false, toolPath: false, installedConsole);
         var handle = OpenAt(Fd(directory), Path.GetFileName(path), Flags);
         try
         {
             var entry = Read(handle);
             if ((entry.Mode & 0xF000) != 0x8000 || entry.Links != 1 ||
-                entry.Owner != 0 && entry.Owner != User || (entry.Mode & 0x12) != 0)
+                entry.Owner != 0 && (installedConsole || entry.Owner != User) || (entry.Mode & 0x12) != 0 ||
+                installedConsole && !HasDenyOnlyDarwinAcl(handle))
                 throw Refused();
             return new FileStream(handle, FileAccess.Read);
         }
@@ -160,6 +188,36 @@ internal static class PosixPrivateStorage
     }
 
     private static int Fd(SafeFileHandle handle) => handle.DangerousGetHandle().ToInt32();
+
+    private static bool HasDenyOnlyDarwinAcl(SafeFileHandle handle)
+    {
+        const int ExtendedAcl = 0x100;
+        const int FirstEntry = 0;
+        const int NextEntry = -1;
+        const int ExtendedDeny = 2;
+        var acl = GetAcl(Fd(handle), ExtendedAcl);
+        if (acl == IntPtr.Zero) return Marshal.GetLastPInvokeError() == 2; // ENOENT
+        try
+        {
+            var selector = FirstEntry;
+            while (GetAclEntry(acl, selector, out var entry) == 0)
+            {
+                if (GetAclTag(entry, out var tag) != 0 || tag != ExtendedDeny) return false;
+                selector = NextEntry;
+            }
+            return true;
+        }
+        finally { FreeAcl(acl); }
+    }
+
+    [DllImport("libc", EntryPoint = "acl_get_fd_np", SetLastError = true)]
+    private static extern IntPtr GetAcl(int descriptor, int type);
+    [DllImport("libc", EntryPoint = "acl_get_entry")]
+    private static extern int GetAclEntry(IntPtr acl, int selector, out IntPtr entry);
+    [DllImport("libc", EntryPoint = "acl_get_tag_type")]
+    private static extern int GetAclTag(IntPtr entry, out int tag);
+    [DllImport("libc", EntryPoint = "acl_free")]
+    private static extern int FreeAcl(IntPtr acl);
 
     private static IOException Refused() => new("Private POSIX storage is unavailable or its ownership differs.");
 

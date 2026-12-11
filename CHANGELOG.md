@@ -2,6 +2,7 @@
 
 ## V07 private packaging candidate
 
+- Load the root-owned portal assets installed by the macOS PKG and distinguish console, queue and HTTPS listener startup errors.
 - Give the personal PostgreSQL launchd job the same explicit locale as preparation, and report distinct connection, TLS, login, runtime role and catalog errors. The native acceptance procedure can resume with the existing disposable profile.
 - Enroll a personal owner on Apple Silicon with a protected Secure Enclave key, verify fresh authority for owner operations, and use the private loopback portal and CLI without an external issuer.
 - Offer an explicit nonbillable local queue diagnostic with provider and publication configuration closed.

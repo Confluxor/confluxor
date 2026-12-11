@@ -267,6 +267,7 @@ public static class ManagementHost
                 _ => throw new InvalidOperationException("Invalid management TLS policy.")
             };
             var engineeringFault = 0;
+            startupStage = "queue-state";
             var stateDirectory = AbsolutePath("STATE_DIR");
             using var queue = QueueState.OpenHosted(stateDirectory, capacity, epoch);
             var directListener = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DIRECT_LISTENER") switch
@@ -278,6 +279,7 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            startupStage = "listener-credential";
             using var listenerLease = epoch?.HoldManagementListener(port, minimumTls, directListener, ingressPort);
             using var certificate = LoadEpochListener(epoch);
             if (epoch?.Selects("management-tls") == true)
@@ -606,6 +608,7 @@ public static class ManagementHost
                 PostgreSqlPersistenceException => "persistence",
                 UnauthorizedAccessException => "authorization",
                 AuthenticationException => "tls",
+                System.Security.Cryptography.CryptographicException when startupStage == "listener-credential" => "tls",
                 ArgumentException or FormatException or System.Text.Json.JsonException => "configuration",
                 IOException => "io",
                 TimeoutException => "timeout",

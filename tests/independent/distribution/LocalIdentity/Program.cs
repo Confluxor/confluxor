@@ -5,6 +5,29 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Management;
 
 if (OperatingSystem.IsWindows()) return 77;
+if (args is ["--installed-console"])
+{
+    if (!OperatingSystem.IsMacOS()) return 77;
+    const string origin = "https://127.0.0.1:8443";
+    var installed = PosixPrivateStorage.InstalledConsoleRoot;
+    try
+    {
+        // The installed public HTML must remain ineligible for the ordinary
+        // deployment-file/credential reader on the admin-writable Mac layout.
+        using var _ = PosixPrivateStorage.OpenDeploymentFile(Path.Combine(installed, "index.html"));
+        throw new InvalidOperationException("The native asset exception leaked into the ordinary deployment boundary.");
+    }
+    catch (IOException) { }
+    _ = new ConsolePortal(installed, null, origin, null);
+    try
+    {
+        using var _ = PosixPrivateStorage.OpenInstalledConsoleAsset("/Applications/Confluxor/host/ConfluxorHost");
+        throw new InvalidOperationException("The public asset exception escaped the console subtree.");
+    }
+    catch (IOException) { }
+    Console.WriteLine("PASS installed Mac console loads while ordinary deployment and out-of-subtree reads remain denied");
+    return 0;
+}
 var directory = Directory.CreateTempSubdirectory("identity-policy-");
 var pin = Path.Combine(directory.FullName, "identity-public");
 using var native = ECDsa.Create(ECCurve.NamedCurves.nistP256);
