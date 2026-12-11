@@ -38,9 +38,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                     (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
                 SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } =>
                     (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                SchedulingMutation.CancelEngineering cancellation =>
+                    (db, ct) => MayCancelEngineeringIntentAsync(db, cancellation, ct),
                 _ => null
             },
-            deny: () => new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+            deny: () => mutation is SchedulingMutation.CancelEngineering
+                ? new SchedulingResult(SchedulingStatus.NotFound)
+                : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+
+    private static async Task<bool> MayCancelEngineeringIntentAsync(Session db,
+        SchedulingMutation.CancelEngineering cancellation, CancellationToken token)
+    {
+        var checkpoint = await ReadCheckpointEventAsync(db, cancellation.Run, false, token);
+        if (checkpoint?.Inputs.EngineeringIntent is not { } binding) return true;
+        var intent = binding.Intent;
+        return intent.Workspace == cancellation.Workspace && intent.Task == cancellation.Task &&
+            intent.Run == cancellation.Run && intent.Principal == cancellation.Principal &&
+            await IntentBindingIsCurrentAsync(db, intent, binding.Source, token);
+    }
 
     private static async Task<bool> MayUseLegacyRunIdAsync(Session db, Guid run, CancellationToken ct)
     {

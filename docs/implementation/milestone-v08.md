@@ -545,6 +545,17 @@ passed 38 assertions, including a single authorized handoff and all
 three denial cases. The full AT11 restore, retention and client
 lifecycle journey remains pending.
 
+### Current authority for source-bound cancellation
+
+The existing cancellation mutation checks the exact admitted source
+and current project/profile authority under the scheduler transaction.
+A queued run cancels before dispatch and replay returns its previous
+decision. A different principal or withdrawn member receives a scoped
+denial. The scheduler keeps the existing uncertain-dispatch and
+reconciliation transitions. The disposable PostgreSQL probe passed
+46 assertions across run tracing and cancellation. The full AT09
+interruption matrix remains pending.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location

@@ -177,6 +177,7 @@ public sealed partial class SchedulingTransaction
         var checkpoint = clarifications.LastOrDefault(item => item.JobId == run);
         if (checkpoint?.Inputs is not { EngineeringPolicyDigest: not null } inputs ||
             inputs.Authority.Requester != principal ||
+            inputs.EngineeringIntent is not null && !MembershipAllows(inputs) ||
             !MatchesEngineeringTask(workspace, task, principal, run, inputs))
             return new(SchedulingStatus.NotFound);
         if (jobs.TryGetValue(run, out var requested) && requested.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal))
