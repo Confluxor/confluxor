@@ -147,9 +147,9 @@ authorized ordinary Git checkout through the existing scheduler.
 Local Git snapshots pin HEAD, the index and the current ordinary
 file bytes for tracked paths in deployment policy. Additional untracked
 paths require explicit selection and must pass repository ignore rules.
-A private Git metadata copy supplies provenance. Guarded delivery changes
-only the reviewed working-tree file. It checks both the original selection
-and Git metadata before writing. The directory journey passed owner-native
+A private Git metadata copy supplies provenance. Guarded delivery checks the original selection
+and Git metadata before writing approved working-tree paths. Multi-file
+delivery journals individual effects for recovery. The directory journey passed owner-native
 AT01. The Git path requires its joined AT02 evidence.
 [Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
 

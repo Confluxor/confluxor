@@ -666,13 +666,14 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (beforeGovernance != null) path += "?before=" + beforeGovernance;
             if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
             var privateBuild = privateLoopback && origin.IsLoopback && args is ["run", "execute-intent", _];
+            var guardedApply = privateLoopback && origin.IsLoopback && args is ["run", "apply-intent", _, _];
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(privateBuild ? PrivateBuildDeadline : TimeSpan.FromSeconds(60));
             Response response = new("unavailable", 503, null);
             for (var attempt = 0; attempt < poll; attempt++)
             {
                 if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
-                response = await Send(method, path, body, deadline.Token, privateBuild);
+                response = await Send(method, path, body, deadline.Token, privateBuild, guardedApply);
                 if (response.Code != 401 && commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
                 if (response.Status != "waiting" || attempt + 1 == poll) break;
                 await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
@@ -923,7 +924,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         return bytes;
     }
 
-    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token, bool privateBuild = false)
+    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token, bool privateBuild = false, bool guardedApply = false)
     {
         var requestGeneration = Volatile.Read(ref generation);
         var requestBearer = bearer;
@@ -941,6 +942,10 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         if (requestGeneration != Volatile.Read(ref generation)) throw new InvalidOperationException("Session changed.");
         var code = (int)response.StatusCode;
         if (code == 401) Logout();
+        if (guardedApply && code == 503 &&
+            response.Headers.TryGetValues("X-Confluxor-Delivery", out var reconciliation) &&
+            reconciliation.SequenceEqual(["reconciliation-required"], StringComparer.Ordinal))
+            return new("reconciliation-required", code, null);
         if (code is < 200 or >= 300) return new(code switch
         { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
         if (response.Content.Headers.ContentLength > MaximumBytes) throw new IOException("Response size.");
@@ -993,7 +998,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             output.WriteLine($"STATUS\t{status}\nHTTP\t{httpStatus}");
             if (data is { } value) Render(value, "", output);
         }
-        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" => 4,
+        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" or "reconciliation-required" => 4,
             "sign-in-required" or "denied" or "interactive-approval-required" or "interactive-outcome-confirmation-required" => 5, _ => 2 };
     }
     private static bool ContainsSecret(JsonElement value, string secret) => value.ValueKind switch

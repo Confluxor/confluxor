@@ -684,6 +684,14 @@ and independently review the resulting candidate. A lost
 acknowledgement for an already committed apply can be replayed with
 the same operation and exact candidate digest.
 
+For a multi-file apply, HTTP 409 reports a conflict detected before the
+operation started writing source paths. HTTP 503 with status
+`reconciliation-required` means delivery may be partial or its custody
+needs review. Reconfirm the same operation and candidate digest to
+resume from an exact prefix. Preserve the checkout, hidden delivery
+stages and protected source-artifact receipts when a subsequent edit
+or missing receipt prevents safe replay.
+
 If the managed macOS session fails before stock Worker readiness,
 check the recorded startup stage. The V08 native receipt verified
 that the same runtime could attach its disposable TLS key in the

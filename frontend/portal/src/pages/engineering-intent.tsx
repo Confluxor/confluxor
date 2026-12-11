@@ -99,9 +99,8 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
   const attempted = execution.busy || !!execution.result || !!execution.error;
   const busy = execution.busy || review.busy || delivery.busy;
   const candidate = review.result;
-  const [change] = candidate?.changes ?? [];
-  const guardedReplacement = candidate?.changes.length === 1 && change?.before && change.after;
-  const canApply = !!guardedReplacement && approval === candidate?.diffDigest && !busy && !delivery.result && !delivery.error;
+  const singleChange = candidate?.changes.length === 1 ? candidate.changes[0] : undefined;
+  const canApply = !!candidate && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
 
   function loadReview() {
     setApproval('');
@@ -139,7 +138,12 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
         return await request(candidatePath + '/' + candidate.diffDigest + '/apply', value => {
           if (value !== null) throw new ApiError(0, 'The local delivery acknowledgement could not be verified.');
           return true;
-        }, { method: 'POST' });
+        }, { method: 'POST' }).catch(error => {
+          if (error instanceof ApiError && (error.status === 0 || error.status === 503)) {
+            throw new ApiError(error.status, 'Local apply could not be confirmed. Some changes may already be present.');
+          }
+          throw error;
+        });
       } catch (error) {
         review.clear();
         throw error;
@@ -164,26 +168,28 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
       {candidate.outstandingRisks.length > 0 &&
         <Facts data={{ outstandingRisks: candidate.outstandingRisks }}/>}
       {candidate.changes.map(file => <details key={file.path} open={candidate.changes.length === 1}>
-        <summary>{file.path}</summary>
+        <summary>{!file.before && 'Create · '}{!file.after && 'Delete · '}{file.path}</summary>
         <div className="grid diff">
           {file.before && <div className="deletion"><h4>Before · {file.before.encoding}</h4><pre>{file.before.content}</pre></div>}
           {file.after && <div className="addition"><h4>After · {file.after.encoding}</h4><pre>{file.after.content}</pre></div>}
         </div>
       </details>)}
-      {!guardedReplacement && <p>This candidate is available for review and export with the CLI.</p>}
-      {guardedReplacement && !delivery.result && <>
+      {!delivery.result && <>
         <label>Type the complete candidate digest to approve local apply
           <input className="narrow" value={approval} onChange={event => setApproval(event.target.value)}
             maxLength={64} autoComplete="off" spellCheck={false} disabled={busy}/>
         </label>
         <Confirm label="Apply exact local candidate" disabled={!canApply} action={apply}>
-          <p>Apply the reviewed change to <code>{change.path}</code> in the registered source directory.</p>
+          {singleChange
+            ? <p>Apply the reviewed change to <code>{singleChange.path}</code> in the registered source directory.</p>
+            : <><p>Apply all {candidate.changes.length} reviewed file changes in the registered source directory.</p>
+              <p>Changes are applied and recovered file by file. An interruption may leave some changes in place.</p></>}
           <Facts data={{ candidateDigest: candidate.diffDigest }}/>
         </Confirm>
       </>}
     </>}
     <Feedback error={delivery.error} pending={delivery.busy}/>
-    {delivery.error && <p>Refresh the current candidate before retrying local apply.</p>}
+    {delivery.error && <p>Refresh and review the current candidate, then confirm its complete digest to retry this operation.</p>}
     {delivery.result && <p role="status">The exact reviewed candidate was applied to the local source directory.</p>}
   </div>;
 }

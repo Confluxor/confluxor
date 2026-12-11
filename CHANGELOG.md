@@ -5,7 +5,8 @@
 - Add an opt-in protected local Build policy for create, replace, delete,
   rename and selected C#, Python and JavaScript manifest changes.
   Review exposes the verified before and after data. Exact guarded
-  apply remains available for a single replacement.
+  apply preflights and journals the whole manifest for file-level
+  recovery and preserves subsequent edits.
 
 ## V08 private Git source checkpoint
 

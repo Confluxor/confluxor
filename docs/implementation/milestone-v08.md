@@ -277,10 +277,23 @@ approved tools inside containment and independently assert their
 results. The verifier runs with no network or credentials.
 
 Review through the existing portal or export the exact before and after
-data with the CLI's JSON `run review-intent` output. Guarded original
-directory apply remains scoped to a single replacement. A multi-file
-candidate stays reviewable for delivery. Version 1 local Build policies
-retain the existing single-path wire contract. An offline component
+data with the CLI's JSON `run review-intent` output. One exact digest
+approves the entire manifest. Guarded apply preflights all paths,
+checks expected absences and selected source, and persists a plan
+before the first source change. It creates needed private parent
+directories and processes file additions before replacements and
+removals. Replacement preserves approved permissions and metadata.
+New files use owner-only permissions. Renames are delivered as an
+addition and a removal of exact reviewed bytes.
+
+Filesystem effects are individually durable. A disconnect can leave
+a partial result. Replay uses the same approved digest, validates the
+recorded prefix and resumes from exact preimages. It does not
+overwrite an intervening edit or roll back an already applied path.
+An uncertain step retains its staging and receipts for reconciliation.
+Single-file replacement retains its existing delivery receipt format.
+Version 1 local Build policies retain the existing single-path wire
+contract. An offline component
 probe exercised all four operations, manifest creation, protected Python
 compilation and regression checks in the actual Docker adapter, with
 the original fixture failing the check. The joined controlled execution

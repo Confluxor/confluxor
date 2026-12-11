@@ -11,7 +11,7 @@ using PosixEntry = Confluxor.Persistence.PostgreSql.PostgreSqlMountedCredential.
 
 namespace Confluxor.Worker.Workflows;
 
-internal enum LocalDeliveryOutcome { Delivered, Conflict, Retry, Denied }
+internal enum LocalDeliveryOutcome { Delivered, Conflict, Retry, Denied, Partial }
 
 internal sealed class LocalEngineeringDelivery(LocalDirectorySourceCapture capture)
 {
@@ -31,8 +31,15 @@ internal sealed class LocalEngineeringDelivery(LocalDirectorySourceCapture captu
     internal Task<LocalDeliveryOutcome> ApplyAsync(EngineeringSourceBaseline baseline, ReviewedBuild build,
         Func<bool> currentAuthority, CancellationToken token) =>
         OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()
-            ? capture.ApplyGuardedReplacementAsync(baseline, build, currentAuthority, token)
+            ? ApplySupportedChangeAsync(baseline, build, currentAuthority, token)
             : Task.FromResult(LocalDeliveryOutcome.Denied);
+
+    [UnsupportedOSPlatform("windows")]
+    private Task<LocalDeliveryOutcome> ApplySupportedChangeAsync(EngineeringSourceBaseline baseline, ReviewedBuild build,
+        Func<bool> currentAuthority, CancellationToken token) =>
+        build.ReadChanges() is [{ Before: not null, After: not null }]
+            ? capture.ApplyGuardedReplacementAsync(baseline, build, currentAuthority, token)
+            : capture.ApplyGuardedManifestAsync(baseline, build, currentAuthority, token);
 }
 
 internal sealed partial class LocalDirectorySourceCapture

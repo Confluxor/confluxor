@@ -57,6 +57,18 @@ internal static class PosixPrivateStorage
         catch { current.Dispose(); throw; }
     }
 
+    internal static SafeFileHandle OpenChildDirectory(SafeFileHandle parent, string name, bool requirePrivate)
+    {
+        if (name is "" or "." or ".." || name.Contains('/') || name.Contains('\0')) throw Refused();
+        var handle = OpenAt(Fd(parent), name, Flags | DirectoryFlag);
+        try
+        {
+            VerifyDirectory(handle, requirePrivate, toolPath: false);
+            return handle;
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
     internal static SafeFileHandle? OpenReceipt(SafeFileHandle directory, string name)
     {
         if (name is "." or ".." || name.Contains('/')) throw Refused();

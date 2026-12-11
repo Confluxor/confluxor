@@ -30,7 +30,8 @@ internal static partial class EngineeringWorkflowApi
                 approval is not null && (approval.Length != 64 || !approval.All(char.IsAsciiHexDigitUpper)))
                 return Results.BadRequest();
 
-            bool Current() => Loopback() && (approval is null || controls.PublicationEnabled && !effectDrain.IsCancellationRequested) && Actor() == actor;
+            bool CanDisclose() => Loopback() && Actor() == actor;
+            bool Current() => CanDisclose() && (approval is null || controls.PublicationEnabled && !effectDrain.IsCancellationRequested);
             EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
                 policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
                 policy.Binding == binding ? policy : null;
@@ -46,8 +47,9 @@ internal static partial class EngineeringWorkflowApi
                     !LocalEngineeringDelivery.Matches(acquisition.Intent, baseline, build))
                     return Results.NotFound();
                 var intent = acquisition.Intent;
-                bool Scoped() => Current() && Resolve(intent.Project, intent.Policy.Binding) == intent.Policy &&
+                bool DisclosureScope() => CanDisclose() && Resolve(intent.Project, intent.Policy.Binding) == intent.Policy &&
                     currentBuildPolicy?.Invoke(intent) != false;
+                bool Scoped() => Current() && DisclosureScope();
                 var digest = build.Candidate.DiffDigest;
                 if (approval is null)
                 {
@@ -61,12 +63,18 @@ internal static partial class EngineeringWorkflowApi
                 using var effect = CancellationTokenSource.CreateLinkedTokenSource(ct, effectDrain);
                 var result = await store.WithEngineeringLocalDeliveryAuthorityAsync(intent, baseline, Resolve, Scoped,
                     async token => new LocalApplyReceipt(await delivery.ApplyAsync(baseline, build, Scoped, token)), effect.Token);
-                if (!Scoped() || result is null) return Results.NotFound();
+                if (result is null || !DisclosureScope() ||
+                    await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor.PrincipalId, operation,
+                        Resolve, DisclosureScope, ct) != acquisition || !DisclosureScope())
+                    return Results.NotFound();
+                if (result.Outcome == LocalDeliveryOutcome.Partial)
+                    context.Response.Headers["X-Confluxor-Delivery"] = "reconciliation-required";
                 return result.Outcome switch
                 {
                     LocalDeliveryOutcome.Delivered => Results.NoContent(),
                     LocalDeliveryOutcome.Conflict => Results.Conflict(),
                     LocalDeliveryOutcome.Denied => Results.NotFound(),
+                    LocalDeliveryOutcome.Partial => Results.Text("""{"status":"reconciliation-required"}""", "application/json", statusCode: 503),
                     _ => Results.StatusCode(503)
                 };
             }
