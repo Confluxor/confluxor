@@ -58,6 +58,8 @@ function Task({ workspace, task, principal }: { workspace: string; task: string;
     return row;
   });
   const row = result.error ? undefined : result.data;
+  const remoteBuildEligible = !!(row && object(row.issue) && sameId(object(row.source)?.workspace, workspace) &&
+    uuid(row.owner) && (sameId(row.owner, principal) || sameId(row.delegate, principal)));
   return <><Heading title={row ? taskName(row) : 'Task detail'} description={row ? taskKey(row) + ' · Source revision ' + text(row.revision) : undefined}
     actions={<Link to={link(workspace,'tasks')}>Back to my work</Link>}/>
     <Feedback error={result.error} pending={result.isPending}/>
@@ -67,7 +69,8 @@ function Task({ workspace, task, principal }: { workspace: string; task: string;
         <details open><summary>Source description and provenance</summary><div><Value value={object(row.issue)?.description??null}/></div>
           <Facts data={object(row.issue) ?? {}} fields={['key','url','updatedAt']}/></details></Panel>
       <StartRun key={text(row.revision)} workspace={workspace} task={task} revision={text(row.revision)}/>
-      <EngineeringIntent key={'project-intent:' + text(row.revision)} principal={principal} imported={{ task, revision: text(row.revision) }}/>
+      <EngineeringIntent key={'project-intent:' + text(row.revision)} principal={principal}
+        imported={{ task, revision: text(row.revision), remoteBuildEligible }}/>
       <RunList workspace={workspace} task={task}/>
       <OutcomeEditor task={task}/>
     </>}

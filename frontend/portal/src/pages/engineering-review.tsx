@@ -1,22 +1,35 @@
 import { useRef, useState } from 'react';
-import { ApiError, digest, object, record, rows, sameId, text, type Request, type Row } from '../api';
+import { ApiError, digest, object, record, rows, sameId, text, uuid, type Request, type Row } from '../api';
 import { useAction, useScope } from '../session';
 import { Confirm, Facts, Feedback, Identifier, Panel } from '../ui';
 import { acknowledged } from './data';
 
-export type Selection = { workspace: string; task: string; run: string; revision: string };
+type RemoteReviewBinding = { repository: string; digest: string; diffDigest: string; reportDigest: string };
+export type Selection = { workspace: string; task: string; run: string; revision: string; remote?: RemoteReviewBinding };
 export function reviewed(changes: Row, publication: Row, selection: Selection) {
   const evidence = object(changes.evidence);
   const manifest = object(publication.manifest);
   const git = object(manifest?.git);
-  return !!(evidence && manifest && git && digest(publication.digest) &&
+  if (!(evidence && manifest && git && digest(publication.digest) &&
     sameId(manifest.workspace, selection.workspace) && sameId(manifest.task, selection.task) &&
     sameId(manifest.run, selection.run) && sameId(evidence.run, selection.run) &&
     selection.revision && evidence.taskRevision === selection.revision && manifest.taskRevision === selection.revision &&
     digest(evidence.diffDigest) && evidence.diffDigest === manifest.diffDigest &&
     digest(changes.reportDigest) && changes.reportDigest === manifest.reportDigest &&
-    text(git.repositoryKey) && text(git.baseCommit) &&
-    object(evidence.baseRevisions)?.[text(git.repositoryKey)] === git.baseCommit);
+    text(git.repositoryKey) && text(git.baseCommit))) return false;
+
+  const bases = object(evidence.baseRevisions);
+  if (changes.remoteSource === undefined && !selection.remote) return bases?.[text(git.repositoryKey)] === git.baseCommit;
+  const source = object(changes.remoteSource);
+  if (!source || !bases || !uuid(source.repository) || !digest(source.sourceDigest) ||
+      Object.keys(bases).length !== 1 || bases[source.repository.toLowerCase()] !== source.sourceDigest ||
+      source.repositoryKey !== git.repositoryKey || !text(source.repositoryId) || source.repositoryId !== git.repositoryId ||
+      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(text(source.commit)) || source.commit !== git.baseCommit ||
+      !text(source.candidateReference) || source.candidateReference !== manifest.acceptedEvidence) return false;
+
+  const expected = selection.remote;
+  return !expected || (sameId(expected.repository, source.repository) && expected.digest === source.sourceDigest &&
+    expected.diffDigest === evidence.diffDigest && expected.reportDigest === changes.reportDigest);
 }
 async function loadReview(request: Request, path: string, selection: Selection) {
   const [changes, publication] = await Promise.all([
@@ -25,9 +38,11 @@ async function loadReview(request: Request, path: string, selection: Selection) 
   if (!reviewed(changes, publication, selection)) throw new ApiError(409, 'Review evidence changed or is incomplete. Reload the exact candidate.');
   return { changes, publication, seal: text(publication.digest) };
 }
-export function CandidateReview({ path, task, run, revision }: { path: string; task: string; run: string; revision: string }) {
+export function CandidateReview({ path, task, run, revision, remote }: {
+  path: string; task: string; run: string; revision: string; remote?: RemoteReviewBinding;
+}) {
   const { workspace } = useScope();
-  const selection = { workspace, task, run, revision };
+  const selection = { workspace, task, run, revision, remote };
   const review = useAction<Awaited<ReturnType<typeof loadReview>>>(false);
   const mutation = useAction<Row | null>(false);
   const [checked, setChecked] = useState(false);

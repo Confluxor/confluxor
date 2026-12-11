@@ -1,13 +1,14 @@
 import { useId, useState } from 'react';
-import { ApiError, digest, id, query, record, rows, sameId, uuid, version, type Decoder, type Row } from '../api';
+import { ApiError, digest, id, query, record, rows, runPath, sameId, uuid, version, type Decoder, type Row } from '../api';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
 import { Confirm, Facts, Feedback, Refresh } from '../ui';
+import { CandidateReview } from './engineering-review';
 
-type Imported = { task: string; revision: string };
+type Imported = { task: string; revision: string; remoteBuildEligible?: boolean };
 type Mode = 'Analyze' | 'Assist' | 'Build';
 type Project = { id: string; name: string };
 type Profile = Project & { revision: number; sourceKind?: 'remote-git' };
-type IntentReceipt = Row & { run: string; taskRevision: string };
+type IntentReceipt = Row & { task: string; run: string; taskRevision: string };
 type SourceReceipt = { repository: string; digest: string };
 type ExecutionStatus = { status: 'Applied' | 'AlreadyApplied' | 'Deferred'; state: string | null };
 const provisionalState = 'AwaitingSourceAndAuthority';
@@ -89,7 +90,10 @@ function buildReview(value: unknown, intent: IntentReceipt, source: SourceReceip
   return { diffDigest, reportDigest, checks, outstandingRisks, changes };
 }
 
-function IntentBuild({ path, intent, source, remote }: { path: string; intent: IntentReceipt; source: SourceReceipt; remote: boolean }) {
+function IntentBuild({ path, intent, source, remote, imported }: {
+  path: string; intent: IntentReceipt; source: SourceReceipt; remote: boolean; imported: boolean;
+}) {
+  const { workspace } = useScope();
   const candidatePath = path + '/candidate';
   const decode: Decoder<ReturnType<typeof buildReview>> = value => buildReview(value, intent, source);
   const execution = useAction<ExecutionStatus>(false);
@@ -193,6 +197,9 @@ function IntentBuild({ path, intent, source, remote }: { path: string; intent: I
           <Facts data={{ candidateDigest: candidate.diffDigest }}/>
         </Confirm>
       </>}
+      {remote && !imported && <CandidateReview path={runPath(workspace, intent.task, intent.run)}
+        task={intent.task} run={intent.run} revision={intent.taskRevision}
+        remote={{ ...source, diffDigest: candidate.diffDigest, reportDigest: candidate.reportDigest }}/>}
     </>}
     <Feedback error={delivery.error} pending={delivery.busy}/>
     {delivery.error && <p>Refresh and review the current candidate, then confirm its complete digest to retry this operation.</p>}
@@ -245,8 +252,10 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const [accepted, setAccepted] = useState<{ operation: string; remote: boolean }>();
   const localConsole = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
   const localSource = localConsole && accepted && !accepted.remote;
-  const directBuild = !imported && action.result?.mode === 'Build';
-  const remoteBuild = directBuild && accepted?.remote;
+  const build = action.result?.mode === 'Build';
+  const directBuild = !imported && build;
+  const remoteBuild = build && accepted?.remote === true && (!imported || imported.remoteBuildEligible === true);
+  const executable = directBuild || remoteBuild;
   const acquireLabel = remoteBuild
     ? source.error ? 'Retry remote Git source acquisition' : 'Acquire registered remote Git source'
     : 'Capture registered local source';
@@ -340,7 +349,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     </fieldset>
     <Feedback error={action.error} pending={action.busy}/>
     {action.error && retry && <p>Retry the same request to recover its receipt.</p>}
-    {action.result && <>{(!directBuild || !source.result) &&
+    {action.result && <>{(!executable || !source.result) &&
       <p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>}
       <Facts data={action.result}/>
       {(localSource || remoteBuild) && intentPath && !source.result &&
@@ -364,7 +373,8 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
       {source.result && <><p role="status">{remoteBuild ? 'Remote Git source acquired and sealed for this Build.'
         : directBuild ? 'Source captured and sealed for this local Build.' : 'Source captured. Awaiting execution authority.'}</p>
         <Facts data={source.result}/>
-        {directBuild && intentPath && <IntentBuild path={intentPath} intent={action.result} source={source.result} remote={!!remoteBuild}/>}
+        {executable && intentPath && <IntentBuild path={intentPath} intent={action.result} source={source.result}
+          remote={remoteBuild} imported={!!imported}/>}
       </>}
     </>}
   </>;
