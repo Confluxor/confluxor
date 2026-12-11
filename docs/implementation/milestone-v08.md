@@ -515,8 +515,17 @@ returned a client-generated 503 after the ordinary loopback
 ten-second header deadline, before the stock publication service
 could create a branch. The CLI now uses its existing bounded extended
 deadline for publication and reconciliation while keeping one
-request per explicit operation. The joined AT03 continuation retains
-the same exact approval, fault and replay predicates.
+request per explicit operation. The AT03-only native continuation
+passed at `5c1b53fb6d94d301c77836366f73532523ee4ee3`, tree
+`8ffc0e24f0260b897d14a21a949f46e9347399a8`. It sealed the approved
+commit after the acquiring CLI disconnected, ran and independently
+verified the exact candidate, settled at zero cost, and created one
+synthetic branch and draft. Lookup after Worker restart recovered the
+lost acknowledgement. Exact replay returned that same receipt without
+another write. The original timeout and both native packets remain
+pinned. The two approved remote test bodies are available through
+`v08-remote-source-delivery`. The historical AT03 and AT06 native
+results retain their individual tested revisions.
 
 ## Focused diagnostic dispositions
 

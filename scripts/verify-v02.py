@@ -872,6 +872,10 @@ def reference_inventory():
                 path.parent.as_posix(), path.name, "LocalSourceDelivery"], {}, "local integration",
                 ("dotnet", "git", "openssl", "docker"), "test bodies",
                 postgres=True, expected_test_bodies=2)
+    yield Suite("v08-remote-source-delivery", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "RemoteSourceDelivery"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker"), "test bodies",
+                postgres=True, expected_test_bodies=2)
 
 
 
