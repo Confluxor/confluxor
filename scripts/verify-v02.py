@@ -861,19 +861,15 @@ def reference_inventory():
 
 
 def retained_v07_inventory():
-    missing_package_tools = [tool for tool in V07_PACKAGE_TOOLS if shutil.which(tool) is None]
     for fixture, count, tools, database in (
         (V07_INSTALLERS, 7, V07_PACKAGE_TOOLS, False),
         (V07_GUARDRAIL_HISTORY, 2, ("dotnet",), True),
     ):
         path = Path(fixture)
-        prerequisite = ""
-        if fixture == V07_INSTALLERS and missing_package_tools:
-            prerequisite = "Requires the existing macOS and Debian package tools: " + ", ".join(missing_package_tools)
         yield Suite(fixture.removesuffix(".py").replace("/", "-"),
                     PYTHON + ["scripts/platform/v06-focused-suite.py", path.parent.as_posix(), path.name],
                     {}, "local integration" if database else "offline", tools, "test bodies",
-                    prerequisite=prerequisite, postgres=database, expected_test_bodies=count)
+                    postgres=database, expected_test_bodies=count)
 
 
 def corroborate(suite, output):
