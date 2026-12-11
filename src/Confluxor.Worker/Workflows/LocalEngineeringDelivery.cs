@@ -192,7 +192,8 @@ internal sealed partial class LocalDirectorySourceCapture
                     using var checkParent = PosixPrivateStorage.OpenDirectory(parentPath, requirePrivate: false);
                     if (!MatchesRoot(PosixPrivateStorage.Identity(checkRoot)) ||
                         PosixPrivateStorage.Identity(checkParent) != parentIdentity ||
-                        !await MatchesGitMetadataAsync(policy, snapshot, readToken)) return null;
+                        !await MatchesGitMetadataAsync(policy, snapshot, readToken) ||
+                        !ConfirmAbsentPaths(checkRoot, snapshot.AbsentPaths)) return null;
                     foreach (var file in snapshot.Files)
                     {
                         readToken.ThrowIfCancellationRequested();

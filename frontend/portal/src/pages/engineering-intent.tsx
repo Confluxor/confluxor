@@ -53,6 +53,7 @@ const validRevision = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 256 && !/\p{Cc}/u.test(value);
 
 function reviewVersion(value: unknown) {
+  if (value === null) return null;
   const { encoding, content } = record(value);
   if ((encoding !== 'utf-8' && encoding !== 'base64') || typeof content !== 'string') {
     throw new ApiError(0, 'The candidate file version could not be verified.');
@@ -65,8 +66,12 @@ function localReview(value: unknown, intent: IntentReceipt, source: SourceReceip
   const { run, taskRevision, baseRevisions, diffDigest, changedFiles, checks: rawChecks, outstandingRisks } = record(rawEvidence);
   const bases = Object.entries(record(baseRevisions));
   const [base] = bases;
-  const changes = rows(rawChanges);
-  const [change] = changes;
+  const changes = rows(rawChanges).map(({ path, before, after }) => {
+    if (!validRevision(path) || (before === null && after === null)) {
+      throw new ApiError(0, 'The candidate change could not be verified.');
+    }
+    return { path, before: reviewVersion(before), after: reviewVersion(after) };
+  });
   const checks = rows(rawChecks).map(({ name, exitCode }) => {
     if (!validRevision(name) || exitCode !== 0) throw new ApiError(0, 'The candidate check evidence could not be verified.');
     return name;
@@ -74,16 +79,14 @@ function localReview(value: unknown, intent: IntentReceipt, source: SourceReceip
   if (!sameId(run, intent.run) || taskRevision !== intent.taskRevision ||
       bases.length !== 1 || !base || !sameId(base[0], source.repository) || base[1] !== source.digest ||
       !digest(diffDigest) || diffDigest !== diffDigest.toUpperCase() || !digest(reportDigest) ||
-      changes.length !== 1 || !Array.isArray(changedFiles) || changedFiles.length !== 1 ||
-      !change || !validRevision(change.path) || change.path !== changedFiles[0] ||
+      !changes.length || changes.length > 32 || !Array.isArray(changedFiles) || changedFiles.length !== changes.length ||
+      changes.some((change, index) => change.path !== changedFiles[index]) ||
+      new Set(changes.map(change => change.path.toLowerCase())).size !== changes.length ||
       !checks.length || new Set(checks).size !== checks.length ||
       !Array.isArray(outstandingRisks) || outstandingRisks.some(risk => typeof risk !== 'string')) {
     throw new ApiError(0, 'The candidate could not be verified against the captured intent.');
   }
-  return {
-    diffDigest, reportDigest, checks, outstandingRisks,
-    path: change.path, before: reviewVersion(change.before), after: reviewVersion(change.after),
-  };
+  return { diffDigest, reportDigest, checks, outstandingRisks, changes };
 }
 
 function LocalBuild({ path, intent, source }: { path: string; intent: IntentReceipt; source: SourceReceipt }) {
@@ -96,7 +99,9 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
   const attempted = execution.busy || !!execution.result || !!execution.error;
   const busy = execution.busy || review.busy || delivery.busy;
   const candidate = review.result;
-  const canApply = !!candidate && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
+  const [change] = candidate?.changes ?? [];
+  const guardedReplacement = candidate?.changes.length === 1 && change?.before && change.after;
+  const canApply = !!guardedReplacement && approval === candidate?.diffDigest && !busy && !delivery.result && !delivery.error;
 
   function loadReview() {
     setApproval('');
@@ -158,20 +163,21 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
       <ul>{candidate.checks.map(name => <li key={name}>{name}</li>)}</ul>
       {candidate.outstandingRisks.length > 0 &&
         <Facts data={{ outstandingRisks: candidate.outstandingRisks }}/>}
-      <details open>
-        <summary>{candidate.path}</summary>
+      {candidate.changes.map(file => <details key={file.path} open={candidate.changes.length === 1}>
+        <summary>{file.path}</summary>
         <div className="grid diff">
-          <div className="deletion"><h4>Before · {candidate.before.encoding}</h4><pre>{candidate.before.content}</pre></div>
-          <div className="addition"><h4>After · {candidate.after.encoding}</h4><pre>{candidate.after.content}</pre></div>
+          {file.before && <div className="deletion"><h4>Before · {file.before.encoding}</h4><pre>{file.before.content}</pre></div>}
+          {file.after && <div className="addition"><h4>After · {file.after.encoding}</h4><pre>{file.after.content}</pre></div>}
         </div>
-      </details>
-      {!delivery.result && <>
+      </details>)}
+      {!guardedReplacement && <p>This candidate is available for review and export with the CLI.</p>}
+      {guardedReplacement && !delivery.result && <>
         <label>Type the complete candidate digest to approve local apply
           <input className="narrow" value={approval} onChange={event => setApproval(event.target.value)}
             maxLength={64} autoComplete="off" spellCheck={false} disabled={busy}/>
         </label>
         <Confirm label="Apply exact local candidate" disabled={!canApply} action={apply}>
-          <p>Apply the reviewed change to <code>{candidate.path}</code> in the registered source directory.</p>
+          <p>Apply the reviewed change to <code>{change.path}</code> in the registered source directory.</p>
           <Facts data={{ candidateDigest: candidate.diffDigest }}/>
         </Confirm>
       </>}

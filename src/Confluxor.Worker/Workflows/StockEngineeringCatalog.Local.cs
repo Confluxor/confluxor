@@ -20,7 +20,26 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     private LocalExecution? local;
 
     private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
-        string Funding, decimal MaximumUsd, string WritablePath, BuildBackendConfiguration Verification);
+        string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
+        string[]? WritablePaths = null)
+    {
+        internal int ProposalVersion => Version == 1 ? 2 : 3;
+
+        // Multi-file checks start trusted, pinned script bodies without importing the candidate tree.
+        private bool HasProtectedChecks() => Verification.Checks is { Count: > 0 } checks &&
+            checks.Values.All(command => command is ["/usr/bin/python3", "-I", "-B", "-c", { Length: > 0 }, ..]);
+
+        internal bool ValidPaths() => Version switch
+        {
+            1 => WritablePaths is null && GeneratedBuildPolicy.IsSourcePath(WritablePath),
+            2 => WritablePath is null && WritablePaths is { Length: > 0 and <= 32 } paths &&
+                paths.All(GeneratedBuildPolicy.IsWorkspacePath) &&
+                paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length,
+            _ => false
+        };
+
+        internal bool ValidVerification() => Verification is not null && (Version == 1 || HasProtectedChecks());
+    }
     private sealed record LocalExecution(string ConfigurationPath, string Pin, LocalBuildConfiguration Configuration,
         IEngineeringBuildBackend Backend, LocalDirectorySourceCapture Capture, IEngineeringRunSourceStore Sources,
         IEngineeringSchedulingReads Runs, EngineeringProfilePolicies Policies, ProviderRegistry Registry,
@@ -45,9 +64,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         if (input.ReadByte() != -1 || Convert.ToHexStringLower(SHA256.HashData(bytes)) != pin)
             throw new InvalidDataException("Local Build policy differs from its approved pin.");
         var config = JsonSerializer.Deserialize(bytes, LocalBuildWire.Default.LocalBuildConfiguration);
-        if (config is not { Version: 1, Recipient: RehearsalProvider, Model: OfflineEngineeringProvider.Model,
+        if (config is not { Recipient: RehearsalProvider, Model: OfflineEngineeringProvider.Model,
                 Funding: "local", MaximumUsd: 0 } || config.Catalog != RunningFileDigest ||
-            !GeneratedBuildPolicy.IsSourcePath(config.WritablePath) || config.Verification is null ||
+            !config.ValidPaths() || !config.ValidVerification() ||
             config.Verification.CreateBackend() is not IEngineeringBuildBackend
                 { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery recovery)
             throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
@@ -127,12 +146,18 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             files.Add(new JsonObject { ["path"] = entry.Key, ["text"] = text });
         }
 
-        var path = selected.Configuration.WritablePath;
+        var writable = new JsonArray();
+        foreach (var path in build.Policy.WritablePaths.Order(StringComparer.Ordinal))
+        {
+            var digest = build.Policy.Baseline.BaseFiles.TryGetValue(path, out var before)
+                ? Convert.ToHexString(SHA256.HashData(before.AsSpan())) : null;
+            writable.Add(new JsonObject { ["path"] = path, ["beforeSha256"] = digest });
+        }
         var prompt = new JsonObject
         {
-            ["stage"] = "author-v2", ["policy"] = build.Policy.Digest(), ["baseRevision"] = admission.Source.Digest,
-            ["writable"] = new JsonArray(new JsonObject { ["path"] = path,
-                ["beforeSha256"] = Convert.ToHexString(SHA256.HashData(build.Policy.Baseline.BaseFiles[path].AsSpan())) }),
+            ["stage"] = build.Policy.ProposalVersion == 2 ? "author-v2" : "author-v3",
+            ["policy"] = build.Policy.Digest(), ["baseRevision"] = admission.Source.Digest,
+            ["writable"] = writable,
             ["task"] = new JsonObject { ["description"] = instruction, ["files"] = files }
         }.ToJsonString();
         var budget = new ExecutionContextBudget(65536, 65536, LocalOutputLimit, 0);
@@ -171,8 +196,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token)
     {
         var snapshot = await local.Capture.ReadAsync(source, token);
+        var configuration = local.Configuration;
         if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
-            snapshot.Files.Any(file => !GeneratedBuildPolicy.IsSourcePath(file.Path) || file.Executable))
+            snapshot.Files.Any(file => file.Executable || !(configuration.Version == 1
+                ? GeneratedBuildPolicy.IsSourcePath(file.Path) : GeneratedBuildPolicy.IsWorkspacePath(file.Path))))
             return null;
         var files = snapshot.Files.ToImmutableDictionary(file => file.Path, file => (ImmutableArray<byte>)[..file.Content],
             StringComparer.Ordinal);
@@ -180,8 +207,14 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var baseline = new EngineeringBuildJob(intent.Run, intent.TaskRevision,
             ImmutableDictionary<string,string>.Empty.Add(source.Repository.ToString("D"), source.Digest), files, files,
             checks, TimeSpan.FromMinutes(2)) { Workspace = intent.Workspace, VerificationPolicyDigest = local.Pin };
-        var policy = new GeneratedBuildPolicy(baseline, [local.Configuration.WritablePath])
-            { ProposalVersion = 2, VerificationPolicyDigest = local.Pin };
+        var paths = configuration.Version == 1
+            ? ImmutableHashSet.Create(StringComparer.Ordinal, configuration.WritablePath!)
+            : configuration.WritablePaths!.ToImmutableHashSet(StringComparer.Ordinal);
+        if (configuration.Version == 2 &&
+            paths.Any(path => !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
+            return null;
+        var policy = new GeneratedBuildPolicy(baseline, paths)
+            { ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin };
         return policy.Valid ? (policy, snapshot.CapturedAt) : null;
     }
 

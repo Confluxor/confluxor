@@ -54,6 +54,18 @@ internal sealed partial class LocalDirectorySourceCapture
                 !ParseGitListing(stage, selected, initial.Head.Length, index: true, out var indexFiles))
                 return null;
 
+            // HEAD's integrity check does not cover new staged objects. Index
+            // records identify a mode and OID without proving the object type.
+            var stagedObjects = indexFiles.Values.Select(value => value.Oid)
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            if (stagedObjects.Length > 0)
+            {
+                var input = Encoding.ASCII.GetBytes(string.Join('\n', stagedObjects) + "\n");
+                var expected = string.Concat(stagedObjects.Select(oid => oid + " blob\n"));
+                if (await RunInputAsync(git.Start("cat-file", "--batch-check=%(objectname) %(objecttype)"), input) != expected)
+                    return null;
+            }
+
             var explicitlyUntracked = (policy.Untracked ?? []).ToHashSet(StringComparer.Ordinal);
             if (explicitlyUntracked.Count > 0 &&
                 !await UntrackedAllowedAsync(git, scratch.Metadata, initial, explicitlyUntracked, ignoreCase, RunStartAsync, ct))
@@ -91,20 +103,24 @@ internal sealed partial class LocalDirectorySourceCapture
                 if (check?.Digest != prior.WorkingDigest || check?.Executable != prior.WorkingExecutable) return null;
             }
             var final = await ReadGitHeaderAsync(policy, finalRoot, ct);
-            if (initial.Fingerprint != final.Fingerprint || !await currentAuthority(ct)) return null;
+            if (initial.Fingerprint != final.Fingerprint || !ConfirmAbsentPaths(finalRoot, policy.AbsentPaths) ||
+                !await currentAuthority(ct)) return null;
             return await SealSnapshotAsync(intent, policy, rootIdentity, files.ToArray(),
                 new(initial.Head, Digest(initial.Index), initial.Fingerprint, paths.ToArray()), ct);
 
             Task<string?> RunAsync(params string[] arguments) => RunStartAsync(git.Start(arguments));
 
-            Task<string?> RunStartAsync(System.Diagnostics.ProcessStartInfo process)
+            Task<string?> RunStartAsync(System.Diagnostics.ProcessStartInfo process) =>
+                RunInputAsync(process, ReadOnlyMemory<byte>.Empty);
+
+            Task<string?> RunInputAsync(System.Diagnostics.ProcessStartInfo process, ReadOnlyMemory<byte> input)
             {
                 var file = Path.Combine(scratch.Metadata, "source-index");
                 if (!File.Exists(file)) File.WriteAllBytes(file, initial.Index);
                 process.Environment["GIT_INDEX_FILE"] = file;
                 process.Environment["GIT_OPTIONAL_LOCKS"] = "0";
                 process.Environment["GIT_LITERAL_PATHSPECS"] = "1";
-                return git.RunStartAsync(process, ReadOnlyMemory<byte>.Empty, ct, currentAuthority);
+                return git.RunStartAsync(process, input, ct, currentAuthority);
             }
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }

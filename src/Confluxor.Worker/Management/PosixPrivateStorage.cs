@@ -125,6 +125,33 @@ internal static class PosixPrivateStorage
         finally { if (current != root) current.Dispose(); }
     }
 
+    // A missing component is evidence of absence only under already verified parents.
+    internal static bool IsSourcePathAbsent(SafeFileHandle root, string relative)
+    {
+        var parts = relative.Split('/');
+        if (parts.Any(part => part is "" or "." or ".." || part.Contains('\0'))) throw Refused();
+        var current = root;
+        try
+        {
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var final = i == parts.Length - 1;
+                var descriptor = NativeMetadata.OpenAt(Fd(current), parts[i], Flags | (final ? 0 : DirectoryFlag), 0);
+                if (descriptor < 0)
+                {
+                    if (Marshal.GetLastPInvokeError() == 2) return true; // ENOENT
+                    throw Refused();
+                }
+                if (current != root) current.Dispose();
+                current = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+                if (final) return false;
+                VerifyDirectory(current, onlyOwner: false, toolPath: false);
+            }
+            return false;
+        }
+        finally { if (current != root) current.Dispose(); }
+    }
+
     internal static string VerifyTool(string path)
     {
         if (!Path.IsPathFullyQualified(path)) throw Refused();

@@ -1,9 +1,11 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Worker.Workflows;
 
-/// <summary>The configured offline transport handles a ticket describing one JSON string-property edit.
+/// <summary>The configured offline transport handles the supported deterministic task directives.
 /// Uses only the task and its pinned readable files. Check policy and expected values are not inputs.</summary>
 internal static class GeneratedRehearsalResponses
 {
@@ -31,6 +33,12 @@ internal static class GeneratedRehearsalResponses
         if (stage.ValueKind == JsonValueKind.String && stage.GetString() == "author-v2")
         {
             response = RehearseSourceEdit(root);
+            return true;
+        }
+        if (stage.ValueKind == JsonValueKind.String && stage.GetString() == "author-v3")
+        {
+            using var strict = JsonDocument.Parse(prompt, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 8 });
+            response = RehearseWorkspaceEdits(strict.RootElement);
             return true;
         }
         if (stage.ValueKind != JsonValueKind.String || stage.GetString() is not ("author-v1" or "review-v1") ||
@@ -105,6 +113,65 @@ internal static class GeneratedRehearsalResponses
             ["edits"] = new JsonArray(new JsonObject { ["path"] = path, ["beforeSha256"] = grant.GetProperty("beforeSha256").GetString(),
                 ["utf8"] = replacement })
         }.ToJsonString();
+    }
+
+    private static string RehearseWorkspaceEdits(JsonElement request)
+    {
+        var description = request.GetProperty("task").GetProperty("description").GetString();
+        if (description is not { Length: > 0 and <= 8192 } || Encoding.UTF8.GetByteCount(description) > 8192)
+            throw new JsonException();
+        using var ticket = JsonDocument.Parse(description,
+            new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 4 });
+        if (!Exact(ticket.RootElement, "operations")) throw new JsonException();
+        var operations = ticket.RootElement.GetProperty("operations");
+        var writable = request.GetProperty("writable");
+        if (operations.GetArrayLength() is 0 or > 32 || writable.GetArrayLength() is 0 or > 32)
+            throw new JsonException();
+
+        var grants = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var grant in writable.EnumerateArray())
+        {
+            if (!Exact(grant, "path", "beforeSha256") || grant.GetProperty("path").GetString() is not { } path ||
+                !GeneratedBuildPolicy.IsWorkspacePath(path))
+                throw new JsonException();
+            var before = grant.GetProperty("beforeSha256").GetString();
+            if (before is not null && (before.Length != 64 || !before.All(char.IsAsciiHexDigitUpper)) || !grants.TryAdd(path, before))
+                throw new JsonException();
+        }
+
+        var edits = new JsonArray();
+        foreach (var operation in operations.EnumerateArray())
+        {
+            var rename = Exact(operation, "path", "renameTo");
+            if (!rename && !Exact(operation, "path", "utf8")) throw new JsonException();
+            if (operation.GetProperty("path").GetString() is not { } path || !grants.Remove(path, out var before))
+                throw new JsonException();
+            var edit = new JsonObject { ["path"] = path, ["beforeSha256"] = before };
+            if (rename)
+            {
+                var destination = operation.GetProperty("renameTo").GetString();
+                if (before is null || destination is null || !grants.Remove(destination, out var existing) || existing is not null)
+                    throw new JsonException();
+                edit["renameTo"] = destination;
+            }
+            else
+            {
+                var utf8 = operation.GetProperty("utf8").GetString();
+                if (utf8 is null ? before is null : utf8.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+                    throw new JsonException();
+                edit["utf8"] = utf8;
+            }
+            edits.Add(edit);
+        }
+        return new JsonObject
+        {
+            ["version"] = 3, ["baseRevision"] = request.GetProperty("baseRevision").GetString(),
+            ["policy"] = request.GetProperty("policy").GetString(), ["edits"] = edits
+        }.ToJsonString();
+
+        static bool Exact(JsonElement obj, params string[] keys) =>
+            obj.ValueKind == JsonValueKind.Object && obj.EnumerateObject().Count() == keys.Length &&
+            keys.All(key => obj.TryGetProperty(key, out _));
     }
 
 }

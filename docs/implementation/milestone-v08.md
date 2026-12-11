@@ -235,6 +235,36 @@ Portal build, lint and 853 existing tests passed. A separate DOM check
 exercised the new controls. Native Chromium startup was blocked by the
 managed macOS bootstrap policy. The portal journey remains unqualified.
 
+### Opt-in multi-file Build
+
+A version 2 local Build policy lists exact editable paths in
+`writablePaths`. It uses the existing zero-cost scheduler and protected
+Docker checks with a bounded version 3 author response. A proposal may
+create, replace or delete a granted file, or move its unchanged bytes to
+an independently granted absent destination. Each operation binds the
+exact preimage or baseline absence. The source descriptor must explicitly
+list missing creation and rename destinations under `absentPaths`.
+Capture verifies absence relative to the held source directory. Omitted
+paths do not stand for absent files. The entire proposal is rejected
+on overlapping grants, stale identities or a path outside the configured
+workspace policy. The representative manifest allowlist covers C# project
+files, Python packaging and requirements, and JavaScript package manifests
+and lockfiles. Deployment policy pins the image and the protected check
+bodies. Version 2 starts checks using the image's
+`/usr/bin/python3 -I -B -c` with pinned code that can launch the
+approved tools inside containment and independently assert their
+results. The verifier runs with no network or credentials.
+
+Review through the existing portal or export the exact before and after
+data with the CLI's JSON `run review-intent` output. Guarded original
+directory apply remains scoped to a single replacement. A multi-file
+candidate stays reviewable for delivery. Version 1 local Build policies
+retain the existing single-path wire contract. An offline component
+probe exercised all four operations, manifest creation, protected Python
+compilation and regression checks in the actual Docker adapter, with
+the original fixture failing the check. The joined controlled execution
+and parallel-author acceptance still require AT08.
+
 ### Owner-native AT01 checkpoint
 
 The owner-reviewed runtime is

@@ -1,5 +1,12 @@
 # Changelog
 
+## V08 private multi-file Build checkpoint
+
+- Add an opt-in protected local Build policy for create, replace, delete,
+  rename and selected C#, Python and JavaScript manifest changes.
+  Review exposes the verified before and after data. Exact guarded
+  apply remains available for a single replacement.
+
 ## V08 private Git source checkpoint
 
 - Seal authorized tracked and explicitly selected untracked local Git
