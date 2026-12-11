@@ -22,6 +22,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
     private const string Host = "127.0.0.1";
+    private const string LocalToolLocale = "C";
     private static readonly UTF8Encoding Utf8 = new(false);
 
     private string Domain => $"gui/{user}";
@@ -607,6 +608,14 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private string WriteAgent(string label, string[] arguments, Dictionary<string, string>? environment = null, string? input = null)
     {
         var path = FilePath(label + ".plist");
+        PublishPrivate(path, BuildLaunchAgent(root, label, arguments, environment, input).ToString());
+        return path;
+    }
+
+    internal static XDocument BuildLaunchAgent(string root, string label, string[] arguments,
+        Dictionary<string, string>? environment = null, string? input = null)
+    {
+        var log = Path.Combine(root, "profile", label + ".log");
         var details = new XElement("dict",
             Key("Label", new XElement("string", label)),
             Key("ProgramArguments", new XElement("array", arguments.Select(item => new XElement("string", item)))),
@@ -615,17 +624,19 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Key("RunAtLoad", new XElement("true")),
             Key("Umask", new XElement("integer", 63)),
             Key("ExitTimeOut", new XElement("integer", 30)),
-            Key("StandardOutPath", new XElement("string", FilePath(label + ".log"))),
-            Key("StandardErrorPath", new XElement("string", FilePath(label + ".log"))));
+            Key("StandardOutPath", new XElement("string", log)),
+            Key("StandardErrorPath", new XElement("string", log)));
         if (input is not null) details.Add(Key("StandardInPath", new XElement("string", input)));
+        // Match the locale of the successful pg_ctl preparation process. The
+        // macOS postmaster may reject a GUI launchd environment without it.
+        if (label == DatabaseLabel)
+            environment = new() { ["LC_ALL"] = LocalToolLocale };
         if (environment is not null)
             details.Add(Key("EnvironmentVariables", new XElement("dict", environment.Select(item =>
                 Key(item.Key, new XElement("string", item.Value))))));
 
-        var document = new XDocument(new XDeclaration("1.0", "UTF-8", null),
+        return new XDocument(new XDeclaration("1.0", "UTF-8", null),
             new XElement("plist", new XAttribute("version", "1.0"), details));
-        PublishPrivate(path, document.ToString());
-        return path;
 
         static XNode[] Key(string name, XElement value) => [new XElement("key", name), value];
     }
@@ -699,7 +710,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         };
         start.Environment.Clear();
         start.Environment["PATH"] = "/usr/bin:/bin";
-        start.Environment["LC_ALL"] = "C";
+        start.Environment["LC_ALL"] = LocalToolLocale;
         if (environment is not null)
             foreach (var item in environment) start.Environment[item.Key] = item.Value;
         foreach (var argument in arguments) start.ArgumentList.Add(argument);

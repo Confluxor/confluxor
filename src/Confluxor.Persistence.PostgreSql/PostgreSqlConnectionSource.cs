@@ -217,15 +217,16 @@ public sealed class PostgreSqlConnectionSource : IDisposable, IAsyncDisposable
         using var configure = PostgreSqlMigrationSession.Command(connection, transaction, "SET TRANSACTION READ ONLY");
         await configure.ExecuteNonQueryAsync(token);
         var relations = await ReadRuntimeRelationsAsync(connection, transaction, token);
-        if (!await boundary.VerifySessionAsync(connection, transaction, token) ||
-            !await boundary.VerifySchemaAsync(connection, transaction, true, true, true,
+        if (!await boundary.VerifySessionAsync(connection, transaction, token))
+            throw new PostgreSqlRuntimeBoundaryException(sessionRejected: true);
+        if (!await boundary.VerifySchemaAsync(connection, transaction, true, true, true,
                 schedulingExists: relations.Scheduling, clarificationExists: relations.Scheduling,
                 membershipExists: relations.Scheduling, workSourcesExist: relations.WorkSources,
                 memberCreditsExist: relations.WorkSources, draftIntentsExist: relations.DraftIntents,
                 draftEventsExist: relations.DraftEvents, reportingExists: relations.Reporting,
                 operationalEventsExist: relations.Operational, incidentsExist: relations.Incidents,
                 securityDecisionsExist: null, stageReferenceIndexExists: null, decisionRetentionExists: null, guardrailJournalExists: null, governanceArchiveExists: null, governanceAttributionExists: null, draftContinuationsExist: null, token: token))
-            throw new InvalidOperationException("The portable PostgreSQL runtime boundary could not be verified.");
+            throw new PostgreSqlRuntimeBoundaryException(sessionRejected: false);
         await transaction.RollbackAsync(token);
     }
 

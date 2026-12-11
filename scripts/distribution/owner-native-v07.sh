@@ -8,11 +8,13 @@ confirm() {
   read -r response
   [[ "$response" == "$2" ]] || fail "Confirmation was declined."
 }
-[[ $# == 3 && -t 0 && -t 1 && $(uname -s) == Darwin && $(uname -m) == arm64 && $(id -u) != 0 ]] ||
+[[ ( $# == 3 || ( $# == 5 && $4 == --resume ) ) && -t 0 && -t 1 &&
+   $(uname -s) == Darwin && $(uname -m) == arm64 && $(id -u) != 0 ]] ||
   fail 'Use an interactive Apple Silicon desktop account and provide the release directory, revision and inventory digest.'
 artifact=$(cd -P "$1" && pwd)
 revision=$2
 inventory_digest=$3
+failed_receipt=${5:-}
 python=$(command -v python3) || fail 'Python 3 is required for the private rehearsal receipt verifier.'
 profile="$HOME/.confluxor-local/profile"
 runtime=/Applications/Confluxor
@@ -24,12 +26,46 @@ path_file=/private/etc/paths.d/confluxor-cli
 postgres=/opt/homebrew/opt/postgresql@17/bin
 prefix=io.github.mmeshref.confluxor
 domain="gui/$(id -u)"
-for path in "$HOME/.confluxor-local" "$runtime" "$cli_root" "$path_file"; do
-  [[ ! -e "$path" && ! -L "$path" ]] || fail "Destination already occupied: $path"
-done
-for id in cli runtime; do
-  if /usr/sbin/pkgutil --pkg-info "$prefix.$id" >/dev/null 2>&1; then fail "Existing package receipt: $id"; fi
-done
+sha() { /usr/bin/shasum -a 256 < "$1" | /usr/bin/awk '{print $1}'; }
+installed_source() {
+  "$python" -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceRevision"])' "$runtime/distribution.json"
+}
+if [[ -z "$failed_receipt" ]]; then
+  for path in "$HOME/.confluxor-local" "$runtime" "$cli_root" "$path_file"; do
+    [[ ! -e "$path" && ! -L "$path" ]] || fail "Destination already occupied: $path"
+  done
+  for id in cli runtime; do
+    if /usr/sbin/pkgutil --pkg-info "$prefix.$id" >/dev/null 2>&1; then fail "Existing package receipt: $id"; fi
+  done
+else
+  [[ -f "$failed_receipt" && ! -L "$failed_receipt" && $(sha "$artifact/release-assets.json") == "$inventory_digest" ]] ||
+    fail 'The retained failure receipt or replacement release inventory is unavailable.'
+  [[ -d "$profile" && ! -L "$profile" && -O "$profile" &&
+     $(/usr/bin/stat -f %Lp "$profile") == 700 && ! -e "$profile/postgres/postmaster.pid" &&
+     ! -L "$profile/postgres/postmaster.pid" ]] || fail 'The retained disposable cluster must be private and stopped.'
+  previous=$("$python" -I -B - "$artifact/release-assets.json" "$failed_receipt" "$profile" <<'PY'
+import hashlib
+import json
+import pathlib
+import re
+import sys
+
+inventory, receipt, profile = map(pathlib.Path, sys.argv[1:])
+retained = json.loads(inventory.read_bytes())["retainedNative"]
+assert re.fullmatch(r"[0-9a-f]{40}", retained["sourceRevision"])
+files = retained["profileEvidence"]
+assert set(files) == {"identity-public", "postgres-ca.pem", "management-ca.pem", "postgres-setup.log"}
+assert not any(path.is_symlink() for path in profile.parents)
+for path, expected in [(receipt, retained["failedReceiptSha256"]), *((profile / name, digest) for name, digest in files.items())]:
+    assert not path.is_symlink() and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == expected
+print(retained["sourceRevision"])
+PY
+  ) || fail 'The failed receipt, enrollment or public trust anchors differ from the retained rehearsal.'
+  [[ "$revision" != "$previous" ]] || fail 'Select the corrected replacement candidate.'
+  for id in cli runtime; do /usr/sbin/pkgutil --pkg-info "$prefix.$id" >/dev/null; done
+  installed=$(installed_source)
+  [[ "$installed" == "$previous" || "$installed" == "$revision" ]] || fail 'An unrelated runtime is installed.'
+fi
 /usr/bin/sw_vers -productVersion | /usr/bin/awk -F. '$1 >= 14 { ok=1 } END { exit !ok }' || fail 'macOS 14 or later is required.'
 [[ -x "$postgres/postgres" ]] && "$postgres/postgres" --version | /usr/bin/awk '/PostgreSQL\) 17\./ { ok=1 } END { exit !ok }' ||
   fail 'Make the supported PostgreSQL 17 executables available from Homebrew before starting. Leave existing services alone.'
@@ -85,20 +121,37 @@ trap cleanup EXIT
 record "candidate=$revision tree=$tree inventory_sha256=$inventory_digest"
 record 'PASS preflight and all 21 artifacts'
 step=install
-confirm 'This run will use the graphical Installer to install the two privately delivered PKGs. Enter administrative approval only in Installer.' INSTALL
-for product in cli runtime; do
+if [[ -z "$failed_receipt" ]]; then
+  confirm 'Install the two private PKGs. Enter administrative approval in Installer and close its window after each installation.' INSTALL
+  products=(cli runtime)
+else
+  confirm 'Retain the earlier CLI installation and private profile. Back up the stopped rehearsal cluster, then replace the runtime through Installer. Close Installer when it finishes.' RESUME
+  LC_ALL=C "$postgres/pg_controldata" "$profile/postgres" | /usr/bin/awk '/^Database cluster state:/ { ok = ($NF == "down" && $(NF-1) == "shut") } END { exit !ok }' ||
+    fail 'The disposable PostgreSQL cluster is not cleanly stopped.'
+  evidence=$(/usr/bin/mktemp -d "$artifact/retained-native.XXXXXXXX")
+  /bin/cp "$failed_receipt" "$evidence/failed-receipt"
+  /bin/cp "$profile/postgres-setup.log" "$profile/org.confluxor.local.postgres.log" "$evidence/"
+  /usr/bin/ditto "$profile/postgres" "$evidence/postgres-cutoff"
+  record "PASS retained failure receipt and clean PostgreSQL cutoff preserved at $evidence"
+  products=(runtime)
+fi
+for product in "${products[@]}"; do
   /usr/bin/open -W -a Installer "$artifact/native/confluxor-$product-0.7.0-osx-arm64.pkg"
   /usr/sbin/pkgutil --pkg-info "$prefix.$product" >/dev/null
 done
 [[ -x "$host" && -x "$worker" && -x "$cli" && -x "$runtime/local-identity-signer" && -x "$runtime/local-portal" ]]
 version=$(/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --version)
-[[ "$version" == "0.7.0"* && "$version" == *"$revision"* ]] || fail "Unexpected installed CLI revision."
+cli_revision=$revision
+if [[ -n "$failed_receipt" ]]; then cli_revision=$previous; fi
+[[ "$version" == "0.7.0+$cli_revision" && $(installed_source) == "$revision" ]] || fail "Unexpected installed CLI or runtime revision."
 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --help >/dev/null
 record 'PASS graphical installation and standalone CLI version/help'
 step=prepare
-"$host" local prepare --postgres-bin "$postgres"
+if [[ -z "$failed_receipt" ]]; then "$host" local prepare --postgres-bin "$postgres"; fi
 "$host" local start
 "$host" local status
+[[ $(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:LC_ALL' "$profile/org.confluxor.local.postgres.plist") == C ]] ||
+  fail 'The running PostgreSQL job does not declare the supported locale.'
 port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:CONFLUXOR_MANAGEMENT_PORT' "$profile/org.confluxor.local.management.plist")
 [[ "$port" =~ ^[0-9]+$ ]]
 ca="$profile/management-ca.pem"
@@ -108,7 +161,7 @@ probe() {
 probe "$ca"
 record 'PASS private postgres/TLS preparation, protected enrollment and readiness'
 step=personal-workspace
-printf 'Complete personal workspace setup in the portal, then close its window to resume this procedure.\n'
+printf 'In the portal, sign in, verify the owner, and create V07 Native Rehearsal. Leave provider credentials and paid funding unset. Close the window to continue.\n'
 "$host" local portal
 confirm 'In the portal sign in as the Mac owner. In Personal setup, verify owner, then create V07 Native Rehearsal. Open the workspace. Leave provider credentials and paid funding unset.' WORKSPACE
 printf 'Authenticate in the standalone CLI. Run workspace list and confirm V07 Native Rehearsal appears, then type exit.\n'

@@ -3,8 +3,11 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Authentication;
 using System.Text.Json;
+using System.Xml.Linq;
 using Confluxor.Host;
+using Npgsql;
 
 if (!OperatingSystem.IsMacOS() || RuntimeInformation.ProcessArchitecture != Architecture.Arm64)
 {
@@ -72,6 +75,34 @@ try
     Require(!Directory.Exists(Path.Combine(scratch, "postgres")), "A failed prerequisite must not create a cluster.");
     Console.WriteLine("PASS missing database tooling fails before cluster creation");
 
+    var databaseAgent = MacLocalInstallation.BuildLaunchAgent(scratch, "org.confluxor.local.postgres",
+        ["/opt/homebrew/opt/postgresql@17/bin/postgres", "-D", Path.Combine(scratch, "profile", "postgres")]);
+    var environment = PlistValue(databaseAgent.Root!.Element("dict")!, "EnvironmentVariables");
+    Require(environment is not null && PlistValue(environment, "LC_ALL")?.Value == "C",
+        "The actual PostgreSQL GUI job must pin the preparation locale even when launchd inherits no locale.");
+    var workerAgent = MacLocalInstallation.BuildLaunchAgent(scratch, "org.confluxor.local.management",
+        ["/Applications/Confluxor/Confluxor.Worker", "manage"], new() { ["FIXTURE"] = "preserved" });
+    var workerEnvironment = PlistValue(workerAgent.Root!.Element("dict")!, "EnvironmentVariables")!;
+    Require(PlistValue(workerEnvironment, "FIXTURE")?.Value == "preserved" &&
+        PlistValue(workerEnvironment, "LC_ALL") is null, "The locale fix must be scoped to PostgreSQL.");
+    Console.WriteLine("PASS PostgreSQL launchd plist includes LC_ALL=C and leaves management configuration intact");
+
+    var diagnosticCases = new (Exception Error, string Expected)[]
+    {
+        (new NpgsqlException("fixture-sensitive", new SocketException((int)SocketError.ConnectionRefused)), "loopback connection"),
+        (new NpgsqlException("fixture-sensitive", new AuthenticationException("fixture-sensitive")), "TLS verification failed"),
+        (new PostgresException("fixture-sensitive", "FATAL", "FATAL", "28P01"), "runtime authentication"),
+        (new PostgresException("fixture-sensitive", "FATAL", "FATAL", "42501"), "access to the intended database"),
+        (new PostgresException("fixture-sensitive", "FATAL", "FATAL", "57P03"), "not yet accepting"),
+    };
+    foreach (var (error, expected) in diagnosticCases)
+    {
+        var message = MacLocalPostgreSql.RuntimeFailure(error);
+        Require(message.Contains(expected, StringComparison.Ordinal) &&
+            !message.Contains("fixture-sensitive", StringComparison.Ordinal), "Database diagnostic misclassified a safe category or exposed raw details.");
+    }
+    Console.WriteLine("PASS refused listener, TLS, authentication, privilege and startup diagnostics are distinct and redacted");
+
     using var fixture = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     var point = fixture.ExportParameters(includePrivateParameters: false).Q;
     var nativeLine = Convert.ToBase64String([4, .. point.X!, .. point.Y!]).TrimEnd('=')
@@ -116,6 +147,9 @@ finally
 }
 
 return 0;
+
+static XElement? PlistValue(XElement dictionary, string name) =>
+    dictionary.Elements("key").SingleOrDefault(key => key.Value == name)?.ElementsAfterSelf().FirstOrDefault();
 
 void VerifyTrust(string name)
 {

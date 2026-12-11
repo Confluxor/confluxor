@@ -1,7 +1,10 @@
+using System.Net.Sockets;
 using System.Runtime.Versioning;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
+using Npgsql;
 using static Confluxor.Host.MacLocalInstallation;
 
 namespace Confluxor.Host;
@@ -160,15 +163,25 @@ internal static class MacLocalPostgreSql
         if (result.Error != MigrationError.None)
             throw new LocalSetupException($"The isolated database migration stopped at {result.Error}. Preserve the private cluster before retrying.");
         result = await migrations.RunAsync(source, new(MigrationAction.Validate), token);
-        if (result.Error != MigrationError.None || result.Plan is null || result.Plan.Pending.Length != 0)
-            throw new LocalSetupException("The isolated database migration did not validate.");
+        if (result.Error != MigrationError.None)
+            throw new LocalSetupException($"The isolated PostgreSQL migration lineage did not validate ({result.Error}). Preserve the private cluster.");
+        if (result.Plan is null || result.Plan.Pending.Length != 0)
+            throw new LocalSetupException("The isolated PostgreSQL migration plan is incomplete. Preserve the private cluster.");
     }
 
     internal static async Task VerifyRuntime(string root, int port, CancellationToken token, bool wait)
     {
         AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
         var purpose = PostgreSqlConnectionPurpose.ProductionRuntime;
-        var password = PostgreSqlMountedCredential.Read(Path.Combine(root, "runtime"), RuntimeCredential, token);
+        string password;
+        try
+        {
+            password = PostgreSqlMountedCredential.Read(Path.Combine(root, "runtime"), RuntimeCredential, token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new LocalSetupException("PostgreSQL runtime credential custody could not be verified. Check the private runtime credential mount and its permissions.");
+        }
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -177,13 +190,47 @@ internal static class MacLocalPostgreSql
                 await using var connection = await source.OpenConnectionAsync(token);
                 return;
             }
-            catch (Exception error) when (error is Npgsql.NpgsqlException or InvalidOperationException or CryptographicException)
+            catch (Exception error) when (error is NpgsqlException or InvalidOperationException or
+                CryptographicException or AuthenticationException or IOException or UnauthorizedAccessException)
             {
-                if (!wait || attempt == 9)
-                    throw new LocalSetupException("The private database did not pass TLS, migration lineage and runtime privileges checks.");
+                if (!wait || attempt == 9 || !ListenerUnavailable(error))
+                    throw new LocalSetupException(RuntimeFailure(error));
                 await Task.Delay(300, token);
             }
         }
+    }
+
+    private static bool ListenerUnavailable(Exception error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is SocketException or TimeoutException or PostgresException { SqlState: "57P03" })
+                return true;
+        return false;
+    }
+
+    internal static string RuntimeFailure(Exception error)
+    {
+        if (error is PostgreSqlRuntimeBoundaryException boundary)
+            return boundary.SessionRejected
+                ? "PostgreSQL refused the expected runtime session or role privileges. Preserve the private cluster for diagnosis."
+                : "PostgreSQL rejected the expected portable catalog, schema grants or governance objects. Preserve the private cluster for diagnosis.";
+
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is AuthenticationException or CryptographicException)
+                return "PostgreSQL TLS verification failed. Check the private PostgreSQL certificate and loopback trust anchor.";
+            if (cause is PostgresException server)
+                return server.SqlState switch
+                {
+                    "28000" or "28P01" => "PostgreSQL refused runtime authentication. Check the private role and credential mount.",
+                    "42501" or "3D000" => "PostgreSQL refused access to the intended database. Check the private database and runtime grants.",
+                    "57P03" => "PostgreSQL is not yet accepting runtime connections. Inspect the private PostgreSQL log.",
+                    _ => "PostgreSQL returned an error during runtime verification. Inspect the private PostgreSQL log.",
+                };
+        }
+        return ListenerUnavailable(error)
+            ? "PostgreSQL did not accept a loopback connection. Inspect org.confluxor.local.postgres.log for a launch or startup failure."
+            : "PostgreSQL connection configuration or verification failed. Inspect the private PostgreSQL log and runtime profile.";
     }
 
     private static PostgreSqlConnectionOptions Options(string root, int port, PostgreSqlConnectionPurpose purpose)

@@ -43,3 +43,29 @@ only the rehearsal's services, retaining the fixture for diagnosis. Successful
 completion ends with `COMPLETE exit=0`. The owner can independently accept
 the candidate after inspecting the receipt. Integration requires a separate,
 explicit authorization for the exact candidate.
+
+## Resume the recorded native startup failure
+
+The reference Mac installed both graphical PKGs and passed the standalone CLI
+check at `757b52509ab18008eadedcc46010ab5070178795`. Its database preparation
+completed through verified TLS, migration history validation and the
+purpose-bound runtime checkout. After Secure Enclave enrollment, the
+PostgreSQL launchd job exited before accepting connections. Its private log
+reported that the postmaster became multithreaded and requested a valid
+`LC_ALL`. Read-only inspection confirmed the preparation child used
+`LC_ALL=C` and the generated launchd job supplied no locale.
+
+The correction makes the PostgreSQL launchd job use the preparation locale.
+Runtime diagnostics distinguish listener startup, TLS verification, login,
+session privileges and portable catalog rejection. The existing migration
+and runtime predicates still run. This candidate introduces no migration.
+
+Use the corrected bundle's owner procedure with `--resume` and the original
+failed receipt. The replacement inventory records the failure receipt and
+the public enrollment and trust-anchor identities. The script verifies an
+idle disposable cluster, preserves its failed logs and cold cutoff in a
+private directory, and installs only the corrected runtime PKG. It retains
+the already verified CLI and provider-free profile. The rehearsal resumes at
+native service startup, rechecks TLS and runs protected sign-in, workspace
+creation, diagnostics, restart and data-preserving removal. The corrected
+launchd job and subsequent steps require a fresh successful native receipt.
