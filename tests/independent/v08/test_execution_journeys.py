@@ -717,7 +717,23 @@ class RemoteSourceDelivery(_StockRemoteJourney, unittest.TestCase):
 
 
 class Admission(_StockRemoteJourney, unittest.TestCase):
-    runtime_log_directory = "v02/v08-admission"
+    setUpClass = unittest.TestCase.setUpClass
+
+    def setUp(self):
+        # Each case has its own membership, database and effect inventory.
+        class RuntimeScope(_StockRemoteJourney):
+            runtime_log_directory = "v02/v08-admission/" + self._testMethodName
+            addClassCleanup = staticmethod(self.addCleanup)
+
+        RuntimeScope.setUpClass()
+        self.Runtime = RuntimeScope.Runtime
+        self.installed = RuntimeScope.installed
+        self.docker = RuntimeScope.docker
+        self.docker_path = RuntimeScope.docker_path
+        self.docker_socket = RuntimeScope.docker_socket
+        self.docker_config = RuntimeScope.docker_config
+        self.engine_id = RuntimeScope.engine_id
+        super().setUp()
 
     def test_at04_portal_exact_intent(self):
         node, npm = shutil.which("node"), shutil.which("npm")
