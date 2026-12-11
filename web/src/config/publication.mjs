@@ -107,7 +107,7 @@ export function resolvePublication(env = {}, artifacts = approvedArtifacts) {
     env.ORCHESTRIX_REPOSITORY_PUBLIC !== "confirmed"
   )
     throw new Error(
-      "Public build requires the approved V1 tag and revision, matching V11 assurance revision, matching documentation version, and confirmed public repository.",
+      "Public build requires the approved V1 tag and revision, matching independent assurance revision, matching documentation version, and confirmed public repository.",
     );
   const site = safeHttps(env.ORCHESTRIX_CANONICAL_URL);
   if (
