@@ -136,6 +136,7 @@ V06_FOCUSED_PYTHON = {
 V07_INSTALLERS = "tests/independent/distribution/test_installers.py"
 V07_GUARDRAIL_HISTORY = "tests/independent/persistence/test_v07_guardrail_history_postgresql.py"
 V07_PYTHON = (V07_INSTALLERS, V07_GUARDRAIL_HISTORY)
+V08_JOURNEYS = "tests/independent/v08/test_execution_journeys.py"
 V07_PACKAGE_TOOLS = ("pkgbuild", "productbuild", "pkgutil", "dpkg-deb")
 V06_CLARIFICATION = "tests/independent/engineering-clarification/V06ClarificationCapacity.csproj"
 BROWSERS = ["tests/independent/clients/PortalBrowserChecks.mjs",
@@ -177,7 +178,7 @@ def inventory():
                        [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in PORTABLE])
     for root in ("governance/tests", "tests/independent"):
         check_registration(root + "/**/test_*.py",
-                           [p for p in (*PY_SOURCES, *V07_PYTHON) if p.startswith(root)])
+                           [p for p in (*PY_SOURCES, *V07_PYTHON, V08_JOURNEYS) if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
     for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
         if not (ROOT / file).is_file():
@@ -864,6 +865,12 @@ def reference_inventory():
             yield Suite("v1-postgresql-scheduling-structure", PYTHON + ["benchmarks/scheduling_growth.py", "--functional-only"],
                         {"structure": r"PostgreSQL scheduling structure, scoped members and mutation projection passed\."},
                         "local integration", ("dotnet", "git"), postgres=True, unit="functional scenario")
+
+    path = Path(V08_JOURNEYS)
+    yield Suite("v08-local-source-delivery", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "LocalSourceDelivery"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker"), "test bodies",
+                postgres=True, expected_test_bodies=2)
 
 
 
