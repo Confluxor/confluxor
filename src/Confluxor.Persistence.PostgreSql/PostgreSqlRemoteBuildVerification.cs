@@ -83,11 +83,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IRemoteBuildVer
     {
         var evidence = await ReadEngineeringRunAsync(db, run, token);
         if (evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
-            !evidence.HasExactReceipt || evidence.HasConflictingReceipt ||
+            evidence.HasConflictingReceipt ||
             evidence.Current is not { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent: { } binding } ||
             binding.Intent is not { Mode: WorkflowMode.Build, Imported: false, Policy.SourceKind: "remote-git" } intent ||
             intent.Run != run || !await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)) return null;
-        return await ReadRemoteDraftReferenceAsync(db, run, dispatch, token);
+        return evidence.Current.Inputs.StageGraph is not null ? evidence.AcceptedIntegratedCandidate
+            : evidence.HasExactReceipt ? await ReadRemoteDraftReferenceAsync(db, run, dispatch, token) : null;
     }
 
     private static async Task<string?> ReadRemoteDraftReferenceAsync(Session db, Guid run, Guid dispatch, CancellationToken token) =>

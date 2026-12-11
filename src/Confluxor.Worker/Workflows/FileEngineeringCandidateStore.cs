@@ -28,28 +28,17 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     internal bool PrivateDirectory()
     {
-        if (OperatingSystem.IsWindows())
+        try
         {
-            try
-            {
-                using var ancestry = WindowsManagementStorage.HoldPrivateDirectory(directory);
-                return true;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                return false;
-            }
+            using IDisposable ancestry = OperatingSystem.IsWindows()
+                ? WindowsManagementStorage.HoldPrivateDirectory(directory)
+                : PosixPrivateStorage.OpenDirectory(directory);
+            return true;
         }
-        for (var ancestor = new DirectoryInfo(directory); ancestor is not null; ancestor = ancestor.Parent)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            if (!ancestor.Exists || ancestor.LinkTarget is not null ||
-                (ancestor.Attributes & FileAttributes.ReparsePoint) != 0) return false;
-            var mode = File.GetUnixFileMode(ancestor.FullName);
-            if ((mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 &&
-                (mode & UnixFileMode.StickyBit) == 0) return false;
-            if (ancestor.FullName == directory && mode != (PrivateFile | UnixFileMode.UserExecute)) return false;
+            return false;
         }
-        return true;
     }
 
     // All artifacts are direct children of the trusted directory. Read through one bounded
@@ -78,22 +67,18 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     private FileStream? OpenUnixArtifact(string path)
     {
-        if (!PrivateDirectory()) return null;
-        var info = new FileInfo(path);
-        if (!info.Exists || info.LinkTarget is not null ||
-            (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
-        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var parent = PosixPrivateStorage.OpenDirectory(directory);
+        var file = PosixPrivateStorage.OpenReceipt(parent, Path.GetFileName(path));
+        if (file is null) return null;
         try
         {
-            if (File.GetUnixFileMode(file.SafeFileHandle) == PrivateFile) return file;
+            return new FileStream(file, FileAccess.Read);
         }
         catch
         {
             file.Dispose();
             throw;
         }
-        file.Dispose();
-        return null;
     }
 
     public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
@@ -254,7 +239,12 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         var reference = snapshot.Settlements.LastOrDefault(row => row.Evidence.JobId == run &&
             row.Evidence.TerminalConfirmed && row.Evidence.EvidenceReference.StartsWith(Prefix, StringComparison.Ordinal))
             ?.Evidence.EvidenceReference;
-        if (reference is null) return null;
+        return reference is null ? null : await ReadCandidateAsync(run, reference, token);
+    }
+
+    internal async Task<EngineeringCandidate?> ReadCandidateAsync(Guid run, string reference, CancellationToken token)
+    {
+        if (!reference.StartsWith(Prefix, StringComparison.Ordinal)) return null;
         var digest = reference[Prefix.Length..];
         if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
         try

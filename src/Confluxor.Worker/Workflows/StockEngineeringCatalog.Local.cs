@@ -27,20 +27,24 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
-        string[]? WritablePaths = null)
+        string[]? WritablePaths = null, string[]? ParallelAuthorPaths = null)
     {
         internal int ProposalVersion => Version == 1 ? 2 : 3;
 
-        // Multi-file checks start trusted, pinned script bodies without importing the candidate tree.
+        // Checks start deployment-pinned entrypoints from the image, including their pinned script bodies.
         private bool HasProtectedChecks() => Verification.Checks is { Count: > 0 } checks &&
-            checks.Values.All(IsProtectedPythonCheck);
+            checks.Values.All(command => IsProtectedPythonCheck(command) ||
+                command is ["/bin/sh", "-eu", "-c", { Length: > 0 }, ..]);
 
         internal bool ValidPaths() => Version switch
         {
-            1 => WritablePaths is null && GeneratedBuildPolicy.IsSourcePath(WritablePath),
+            1 => WritablePaths is null && ParallelAuthorPaths is null && GeneratedBuildPolicy.IsSourcePath(WritablePath),
             2 => WritablePath is null && WritablePaths is { Length: > 0 and <= 32 } paths &&
                 paths.All(GeneratedBuildPolicy.IsWorkspacePath) &&
-                paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length,
+                paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length &&
+                (ParallelAuthorPaths is null || ParallelAuthorPaths is { Length: > 0 } partition &&
+                    partition.Length < paths.Length && partition.Distinct(StringComparer.Ordinal).Count() == partition.Length &&
+                    partition.All(path => paths.Contains(path, StringComparer.Ordinal))),
             _ => false
         };
 
@@ -213,7 +217,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var step = new EngineeringWorkflowStep(definition, [sourceId], [], [RehearsalProvider],
             [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
                 ToolIsolationGuarantee.BlocksExternalSideEffects], LocalOutputLimit, 0, checks)
-            { RoutingEvidence = decision };
+            {
+                RoutingEvidence = decision,
+                StageGraph = build.Policy.ParallelAuthorPaths.IsEmpty ? null : new(1, true,
+                    [.. EngineeringStageGraph.Roles(true).Select(role => new EngineeringStageGrant(role, RehearsalProvider,
+                        OfflineEngineeringProvider.Model, ExecutionFunding.Local, 0, LocalOutputLimit))])
+            };
         var action = new EngineeringWorkflowAction(WorkflowMode.Build, RehearsalProvider, ExecutionMode.PureInference,
             [sourceId], [], checks, LocalOutputLimit, true, false) { BuildInputDigest = build.Policy.Digest() };
         var evidence = new StepInputEvidence(authority.Scope, requirement.Key, source.Digest,
@@ -318,9 +327,26 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             paths.Any(path => !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
             return null;
         var policy = new GeneratedBuildPolicy(baseline, paths)
-            { ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin };
+            {
+                ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin,
+                ParallelAuthorPaths = (configuration.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal)
+            };
         return policy.Valid ? (policy, snapshot.CapturedAt) : null;
     }
+
+    public Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        SelectLocal(intent)?.Backend is DockerBuildBackend docker ? docker.ReadyForBuildAsync(token) : Task.FromResult(false);
+
+    public async Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token) =>
+        SelectLocal(binding.Intent) is { } selected && ExactLocalGrant(selected, binding)
+            ? (await PlanLocalAsync(selected, binding.Intent, binding.Source, token))?.Policy : null;
+
+    public async Task<string?> StageIntentBuildReviewAsync(EngineeringIntentExecution binding, ReviewedBuild review, CancellationToken token) =>
+        SelectLocal(binding.Intent) is { } selected && ExactLocalGrant(selected, binding) &&
+            review.Candidate.Run == binding.Intent.Run && review.Candidate.TaskRevision == binding.Intent.TaskRevision &&
+            review.Candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
+            review.Candidate.CoauthorDispatch is not null
+            ? await selected.Artifacts.StageReviewAsync(review, token) : null;
 
     public async Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token)
@@ -363,15 +389,27 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
         if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
             !ExactLocalGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
-            !state.HasExactReceipt || state.HasConflictingReceipt ||
-            await selected.Artifacts.ReadLocalReviewReceiptAsync(intent.Run, dispatch, remote, token) is not { } receipt ||
-            !receipt.Review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)))
-            return null;
-        if (remote && (OperatingSystem.IsWindows() ||
-            selected.Runs is not IRemoteBuildVerification verification ||
-            await verification.ReadRemoteBuildVerificationAsync(intent.Run, dispatch, token) != receipt.Reference ||
-            verifyCurrentRemoteSource && (await selected.Capture.ReadAsync(binding.Source, token) is not { } snapshot ||
-                !await selected.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token)))) return null;
-        return receipt.Review;
+            state.HasConflictingReceipt) return null;
+
+        ReviewedBuild? review;
+        if (state.Current.Inputs.StageGraph is not null)
+        {
+            if (state.AcceptedIntegratedCandidate is not { } reference ||
+                await selected.Artifacts.ReadCandidateAsync(intent.Run, reference, token) is not { CoauthorDispatch: not null } candidate)
+                return null;
+            review = await selected.Artifacts.ReadReviewAsync(candidate, token);
+        }
+        else
+        {
+            if (!state.HasExactReceipt ||
+                await selected.Artifacts.ReadLocalReviewReceiptAsync(intent.Run, dispatch, remote, token) is not { } receipt ||
+                remote && (selected.Runs is not IRemoteBuildVerification verification ||
+                    await verification.ReadRemoteBuildVerificationAsync(intent.Run, dispatch, token) != receipt.Reference)) return null;
+            review = receipt.Review;
+        }
+        if (review is null || !LocalEngineeringDelivery.MatchesBuild(intent, binding.Source, review) ||
+            !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)) ||
+            remote && verifyCurrentRemoteSource && !await CheckIntentSourceAuthorityAsync(binding, token)) return null;
+        return review;
     }
 }

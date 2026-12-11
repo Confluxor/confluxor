@@ -93,10 +93,11 @@ remote source, the existing scheduler, and independent protected
 verification. AT01 directory delivery and AT02 dirty Git capture and
 stale apply refusal passed on their exact native candidates. The
 separate native six-file case passed guarded apply and replay after an
-orderly Worker restart. Deterministic
-verification covers detached author recovery after settlement. Stock
-remote draft delivery has a separately configured exact approval path.
-AT03 and subsequent joined acceptance gates remain open.
+orderly Worker restart. AT03 remote draft delivery and AT06
+same-repository concurrency passed at their separately tested revisions.
+Managed verification covers project-bound parallel authors, a protected
+.NET build and a rejected regression. AT04, AT05 and AT07–AT11 still
+require joined acceptance.
 [V08 status](docs/implementation/milestone-v08.md)
 
 The [execution pack](milestones/00-index.md) maps previous internal numbers

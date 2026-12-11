@@ -40,14 +40,15 @@ public abstract record SchedulingMutation
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
             if (HasCurrentIdentity?.Invoke() == false)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            var authority = intent?.Intent is { Imported: false } direct && direct.Workspace == Workspace &&
+            var binding = intent ?? tx.GeneratedStageIntent(Work.WorkReference);
+            var authority = binding?.Intent is { Imported: false } direct && direct.Workspace == Workspace &&
                 direct.Task == Task && direct.Principal == Requester
                 ? direct.DirectAuthority() : tx.ResolveBacklogAuthority(Workspace, Task, Requester);
             if (authority is null || tx.GetMemberCredit(Workspace, Requester) is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
-            if (intent is { Intent: var exact } &&
+            if (binding is { Intent: var exact } &&
                 (authority.Scope.Revision != exact.TaskRevision || !authority.MayAnswer(authority.Scope, Requester) ||
-                 !Quote.Enforceable || Quote.MaximumUsd > intent.MaximumAllowanceUsd || Quote.ValidFrom > tx.TransactionTime || Quote.ExpiresAt <= tx.TransactionTime))
+                 !Quote.Enforceable || Quote.MaximumUsd > binding.MaximumAllowanceUsd || Quote.ValidFrom > tx.TransactionTime || Quote.ExpiresAt <= tx.TransactionTime))
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             // A caller can only target the current imported task revision. Owner answers enter
             // exclusively through the scheduler's question operation.
@@ -88,6 +89,9 @@ public abstract record SchedulingMutation
         public SchedulingResult ApplyVerified(SchedulingTransaction tx) => AuthorityIsCurrent()
             ? Engineering.Register(tx, Binding) : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
     }
+
+    public sealed record CompleteIntentBuild(ScheduledJob Job, Guid Checkpoint, string Artifact, Guid Author, Guid Reviewer,
+        Guid Coauthor, bool Passed, EngineeringIntentExecution Binding, Func<bool> HasCurrentIdentity) : SchedulingMutation;
 
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
     public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation
@@ -137,6 +141,9 @@ public abstract record SchedulingMutation
             ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)
             : DurableScheduling.Enqueue(tx, g.Work, g.Inputs, g.RequireWorkspace),
         RegisterEngineering e => e.Register(tx),
+        CompleteIntentBuild c => c.HasCurrentIdentity()
+            ? tx.CompleteGeneratedVerification(c.Job, c.Checkpoint, c.Artifact, c.Author, c.Reviewer, c.Passed, coauthor: c.Coauthor)
+            : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         RegisterEngineeringIntent => new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
         ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest, c.Continuable) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),

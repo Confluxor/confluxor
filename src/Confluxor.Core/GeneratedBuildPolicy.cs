@@ -21,7 +21,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         Baseline.BaseFiles.Count == Baseline.CandidateFiles.Count &&
         Baseline.BaseFiles.All(f => Baseline.CandidateFiles.TryGetValue(f.Key, out var bytes) &&
             f.Value.AsSpan().SequenceEqual(bytes.AsSpan())) &&
-        (ParallelAuthorPaths.IsEmpty || ProposalVersion == 2 && ParallelAuthorPaths.IsProperSubsetOf(WritablePaths)) &&
+        (ParallelAuthorPaths.IsEmpty || ProposalVersion is (2 or 3) && ParallelAuthorPaths.IsProperSubsetOf(WritablePaths)) &&
         WritablePaths.Count is > 0 and <= 32 &&
         (ProposalVersion == 3 ? ValidWorkspaceGrants() :
             (ProposalVersion == 1 || Baseline.BaseFiles.Keys.All(IsSourcePath)) &&
@@ -166,12 +166,15 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         var result = Baseline.BaseFiles.ToBuilder();
         foreach (var path in WritablePaths)
         {
-            var before = Baseline.BaseFiles[path];
-            var left = author.CandidateFiles[path];
-            var right = coauthor.CandidateFiles[path];
+            var before = Baseline.BaseFiles.GetValueOrDefault(path);
+            var left = author.CandidateFiles.GetValueOrDefault(path);
+            var right = coauthor.CandidateFiles.GetValueOrDefault(path);
             var assignedToCoauthor = ParallelAuthorPaths.Contains(path);
-            if (!(assignedToCoauthor ? left : right).AsSpan().SequenceEqual(before.AsSpan())) return null;
-            result[path] = assignedToCoauthor ? right : left;
+            var outsideGrant = assignedToCoauthor ? left : right;
+            if (outsideGrant.IsDefault != before.IsDefault || !outsideGrant.AsSpan().SequenceEqual(before.AsSpan())) return null;
+            var after = assignedToCoauthor ? right : left;
+            if (after.IsDefault) result.Remove(path);
+            else result[path] = after;
         }
         var combined = Baseline with { CandidateFiles = result.ToImmutable() };
         return EngineeringBuild.Valid(combined) ? combined : null;

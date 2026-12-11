@@ -106,7 +106,7 @@ internal sealed partial class LocalDirectorySourceCapture
             if (initial.Fingerprint != final.Fingerprint || !ConfirmAbsentPaths(finalRoot, policy.AbsentPaths) ||
                 !await currentAuthority(ct)) return null;
             return await SealSnapshotAsync(intent, policy, rootIdentity, files.ToArray(),
-                new(initial.Head, Digest(initial.Index), initial.Fingerprint, paths.ToArray()), ct);
+                new(initial.Head, Digest(initial.Index), initial.Fingerprint, paths.ToArray()), currentAuthority, ct);
 
             Task<string?> RunAsync(params string[] arguments) => RunStartAsync(git.Start(arguments));
 

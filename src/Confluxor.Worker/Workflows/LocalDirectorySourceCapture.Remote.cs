@@ -41,6 +41,7 @@ internal sealed partial class LocalDirectorySourceCapture
         if (intent.Policy.SourceKind != "remote-git") return null;
         try
         {
+            if (!HasCaptureCapacity()) return null;
             var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             if (!await Current(token)) return null;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -72,11 +73,7 @@ internal sealed partial class LocalDirectorySourceCapture
                     var artifact = new Snapshot(1, intent.Workspace, intent.Run, policy.Repository,
                         intent.Policy.SourcePolicy, provenance, DateTimeOffset.UtcNow, entries.ToArray(),
                         AbsentPaths: policy.AbsentPaths?.Order(StringComparer.Ordinal).ToArray(), Remote: remote);
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(artifact, SourceWire.Default.Snapshot);
-                    if (bytes.Length > MaxArtifactBytes) return null;
-                    var digest = Digest(bytes);
-                    await artifacts.WriteImmutableAsync(ArtifactPath(digest), bytes, intent.Run, "stage-remote-source-baseline", ct);
-                    return new EngineeringSourceBaseline(intent.Workspace, intent.Run, policy.Repository, intent.Policy.SourcePolicy, digest);
+                    return await WriteSnapshotAsync(artifact, "stage-remote-source-baseline", Current, ct);
                 }, deadline.Token);
 
             async Task<bool> Current(CancellationToken ct) =>

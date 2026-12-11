@@ -40,6 +40,15 @@ public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
 {
     IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent);
 
+    Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        Task.FromResult(false);
+
+    Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token) =>
+        Task.FromResult<GeneratedBuildPolicy?>(null);
+
+    Task<string?> StageIntentBuildReviewAsync(EngineeringIntentExecution binding, ReviewedBuild review, CancellationToken token) =>
+        Task.FromResult<string?>(null);
+
     Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token);
 }
@@ -78,7 +87,10 @@ public sealed partial class EngineeringWorkflowService
             plan.Work.TaskId != authority.Scope.Task || plan.Work.WorkVersion != intent.TaskRevision ||
             plan.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             plan.Action.Mode != intent.Mode || plan.Step.Inputs.Mode != intent.Mode ||
-            plan.Step.StageGraph is not null || plan.Step.FallbackFrom is not null ||
+            plan.Step.FallbackFrom is not null ||
+            plan.Step.StageGraph is { } graph && (intent.Mode != WorkflowMode.Build || !graph.ParallelAuthors ||
+                authorized.MaximumAllowanceUsd != 0 || graph.Grants.Any(grant => grant.Funding != ExecutionFunding.Local ||
+                    grant.Provider != plan.Work.ProviderId || grant.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model)) ||
             plan.Step.RoutingEvidence is not { ProposedRoute: { } route } decision ||
             decision.TaskId != plan.Work.TaskId || route.ProviderId != plan.Work.ProviderId ||
             string.IsNullOrWhiteSpace(route.Model) || decision.Assessments.IsDefaultOrEmpty)
@@ -96,6 +108,9 @@ public sealed partial class EngineeringWorkflowService
 
         var verification = intent.Mode == WorkflowMode.Build && scoped is IEngineeringIntentBuildPlans localBuild
             ? localBuild.IntentBuildBackend(intent) : backend;
+        if (plan.Step.StageGraph is not null && (scoped is not IEngineeringIntentBuildPlans builds ||
+            !await builds.IsIntentBuildReadyAsync(intent, token)))
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
         return await new EngineeringWorkflowAdmission(scheduler, registry, estimates, verification, Controls)
             .EnqueueIntentAsync(binding, plan, resolvePolicy, Current, token);
     }

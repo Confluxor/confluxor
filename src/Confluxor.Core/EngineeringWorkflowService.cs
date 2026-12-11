@@ -184,6 +184,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         {
             if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
             {
+                if (checkpoint.Inputs.StageGraph is not null)
+                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, CurrentIdentity), null);
                 if (outputs is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
                 if (job.State != ScheduledState.Completed)
                 {

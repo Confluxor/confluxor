@@ -75,7 +75,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             !Guid.TryParse(registration.Inputs.Authority.Scope.Workspace, out var workspace))
             return null;
         var intent = registration.Inputs.EngineeringIntent;
-        if (latest.Inputs.EngineeringIntent != intent ||
+        if (!await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct) || latest.Inputs.EngineeringIntent != intent ||
             intent is not null && !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct))
             return null;
         var principal = registration.Inputs.Authority.Requester;

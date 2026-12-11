@@ -167,6 +167,8 @@ public sealed partial class SchedulingTransaction
             return false;
 
         var intent = registered.Inputs.EngineeringIntent;
+        if (evidence.ParentCheckpoint?.Inputs.EngineeringIntent is { } parentIntent &&
+            !parentIntent.MatchesReceipt(latest.Inputs.ContextReceipt)) return false;
         if (latest.Inputs.EngineeringIntent != intent || intent is not null && !intent.MatchesReceipt(latest.Inputs.ContextReceipt))
             return false;
 

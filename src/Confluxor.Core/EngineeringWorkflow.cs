@@ -164,7 +164,7 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
         if (intent is not null)
         {
             var schedulingRegistration = new SchedulingMutation.RegisterEngineering(work, workspace, task, authenticatedRequester,
-                step.Inputs, evidence, quote, step.Bind(action), controls, null, step.Capacity, null,
+                step.Inputs, evidence, quote, step.Bind(action), controls, step.StageGraph, step.Capacity, null,
                 step.RoutingEvidence, hasCurrentIdentity);
             return scheduling.EnqueueEngineeringIntentAsync(new(schedulingRegistration, intent, resolvePolicy!), token);
         }

@@ -568,8 +568,47 @@ was pending. Overlap, stale preimages and outside-grant edits were
 denied, and a seeded boundary regression exited 1 in the independent
 check. An additional source-bound probe independently rejected a
 regressed baseline while its healthy peer produced a passing candidate.
-The project/profile-bound author path still uses one proposal. The
-full joined AT08 and AT10 journeys remain open.
+### Project-bound parallel Build and recovery
+
+Set `parallelAuthorPaths` to a nonempty proper subset of the exact
+`writablePaths` in a pinned version 2 Build policy. The first author
+owns the remaining paths. Each author gets an exact stage identity,
+a separate scheduler reservation and an immutable proposal from the
+same captured files. A rename requires both paths in the same grant.
+The independently dispatched reviewer starts after both settlements.
+Protected verification runs on the exact integrated candidate, which
+carries the three contributing dispatch IDs. The opt-in path currently
+uses the deterministic zero-cost route. The existing single-author
+policy remains available.
+
+The protected Docker command and its arguments come from the deployment
+pin. Supported version 2 entrypoints include isolated Python scripts and
+pinned shell scripts that start a representative toolchain. The .NET
+fixture compiles a small C# project and runs a protected regression check
+under the existing network, filesystem and resource limits. The pinned
+.NET SDK 10.0.100 image is cached explicitly. Managed verification
+observed both author reservations in flight, exercised replay, and
+confirmed that a compiling regression produced a failed verifier artifact
+without an accepted candidate. The installed-path AT08 and AT10
+cases still require native execution.
+
+On POSIX, candidate and response reads open regular, service-owned
+single-link files through the private custody directory descriptor.
+`CONFLUXOR_MANAGEMENT_SOURCE_CUSTODY_MIN_FREE_BYTES` optionally reserves
+a positive number of free bytes on the source-artifact filesystem.
+Capture checks the reserve before acquisition and again with the staged
+payload under the shared custody lock. Existing snapshots and held
+financial or publication evidence remain available. The reserve limits
+new snapshots. The existing scratch owners and bounded operational
+retention still manage their respective stores.
+
+The six approved registrations contain eleven journey bodies and one
+inventory body. The independent inventory check preserves 252 historical
+definitions, 260 default reference registrations and 262 total, including
+both explicit V07 selectors. Managed recovery checks cover guarded-apply
+interruption, uncertain holds, publication acknowledgement and protected
+artifact custody. AT09 and AT11 also have joined Worker and CLI cases.
+Native admission, execution-boundary and recovery results remain open.
 
 ## Focused diagnostic dispositions
 

@@ -710,3 +710,22 @@ for the configured lineage and the existing verified migration procedure.
 If the CLI loses the response to a project creation request, repeat the command
 with the same operation UUID, name and visibility. The existing project receipt
 is returned only under current workspace authority.
+
+
+## V08 protected Build and source custody
+
+The pinned executor image must be present on the selected Docker engine.
+For project-bound parallel Build the Worker checks executor readiness
+before author admission. The reference .NET 10.0.100 fixture keeps its
+SDK first-use state in the private candidate workspace because the
+container root is read-only.
+
+If fresh source capture is refused under an explicitly set
+`CONFLUXOR_MANAGEMENT_SOURCE_CUSTODY_MIN_FREE_BYTES` reserve, verify the
+available bytes on the configured custody filesystem. A sealed source can
+still be inspected or reconciled under the existing authority checks.
+
+The combined native V08 checks use a regular macOS terminal session for
+disposable PostgreSQL IPC and TLS key loading. The managed environment
+can validate dependency versions, cached images and browser inventory.
+A native fixture must still run before recording joined acceptance.

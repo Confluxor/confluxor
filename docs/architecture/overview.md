@@ -160,6 +160,15 @@ An opt-in signed GitHub label event enters through authorized work-source
 synchronization. The Worker verifies the current collaborator and issue
 before resolving the mapped principal and submitting the same exact
 source-bound intent used by the CLI and portal.
+
+A pinned Build policy can partition editable paths between two authors.
+Both work from the same sealed source and produce separately settled
+proposals. The scheduler gates review on both exact author receipts.
+The Worker refuses changes outside each partition and verifies the
+integrated bytes in the configured protected executor. The final
+candidate binds those author dispatches and the reviewer dispatch. A
+source-custody reserve can stop new captures under disk pressure while
+allowing reads and reconciliation for existing snapshots.
 [Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
 
 ## V08 execution architecture target

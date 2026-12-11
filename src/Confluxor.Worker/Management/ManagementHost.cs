@@ -243,18 +243,26 @@ public static class ManagementHost
             var localSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR");
             var localSourceArtifacts = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR");
             var remoteSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REMOTE_SOURCE_POLICY_DIR");
+            var custodyReserve = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_SOURCE_CUSTODY_MIN_FREE_BYTES");
             var sourcePolicies = remoteSourcePolicies ?? localSourcePolicies;
             LocalDirectorySourceCapture? localSource = null;
-            if (sourcePolicies is not null || localSourceArtifacts is not null)
+            if (sourcePolicies is not null || localSourceArtifacts is not null || custodyReserve is not null)
             {
                 if (sourcePolicies is null || localSourceArtifacts is null || workflow is null || profilePolicies is null ||
                     localSourcePolicies is not null && localSourcePolicies != sourcePolicies ||
                     scheduling is not IEngineeringRunSourceStore sources)
                     throw new InvalidOperationException("Engineering source capture requires shared protected directories and project intent intake.");
+                long? minimumFreeBytes = null;
+                if (custodyReserve is not null)
+                {
+                    if (!long.TryParse(custodyReserve, NumberStyles.None, CultureInfo.InvariantCulture, out var bytes) || bytes <= 0)
+                        throw new InvalidOperationException("The source custody free-space reserve must be a positive byte count.");
+                    minimumFreeBytes = bytes;
+                }
                 using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 if (!await sources.EngineeringSourceBaselinesAvailableAsync(probe.Token))
                     throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
-                localSource = new(sourcePolicies, localSourceArtifacts);
+                localSource = new(sourcePolicies, localSourceArtifacts, minimumFreeBytes);
             }
             var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
             var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");

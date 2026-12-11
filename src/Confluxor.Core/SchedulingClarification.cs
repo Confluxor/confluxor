@@ -67,16 +67,19 @@ public sealed partial class SchedulingTransaction
             }, []);
 
     internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs,
-        ProviderDispatchBinding? provider = null)
+        ProviderDispatchBinding? provider = null, bool integratedVerification = false)
     {
         if (leased.Lease is not { } lease)
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
-        if (inputs.EngineeringIntent is { } intent && !intent.MatchesReceipt(inputs.ContextReceipt))
+        if (!integratedVerification && inputs.EngineeringIntent is { } intent && !intent.MatchesReceipt(inputs.ContextReceipt))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (jobs.TryGetValue(lease.JobId, out var existing) && existing.Governed &&
             existing.Lease == lease && existing.DispatchId == dispatchId)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
         if (CheckLease(lease, out _) is { } failure) return failure;
+        if (GeneratedStageIntent(leased.Work.WorkReference) is { } parentIntent &&
+            !parentIntent.MatchesReceipt(inputs.ContextReceipt))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (!GeneratedParentAllows(leased))
             return Defer(lease, null) with { Status = SchedulingStatus.Denied, Reason = SchedulingReason.PolicyDenied };
         if (leased.Claims > 1)
@@ -161,7 +164,8 @@ public sealed partial class SchedulingTransaction
         if (!MayRunBuildChecks(job))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var inputs = clarifications.Last(item => item.JobId == job.Work.Id).Inputs;
-        var dispatch = DispatchGoverned(job, Guid.NewGuid(), inputs);
+        var dispatch = DispatchGoverned(job, Guid.NewGuid(), inputs,
+            integratedVerification: inputs.EngineeringIntent is not null && inputs.StageGraph?.ParallelAuthors == true);
         if (dispatch.Status != SchedulingStatus.Applied) return dispatch;
 
         // This attempt ran local checks only. It did not acquire an inference provider.

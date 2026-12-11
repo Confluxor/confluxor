@@ -34,17 +34,21 @@ internal sealed partial class LocalDirectorySourceCapture
     private readonly string policyDirectory;
     private readonly string artifactDirectory;
     private readonly FileEngineeringCandidateStore artifacts;
+    private readonly long? minimumFreeBytes;
 
-    internal LocalDirectorySourceCapture(string policyDirectory, string artifactDirectory)
+    internal LocalDirectorySourceCapture(string policyDirectory, string artifactDirectory, long? minimumFreeBytes = null)
     {
         if (OperatingSystem.IsWindows() || !(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()))
             throw new PlatformNotSupportedException("Local directory capture requires descriptor-checked POSIX storage.");
+        if (minimumFreeBytes is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumFreeBytes));
         using var policies = PosixPrivateStorage.OpenDirectory(policyDirectory, requirePrivate: false);
         using var destination = PosixPrivateStorage.OpenDirectory(artifactDirectory);
         if (Overlaps(policyDirectory, artifactDirectory))
             throw new ArgumentException("Source policy files and custody need separate roots.");
         this.policyDirectory = policyDirectory;
         this.artifactDirectory = artifactDirectory;
+        this.minimumFreeBytes = minimumFreeBytes;
         artifacts = new(artifactDirectory);
     }
 
@@ -58,6 +62,7 @@ internal sealed partial class LocalDirectorySourceCapture
             return null;
         try
         {
+            if (!HasCaptureCapacity()) return null;
             var descriptor = ReadPolicy(intent.Policy.SourcePolicy);
             if (descriptor.Repository != intent.Policy.Repository || !await currentAuthority(token)) return null;
             using var root = PosixPrivateStorage.OpenDirectory(descriptor.Directory, requirePrivate: false);
@@ -89,7 +94,7 @@ internal sealed partial class LocalDirectorySourceCapture
             if (PosixPrivateStorage.Identity(checkRoot) != rootIdentity || HasGitMetadata(descriptor.Directory) ||
                 !ConfirmAbsentPaths(checkRoot, descriptor.AbsentPaths) || !await currentAuthority(token)) return null;
 
-            return await SealSnapshotAsync(intent, descriptor, rootIdentity, files.ToArray(), null, token);
+            return await SealSnapshotAsync(intent, descriptor, rootIdentity, files.ToArray(), null, currentAuthority, token);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
             or JsonException or InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
@@ -121,19 +126,43 @@ internal sealed partial class LocalDirectorySourceCapture
         catch (JsonException) { return null; }
     }
 
-    private async Task<EngineeringSourceBaseline?> SealSnapshotAsync(EngineeringRunIntent intent, Policy descriptor,
-        string rootIdentity, Entry[] files, GitSource? git, CancellationToken token)
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private Task<EngineeringSourceBaseline?> SealSnapshotAsync(EngineeringRunIntent intent, Policy descriptor,
+        string rootIdentity, Entry[] files, GitSource? git, Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token)
     {
-        if (files.Length == 0) return null;
+        if (files.Length == 0) return Task.FromResult<EngineeringSourceBaseline?>(null);
         var origin = Digest(System.Text.Encoding.UTF8.GetBytes(descriptor.Directory + "\n" + rootIdentity));
         var snapshot = new Snapshot(1, intent.Workspace, intent.Run, descriptor.Repository,
             intent.Policy.SourcePolicy, origin, DateTimeOffset.UtcNow, files, git,
             descriptor.AbsentPaths is { Length: > 0 } paths ? paths.Order(StringComparer.Ordinal).ToArray() : null);
+        return WriteSnapshotAsync(snapshot, "stage-source-baseline", currentAuthority, token);
+    }
+
+    private bool HasCaptureCapacity(int payloadBytes = 0) => minimumFreeBytes is not { } reserve ||
+        new DriveInfo(artifactDirectory).AvailableFreeSpace - payloadBytes >= reserve;
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private async Task<EngineeringSourceBaseline?> WriteSnapshotAsync(Snapshot snapshot, string purpose,
+        Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token)
+    {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, SourceWire.Default.Snapshot);
         if (bytes.Length > MaxArtifactBytes) return null;
+
+        // Serialize the free-space check and staging across capture processes sharing this custody.
+        using var gate = minimumFreeBytes.HasValue ? PosixPrivateStorage.OpenLockFile(artifactDirectory, ".source-capacity.lock") : null;
+        if (gate is not null)
+        {
+            for (var attempt = 0; !PosixPrivateStorage.TryLock(gate); attempt++)
+            {
+                if (attempt == 99) return null;
+                await Task.Delay(10, token);
+            }
+            if (!await currentAuthority(token) || !HasCaptureCapacity(bytes.Length)) return null;
+        }
+
         var digest = Digest(bytes);
-        await artifacts.WriteImmutableAsync(ArtifactPath(digest), bytes, intent.Run, "stage-source-baseline", token);
-        return new(intent.Workspace, intent.Run, descriptor.Repository, intent.Policy.SourcePolicy, digest);
+        await artifacts.WriteImmutableAsync(ArtifactPath(digest), bytes, snapshot.Run, purpose, token);
+        return new(snapshot.Workspace, snapshot.Run, snapshot.Repository, snapshot.Policy, digest);
     }
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]

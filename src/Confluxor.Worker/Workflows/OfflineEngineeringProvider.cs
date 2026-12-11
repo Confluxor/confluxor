@@ -51,34 +51,49 @@ internal sealed class OfflineEngineeringProvider : IProviderCapabilitySource, IE
         return Task.FromResult(new ProviderHealth(ProviderHealthStatus.Healthy));
     }
 
-    public Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token)
+    public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (request.Model != Model || request.Mode != ExecutionMode.PureInference || request.WorkingDirectory is not null ||
             request.Sandbox is not null || request.ReasoningEffort is not null || request.Prompt.Length > 98304)
-            return Task.FromResult(new ExecutionResult(ExecutionStatus.PolicyUnavailable, null, null, null, TimeSpan.Zero, null));
+            return new ExecutionResult(ExecutionStatus.PolicyUnavailable, null, null, null, TimeSpan.Zero, null);
         var start = Stopwatch.GetTimestamp();
+        var partitionedAuthor = false;
         try
         {
             string? output;
-            if (GeneratedRehearsalResponses.TryRespond(request.Prompt, out var generated)) output = generated;
+            if (GeneratedRehearsalResponses.TryRespond(request.Prompt, out var generated, out partitionedAuthor))
+            {
+                // Rehearse an in-flight author window without involving a live recipient.
+                if (partitionedAuthor) await Task.Delay(TimeSpan.FromMilliseconds(750), token);
+                output = generated;
+            }
             else
             {
                 var input = JsonSerializer.Deserialize(request.Prompt, StockEngineeringJson.Default.EngineeringPrompt);
                 output = input is null ? null : Answer(input);
             }
             if (output is null || Encoding.UTF8.GetByteCount(output) > 8192)
-                return Task.FromResult(new ExecutionResult(ExecutionStatus.InvalidOutput, null, null, null, Stopwatch.GetElapsedTime(start), null));
+                return new ExecutionResult(ExecutionStatus.InvalidOutput, null, null, null, Stopwatch.GetElapsedTime(start), null);
             token.ThrowIfCancellationRequested();
-            // The rehearsal tokenizer has exactly one unit per UTF-8 byte. These are synthetic receipts.
-            return Task.FromResult(new ExecutionResult(ExecutionStatus.Succeeded, null, output,
-                new(Encoding.UTF8.GetByteCount(request.Prompt), 0, null, Encoding.UTF8.GetByteCount(output), null),
-                Stopwatch.GetElapsedTime(start), 0) { LocalComputeSlotsUsed = 1 });
+            return Completed(output);
+        }
+        catch (JsonException) when (partitionedAuthor)
+        {
+            token.ThrowIfCancellationRequested();
+            // This exact local transport finished. Its refusal cannot satisfy the
+            // engineering proposal schema, but can settle the known zero-cost invocation.
+            return Completed("""{"refusal":"unsupported-edit-directive"}""");
         }
         catch (JsonException)
         {
-            return Task.FromResult(new ExecutionResult(ExecutionStatus.InvalidOutput, null, null, null, Stopwatch.GetElapsedTime(start), null));
+            return new ExecutionResult(ExecutionStatus.InvalidOutput, null, null, null, Stopwatch.GetElapsedTime(start), null);
         }
+
+        // The rehearsal tokenizer uses one unit per UTF-8 byte.
+        ExecutionResult Completed(string output) => new(ExecutionStatus.Succeeded, null, output,
+            new(Encoding.UTF8.GetByteCount(request.Prompt), 0, null, Encoding.UTF8.GetByteCount(output), null),
+            Stopwatch.GetElapsedTime(start), 0) { LocalComputeSlotsUsed = 1 };
     }
 
     private static string? Answer(EngineeringPrompt input)

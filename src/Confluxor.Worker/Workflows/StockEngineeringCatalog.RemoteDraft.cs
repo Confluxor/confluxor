@@ -22,13 +22,14 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
         var state = await reads.ReadEngineeringRunAsync(run, token);
         if (state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             state.Current is not { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent: { } binding } checkpoint ||
-            !state.HasExactReceipt || state.HasConflictingReceipt ||
+            state.HasConflictingReceipt ||
             checkpoint.Inputs.Definition?.Boundaries.Contains(WorkflowBoundary.PreparePublication) != true ||
             binding.Intent is not { Imported: false, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent ||
             intent.Workspace != workspace || intent.Task != task || intent.Run != run || intent.Principal != actor ||
-            !IsIntentCurrent(binding) || !await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token) ||
-            await verification.ReadRemoteBuildVerificationAsync(run, dispatch, token) is not { } reference) return null;
-        return (binding, checkpoint, reference);
+            !IsIntentCurrent(binding) || !await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token)) return null;
+        var reference = checkpoint.Inputs.StageGraph is not null ? state.AcceptedIntegratedCandidate
+            : state.HasExactReceipt ? await verification.ReadRemoteBuildVerificationAsync(run, dispatch, token) : null;
+        return reference is null ? null : (binding, checkpoint, reference);
     }
 
     public async Task<(ReviewedBuild Review, RemoteDraftSource Source)?> ReadIntentDraftReviewAsync(

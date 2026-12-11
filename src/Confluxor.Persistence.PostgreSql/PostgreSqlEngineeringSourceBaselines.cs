@@ -101,8 +101,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         EngineeringSourceBaseline baseline, CancellationToken token)
     {
         var result = await ReadEngineeringRunAsync(db, intent.Run, token);
-        return result is { HasExactReceipt: true, HasConflictingReceipt: false,
-                Job: { State: ScheduledState.Completed, TerminalConfirmed: true } } &&
+        return result is { HasConflictingReceipt: false, Job: { State: ScheduledState.Completed, TerminalConfirmed: true } } &&
+            (result.HasExactReceipt || result.AcceptedIntegratedCandidate is not null) &&
             result.Current?.Inputs.EngineeringIntent is { } binding && binding.Intent == intent && binding.Source == baseline &&
             await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == baseline;
     }

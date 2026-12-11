@@ -54,13 +54,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         if (checkpoint?.Inputs.EngineeringIntent is not { } binding)
             return await ReadBacklogWindowAsync(db, workspace, task, actor, token);
         var intent = binding.Intent;
-        if (intent.Imported) return await ReadBacklogWindowAsync(db, workspace, task, actor, token);
         var sourceKind = intent.Policy.SourceKind;
-        return intent.Mode == WorkflowMode.Build &&
-            (sourceKind == "remote-git" || allowLocalBuild && sourceKind is ("local-directory" or "local-git")) &&
-            intent.Workspace == workspace && intent.Task == task && intent.Principal == actor && intent.Run == run &&
-            await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)
-            ? (intent.DirectAuthority(), DateTimeOffset.MaxValue) : null;
+        if (intent.Mode != WorkflowMode.Build ||
+            (sourceKind != "remote-git" && !(allowLocalBuild && sourceKind is ("local-directory" or "local-git"))) ||
+            intent.Workspace != workspace || intent.Task != task || intent.Principal != actor || intent.Run != run ||
+            !await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)) return null;
+        return intent.Imported ? await ReadBacklogWindowAsync(db, workspace, task, actor, token)
+            : (intent.DirectAuthority(), DateTimeOffset.MaxValue);
     }
 
     private static async Task<EngineeringPresentationBinding?> ReadPresentationBindingAsync(Session db,Guid workspace,

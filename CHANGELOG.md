@@ -1,5 +1,16 @@
 # Changelog
 
+## V08 private parallel execution and recovery
+
+- Run disjoint project-bound authors through the existing stage scheduler.
+  Bind each dispatch to the selected source, requester and recipient.
+  Verify the integrated candidate in the pinned Docker executor.
+- Protect POSIX artifact reads from linked and special files. Allow a
+  configured free-space reserve for new source snapshots while retaining
+  prior snapshots for delivery and reconciliation.
+- Add the execution boundary, recovery and registration contract suites.
+  Preserve the existing cumulative inventory and exact historical receipts.
+
 ## V08 private admission and operational verification
 
 - Register the two accepted remote-source cases with independent custody

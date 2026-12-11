@@ -6,6 +6,13 @@ public sealed record PriorEngineeringStage(Guid Job, string Reference);
 public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEvent? Current,
     bool HasExactReceipt, bool HasConflictingReceipt, string? LastTerminalReference)
 {
+    public string? AcceptedIntegratedCandidate =>
+        Job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true, DispatchId: not null } &&
+        Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph.ParallelAuthors: true } &&
+        !HasExactReceipt && !HasConflictingReceipt && LastTerminalReference is { Length: 78 } reference &&
+        reference.StartsWith("t04-candidate:", StringComparison.Ordinal) && reference[14..].All(char.IsAsciiHexDigit)
+            ? reference : null;
+
     public (Guid Dispatch, WorkflowMode Mode)? AuthorizedOutput(StepInputAuthority? currentAuthority)
     {
         var inputs = Current?.Inputs;

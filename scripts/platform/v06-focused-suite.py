@@ -67,8 +67,10 @@ class CountedResult(runner.DatabaseResult):
 
     def addSuccess(self, test):
         super().addSuccess(test)
-        if type(test).__module__ == "test_execution_journeys" and type(test).__name__ == "Admission":
-            print("v08-admission-case-passed " + test._testMethodName)
+        if type(test).__module__ == "test_execution_journeys":
+            label = {"Admission": "admission", "ExecutionBoundary": "execution-boundary", "Recovery": "recovery"}
+            if suite := label.get(type(test).__name__):
+                print(f"v08-{suite}-case-passed {test._testMethodName}")
 
     def stopTest(self, test):
         name = test._testMethodName

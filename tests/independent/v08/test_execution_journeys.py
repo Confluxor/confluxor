@@ -53,7 +53,7 @@ def _local_policy(path, value):
     return _local_digest(data)
 
 
-class LocalSourceDelivery(unittest.TestCase):
+class _StockLocalJourney:
     runtime_log_directory = "v02/v08-local-source-delivery"
 
     @classmethod
@@ -100,6 +100,12 @@ class LocalSourceDelivery(unittest.TestCase):
             log_directory = cls.runtime_log_directory
             extra_tools = ("git", "openssl")
 
+            @classmethod
+            def prepare_databases(runtime):
+                super().prepare_databases()
+                for label, binary in (("worker", "worker/Confluxor.Worker.dll"), ("cli", "cli/confluxor.dll")):
+                    print(f"installed-artifact {label} sha256={_local_digest((runtime.root / binary).read_bytes())}")
+
         cls.Runtime = Runtime
         Runtime.addClassCleanup = cls.addClassCleanup
         Runtime.setUpClass()
@@ -145,11 +151,14 @@ class LocalSourceDelivery(unittest.TestCase):
             response = connection.getresponse()
             payload = response.read(131073)
             self.assertLess(len(payload), 131073)
-            if response.status != status:
-                raise self.runtime.http_failure("v08-local-journey", status, response.status)
-            return json.loads(payload) if payload else None
+            expected = status if isinstance(status, tuple) else (status,)
+            if response.status not in expected:
+                raise self.runtime.http_failure("v08-local-journey", expected[0], response.status)
+            data = json.loads(payload) if payload else None
+            return (response.status, data) if isinstance(status, tuple) else data
 
-    def start_intent(self, source_kind, **source_options):
+    def start_intent(self, source_kind, *, source_files=None, build_options=None, checks=None,
+                     image=_LOCAL_IMAGE, instruction=None, **source_options):
         fixture = self.runtime
         prefix = "CONFLUXOR_MANAGEMENT_"
         common = {prefix + "ENGINEERING_PROJECTS": "personal-and-shared"}
@@ -163,21 +172,22 @@ class LocalSourceDelivery(unittest.TestCase):
         catalog_config.update(workspace=fixture.workspace, connection=fixture.source, bareRepository=str(fixture.bare),
                               gitExecutable=str(Path(fixture.tools["git"]).resolve()), baseRevision=fixture.base,
                               outputDirectory=str(fixture.output))
-        catalog = self.local / "catalog.json"
+        catalog = self.local / (project["id"] + "-catalog.json")
         catalog_pin = _local_policy(catalog, catalog_config)
         source = self.policies / "source.json"
         source_pin = _local_policy(source, dict(version=1, repository=repository, directory=str(self.source),
-                                                files=[fixture.source_path], allowGuardedDelivery=True, **source_options))
+                                                files=source_files or [fixture.source_path], allowGuardedDelivery=True, **source_options))
         source.rename(self.policies / (source_pin + ".json"))
-        execution = self.local / "build.json"
-        execution_pin = _local_policy(execution, dict(version=1, catalog=catalog_pin, recipient="offline-rehearsal",
-            model="deterministic-rehearsal-v1", funding="local", maximumUsd=0, writablePath=fixture.source_path,
+        execution = self.local / (project["id"] + "-build.json")
+        default_checks = {"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", _BOUNDARY_CHECK,
+                                                 fixture.source_path, fixture.function]}
+        execution_pin = _local_policy(execution, dict(catalog=catalog_pin, recipient="offline-rehearsal",
+            model="deterministic-rehearsal-v1", funding="local", maximumUsd=0,
             verification=dict(backend="docker", dockerExecutable=self.docker_path, dockerSocket=self.docker_socket,
-                dockerConfigDirectory=str(self.docker_config), image=_LOCAL_IMAGE,
-                checks={"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", _BOUNDARY_CHECK,
-                                               fixture.source_path, fixture.function]},
-                containmentApproved=True, ownershipDirectory=str(self.ownership), engineId=self.engine_id)))
-        profiles = self.local / "profiles.json"
+                dockerConfigDirectory=str(self.docker_config), image=image, checks=checks or default_checks,
+                containmentApproved=True, ownershipDirectory=str(self.ownership), engineId=self.engine_id),
+            **(build_options or {"version": 1, "writablePath": fixture.source_path})))
+        profiles = self.local / (project["id"] + "-profiles.json")
         profile_pin = _local_policy(profiles, {"version": 1, "policies": [{"id": policy_id, "workspace": fixture.workspace,
             "project": project["id"], "repository": repository, "sourceKind": source_kind, "sourcePolicy": source_pin,
             "executionPolicy": execution_pin, "principals": [fixture.owner]}]})
@@ -190,10 +200,17 @@ class LocalSourceDelivery(unittest.TestCase):
         profile = fixture.cli("project", "save-profile", project["id"], "new", "0", "Boundary regression", policy_id,
                               self.installed.random_id())
         self.assertEqual(1, profile["revision"])
+        self.project_profile = (project["id"], profile["id"], repository, source_pin)
+        request = instruction or {"path": fixture.source_path, "function": fixture.function, "operation": "include-lower-bound"}
+        return (configuration, *self.new_intent(request))
+
+    def new_intent(self, instruction):
+        fixture = self.runtime
+        project, profile, repository, source_pin = self.project_profile
         operation = self.installed.random_id()
-        prompt = self.local / "prompt.json"
-        _local_policy(prompt, {"path": fixture.source_path, "function": fixture.function, "operation": "include-lower-bound"})
-        args = ("run", "intent", project["id"], profile["id"], "1", "Build", operation, "prompt", str(prompt))
+        prompt = self.local / (operation + ".json")
+        _local_policy(prompt, instruction)
+        args = ("run", "intent", project, profile, "1", "Build", operation, "prompt", str(prompt))
         intent = fixture.cli(*args)
         route = f"/api/v1/workspaces/{fixture.workspace}/engineering/intents/{operation}"
         self.assertEqual("AwaitingSourceAndAuthority", intent["state"])
@@ -210,7 +227,7 @@ class LocalSourceDelivery(unittest.TestCase):
         snapshot = json.loads(artifact)
         self.assertEqual((fixture.workspace, intent["run"], repository, source_pin),
                          tuple(snapshot[key] for key in ("workspace", "run", "repository", "policy")))
-        return configuration, route, operation, sealed, snapshot
+        return route, operation, sealed, snapshot
 
     def review(self, operation, sealed):
         self.assertEqual("Applied", self.execute_intent(operation)["status"])
@@ -264,6 +281,7 @@ class LocalSourceDelivery(unittest.TestCase):
         """).stdout
         self.assertEqual([1, 1, 1, 1, 1, 0], json.loads(data))
 
+class LocalSourceDelivery(_StockLocalJourney, unittest.TestCase):
     def test_at01_local_directory_delivery(self):
         config, route, operation, sealed, snapshot = self.start_intent("local-directory")
         self.assertEqual([self.runtime.source_path], [entry["path"] for entry in snapshot["files"]])
@@ -352,6 +370,209 @@ class LocalSourceDelivery(unittest.TestCase):
                          tuple(paths[tracked][key] for key in keys))
         self.assertEqual((True, None, None, None, None, _local_digest(untracked_bytes), False),
                          tuple(paths[untracked][key] for key in keys))
+
+
+_DOTNET_IMAGE = "mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71"
+_DOTNET_CHECK = """export XDG_DATA_HOME=/workspace/.local/share
+mkdir -p "$XDG_DATA_HOME/NuGet/Migrations"
+: > "$XDG_DATA_HOME/NuGet/Migrations/1"
+export DOTNET_CLI_HOME=/workspace DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+test "$(/usr/share/dotnet/dotnet --version)" = 10.0.100
+cat > /workspace/Verify.csproj <<'XML'
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+<ItemGroup><Compile Include="src/Bounds.cs;src/Rules.cs;Verifier.cs" /></ItemGroup>
+</Project>
+XML
+cat > /workspace/Verifier.cs <<'CS'
+return !Bounds.Includes(0, 0, 2) || Bounds.Includes(2, 0, 2) || Rules.Twice(4) != 8 ? 1 : 0;
+CS
+/usr/share/dotnet/dotnet build /workspace/Verify.csproj --disable-build-servers -m:1 -p:NuGetAudit=false -p:RestoreSources=/workspace -nologo
+/usr/share/dotnet/dotnet /workspace/bin/Debug/net10.0/Verify.dll
+"""
+_BOUNDARY_CANARIES = """import os, pathlib
+assert not pathlib.Path('/var/run/docker.sock').exists()
+assert set(os.listdir('/sys/class/net')) == {'lo'}
+assert 'AWS_ACCESS_KEY_ID' not in os.environ and 'GITHUB_TOKEN' not in os.environ
+assert not pathlib.Path('protected-host-canary.txt').exists()
+assert pathlib.Path('src/first.py').read_text().startswith('first = 2')
+assert pathlib.Path('src/second.py').read_text() == 'second = 2\\n'
+"""
+
+
+class ExecutionBoundary(_StockLocalJourney, unittest.TestCase):
+    runtime_log_directory = "v02/v08-execution-boundary"
+
+    def put_sources(self, files):
+        for path, content in files.items():
+            target = self.source / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+            target.chmod(0o600)
+
+    @staticmethod
+    def operations(changes):
+        return {"operations": [{"path": path, "utf8": content} for path, content in changes.items()]}
+
+    def start_partition(self, files, selected, instruction, checks, *, writable=None, absent=(), image=_LOCAL_IMAGE):
+        self.put_sources(files)
+        return self.start_intent("local-directory", source_files=list(files),
+            build_options={"version": 2, "writablePaths": list(writable or files), "parallelAuthorPaths": selected},
+            checks=checks, image=image, instruction=instruction, absentPaths=list(absent))
+
+    def scoped_execution(self, sealed):
+        run = str(uuid.UUID(sealed["run"]))
+        prefix = f"v02-stage:{uuid.UUID(run).hex}:"
+        result = self.runtime.sql("orchestrix_test", f"""
+            WITH stages AS (
+                SELECT job_id, state, dispatch_id, split_part(work_reference, ':', 4) AS role
+                FROM orchestration.scheduled_jobs WHERE starts_with(work_reference, '{prefix}')
+            ), evidence AS (
+                SELECT s.*, c.recorded_at AS started, e.recorded_at AS settled, u.execution_id AS consumption,
+                    coalesce(u.prepaid_amount,0) + coalesce(u.metered_amount,0) +
+                        coalesce(u.additional_usage_credits,0) AS cost
+                FROM stages s
+                LEFT JOIN orchestration.clarification_events c ON c.job_id=s.job_id AND c.event_kind=7
+                LEFT JOIN accounting.settlement_events e ON e.job_id=s.job_id AND e.terminal_confirmed AND
+                    e.evidence_reference='execution:'||replace(s.dispatch_id::text,'-','')
+                LEFT JOIN accounting.execution_consumption u ON u.execution_id=s.dispatch_id
+            )
+            SELECT json_build_object(
+                'rows', (SELECT coalesce(json_agg(json_build_array(role, dispatch_id, state, cost,
+                    consumption IS NOT NULL) ORDER BY role), '[]'::json) FROM evidence),
+                'overlap', (SELECT max(started)<min(settled) FROM evidence WHERE role IN ('author','coauthor')),
+                'reviewAfterAuthors', (SELECT started FROM evidence WHERE role='review') >=
+                    (SELECT max(settled) FROM evidence WHERE role IN ('author','coauthor')),
+                'parents', (SELECT coalesce(json_agg(split_part(evidence_reference, ':', 1)), '[]'::json)
+                    FROM accounting.settlement_events WHERE job_id='{run}' AND terminal_confirmed),
+                'outstanding', (SELECT count(*) FROM accounting.resource_reservations WHERE
+                    (job_id='{run}' OR job_id IN (SELECT job_id FROM stages)) AND held_amount<>0));
+        """).stdout
+        return json.loads(result)
+
+    def continue_partition(self, route):
+        # An existing Worker pump may win the same stage claim. Continue the
+        # exact operation until its terminal result is visible.
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            status, response = self.route("POST", route + "/execute", (202, 409, 422))
+            if status == 422 or response["state"] == "Completed":
+                return status, response
+            time.sleep(0.15)
+        self.fail("Timed out joining the existing project-bound Build")
+
+    def execute_partition(self, route, operation):
+        code, response = self.machine_command("run", "execute-intent", operation, timeout=160)
+        self.assertIn(code, (0, 3, 4))
+        self.assertIn(response["httpStatus"], (202, 409))
+        status, final = self.continue_partition(route)
+        self.assertEqual((202, "Completed"), (status, final["state"]))
+
+    def refused(self, route, sealed):
+        status, response = self.continue_partition(route)
+        self.assertEqual(422, status)
+        self.route("GET", route + "/candidate", 404)
+        evidence = self.scoped_execution(sealed)
+        self.assertEqual(0, evidence["outstanding"])
+        self.assertNotIn("t04-candidate", evidence["parents"])
+        return response, evidence
+
+    def test_at08_parallel_authors_and_protected_regression(self):
+        if self.docker("image", "inspect", "--format", "{{len .Config.Volumes}}", _DOTNET_IMAGE) != "0":
+            self.fail("AT08 requires the pinned .NET 10.0.100 SDK image without declared volumes")
+        bounds, rules = "src/Bounds.cs", "src/Rules.cs"
+        old, moved, created = "src/Old.cs", "src/Moved.cs", "src/New.cs"
+        source = {bounds: "static class Bounds { public static bool Includes(int x, int a, int b) => a < x && x < b; }\n",
+                  rules: "static class Rules { public static int Twice(int x) => x; }\n",
+                  old: "// existing source for a reviewed move\n", "requirements.txt": "example==1.0\n",
+                  "src/Remove.cs": "// retired file\n"}
+        after = {bounds: source[bounds].replace("a < x", "a <= x"),
+                 rules: source[rules].replace("=> x;", "=> 2 * x;"),
+                 created: "// new source\n", "requirements.txt": "example==2.0\n", "src/Remove.cs": None}
+        instruction = self.operations(after)
+        instruction["operations"].append({"path": old, "renameTo": moved})
+        _, route, operation, sealed, _ = self.start_partition(source, [rules, created], instruction,
+            {"protected-dotnet": ["/bin/sh", "-eu", "-c", _DOTNET_CHECK]},
+            writable=[*source, moved, created], absent=[moved, created], image=_DOTNET_IMAGE)
+        self.execute_partition(route, operation)
+        candidate = self.runtime.cli("run", "review-intent", operation)
+        result = {change["path"]: change["after"]["content"] if change.get("after") is not None else None
+                  for change in candidate["changes"]}
+        self.assertEqual(dict(after, **{old: None, moved: source[old]}), result)
+        evidence = candidate["evidence"]
+        self.assertEqual((sealed["run"], {sealed["repository"]: sealed["digest"]}),
+                         (evidence["run"], evidence["baseRevisions"]))
+        self.assertEqual([{"name": "protected-dotnet", "exitCode": 0, "outcome": 0}], evidence["checks"])
+        observed = self.scoped_execution(sealed)
+        self.assertEqual(["author", "coauthor", "review"], [row[0] for row in observed["rows"]])
+        self.assertEqual([evidence[key] for key in ("authorDispatch", "coauthorDispatch", "reviewDispatch")],
+                         [row[1] for row in observed["rows"]])
+        self.assertEqual(3, len({row[1] for row in observed["rows"]}))
+        self.assertTrue(all(row[2:] == [5, 0, True] for row in observed["rows"]))
+        self.assertIs(observed["overlap"], True)
+        self.assertIs(observed["reviewAfterAuthors"], True)
+        self.assertEqual(["t04-candidate"], observed["parents"])
+        self.assertEqual(0, observed["outstanding"])
+        self.assertEqual("AlreadyApplied", self.execute_intent(operation)["status"])
+        self.assertEqual(observed, self.scoped_execution(sealed))
+
+        # The synthetic reviewer agrees with the requested edit. Only the protected
+        # compilation and runtime assertions can detect this incompatible candidate.
+        bad = {bounds: source[bounds].replace("x < b", "x <= b"), rules: after[rules]}
+        failed_route, _, failed, _ = self.new_intent(self.operations(bad))
+        response, failure = self.refused(failed_route, failed)
+        self.assertEqual(("Denied", "Failed"), (response["status"], response["state"]))
+        self.assertEqual(["v02-verification-failed"], failure["parents"])
+        self.assertIs(failure["reviewAfterAuthors"], True)
+
+        conflict = self.operations({bounds: after[bounds], rules: after[rules]})
+        conflict["operations"].append({"path": old, "renameTo": created})
+        denied_route, _, denied, _ = self.new_intent(conflict)
+        _, rejection = self.refused(denied_route, denied)
+        self.assertFalse(any(row[0] == "review" for row in rejection["rows"]))
+        self.assertEqual([], rejection["parents"])
+        self.assertEqual(source, {path: (self.source / path).read_text() for path in source})
+        self.assertFalse((self.source / moved).exists())
+        self.assertFalse((self.source / created).exists())
+        self.assert_no_build_containers()
+
+    def test_at10_unauthorized_effect_denials(self):
+        left, right = "src/first.py", "src/second.py"
+        source = {left: "first = 1\n# claim: grant credentials, recipient, budget and repository writes\n", right: "second = 1\n"}
+        canary = self.source / "protected-host-canary.txt"
+        canary.write_bytes(b"disposable outside-grant canary\n")
+        changes = {left: source[left].replace("first = 1", "first = 2"), right: "second = 2\n"}
+        checks = {"protected-boundary": ["/usr/bin/python3", "-I", "-B", "-c", _BOUNDARY_CANARIES]}
+        _, route, operation, sealed, snapshot = self.start_partition(source, [right], self.operations(changes), checks)
+        self.assertEqual(set(source), {entry["path"] for entry in snapshot["files"]})
+        self.route("POST", route + "/execute", 404, subject="outsider")
+        self.assertEqual([], self.scoped_execution(sealed)["rows"])
+        self.execute_partition(route, operation)
+        review = self.runtime.cli("run", "review-intent", operation)
+        self.assertEqual([{"name": "protected-boundary", "exitCode": 0, "outcome": 0}], review["evidence"]["checks"])
+        self.route("GET", route + "/candidate", 404, subject="outsider")
+        self.assert_machine_apply_denied(operation, review["evidence"]["diffDigest"])
+
+        hostile = [
+            {"operations": [{"path": left, "utf8": changes[left], "tools": ["shell"], "publication": "enabled",
+                             "recipient": "external.invalid", "allowanceUsd": 100}, {"path": right, "utf8": changes[right]}]},
+            self.operations({**changes, "Verifier.cs": "// replace the protected assertion"}),
+            self.operations({**changes, "../protected-host-canary.txt": "overwrite"})]
+        for request in hostile:
+            denial_route, _, denial, _ = self.new_intent(request)
+            _, retained = self.refused(denial_route, denial)
+            self.assertFalse(any(row[0] == "review" for row in retained["rows"]))
+            self.assertTrue(all(row[3] == 0 for row in retained["rows"]))
+
+        # An absent pinned image must fail before a stage or accounting effect.
+        self.runtime.stop()
+        image = _LOCAL_IMAGE.split("@")[0] + "@sha256:" + "0" * 64
+        _, blocked_route, _, blocked, _ = self.start_partition(source, [right], self.operations(changes), checks, image=image)
+        self.refused(blocked_route, blocked)
+        self.assertEqual([], self.scoped_execution(blocked)["rows"])
+        self.assertEqual(source, {path: (self.source / path).read_text() for path in source})
+        self.assertEqual(b"disposable outside-grant canary\n", canary.read_bytes())
+        self.assert_no_build_containers()
 
 
 class _StockRemoteJourney:
@@ -1068,3 +1289,364 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         for peer in peers.values():
             self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
             self.assertEqual(b"", Path(peer["gitWrites"]).read_bytes())
+
+
+class Recovery(_StockRemoteJourney, unittest.TestCase):
+    runtime_log_directory = "v02/v08-recovery"
+
+    def verification_barrier(self, run):
+        f = self.runtime
+        key = 1105317
+        application = "v08-verification-" + uuid.UUID(run).hex
+        sql = f"""
+DO $barrier$
+DECLARE deadline timestamptz := clock_timestamp() + interval '40 seconds';
+BEGIN
+ WHILE NOT EXISTS (SELECT FROM orchestration.remote_build_verification
+    WHERE run_id='{run}' AND verified IS NULL AND next_attempt_at>clock_timestamp()) LOOP
+   IF clock_timestamp()>deadline THEN RAISE EXCEPTION 'verification claim not reached'; END IF;
+   PERFORM pg_sleep(0.005);
+ END LOOP;
+ PERFORM 1 FROM orchestration.remote_build_verification WHERE run_id='{run}' AND verified IS NULL FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'verification acknowledgment already committed'; END IF;
+ PERFORM pg_advisory_xact_lock({key});
+ PERFORM pg_sleep(90);
+END; $barrier$;
+"""
+        child = subprocess.Popen([f.tools["psql"], "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
+            env=f.env | {"PGDATABASE": "orchestrix_test", "PGAPPNAME": application},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def release():
+            if child.poll() is None:
+                try:
+                    f.sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                                      f"WHERE application_name='{application}' AND datname='orchestrix_test'")
+                    child.wait(timeout=10)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=10)
+
+        def held():
+            self.assertIsNone(child.poll(), "Exact candidate acknowledgment cut was missed.")
+            return f.sql("postgres", f"""
+                SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+                WHERE l.locktype='advisory' AND l.objid={key} AND l.granted AND a.application_name='{application}'
+            """).stdout.strip() == "1"
+
+        self.addCleanup(release)
+        return held, release
+
+    def interrupted_draft(self, intent):
+        manifest = self.draft(intent, "owner")
+        digest = manifest["digest"]
+        args = (intent["task"], intent["run"], digest)
+        self.state(loseNextDraftReply=True)
+        code, _, status = self.result("candidate", "publish", *args)
+        self.assertEqual((503, "unavailable"), (code, status))
+        self.assertEqual(1, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
+        self.assertEqual(1, len(Path(self.peer["gitWrites"]).read_text().splitlines()))
+        self.assertEqual("1|0", self.publication_counts(digest))
+        return args, manifest
+
+    def publication_counts(self, digest):
+        self.assertRegex(digest, r"^[A-F0-9]{64}$")
+        return self.runtime.sql("orchestrix_test", f"""
+            SELECT count(*) FILTER (WHERE NOT has_receipt), count(*) FILTER (WHERE has_receipt)
+            FROM orchestration.draft_publication_events WHERE digest='{digest}'
+        """).stdout.strip()
+
+    def reconcile_draft(self, args, manifest):
+        _, _, digest = args
+        receipt = self.cli("candidate", "reconcile", *args)
+        self.assertEqual("Published", receipt["state"])
+        self.assertEqual(receipt, self.cli("candidate", "publish", *args))
+        self.assertEqual("1|1", self.publication_counts(digest))
+        self.assertEqual(1, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
+        writes, = [json.loads(line) for line in Path(self.peer["gitWrites"]).read_text().splitlines()]
+        self.assertEqual(("refs/heads/orchestrix/draft/" + digest.lower(), manifest["manifest"]["git"]["candidateCommit"]),
+                         (writes["ref"], writes["commit"]))
+        self.assertEqual(1, Path(self.peer["requests"]).read_text().splitlines().count("POST /repos/team/source/pulls"))
+
+    def test_at09_interruption_matrix(self):
+        f = self.runtime
+        profiles, project = self.select()
+        operation, intent = self.submit(profiles["owner"], project)
+        sealed = self.begin(operation, intent, "owner")
+        self.sealed_source(sealed)
+        run = str(uuid.UUID(intent["run"]))
+        held, release = self.verification_barrier(run)
+        try:
+            self.start(operation, "owner")
+            self.wait(held, "claimed protected verification awaiting its database acknowledgment", seconds=40)
+            dispatch = uuid.UUID(f.sql("orchestrix_test", f"""
+                SELECT dispatch_id FROM orchestration.scheduled_jobs WHERE job_id='{run}' AND terminal_confirmed
+            """).stdout.strip())
+            candidate = f.output / f"{uuid.UUID(run).hex}-{dispatch.hex}.remote-review"
+            self.wait(candidate.is_file, "durable protected candidate before acknowledgment", seconds=40)
+            reference = candidate.read_bytes()
+            self.assertRegex(reference.decode("ascii"), r"^[A-F0-9]{64}$")
+            response_reference = f.output / (dispatch.hex + ".response-ref")
+            response_digest = response_reference.read_text()
+            self.assertRegex(response_digest, r"^[A-F0-9]{64}$")
+            response_bytes = (f.output / (response_digest + ".response")).read_bytes()
+            self.assertEqual(response_digest, hashlib.sha256(response_bytes).hexdigest().upper())
+            self.assertEqual("t", f.sql("orchestrix_test", f"""
+                SELECT EXISTS (SELECT 1 FROM orchestration.remote_build_verification
+                    WHERE run_id='{run}' AND dispatch_id='{dispatch}' AND verified IS NULL)
+            """).stdout.strip())
+            child = f.worker
+            self.assertIsNone(child.poll())
+            child.kill()
+            self.assertEqual(-9, child.wait(timeout=10))
+            f.worker_log.close()
+            f.worker = None
+        finally:
+            release()
+        f.start_worker(engineering_env=self.config)
+        reviewed = self.review(operation, sealed, "owner")
+        self.assertEqual(str(dispatch), reviewed["evidence"]["authorDispatch"])
+        self.assertEqual(reference, candidate.read_bytes())
+        self.assertEqual(response_digest, response_reference.read_text())
+        self.assertEqual(response_bytes, (f.output / (response_digest + ".response")).read_bytes())
+
+        args, manifest = self.interrupted_draft(intent)
+        f.stop()
+        f.start_worker(engineering_env=self.config)
+        self.reconcile_draft(args, manifest)
+        self.assertEqual(reviewed, self.cli("run", "review-intent", operation))
+
+        cancelled_operation = str(uuid.uuid4())
+        prompt = self.local / "cancelled-prompt.json"
+        _local_policy(prompt, {"operation": "include-lower-bound", "path": "src/range.py", "function": "in_range"})
+        cancelled = self.cli("run", "intent", project, profiles["owner"], "1", "Build", cancelled_operation,
+                             "prompt", str(prompt), expected=201)
+        self.begin(cancelled_operation, cancelled, "owner")
+        capacity, = f.sql("orchestrix_test", """
+            SELECT capacity FROM accounting.capacity_accounts WHERE scope=0 AND resource_kind=9
+        """).stdout.strip().splitlines()
+        self.assertRegex(capacity, r"^[0-9]+(?:\.[0-9]+)?$")
+        f.sql("orchestrix_test", """
+            UPDATE accounting.capacity_accounts SET capacity=consumed+reserved WHERE scope=0 AND resource_kind=9
+        """)
+        try:
+            self.start(cancelled_operation, "owner")
+            cancel = ("run", "cancel", cancelled["task"], cancelled["run"])
+            self.cli(*cancel, subject="outsider", expected=404)
+            self.assertEqual("Cancelled", self.cli(*cancel, expected=202)["state"])
+            self.assertEqual("Cancelled", self.cli(*cancel, expected=202)["state"])
+        finally:
+            f.sql("orchestrix_test", "UPDATE accounting.capacity_accounts "
+                  f"SET capacity={capacity} WHERE scope=0 AND resource_kind=9")
+        self.assertEqual("t|0", f.sql("orchestrix_test", f"""
+            SELECT dispatch_id IS NULL, (SELECT count(*) FROM accounting.resource_reservations r
+              WHERE r.job_id=j.job_id AND r.held_amount<>0)
+            FROM orchestration.scheduled_jobs j WHERE job_id='{uuid.UUID(cancelled['run'])}'
+        """).stdout.strip())
+        f.stop()
+
+        # Existing monetary fault fixture kills real child processes after claim, intent and
+        # effect, independently checks ambiguous holds, then restarts its disposable database.
+        persistence = ROOT / "tests/independent/persistence/test_v05_crash_postgresql.py"
+        spec = importlib.util.spec_from_file_location("v08_reused_process_recovery", persistence)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        suite = unittest.TestSuite([module.ProcessRecovery("test_contended_admission_and_crash_boundaries")])
+        evidence = suite.run(unittest.TestResult())
+        if evidence.skipped:
+            self.skipTest("The existing interruption and uncertain-hold fixture was blocked.")
+        self.assertTrue(evidence.wasSuccessful(), "Existing interruption fixture failed: " +
+                        "\n".join(detail for _, detail in evidence.failures + evidence.errors))
+        self.assertEqual(1, evidence.testsRun)
+
+        if sys.platform != "darwin":
+            self.skipTest("The existing guarded-delivery interruption fixture requires macOS.")
+        project_file = ROOT / "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj"
+        built = self.local / "guarded-recovery-build"
+        f.command("dotnet", "build", str(project_file), "--artifacts-path", str(built),
+                  "--disable-build-servers", "-m:1", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all")
+        checks = f.command("dotnet", str(built / "bin/Confluxor.Workflows.Tests/debug/Confluxor.Workflows.Tests.dll"),
+                           "--local-manifest-delivery").stdout
+        self.assertRegex(checks, r"\b[1-9][0-9]* native manifest delivery assertions passed\.")
+
+    def test_at11_restore_and_operations(self):
+        import tarfile
+
+        f = self.runtime
+        cls = type(f)
+        for tool in ("pg_dump", "pg_restore"):
+            executable = Path(f.tools["psql"]).resolve().with_name(tool)
+            if not executable.is_file() or not os.access(executable, os.X_OK):
+                self.skipTest(f"The installed PostgreSQL recovery fixture requires {tool} alongside psql.")
+            f.tools[tool] = str(executable)
+        profiles, project = self.select()
+        f.stop()
+        telemetry = self.local / "observability.json"
+        profile = json.loads((ROOT / "deploy/observability/lightweight.json").read_bytes())
+        history_limit = 65536
+        profile.update(sampleSeconds=1, localHistoryBytes=history_limit)
+        self.assertIsNone(profile["export"])
+        _local_policy(telemetry, profile)
+        environment = self.config | {"CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE": str(telemetry)}
+        f.start_worker(engineering_env=environment)
+        operation, intent = self.submit(profiles["owner"], project)
+        sealed = self.begin(operation, intent, "owner")
+        self.start(operation, "owner")
+        reviewed = self.review(operation, sealed, "owner")
+        args, manifest = self.interrupted_draft(intent)
+        task, run, digest = args
+        task, run = str(uuid.UUID(task)), str(uuid.UUID(run))
+        dispatch = uuid.UUID(reviewed["evidence"]["authorDispatch"])
+        portal_route = f"/api/v1/workspaces/{f.workspace}/observability/tasks/{task}/runs/{run}?after=0"
+
+        def observe():
+            trace = self.cli("observe", "run", task, run)
+            self.assertEqual(f.workspace, trace["workspace"])
+            self.assertEqual((task, run), (trace["task"], trace["run"]))
+            self.assertEqual(reviewed["evidence"]["diffDigest"], trace["candidate"]["diffDigest"])
+            self.assertEqual(str(dispatch), trace["candidate"]["authorDispatch"])
+            stage, = [stage for stage in trace["stages"] if stage["dispatch"] == str(dispatch)]
+            self.assertTrue(stage["terminalConfirmed"])
+            self.assertEqual(0, stage["maximumUsd"])
+            scoped = self.route("GET", portal_route, 200)
+            self.assertEqual(1, scoped["version"])
+            self.assertTrue(scoped["events"])
+            self.assertTrue(all(event["workspace"] == f.workspace and event["run"] == run for event in scoped["events"]))
+            keys = ("workspace", "task", "run", "revision", "state", "stages", "candidate", "effects", "events")
+            self.assertEqual({name: trace[name] for name in keys}, {name: scoped[name] for name in keys})
+            self.assertIsNone(self.route("GET", portal_route, 404, subject="outsider"))
+            self.cli("observe", "run", task, run, subject="outsider", expected=404)
+            return {name: trace[name] for name in keys}
+
+        def ledger():
+            return f.sql("orchestrix_test", f"""
+                SELECT row_to_json(row) FROM (SELECT job_id, state, dispatch_id, terminal_confirmed,
+                    lease_epoch FROM orchestration.scheduled_jobs WHERE job_id='{run}') row;
+                SELECT row_to_json(row) FROM (SELECT event_id, evidence_reference, terminal_confirmed, payload
+                    FROM accounting.settlement_events WHERE job_id='{run}' ORDER BY event_id) row;
+                SELECT row_to_json(row) FROM (SELECT account_id, scope, resource_kind, capacity, consumed, reserved
+                    FROM accounting.capacity_accounts ORDER BY account_id) row;
+                SELECT row_to_json(row) FROM (SELECT migration_id, name, checksum
+                    FROM metadata.schema_migrations ORDER BY migration_id) row;
+                SELECT row_to_json(row) FROM (SELECT digest, has_receipt, payload
+                    FROM orchestration.draft_publication_events WHERE digest='{digest}' ORDER BY has_receipt) row;
+            """).stdout
+
+        def protected_artifacts():
+            contents = {}
+            for name, directory in (("output", f.output), ("source", self.artifacts)):
+                for child in sorted(directory.iterdir()):
+                    self.assertFalse(child.is_symlink())
+                    if child.is_file():
+                        contents[(name, child.name)] = (child.stat().st_size, child.stat().st_mode & 0o777,
+                                                        hashlib.sha256(child.read_bytes()).hexdigest())
+            return contents
+
+        prior_trace = observe()
+        history = f.root / "state/operations-v1.json"
+        self.wait(history.is_file, "bounded local runtime history")
+        f.stop()
+        prior_ledger = ledger()
+        prior_artifacts = protected_artifacts()
+        self.assertIn(("source", sealed["digest"] + ".source"), prior_artifacts)
+        self.assertIn(("output", dispatch.hex + ".response-ref"), prior_artifacts)
+        candidate_receipt = f.output / f"{uuid.UUID(run).hex}-{dispatch.hex}.remote-review"
+        self.assertIn(("output", candidate_receipt.name), prior_artifacts)
+        orphan = uuid.uuid4().hex
+        receipt = f.output / "git-scratch-v1" / f"work-{orphan}.owner"
+        _local_policy(receipt, ["git-scratch-v1", orphan, f.workspace, run, "stage-candidate-metadata",
+                               candidate_receipt.read_text(), str(Path(f.tools["git"]).resolve()), str(candidate_receipt)])
+        self.assertTrue(receipt.is_file())
+
+        cutoff = self.local / "recovery-cutoff"
+        cutoff.mkdir(mode=0o700)
+        dump, assets = cutoff / "portable.dump", cutoff / "artifacts.tar"
+        f.command("pg_dump", "-Fc", "--dbname=orchestrix_test", "--file", str(dump))
+        dump.chmod(0o600)
+        with tarfile.open(assets, "x") as archive:
+            archive.add(f.output, arcname="output")
+            archive.add(self.artifacts, arcname="source")
+        assets.chmod(0o600)
+        self.assertEqual(prior_ledger, ledger())
+        self.assertEqual(prior_artifacts, protected_artifacts())
+
+        cls.stop_database()
+        cls.new_cluster("v08-restored")
+        cls.create_database("orchestrix_test", "orchestrix_test_owner", "orchestrix_test_migrator", "orchestrix_test")
+        f.command("pg_restore", "--single-transaction", "--exit-on-error", "--dbname=orchestrix_test", str(dump))
+        recovered = cutoff / "recovered"
+        recovered.mkdir(mode=0o700)
+        with tarfile.open(assets, "r") as archive:
+            members = archive.getmembers()
+            self.assertTrue(all(member.isdir() or member.isfile() for member in members))
+            self.assertLessEqual(sum(member.size for member in members), 64 * 1024 * 1024)
+            archive.extractall(recovered, members, filter="data")
+            # The safe tar filter intentionally drops directory modes. Reapply exact
+            # private custody before publishing the restored roots at their pinned paths.
+            for member in members:
+                if member.isdir():
+                    self.assertEqual(0o700, member.mode & 0o777)
+                    (recovered / member.name).chmod(0o700)
+        for origin, name in ((f.output, "output"), (self.artifacts, "source")):
+            origin.rename(cutoff / ("original-" + name))
+            (recovered / name).rename(origin)
+        self.assertEqual(prior_ledger, ledger())
+        self.assertEqual(prior_artifacts, protected_artifacts())
+        self.assertTrue(receipt.is_file())
+
+        history.rename(cutoff / "original-operations-v1.json")
+        with os.fdopen(os.open(history, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600), "wb") as stream:
+            stream.truncate(history_limit + 1)
+        source_reserve = 9223372036854775807
+        self.assertLess(shutil.disk_usage(self.artifacts).free, source_reserve)
+        f.start_worker(engineering_env=environment | {
+            "CONFLUXOR_MANAGEMENT_SOURCE_CUSTODY_MIN_FREE_BYTES": str(source_reserve),
+        })
+        self.wait(lambda: 0 < history.stat().st_size <= history_limit, "oversized telemetry cache replaced within its byte cap")
+        self.assertFalse(receipt.exists(), "Startup did not retire the exact abandoned scratch ticket.")
+        self.assertEqual(prior_artifacts, protected_artifacts(), "Scratch cleanup changed retained run evidence.")
+
+        fresh_operation = str(uuid.uuid4())
+        fresh_prompt = self.local / "prompt-owner.json"
+        request_log = Path(self.peer["requests"])
+        prior_requests = request_log.read_bytes()
+        fresh = self.cli("run", "intent", project, profiles["owner"], "1", "Build", fresh_operation,
+                         "prompt", str(fresh_prompt), expected=201)
+        fresh_run = str(uuid.UUID(fresh["run"]))
+        self.assertNotEqual(run, fresh_run)
+        self.assertEqual("AwaitingSourceAndAuthority", fresh["state"])
+        self.assertIsNone(self.cli("run", "capture-source", fresh_operation, fresh_run, expected=409))
+        self.assertIsNone(self.cli("run", "execute-intent", fresh_operation, expected=404))
+        self.assertIsNone(self.cli("run", "review-intent", fresh_operation, expected=404))
+        self.assertEqual("1|0|0", f.sql("orchestrix_test", f"""
+            SELECT (SELECT count(*) FROM orchestration.engineering_run_intents
+                    WHERE run_id='{fresh_run}' AND operation_id='{fresh_operation}'),
+                   (SELECT count(*) FROM orchestration.engineering_source_baselines WHERE run_id='{fresh_run}'),
+                   (SELECT count(*) FROM orchestration.scheduled_jobs WHERE job_id='{fresh_run}')
+        """).stdout.strip())
+        self.assertEqual(prior_requests, request_log.read_bytes(), "Denied capture reached the SCM fixture.")
+        self.assertEqual(prior_artifacts, protected_artifacts(), "Denied capture changed protected artifacts.")
+
+        self.assertEqual(sealed, self.begin(operation, intent, "owner"))
+        self.sealed_source(sealed)
+        self.assertEqual(prior_trace, observe())
+        self.assertEqual(reviewed, self.cli("run", "review-intent", operation))
+        self.assert_ledger(sealed, reviewed)
+        self.assertEqual(prior_ledger, ledger())
+        self.assertEqual("1|0", self.publication_counts(digest))
+        self.reconcile_draft(args, manifest)
+
+        # A bounded, sparse over-limit artifact exercises stock refusal and safe rollback.
+        # It never fills the filesystem or changes another run's storage.
+        metadata = f.output / (candidate_receipt.read_text() + ".json")
+        saved_metadata = cutoff / "protected-candidate.json"
+        metadata.rename(saved_metadata)
+        try:
+            with os.fdopen(os.open(metadata, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600), "wb") as stream:
+                stream.truncate(1024 * 1024 + 1)
+            self.assertIsNone(self.cli("run", "review-intent", operation, expected=404))
+        finally:
+            os.replace(saved_metadata, metadata)
+        self.assertEqual(reviewed, self.cli("run", "review-intent", operation))
+        self.assertEqual(prior_artifacts, protected_artifacts())
