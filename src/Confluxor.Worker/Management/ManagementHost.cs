@@ -287,15 +287,30 @@ public static class ManagementHost
             if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
                 (sourceProfile is not null && workSources is not null))
                 throw new InvalidOperationException("Work sources require workspace management and one configuration source.");
-            using var sourceHttp = sourceProfile is null ? null : WorkSourceConfiguration.CreateClient();
+            var fixtureFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_FILE");
+            var fixturePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_SHA256");
+            WorkSourceLoopbackFixture? sourceFixture = null;
+            if (fixtureFile is not null || fixturePin is not null)
+            {
+                if (OperatingSystem.IsWindows() || fixtureFile is null || fixturePin is null || sourceProfile is null ||
+                    !rehearsalDatabase || catalog?.IsOfflineRehearsal != true)
+                    throw new InvalidOperationException("GitHub work-source fixture requires pinned disposable offline rehearsal.");
+                sourceFixture = new(fixtureFile, fixturePin);
+            }
+            using var fixtureLifetime = sourceFixture;
+            using var sourceHttp = sourceProfile is null ? null : sourceFixture is null
+                ? WorkSourceConfiguration.CreateClient() : WorkSourceConfiguration.CreateFixtureClient(sourceFixture);
             var clock = TimeProvider.System;
             if (sourceProfile is not null)
-                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock);
+                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock,
+                    githubFixture: sourceFixture is not null);
             if (workSources is not null && (scheduling is not IWorkSourceDecisionStore || scheduling is not IWorkSourceInvocationStorage))
                 throw new InvalidOperationException("Management work sources require durable invocation authority.");
+            Func<bool>? currentSourceAuthority = epoch is null && sourceFixture is null ? null :
+                () => epoch?.Current() != false && sourceFixture?.Current() != false;
             var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock)
             {
-                CredentialEpoch = epoch is null ? null : epoch.Current,
+                CredentialEpoch = currentSourceAuthority,
                 HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
                 RequireInvocationAuthority = true
             };
@@ -620,7 +635,7 @@ public static class ManagementHost
                                     allowRemoteReview: remoteSourcePolicies is not null);
                                 if (!OperatingSystem.IsWindows())
                                     githubTrigger?.Map(app, backlog!, localBuildStore, profilePolicies, workflow, localSource, Transport,
-                                        epoch is null ? null : epoch.Current, catalog.IsOfflineRehearsal);
+                                        currentSourceAuthority, catalog.IsOfflineRehearsal);
                             }
                         }
                     }

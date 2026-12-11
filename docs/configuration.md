@@ -434,6 +434,17 @@ funding authority. Use the existing HTTPS ingress for
 collaborator before scheduling. Ordinary GitHub and Jira sync and
 manual admission remain available without an inbound trigger.
 
+For disposable offline rehearsal, a pinned GitHub WorkSources fixture
+may select one literal loopback HTTPS origin with
+`CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_FILE` and
+`CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_SHA256`. Its version 1 policy
+provides the `origin`, `certificatePath` and exact
+`certificateSha256`. The fixture requires compatible HTTPS and the
+disposable test database. The certificate must authenticate the
+logical GitHub endpoint. WorkSources retains the existing per-write
+authority fence and sends traffic only to the selected loopback socket
+in this profile.
+
 Backlog reads use `workspace:read` and the routes
 `GET /api/v1/workspaces/{workspace}/backlog` and
 `GET /api/v1/workspaces/{workspace}/backlog/{task}`. List accepts `limit` and

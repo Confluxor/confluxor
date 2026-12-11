@@ -51,6 +51,7 @@ HELD = ROOT / "upload-held"
 PULLS = ROOT / "pulls.json"
 STATE = ROOT / "git-api-state.json"
 ENDPOINT = Path.cwd() / "endpoint-at03.json"
+WORK_SOURCE = "disposable-at05-work-source-token"
 READ_API = "disposable-at03-api-token"
 READ_GIT = "disposable-loopback-fixture-token"
 SECOND_API = "disposable-at03-second-api-token"
@@ -153,11 +154,19 @@ def draft_refs():
     return dict(line.split(" ", 1) for line in listing.splitlines())
 
 
+def issue(state):
+    return {"id": 3107, "number": 7, "repository_url": f"https://api.github.com/repos/{NAME}",
+            "title": state.get("issueTitle", "Include the lower endpoint"),
+            "body": json.dumps({"operation": "include-lower-bound", "path": "src/range.py", "function": "in_range"}, separators=(",", ":")),
+            "state": "open", "created_at": "2026-01-01T11:59:59Z", "updated_at": "2026-01-01T12:00:00Z",
+            "assignees": [{"id": 42}], "labels": [{"id": state.get("issueLabel", 5302), "name": "confluxor-run"}]}
+
+
 def setup():
     for directory in [CHECKOUT, BARE.parent, CUSTODY]:
         directory.mkdir(mode=0o700, parents=True)
     for filename, value in [
-        ("api-credential", READ_API), ("git-credential", READ_GIT),
+        ("work-source-credential", WORK_SOURCE), ("api-credential", READ_API), ("git-credential", READ_GIT),
         ("second-api-credential", SECOND_API), ("second-git-credential", SECOND_GIT),
         ("publication-api-credential", PUBLICATION_API), ("publication-git-credential", PUBLICATION_GIT)
     ]:
@@ -217,6 +226,7 @@ base=$({shlex.quote(GIT)} rev-parse --verify refs/heads/main)
             "uploadOverlap": str(OVERLAP), "uploadHeld": str(HELD), "publicationApiCredential": str(ROOT / "publication-api-credential"),
             "publicationGitCredential": str(ROOT / "publication-git-credential"),
             "bareRepository": str(BARE), "state": str(STATE), "pulls": str(PULLS), "gitWrites": str(WRITES),
+            "workSourceCredential": str(ROOT / "work-source-credential"), "workSourceIssue": issue({}),
             "files": ["src/range.py"]}
 
 
@@ -296,6 +306,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 time.sleep(0.25)
             actor = 43 if token in {f"Bearer {SECOND_API}", f"Bearer {SECOND_GIT}"} else 42
             self.json_response(200, {"id": state.get("gitActor", 42) if token == f"Bearer {READ_GIT}" else actor})
+            return
+
+        if token == f"Bearer {WORK_SOURCE}":
+            root = f"/repos/{NAME}"
+            with LOCK:
+                state = json.loads(STATE.read_text())
+                if self.command == "GET" and path == root and not query:
+                    self.json_response(200, {"id": state["id"], "full_name": NAME})
+                elif self.command == "GET" and path == root + "/issues/7" and not query:
+                    self.json_response(200, issue(state))
+                elif self.command == "GET" and path == root + "/issues" and query:
+                    self.json_response(200, [issue(state)])
+                elif self.command == "GET" and path == root + "/collaborators/fixture-owner/permission" and not query:
+                    self.json_response(200, {"permission": state.get("issuePermission", "write"),
+                                             "user": {"id": 42, "login": "fixture-owner"}})
+                else:
+                    self.send_error(404)
             return
 
         if token not in {f"Bearer {READ_API}", f"Bearer {SECOND_API}", f"Bearer {PUBLICATION_API}"}:
