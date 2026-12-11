@@ -674,6 +674,22 @@ temporary Keychain restrictions needs a real owner-native session. The CLI
 loopback anchor cannot supply issuer trust or owner reauthentication.
 [Mac rehearsal and stop conditions](verification/v07-owner-native.md)
 
+## Local engineering capture and delivery
+
+A guarded Git apply can return conflict after the checkout's HEAD,
+index or selected working files move, even if the candidate still
+matches its sealed snapshot. Preserve the intervening edits. To
+continue from the current checkout, create a new intent, seal its source
+and independently review the resulting candidate. A lost
+acknowledgement for an already committed apply can be replayed with
+the same operation and exact candidate digest.
+
+If the managed macOS session fails before stock Worker readiness,
+check the recorded startup stage. The V08 native receipt verified
+that the same runtime could attach its disposable TLS key in the
+regular graphical session. Docker containment must be checked
+separately. [Native receipt disposition and Git behavior](implementation/milestone-v08.md#owner-native-at01-checkpoint)
+
 ## Engineering project routes
 
 If an explicitly enabled project mode refuses startup, check the configured

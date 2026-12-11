@@ -499,6 +499,23 @@ Use `CONFLUXOR_MANAGEMENT_ENGINEERING_FILE` with workspace management and the ex
 
 The management workflow catalog binds run and stage grants to route qualifications. It can compare exact deployments and limit the worker polling pool with `CONFLUXOR_MANAGEMENT_ENGINEERING_WORKERS`. Model and shared runtime ceilings apply at atomic lease acquisition. Context sources require separate document and recipient grants. [Configuration examples and route bounds](../deploy/engineering/README.md#v03-engineering-profiles)
 
+### V08 local engineering source and Build
+
+Private loopback can enable the local source policy and artifact
+directories through `CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR` and
+`CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR`. The enrolled code
+profile binds the exact source policy and the exact execution policy.
+A local Git policy declares its authorized tracked paths separately
+from explicitly selected untracked paths. Creations and rename
+destinations require verified absence in the sealed source.
+
+The pinned local Build file can hold one policy or an inventory of
+exact per-workspace policy files. Policies for the same Docker engine
+share its ownership directory. Choose an existing pinned image and
+protected check bodies for controlled multi-file work. This path uses
+the offline rehearsal recipient and zero-dollar local funding.
+[Local source and Build settings](implementation/milestone-v08.md#stock-local-build-path)
+
 ## V04 management observability
 
 Set `CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)
