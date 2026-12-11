@@ -527,6 +527,20 @@ pinned. The two approved remote test bodies are available through
 `v08-remote-source-delivery`. The historical AT03 and AT06 native
 results retain their individual tested revisions.
 
+### Scoped source-bound run traces
+
+The existing per-run operational route can read a direct Build through
+its exact admitted workspace, task, principal, profile and sealed source
+binding. The graph uses the actual author job and dispatch rather than
+the stage layout of an imported multi-stage Build. At response handoff
+PostgreSQL reuses the engineering presentation authority under the
+existing operational disclosure fence. Graph and run evidence remain
+inaccessible for another project actor, after a stale revision or after
+membership withdrawal. The scoped production store and scheduler probe
+passed 38 assertions, including a single authorized handoff and all
+three denial cases. The full AT11 restore, retention and client
+lifecycle journey remains pending.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location

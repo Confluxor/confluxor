@@ -16,7 +16,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDraftSchedulin
     private static async Task<WorkspaceProjection.PublishedReceipt?> ReadPublishedReceiptAsync(Session db, Guid workspace,
         Guid task, Guid reviewer, Guid run, string digest, CancellationToken ct)
     {
-        if (await ReadDraftPresentationWindowAsync(db, workspace, task, reviewer, run, ct) is not { } current)
+        if (await ReadEngineeringPresentationWindowAsync(db, workspace, task, reviewer, run, ct) is not { } current)
             return null;
         var checkpoint = await ReadCheckpointEventAsync(db, run, false, ct);
         var member = await CurrentMembershipAsync(db, workspace, reviewer, ct);

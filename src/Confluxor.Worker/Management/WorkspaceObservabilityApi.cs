@@ -160,11 +160,14 @@ public static class WorkspaceObservabilityApi
             var token = context.RequestAborted;
             if (!await Granted(workspace, actor.PrincipalId, false, token)) return Results.NotFound();
             var snapshot = await Snapshot(token);
-            if (!snapshot.Clarifications.Any(entry => entry.JobId == run && entry.Kind == ClarificationEventKind.Registered &&
-                entry.Inputs.MembershipRevision.HasValue && entry.Inputs.Authority.Requester == actor.PrincipalId &&
-                entry.Inputs.Authority.Scope.Workspace == workspace.ToString("D") && entry.Inputs.Authority.Scope.Task == task.ToString("D")))
-                return Results.NotFound();
-            var graph = workflow.DescribeGraph(SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System), workspace, task, actor.PrincipalId, run);
+            var registration = snapshot.Clarifications.FirstOrDefault(entry => entry.JobId == run &&
+                entry.Kind == ClarificationEventKind.Registered && entry.Inputs.MembershipRevision.HasValue &&
+                entry.Inputs.Authority.Requester == actor.PrincipalId && entry.Inputs.Authority.Scope.Workspace == workspace.ToString("D") &&
+                entry.Inputs.Authority.Scope.Task == task.ToString("D"));
+            if (registration is null) return Results.NotFound();
+            var graph = registration.Inputs.EngineeringIntent is { Intent.Imported: false }
+                ? await workflow.ReadGraphAsync(workspace, task, actor.PrincipalId, run, token)
+                : workflow.DescribeGraph(SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System), workspace, task, actor.PrincipalId, run);
             if (graph is null) return Results.NotFound();
             const int pageSize = 50;
             var events = await evidence.ReadRunEventsAsync(workspace, task, run, after ?? 0, pageSize + 1, DateTimeOffset.UnixEpoch, token);
