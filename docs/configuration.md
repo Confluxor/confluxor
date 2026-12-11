@@ -416,6 +416,24 @@ reconciling the affected container. Apply one authoritative profile across
 management instances sharing the scheduler store. Allocate a new connection
 ID if the configured binding changes.
 
+For an opted-in GitHub issue-label trigger, set
+`CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE` to an absolute protected policy
+file and `CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_SHA256` to its exact digest.
+Version 1 binds one trigger UUID, workspace, connection, numeric
+`repositoryId`, canonical `repository` name, execution `principal`,
+`syncPrincipal`, numeric `actorId` and GitHub login `actor`, numeric
+`labelId` and `label` name, `project`, `profile`, `profileRevision` and
+absolute `webhookSecret` path. The deployed secret file contains the
+exact HMAC input bytes and requires private custody. The configured
+sync principal needs existing work-source authority. The mapped
+execution principal needs current task and project access, the exact
+remote profile and its SCM grant, and the applicable inference and
+funding authority. Use the existing HTTPS ingress for
+`POST /api/v1/github/issues/{trigger}`. The worker accepts the signed
+`issues` label event and verifies the current issue, label and
+collaborator before scheduling. Ordinary GitHub and Jira sync and
+manual admission remain available without an inbound trigger.
+
 Backlog reads use `workspace:read` and the routes
 `GET /api/v1/workspaces/{workspace}/backlog` and
 `GET /api/v1/workspaces/{workspace}/backlog/{task}`. List accepts `limit` and
