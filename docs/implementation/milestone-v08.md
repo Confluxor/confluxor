@@ -75,8 +75,10 @@ management host requires workspace identity, durable response delivery and
 the exact project schema and privileges before enabling these routes. The
 profile candidate adds legacy 37 and portable 1037, after the immutable
 project execution pair 36 and 1036. The new step allows append-only
-membership commands and stores immutable profile revisions. The current-head
-test inventory for the new step remains an acceptance gate.
+membership commands and stores immutable profile revisions. The owner approved the 17 exact mechanical test inventory updates for
+37/1037 and authorized subsequent additive inventory reconciliation under
+the [private V1 operating rules](../operating-rules.md#mechanical-migration-inventory).
+Historical suites keep their original boundaries and behavioral assertions.
 
 In the CLI, select a workspace and run `project list`. Create with
 `project create personal|shared NAME OPERATION_UUID` and reuse the operation

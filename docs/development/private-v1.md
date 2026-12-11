@@ -15,6 +15,13 @@ invalid file modes/symlinks, modifications/deletions of previously embedded SQL
 migrations and changes to LICENSE. Regression, semantic review and honest evidence
 remain mandatory; authorization is not proof of correctness.
 
+The owner's [mechanical migration inventory authorization](../operating-rules.md#mechanical-migration-inventory)
+applies across the remaining private V1 milestones. Exact approved additive
+migration identities, counts, ranges and receipt events can be appended
+without another approval. Record each delta and independently verify the
+inventory and affected behavior. Immutable migrations, historical cutoffs,
+existing behavioral predicates and V11 strict restoration retain their scope.
+
 The original `integrity.py`, `github_gate.py`, strict ruleset, both checked-in CI
 workflows and release receipt validator remain byte-identical. Their SHA-256 identities
 and the baseline commit are preserved in `governance/strict-v1/baseline.json`.

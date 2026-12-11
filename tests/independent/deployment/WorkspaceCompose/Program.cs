@@ -19,7 +19,7 @@ if (args is ["migrate"])
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, // A production-shaped role is required to exercise the shipped Compose overlay.
         new(MigrationAction.Apply, AllowMigration: true, AllowProduction: true));
-    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 36).Select(id => (long)id)))
+    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 37).Select(id => (long)id)))
         throw new InvalidOperationException($"Disposable workspace migration failed ({result.Error}, stage {result.FailedMigrationId}).");
     Console.WriteLine("Workspace PostgreSQL migration passed.");
     return 0;

@@ -25,9 +25,9 @@ const bootstrap = literal('MigrationHistorySql', 'const string BootstrapSchema')
 const owner = 'fixture_owner', runtime = 'fixture_runtime', migrator = 'fixture_migrator';
 const identity = ['template1', owner, migrator, runtime, 'other_database', 'postgres', 10];
 const stages = readdirSync(sqlDirectory).filter(n => n.startsWith('portable.')).sort();
-assert.equal(stages.length, 36);
-assert.equal(stages.at(-1), 'portable.1036__project_execution.sql');
-const historicalStages = stages.slice(0, -1);
+assert.equal(stages.length, 37);
+assert.deepEqual(stages.slice(-2), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql']);
+const historicalStages = stages.slice(0, -2);
 
 await test('portable runtime catalog compatibility and isolation', async t => {
     const db = new PGlite();

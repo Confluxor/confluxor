@@ -28,7 +28,7 @@ class GovernanceRetention(DisposablePostgreSqlFixture, unittest.TestCase):
             result = cls.operation("migrate", path, "apply", "--environment", "test", "--allow-migration")
             ids = [r["Id"] for r in json.loads(result.stdout[result.stdout.index("{"):])["committed"]]
             first = 1 if identity == "legacy" else 1001
-            if ids != list(range(first, first + 36)):
+            if ids != list(range(first, first + 37)):
                 raise RuntimeError("Expected the complete V06 lineage")
 
     @classmethod

@@ -411,7 +411,7 @@ if (action == "apply")
         { Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator };
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
-    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 36)
+    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 37)
         .Select(id => (long)id).ToArray();
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(expected), "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
@@ -419,7 +419,7 @@ if (action == "apply")
     Check(replay.Error == MigrationError.None && replay.Committed.IsEmpty, "Migration replay failed");
     var check = await runner.RunAsync(migrationSource, new(MigrationAction.Validate));
     Check(check.Error == MigrationError.None && check.Plan!.Pending.IsEmpty && check.Plan.Applied.SequenceEqual(applied.Committed), "Migration checksum validation failed");
-    Console.WriteLine($"PASS {args[0]} 36 migrations applied; replay and checksum validation");
+    Console.WriteLine($"PASS {args[0]} 37 migrations applied; replay and checksum validation");
     return;
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);

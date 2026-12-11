@@ -87,8 +87,8 @@ async function securityFixture(migrationCount = 35) {
         `);
         await db.exec(bootstrap);
         const stages = readdirSync(sqlDirectory).filter(name => name.startsWith('portable.')).sort();
-        assert.equal(stages.length, 36);
-        assert.equal(stages.at(-1), 'portable.1036__project_execution.sql');
+        assert.equal(stages.length, 37);
+        assert.deepEqual(stages.slice(-2), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql']);
         for (const stage of stages.slice(0, migrationCount)) {
             await db.exec(readFileSync(sqlDirectory + '/' + stage, 'utf8'));
         }
