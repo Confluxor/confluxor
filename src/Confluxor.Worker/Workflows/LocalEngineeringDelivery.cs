@@ -15,10 +15,13 @@ internal enum LocalDeliveryOutcome { Delivered, Conflict, Retry, Denied, Partial
 
 internal sealed class LocalEngineeringDelivery(LocalDirectorySourceCapture capture)
 {
-    internal static bool Matches(EngineeringRunIntent intent, EngineeringSourceBaseline baseline, ReviewedBuild build)
+    internal static bool Matches(EngineeringRunIntent intent, EngineeringSourceBaseline baseline, ReviewedBuild build) =>
+        LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind) && MatchesBuild(intent, baseline, build);
+
+    internal static bool MatchesBuild(EngineeringRunIntent intent, EngineeringSourceBaseline baseline, ReviewedBuild build)
     {
         var candidate = build.Candidate;
-        return intent.Mode == WorkflowMode.Build && LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind) &&
+        return intent.Mode == WorkflowMode.Build &&
             baseline.Valid && baseline.Workspace == intent.Workspace && baseline.Run == intent.Run &&
             baseline.Repository == intent.Policy.Repository && baseline.SourcePolicy == intent.Policy.SourcePolicy &&
             candidate.Run == intent.Run && candidate.TaskRevision == intent.TaskRevision &&

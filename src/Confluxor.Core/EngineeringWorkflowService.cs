@@ -158,6 +158,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             (intent is null || scoped?.IsIntentCurrent(intent) == true && storage is IEngineeringIntentScheduling intentStore &&
                 await intentStore.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)) &&
             (direct || (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope) &&
+            (intent?.Intent.Policy.SourceKind != "remote-git" ||
+                scoped is not null && await scoped.CheckIntentSourceAuthorityAsync(intent, token)) &&
             hasCurrentIdentity?.Invoke() != false && (intent is null || scoped?.IsIntentCurrent(intent) == true);
 
         Task RecordOutcomeAsync(GovernanceOutcome outcome, SchedulingReason? reason,
@@ -190,7 +192,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                         (dispatch, result, ct) => outputs.StageAsync(dispatch, result.FinalResponse!, ct),
                         result => result.Outcome == CoordinatedExecutionOutcome.Succeeded &&
                             result.FinalResponse is { Length: > 0 and <= 32768 }, CurrentIdentity)
-                        { EngineeringIntent = intent };
+                        {
+                            EngineeringIntent = intent,
+                            CheckSourceAuthority = intent.Intent.Policy.SourceKind == "remote-git"
+                                ? ct => scoped.CheckIntentSourceAuthorityAsync(intent, ct) : null
+                        };
                     var authored = await scheduled.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
                     if (authored.Scheduling.Job?.State != ScheduledState.Completed)
                         return (authored.Scheduling, null);

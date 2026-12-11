@@ -375,9 +375,46 @@ untouched. The reference checkout must use directly held ordinary Git
 storage. Linked worktrees, alternate object stores and active merge
 or rebase state are refused.
 
-AT02 requires a production end-to-end result. The native capture and
-delivery component checks cover dirty working bytes and stale refusal.
-They do not close AT02.
+**AT02 passed** on commit
+`58f4a141e35ea11d019e9def3441c3be2a8bfe02`, tree
+`c48ab533b20b9bc7aa39266be216f0db5522aaeb`. The owner-native run
+selected the one approved AT02 body and exited 0. It exercised stock
+CLI submission and execution, sealed HEAD/index/unstaged and selected
+untracked provenance, a protected Docker check, and HTTP 409 on apply
+after an intentional working-tree edit. The source and Git state
+were preserved with one attributable zero-cost execution and
+settlement. The private wrapper receipt SHA-256 is
+`474a6b9a8bd79108aea40dedf0cef1e2be71907ba032d27e3401cb1fe8d88df6`.
+
+A separate multi-file native case reached a verified six-file
+candidate on that revision and stopped at the harness prompt before
+approval. The harness now passes the existing Terminal streams to the
+confirmation code. The interrupted evidence remains archived. The
+focused APFS suite passed 33 assertions, including recovery after a
+native exchange, and the portal suite passed 855 tests.
+
+### Managed remote source acquisition
+
+An opted-in `remote-git` profile binds a protected policy with one
+repository identity, branch, exact commit and approved read paths.
+The Worker checks the numeric GitHub repository identity and exact ref
+under the enrolled read credential, then fetches into private bare
+scratch with a pinned Git HTTPS key and a bounded object pack. Only
+verified Git blob bytes and credential-free provenance reach the
+immutable source artifact. The server seals authorized remote source
+even if the requesting client disconnects. Source-bound admission
+uses the existing engineering pump. Local original-directory apply
+remains fenced to local source kinds and loopback.
+
+The deterministic component used fixed loopback GitHub-shaped API
+responses and an actual local smart Git HTTPS server. It proved
+repository-ID and ref denial, exact commit/tree/blob identity and
+absence of a push. Remote verification checks current authority at
+dispatch and at protected effects. A settled author operation can
+explicitly resume verification under the same intent. Automatic
+verification recovery after an author-settlement interruption and
+existing exact draft publication for the remote intent remain open.
+AT03 still requires a joined production result.
 
 ## Focused diagnostic dispositions
 

@@ -13,7 +13,8 @@ internal static partial class EngineeringWorkflowApi
     internal static void MapLocalDelivery(WebApplication app, IEngineeringRunSourceStore store, EngineeringProfilePolicies policies,
         LocalEngineeringDelivery delivery, EngineeringOperationalControls controls, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, Func<EngineeringRunIntent, CancellationToken, Task<ReviewedBuild?>> readCandidate,
-        CancellationToken effectDrain = default, Func<EngineeringRunIntent, bool>? currentBuildPolicy = null)
+        CancellationToken effectDrain = default, Func<EngineeringRunIntent, bool>? currentBuildPolicy = null,
+        bool allowLocalDelivery = true, bool allowRemoteReview = false)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/candidate";
         app.MapGet(route, (HttpContext context, Guid workspace, Guid operation) => Handle(context, workspace, operation, null));
@@ -23,14 +24,15 @@ internal static partial class EngineeringWorkflowApi
         async Task<IResult> Handle(HttpContext context, Guid workspace, Guid operation, string? approval)
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!Loopback()) return Results.NotFound();
+            if ((!Loopback() && (approval is not null || !allowRemoteReview)) ||
+                approval is not null && !allowLocalDelivery) return Results.NotFound();
             if (Actor() is not { } actor) return Results.Unauthorized();
             if (approval is not null && (!controls.PublicationEnabled || effectDrain.IsCancellationRequested)) return Results.StatusCode(503);
             if (workspace == Guid.Empty || operation == Guid.Empty || HasBody(context) || context.Request.Query.Count != 0 ||
                 approval is not null && (approval.Length != 64 || !approval.All(char.IsAsciiHexDigitUpper)))
                 return Results.BadRequest();
 
-            bool CanDisclose() => Loopback() && Actor() == actor;
+            bool CanDisclose() => (Loopback() || approval is null && allowRemoteReview) && Actor() == actor;
             bool Current() => CanDisclose() && (approval is null || controls.PublicationEnabled && !effectDrain.IsCancellationRequested);
             EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
                 policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
@@ -41,12 +43,13 @@ internal static partial class EngineeringWorkflowApi
             {
                 var acquisition = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor.PrincipalId,
                     operation, Resolve, Current, ct);
-                if (acquisition is not { Baseline: { } baseline } ||
-                    !LocalDirectorySourceCapture.Supports(acquisition.Intent.Policy.SourceKind) ||
-                    await readCandidate(acquisition.Intent, ct) is not { } build ||
-                    !LocalEngineeringDelivery.Matches(acquisition.Intent, baseline, build))
-                    return Results.NotFound();
+                if (acquisition is not { Baseline: { } baseline }) return Results.NotFound();
                 var intent = acquisition.Intent;
+                var remoteReview = approval is null && allowRemoteReview && intent.Policy.SourceKind == "remote-git";
+                if (!remoteReview && (!allowLocalDelivery || !Loopback() ||
+                        !LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind)) ||
+                    await readCandidate(intent, ct) is not { } build || !LocalEngineeringDelivery.MatchesBuild(intent, baseline, build))
+                    return Results.NotFound();
                 bool DisclosureScope() => CanDisclose() && Resolve(intent.Project, intent.Policy.Binding) == intent.Policy &&
                     currentBuildPolicy?.Invoke(intent) != false;
                 bool Scoped() => Current() && DisclosureScope();

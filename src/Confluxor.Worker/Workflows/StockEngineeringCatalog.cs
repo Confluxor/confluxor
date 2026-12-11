@@ -705,21 +705,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             var total = 0;
             foreach (var path in (paths ?? settings.ReadPaths).Order(StringComparer.Ordinal))
             {
-                var entry = await git.RunAsync(ct, "ls-tree", "-z", settings.BaseRevision, "--", path);
-                var prefix = "100644 blob ";
-                if (entry is null || !entry.StartsWith(prefix, StringComparison.Ordinal) ||
-                    entry.Length != prefix.Length + settings.BaseRevision.Length + path.Length + 2 ||
-                    !entry.EndsWith("\t" + path + "\0", StringComparison.Ordinal)) return Refused(GovernanceAdapter.Git);
-                var oid = entry.Substring(prefix.Length, settings.BaseRevision.Length);
-                if (!oid.All(char.IsAsciiHexDigit) || !int.TryParse(await git.RunAsync(ct, "cat-file", "-s", oid), out var size) ||
-                    size is <= 0 or > 32768 || (total += size) > 65536) return Refused(GovernanceAdapter.Git);
-                var text = await git.RunAsync(ct, "cat-file", "blob", oid);
-                if (text is null || text.Contains('\uFFFD') || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-                    Encoding.UTF8.GetByteCount(text) != size) return Refused(GovernanceAdapter.Git);
-                var blob = Encoding.UTF8.GetBytes("blob " + size.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0" + text);
-                var computed = Convert.ToHexString(oid.Length == 64 ? SHA256.HashData(blob) : SHA1.HashData(blob));
-                if (!string.Equals(computed, oid, StringComparison.OrdinalIgnoreCase)) return Refused(GovernanceAdapter.Git);
-                result.Add(new(path, oid, text));
+                if (await git.ReadOrdinaryTextBlobAsync(settings.BaseRevision, path, 1, Math.Min(32768, 65536 - total), ct)
+                    is not { } blob) return Refused(GovernanceAdapter.Git);
+                total += Encoding.UTF8.GetByteCount(blob.Text);
+                result.Add(new(path, blob.ObjectId, blob.Text));
             }
             return (result.ToImmutable(), null, GovernanceOutcome.Allowed);
         }

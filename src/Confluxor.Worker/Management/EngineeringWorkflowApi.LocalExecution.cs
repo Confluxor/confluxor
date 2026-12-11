@@ -10,17 +10,17 @@ internal static partial class EngineeringWorkflowApi
 {
     internal static void MapLocalExecution(WebApplication app, IEngineeringRunSourceStore store,
         EngineeringProfilePolicies policies, EngineeringWorkflowService workflow, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain)
+        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain, bool allowRemote = false)
     {
         app.MapPost("/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/execute",
             async (HttpContext context, Guid workspace, Guid operation) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!Loopback()) return Results.NotFound();
+            if (!allowRemote && !Loopback()) return Results.NotFound();
             if (Actor() is not { } actor) return Results.Unauthorized();
             if (workspace == Guid.Empty || operation == Guid.Empty || HasBody(context) || context.Request.Query.Count != 0)
                 return Results.BadRequest();
-            bool Current() => Loopback() && Actor() == actor;
+            bool Current() => (allowRemote || Loopback()) && Actor() == actor;
             EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
                 policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
                 policy.Binding == binding ? policy : null;
@@ -32,13 +32,19 @@ internal static partial class EngineeringWorkflowApi
                 acquisition.Intent is not { Imported: false, Mode: WorkflowMode.Build }) return Results.NotFound();
 
             var intent = acquisition.Intent;
+            bool ScopedCurrent() => Current() && (Loopback() || allowRemote && intent.Policy.SourceKind == "remote-git");
+            if (!ScopedCurrent()) return Results.NotFound();
             var admission = await workflow.SubmitIntentAsync(intent, source, binding => Resolve(intent.Project, binding),
-                Current, effect.Token);
+                ScopedCurrent, effect.Token);
             if (admission.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied) ||
                 admission.Job?.Work.Id != intent.Run) return Reply(admission);
+            // Remote execution is owned by the existing engineering pump
+            // once the source-bound admission transaction has committed.
+            if (intent.Policy.SourceKind == "remote-git" && admission.Job.State != ScheduledState.Completed)
+                return ScopedCurrent() ? Reply(admission) : Results.NotFound();
             var (continued, _) = await workflow.ContinueAsync(workspace, intent.Task, actor.PrincipalId, intent.Run,
-                effect.Token, Current);
-            return Current() ? Reply(continued) : Results.NotFound();
+                effect.Token, ScopedCurrent);
+            return ScopedCurrent() ? Reply(continued) : Results.NotFound();
 
             bool Loopback() => context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
                 context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);

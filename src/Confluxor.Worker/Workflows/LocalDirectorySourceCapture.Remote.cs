@@ -1,0 +1,260 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Runtime.Versioning;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
+
+namespace Confluxor.Worker.Workflows;
+
+internal sealed partial class LocalDirectorySourceCapture
+{
+    internal sealed record RemoteSource(long RepositoryId, string RepositoryName, string Branch, string Commit, string Tree,
+        Dictionary<string, string> Blobs);
+
+    private sealed record RemotePolicy(
+        [property: JsonRequired] int Version, [property: JsonRequired] Guid Repository,
+        [property: JsonRequired] long RepositoryId, [property: JsonRequired] string RepositoryName,
+        [property: JsonRequired] string Branch, [property: JsonRequired] string Commit,
+        [property: JsonRequired] string[] Files, [property: JsonRequired] string GitExecutable,
+        [property: JsonRequired] string ApiCredential, [property: JsonRequired] string GitCredential,
+        [property: JsonRequired] DateTimeOffset CredentialExpiresAt, [property: JsonRequired] string GitPublicKeyPin,
+        string[]? AbsentPaths = null, Uri? FixtureApiOrigin = null, Uri? FixtureGitOrigin = null, string? FixtureCa = null, string? FixtureCaSha256 = null);
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    [JsonSerializable(typeof(RemotePolicy))]
+    private sealed partial class RemoteSourceWire : JsonSerializerContext;
+
+    [UnsupportedOSPlatform("windows")]
+    internal async Task<EngineeringSourceBaseline?> CaptureRemoteAsync(EngineeringRunIntent intent, bool allowLoopbackFixture,
+        Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token)
+    {
+        if (intent.Policy.SourceKind != "remote-git") return null;
+        try
+        {
+            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, allowLoopbackFixture);
+            if (!await Current(token)) return null;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromMinutes(2));
+            return await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
+                Target(policy), new(intent.Workspace, intent.Run, "acquire-remote-source", intent.Policy.SourcePolicy),
+                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
+                async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
+                async (acquired, ct) =>
+                {
+                    var entries = new List<Entry>(policy.Files.Length);
+                    var oids = new Dictionary<string, string>(StringComparer.Ordinal);
+                    var total = 0;
+                    foreach (var path in policy.Files.Order(StringComparer.Ordinal))
+                    {
+                        if (!await Current(ct) || await acquired.Repository.ReadOrdinaryTextBlobAsync(acquired.Commit, path,
+                            0, Math.Min(MaxFileBytes, MaxSourceBytes - total), ct) is not { } blob) return null;
+                        var content = Encoding.UTF8.GetBytes(blob.Text);
+                        total += content.Length;
+                        oids.Add(path, blob.ObjectId);
+                        entries.Add(new(path, false, Digest(content), content));
+                    }
+                    foreach (var path in policy.AbsentPaths ?? [])
+                        if (!await Current(ct) || await acquired.Repository.RunAsync(ct, "ls-tree", "-z", acquired.Commit, "--", path) != "")
+                            return null;
+                    if (!await VerifyRemoteAuthorityAsync(policy, Current, ct)) return null;
+                    var remote = new RemoteSource(policy.RepositoryId, policy.RepositoryName, policy.Branch, acquired.Commit, acquired.Tree, oids);
+                    var provenance = Digest(Encoding.UTF8.GetBytes($"{policy.RepositoryId.ToString(CultureInfo.InvariantCulture)}\n{remote.Commit}\n{remote.Tree}"));
+                    var artifact = new Snapshot(1, intent.Workspace, intent.Run, policy.Repository,
+                        intent.Policy.SourcePolicy, provenance, DateTimeOffset.UtcNow, entries.ToArray(),
+                        AbsentPaths: policy.AbsentPaths?.Order(StringComparer.Ordinal).ToArray(), Remote: remote);
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(artifact, SourceWire.Default.Snapshot);
+                    if (bytes.Length > MaxArtifactBytes) return null;
+                    var digest = Digest(bytes);
+                    await artifacts.WriteImmutableAsync(ArtifactPath(digest), bytes, intent.Run, "stage-remote-source-baseline", ct);
+                    return new EngineeringSourceBaseline(intent.Workspace, intent.Run, policy.Repository, intent.Policy.SourcePolicy, digest);
+                }, deadline.Token);
+
+            async Task<bool> Current(CancellationToken ct) =>
+                RemotePolicyCurrent(intent, allowLoopbackFixture) && await currentAuthority(ct);
+        }
+        catch (Exception error) when (RemoteUnavailable(error) || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    internal bool RemotePolicyCurrent(EngineeringRunIntent intent, bool allowLoopbackFixture)
+    {
+        try
+        {
+            if (intent.Policy.SourceKind != "remote-git") return false;
+            _ = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, allowLoopbackFixture);
+            return true;
+        }
+        catch (Exception error) when (RemoteUnavailable(error)) { return false; }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    internal async Task<bool> RemoteSourceCurrentAsync(EngineeringRunIntent intent, Snapshot snapshot, bool allowLoopbackFixture,
+        CancellationToken token)
+    {
+        try
+        {
+            if (snapshot.Remote is not { } remote || intent.Policy.SourceKind != "remote-git") return false;
+            var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, allowLoopbackFixture);
+            return remote.RepositoryId == policy.RepositoryId && remote.RepositoryName == policy.RepositoryName &&
+                remote.Branch == policy.Branch && remote.Commit == policy.Commit &&
+                await VerifyRemoteAuthorityAsync(policy, _ => Task.FromResult(RemotePolicyCurrent(intent, allowLoopbackFixture)), token);
+        }
+        catch (Exception error) when (RemoteUnavailable(error) || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private RemotePolicy ReadRemotePolicy(string pin, Guid repository, bool allowLoopbackFixture)
+    {
+        if (!EngineeringGenerationInventory.Digest(pin)) throw new InvalidDataException("Invalid remote source policy pin.");
+        using var input = PosixPrivateStorage.OpenDeploymentFile(Path.Combine(policyDirectory, pin + ".json"));
+        var byteLength = input.Length;
+        if (byteLength is < 1 or > 65536) throw new InvalidDataException("Remote source policy size is invalid.");
+        var bytes = new byte[(int)byteLength];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1 || Digest(bytes) != pin) throw new InvalidDataException("Remote source policy changed.");
+        var policy = JsonSerializer.Deserialize(bytes, RemoteSourceWire.Default.RemotePolicy);
+        if (policy is not { Version: 1, RepositoryId: > 0, Files.Length: > 0, RepositoryName.Length: > 0,
+                GitExecutable.Length: > 0, ApiCredential.Length: > 0, GitCredential.Length: > 0 } || policy.Repository != repository ||
+            !GitCreateDraftBranch.ValidRepository(policy.RepositoryName) || !ValidRemoteBranch(policy.Branch) || !Oid(policy.Commit) ||
+            !ValidSelection(policy.Files.Concat(policy.AbsentPaths ?? [])) || !Path.IsPathFullyQualified(policy.GitExecutable) ||
+            !CredentialPath(policy.ApiCredential) || !CredentialPath(policy.GitCredential) ||
+            policy.ApiCredential == policy.GitCredential || policy.CredentialExpiresAt.Offset != TimeSpan.Zero ||
+            policy.CredentialExpiresAt <= DateTimeOffset.UtcNow || policy.GitPublicKeyPin is not { Length: 52 } ||
+            (policy.FixtureApiOrigin is not null || policy.FixtureGitOrigin is not null || policy.FixtureCa is not null || policy.FixtureCaSha256 is not null) &&
+                (!allowLoopbackFixture || !FixtureOrigin(policy.FixtureApiOrigin) || !FixtureOrigin(policy.FixtureGitOrigin) ||
+                 policy.FixtureCa is null || !CredentialPath(policy.FixtureCa) ||
+                 !EngineeringGenerationInventory.Digest(policy.FixtureCaSha256!)))
+            throw new InvalidDataException("Invalid or expired remote repository grant.");
+        return policy;
+
+        bool CredentialPath(string path) => Path.IsPathFullyQualified(path) && Path.GetFullPath(path) == path &&
+            !Within(policyDirectory, path) && !Within(artifactDirectory, path);
+    }
+
+    private GitCommitAcquisitionTarget Target(RemotePolicy policy) =>
+        new(policy.RepositoryName, policy.RepositoryId, policy.Branch, policy.Commit, artifactDirectory,
+            policy.GitPublicKeyPin, policy.FixtureGitOrigin is { } fixture ? new(fixture, policy.FixtureCa!, policy.FixtureCaSha256!) : null);
+
+    private static bool RemoteSnapshotValid(RemoteSource remote, Entry[] files) =>
+        remote.RepositoryId > 0 && remote.RepositoryName is { Length: > 0 } name && GitCreateDraftBranch.ValidRepository(name) &&
+        ValidRemoteBranch(remote.Branch) && Oid(remote.Commit) && Oid(remote.Tree) && remote.Commit.Length == remote.Tree.Length &&
+        remote.Blobs is not null && remote.Blobs.Count == files.Length &&
+        files.All(file => !file.Executable && remote.Blobs.TryGetValue(file.Path, out var oid) && Oid(oid) && oid.Length == remote.Commit.Length);
+
+    private static bool FixtureOrigin(Uri? origin) =>
+        origin is { IsAbsoluteUri: true, Scheme: "https", Host: "127.0.0.1", UserInfo.Length: 0,
+            AbsolutePath: "/", Query.Length: 0, Fragment.Length: 0, IsDefaultPort: false };
+
+    private static bool ValidRemoteBranch(string? branch) =>
+        branch is { Length: > 0 and <= 160 } && AllowedPath(branch) && !branch.Contains("..", StringComparison.Ordinal) &&
+        !branch.EndsWith(".lock", StringComparison.Ordinal);
+
+    private static bool Oid(string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigitLower);
+
+    private static bool RemoteUnavailable(Exception error) =>
+        error is IOException or HttpRequestException or JsonException or InvalidDataException or UnauthorizedAccessException or
+            ArgumentException or InvalidOperationException or CryptographicException or KeyNotFoundException or
+            System.ComponentModel.Win32Exception;
+
+    [UnsupportedOSPlatform("windows")]
+    private static async Task<bool> VerifyRemoteAuthorityAsync(RemotePolicy policy, Func<CancellationToken, Task<bool>> current,
+        CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        token = deadline.Token;
+        if (!await current(token)) return false;
+        using var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+            SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }
+        };
+        using var fixtureRoot = policy.FixtureCa is { } ca ? ReadFixtureRoot(ca, policy.FixtureCaSha256!) : null;
+        if (fixtureRoot is not null) handler.SslOptions.CertificateChainPolicy = new()
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustStore = { fixtureRoot },
+            DisableCertificateDownloads = true,
+            RevocationMode = X509RevocationMode.Offline
+        };
+        using var http = new HttpClient(handler) { BaseAddress = policy.FixtureApiOrigin ?? new("https://api.github.com/"),
+            Timeout = TimeSpan.FromSeconds(15) };
+        var root = "repos/" + policy.RepositoryName;
+        using var repository = await ReadAsync(root);
+        if (repository is null || !repository.RootElement.GetProperty("id").TryGetInt64(out var id) || id != policy.RepositoryId ||
+            repository.RootElement.GetProperty("full_name").GetString() != policy.RepositoryName)
+            return false;
+        using var branch = await ReadAsync(root + "/git/ref/heads/" + string.Join("/", policy.Branch.Split('/').Select(Uri.EscapeDataString)));
+        if (branch is null) return false;
+        var reference = branch.RootElement;
+        var target = reference.GetProperty("object");
+        return reference.GetProperty("ref").GetString() == "refs/heads/" + policy.Branch &&
+            target.GetProperty("type").GetString() == "commit" && target.GetProperty("sha").GetString() == policy.Commit &&
+            await current(token);
+
+        async Task<JsonDocument?> ReadAsync(string path)
+        {
+            if (!await current(token)) return null;
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.UserAgent.ParseAdd("Confluxor");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ReadRemoteCredential(policy.ApiCredential));
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 262144 || !await current(token))
+                return null;
+            await response.Content.LoadIntoBufferAsync(262144, token);
+            var data = await response.Content.ReadAsByteArrayAsync(token);
+            return JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static X509Certificate2 ReadFixtureRoot(string path, string pin)
+    {
+        using var input = PosixPrivateStorage.OpenDeploymentFile(path);
+        var length = input.Length;
+        if (length is < 1 or > 16384) throw new IOException("Remote fixture TLS anchor size.");
+        var pem = new byte[(int)length];
+        input.ReadExactly(pem);
+        using var certificate = X509Certificate2.CreateFromPem(Encoding.ASCII.GetString(pem));
+        if (input.ReadByte() != -1 || Digest(certificate.RawData) != pin)
+            throw new IOException("Remote fixture TLS anchor pin changed.");
+        return new X509Certificate2(certificate);
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static string ReadRemoteCredential(string path)
+    {
+        using var directory = PosixPrivateStorage.OpenDirectory(Path.GetDirectoryName(path)!);
+        using var handle = PosixPrivateStorage.OpenReceipt(directory, Path.GetFileName(path)) ??
+            throw new IOException("Repository acquisition credential is unavailable.");
+        using var input = new FileStream(handle, FileAccess.Read);
+        var length = input.Length;
+        if (length is < 1 or > 4096) throw new InvalidDataException("Repository acquisition credential size.");
+        var bytes = new byte[(int)length];
+        try
+        {
+            input.ReadExactly(bytes);
+            var end = bytes[^1] == (byte)'\n' ? bytes.Length - 1 : bytes.Length;
+            if (input.ReadByte() != -1 || end == 0 || bytes.AsSpan(0, end).ContainsAnyExceptInRange((byte)33, (byte)126))
+                throw new InvalidDataException("Repository acquisition credential format.");
+            return Encoding.ASCII.GetString(bytes, 0, end);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+}

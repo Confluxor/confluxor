@@ -18,41 +18,55 @@ internal static partial class EngineeringWorkflowApi
 
     internal static void MapLocalSource(WebApplication app, IEngineeringRunSourceStore store, EngineeringProfilePolicies policies,
         LocalDirectorySourceCapture capture, EngineeringOperationalControls controls, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport)
+        Func<HttpContext, CryptoEvidence> transport, bool allowLocal = true, bool allowRemote = false,
+        bool allowLoopbackFixture = false)
     {
         app.MapPost("/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/source",
             async (HttpContext context, Guid workspace, Guid operation) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!Loopback()) return Results.NotFound();
+            if (!allowRemote && !Loopback()) return Results.NotFound();
             if (Actor() is not { } actor) return Results.Unauthorized();
             if (!controls.AdmissionEnabled) return Results.StatusCode(503);
             if (workspace == Guid.Empty || operation == Guid.Empty || HasBody(context) || context.Request.Query.Count != 0)
                 return Results.BadRequest();
 
-            bool Current() => Loopback() && controls.AdmissionEnabled && Actor() == actor;
+            bool Current() => (allowRemote || Loopback()) && controls.AdmissionEnabled && Actor() == actor;
             EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
                 policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
                 policy.Binding == binding ? policy : null;
 
-            var ct = context.RequestAborted;
-            var acquisition = await Read(ct);
-            if (acquisition is null || !LocalDirectorySourceCapture.Supports(acquisition.Intent.Policy.SourceKind))
-                return Results.NotFound();
+            var acquisition = await Read(context.RequestAborted);
+            if (acquisition is null) return Results.NotFound();
             var intent = acquisition.Intent;
+            var remote = intent.Policy.SourceKind == "remote-git" && allowRemote && !OperatingSystem.IsWindows();
+            if (!remote && (!allowLocal || !Loopback() || !LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind)))
+                return Results.NotFound();
+            bool ScopedCurrent() => Current() && (remote || Loopback());
+            // The authorized remote capture belongs to the server. A lost client
+            // connection cannot stop sealing, while shutdown and expiry still can.
+            using var captureLifetime = remote
+                ? CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping) : null;
+            captureLifetime?.CancelAfter(TimeSpan.FromMinutes(2));
+            var ct = captureLifetime?.Token ?? context.RequestAborted;
             var baseline = acquisition.Baseline;
             if (baseline is null)
             {
-                var captured = await capture.CaptureAsync(intent, async token => (await Read(token))?.Intent == intent, ct);
+                async Task<bool> Authorized(CancellationToken token) => ScopedCurrent() && (await Read(token))?.Intent == intent;
+                var captured = remote && !OperatingSystem.IsWindows()
+                    ? await capture.CaptureRemoteAsync(intent, allowLoopbackFixture, Authorized, ct)
+                    : await capture.CaptureAsync(intent, Authorized, ct);
                 if (captured is null) return Results.Conflict();
-                baseline = await store.SealEngineeringSourceAsync(intent, captured, Resolve, Current, ct);
+                baseline = await store.SealEngineeringSourceAsync(intent, captured, Resolve, ScopedCurrent, ct);
                 if (baseline is null) return Results.NotFound();
             }
 
-            if (await capture.ReadAsync(baseline, ct) is null) return Results.StatusCode(503);
+            if (await capture.ReadAsync(baseline, ct) is not { } snapshot) return Results.StatusCode(503);
+            if (remote && (OperatingSystem.IsWindows() ||
+                !await capture.RemoteSourceCurrentAsync(intent, snapshot, allowLoopbackFixture, ct))) return Results.NotFound();
             return await WorkspaceResponse.Write(context, store, actor.PrincipalId,
                 new WorkspaceProjection.EngineeringSourceSealed(intent, baseline),
-                () => Current() && Resolve(intent.Project, intent.Policy.Binding) == intent.Policy,
+                () => ScopedCurrent() && Resolve(intent.Project, intent.Policy.Binding) == intent.Policy,
                 new SourceResponse(intent.Run, baseline.Repository, baseline.Digest, "AwaitingExecutionAuthority"),
                 EngineeringSourceWire.Default.SourceResponse);
 

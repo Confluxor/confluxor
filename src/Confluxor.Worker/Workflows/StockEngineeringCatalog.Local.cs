@@ -18,6 +18,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     private const int LocalOutputLimit = 8192;
     private static readonly UTF8Encoding LocalUtf8 = new(false, true);
     private (string File, string Pin)? localInventory;
+    private bool allowLocalSources = true;
+    private bool allowRemoteSources;
     private ImmutableDictionary<string, LocalExecution> local = ImmutableDictionary<string, LocalExecution>.Empty;
 
     private sealed record LocalBuildPolicyFile(string File, string Sha256, Guid? Workspace = null);
@@ -57,7 +59,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     internal IEngineeringExecutionRecovery ConfigureLocalBuild(string path, string pin, LocalDirectorySourceCapture capture,
         IEngineeringRunSourceStore sources, IEngineeringSchedulingReads runs, EngineeringProfilePolicies policies,
-        ProviderRegistry registry)
+        ProviderRegistry registry, bool allowLocal = true, bool allowRemote = false)
     {
         if (!IsOfflineRehearsal || gateways is not null || !Path.IsPathFullyQualified(path) ||
             !EngineeringGenerationInventory.Digest(pin) || OperatingSystem.IsWindows())
@@ -89,6 +91,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             throw new InvalidDataException("Local Build policies on one Docker engine need one dedicated ownership scope.");
         local = executions.ToImmutable();
         localInventory = verifiedInventory;
+        allowLocalSources = allowLocal;
+        allowRemoteSources = allowRemote;
         return this;
 
         static string Custody(BuildBackendConfiguration backend) =>
@@ -136,6 +140,16 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     public bool IsIntentCurrent(EngineeringIntentExecution admission) =>
         SelectLocal(admission.Intent) is { } configured && ExactLocalGrant(configured, admission);
 
+    public async Task<bool> CheckIntentSourceAuthorityAsync(EngineeringIntentExecution admission, CancellationToken token)
+    {
+        if (SelectLocal(admission.Intent) is not { } configured || !ExactLocalGrant(configured, admission)) return false;
+        if (admission.Intent.Policy.SourceKind != "remote-git") return true;
+        return !OperatingSystem.IsWindows() &&
+            await configured.Capture.ReadAsync(admission.Source, token) is { } snapshot &&
+            await configured.Capture.RemoteSourceCurrentAsync(admission.Intent, snapshot, IsOfflineRehearsal, token) &&
+            SelectLocal(admission.Intent) == configured;
+    }
+
     private static bool ExactLocalGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
         admission.GrantRevision == configured.Pin && admission.MaximumAllowanceUsd == 0 &&
         admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
@@ -146,12 +160,17 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     private bool Current(LocalExecution configured, EngineeringRunIntent intent)
     {
         if (intent is not { Imported: false, Mode: WorkflowMode.Build } ||
-            !LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind) ||
+            !SupportsEngineeringSource(configured, intent) ||
             intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
             configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
             return false;
         return LocalPolicyFilesCurrent(configured);
     }
+
+    private bool SupportsEngineeringSource(LocalExecution configured, EngineeringRunIntent intent) =>
+        intent.Policy.SourceKind == "remote-git"
+            ? allowRemoteSources && !OperatingSystem.IsWindows() && configured.Capture.RemotePolicyCurrent(intent, allowLoopbackFixture: IsOfflineRehearsal)
+            : allowLocalSources && LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind);
 
     private bool LocalPolicyFilesCurrent(LocalExecution configured)
     {
@@ -259,12 +278,15 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             { ProjectId = work.ProjectId, LocalComputeSlotsAvailable = 1, Acceptance = new() { RequireTokenUsage = true } });
     }
 
-    private static async Task<(GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt)?> PlanLocalAsync(LocalExecution local,
+    private async Task<(GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt)?> PlanLocalAsync(LocalExecution local,
         EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token)
     {
         var snapshot = await local.Capture.ReadAsync(source, token);
         var configuration = local.Configuration;
         if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
+            (snapshot.Remote is not null) != (intent.Policy.SourceKind == "remote-git") ||
+            snapshot.Remote is not null && (OperatingSystem.IsWindows() ||
+                !await local.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token)) ||
             snapshot.Files.Any(file => file.Executable || !(configuration.Version == 1
                 ? GeneratedBuildPolicy.IsSourcePath(file.Path) : GeneratedBuildPolicy.IsWorkspacePath(file.Path))))
             return null;
@@ -315,6 +337,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             await selected.Artifacts.ReadLocalReviewAsync(intent.Run, dispatch, token) is not { } review ||
             !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)))
             return null;
+        if (intent.Policy.SourceKind == "remote-git" && (OperatingSystem.IsWindows() ||
+            await selected.Capture.ReadAsync(binding.Source, token) is not { } snapshot ||
+            !await selected.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token))) return null;
         return review;
     }
 }

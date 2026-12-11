@@ -22,7 +22,8 @@ internal sealed partial class LocalDirectorySourceCapture
     internal sealed record Snapshot(int Version, Guid Workspace, Guid Run, Guid Repository, string Policy,
         string RootIdentity, DateTimeOffset CapturedAt, Entry[] Files,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GitSource? Git = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? AbsentPaths = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? AbsentPaths = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RemoteSource? Remote = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -111,8 +112,9 @@ internal sealed partial class LocalDirectorySourceCapture
                 value.Files.Any(file => file is null || !AllowedPath(file.Path) ||
                     file.Content is not { Length: <= MaxFileBytes } || Digest(file.Content) != file.Digest) ||
                 value.Files.Sum(file => file.Content.Length) > MaxSourceBytes ||
-                value.Files.Select(file => file.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.Files.Length ||
-                value.Git is { } git && !GitSnapshotValid(git, value.Files))
+                !ValidSelection(value.Files.Select(file => file.Path).Concat(value.AbsentPaths ?? [])) ||
+                value.Git is { } git && !GitSnapshotValid(git, value.Files) ||
+                value.Remote is { } remote && (value.Git is not null || !RemoteSnapshotValid(remote, value.Files)))
                 return null;
             return value;
         }

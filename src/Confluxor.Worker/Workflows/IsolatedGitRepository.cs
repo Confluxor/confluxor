@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Confluxor.Worker.Management;
 
@@ -233,6 +235,25 @@ internal sealed class IsolatedGitRepository : IDisposable
             await errors.WaitAsync(token);
             return result.ToString();
         }
+    }
+
+    internal async Task<(string ObjectId, string Text)?> ReadOrdinaryTextBlobAsync(string commit, string path,
+        int minimumBytes, int maximumBytes, CancellationToken token)
+    {
+        var entry = await RunAsync(token, "ls-tree", "-z", commit, "--", path);
+        const string prefix = "100644 blob ";
+        if (entry is null || !entry.StartsWith(prefix, StringComparison.Ordinal) ||
+            entry.Length != prefix.Length + commit.Length + path.Length + 2 ||
+            !entry.EndsWith("\t" + path + "\0", StringComparison.Ordinal)) return null;
+        var oid = entry.Substring(prefix.Length, commit.Length);
+        if (!oid.All(char.IsAsciiHexDigit) || !int.TryParse(await RunAsync(token, "cat-file", "-s", oid), out var size) ||
+            size < minimumBytes || size > maximumBytes) return null;
+        var text = await RunAsync(token, "cat-file", "blob", oid);
+        if (text is null || text.Contains('\uFFFD') || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
+            Encoding.UTF8.GetByteCount(text) != size) return null;
+        var blob = Encoding.UTF8.GetBytes("blob " + size.ToString(CultureInfo.InvariantCulture) + "\0" + text);
+        var computed = Convert.ToHexString(oid.Length == 64 ? SHA256.HashData(blob) : SHA1.HashData(blob));
+        return string.Equals(computed, oid, StringComparison.OrdinalIgnoreCase) ? (oid, text) : null;
     }
 
     internal async Task<bool> SourceIsBareAsync(CancellationToken token)

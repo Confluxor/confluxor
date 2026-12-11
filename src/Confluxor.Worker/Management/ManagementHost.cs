@@ -242,16 +242,19 @@ public static class ManagementHost
             }
             var localSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR");
             var localSourceArtifacts = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR");
+            var remoteSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REMOTE_SOURCE_POLICY_DIR");
+            var sourcePolicies = remoteSourcePolicies ?? localSourcePolicies;
             LocalDirectorySourceCapture? localSource = null;
-            if (localSourcePolicies is not null || localSourceArtifacts is not null)
+            if (sourcePolicies is not null || localSourceArtifacts is not null)
             {
-                if (localSourcePolicies is null || localSourceArtifacts is null || workflow is null || profilePolicies is null ||
+                if (sourcePolicies is null || localSourceArtifacts is null || workflow is null || profilePolicies is null ||
+                    localSourcePolicies is not null && localSourcePolicies != sourcePolicies ||
                     scheduling is not IEngineeringRunSourceStore sources)
-                    throw new InvalidOperationException("Local source capture requires both protected directories and project intent intake.");
+                    throw new InvalidOperationException("Engineering source capture requires shared protected directories and project intent intake.");
                 using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 if (!await sources.EngineeringSourceBaselinesAvailableAsync(probe.Token))
                     throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
-                localSource = new(localSourcePolicies, localSourceArtifacts);
+                localSource = new(sourcePolicies, localSourceArtifacts);
             }
             var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
             var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
@@ -264,7 +267,7 @@ public static class ManagementHost
                     throw new InvalidOperationException("A local Build requires approved stock source and execution settings.");
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
-                    engineeringProviders);
+                    engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null);
             }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
@@ -327,7 +330,7 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
-            if (localSource is not null && (!directListener || ingressPort != 0 || consolePublicOrigin is not null))
+            if (localSourcePolicies is not null && (!directListener || ingressPort != 0 || consolePublicOrigin is not null))
                 throw new InvalidOperationException("Local source capture requires private direct loopback management without forwarding.");
             if (localBuildRecovery is not null)
             {
@@ -580,15 +583,19 @@ public static class ManagementHost
                             if (workflow is not null && projectStore is IEngineeringRunIntentStore intents)
                                 EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
                             if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)
-                                EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport);
+                                EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport,
+                                    allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
+                                    allowLoopbackFixture: catalog?.IsOfflineRehearsal == true);
                             if (localBuildFile is not null && workflow is not null && localSource is not null && catalog is not null &&
                                 projectStore is IEngineeringRunSourceStore localBuildStore)
                             {
                                 EngineeringWorkflowApi.MapLocalExecution(app, localBuildStore, profilePolicies, workflow, identity, Transport,
-                                    app.Lifetime.ApplicationStopping);
+                                    app.Lifetime.ApplicationStopping, allowRemote: remoteSourcePolicies is not null);
                                 EngineeringWorkflowApi.MapLocalDelivery(app, localBuildStore, profilePolicies,
                                     new LocalEngineeringDelivery(localSource), workflow.Controls, identity, Transport,
-                                    catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent);
+                                    catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent,
+                                    allowLocalDelivery: localSourcePolicies is not null,
+                                    allowRemoteReview: remoteSourcePolicies is not null);
                             }
                         }
                     }

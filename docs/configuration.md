@@ -516,6 +516,17 @@ protected check bodies for controlled multi-file work. This path uses
 the offline rehearsal recipient and zero-dollar local funding.
 [Local source and Build settings](implementation/milestone-v08.md#stock-local-build-path)
 
+Set `CONFLUXOR_MANAGEMENT_REMOTE_SOURCE_POLICY_DIR` to opt in to
+authorized remote GitHub source. The Worker uses the configured
+`CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR` for shared protected
+baseline custody. When local and remote capture are enabled together,
+the two policy settings must point to the same protected policy
+directory and the host remains private loopback. A remote-only
+host can use its existing authorized management ingress. Bind distinct
+read credentials, their expiry, the numeric repository identity, and
+an exact branch and commit before acquisition.
+[Remote source policy and verification](implementation/milestone-v08.md#managed-remote-source-acquisition)
+
 ## V04 management observability
 
 Set `CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)
