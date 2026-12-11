@@ -107,9 +107,10 @@ usage, observability and restart. Include affected registered suites omitted
 from regression. Each blocking row has a pass or explicit scope decision and
 accountable owner. [V09 execution specification](../../milestones/milestone-v09-execution.md)
 
-**Deployment coverage** Use deterministic identity, source and inference
-fixtures under the existing V1 platform reductions. Actual provider and
-funding evidence belongs to V09.1. Actual hosted identity, GitHub source and
+**Deployment coverage** Exercise genuine native local identity through the
+installed product. Use deterministic source and inference fixtures under the
+existing V1 platform reductions. Actual provider and funding evidence belongs
+to V09.1. Actual hosted identity, GitHub source and
 draft effects belong to V09.2 and require separate authority.
 
 **Scope** The 25 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
