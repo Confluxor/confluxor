@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import signal
 import socket
 import ssl
@@ -23,7 +24,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--cleanup", action="store_true", help="Remove this run's disposable repository and credentials on exit.")
 parser.add_argument("--git", required=True, type=Path)
 parser.add_argument("--openssl", required=True, type=Path)
+parser.add_argument("--repository", default="team/source")
+parser.add_argument("--repository-id", default=9281, type=int)
 args = parser.parse_args()
+if not 0 < args.repository_id < 2**63 or not re.fullmatch(r"[a-z][a-z0-9-]{0,38}/[a-z][a-z0-9-]{0,38}", args.repository):
+    parser.error("expected a bounded disposable repository identity")
 for tool in (args.git, args.openssl):
     if not tool.is_absolute() or not tool.is_file() or not os.access(tool, os.X_OK):
         parser.error("fixture executables must be detected, absolute, and executable")
@@ -31,11 +36,11 @@ ROOT = Path(tempfile.mkdtemp(prefix="at03-draft-fixture-", dir=Path.cwd()))
 GIT = str(args.git)
 OPENSSL = str(args.openssl)
 SAFE = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "file"}
-NAME = "team/source"
-ID = 9281
+NAME = args.repository
+ID = args.repository_id
 CHECKOUT = ROOT / "checkout"
 EXPORTS = ROOT / "exports"
-BARE = EXPORTS / "team/source.git"
+BARE = EXPORTS / (NAME + ".git")
 CUSTODY = ROOT / "custody"
 CERT = ROOT / "leaf.pem"
 KEY = ROOT / "leaf.key"
@@ -149,7 +154,7 @@ def draft_refs():
 
 
 def setup():
-    for directory in [CHECKOUT, EXPORTS / "team", CUSTODY]:
+    for directory in [CHECKOUT, BARE.parent, CUSTODY]:
         directory.mkdir(mode=0o700, parents=True)
     for filename, value in [
         ("api-credential", READ_API), ("git-credential", READ_GIT),
@@ -186,8 +191,8 @@ digest=${{ref#refs/heads/orchestrix/draft/}}
 case "$digest" in *[!0-9a-f]*) exit 1 ;; esac
 [ "${{#new}}" -eq 40 ]
 case "$new" in *[!0-9a-f]*) exit 1 ;; esac
-base=$("{GIT}" rev-parse --verify refs/heads/main)
-[ "$("{GIT}" rev-list --parents -1 "$new")" = "$new $base" ]
+base=$({shlex.quote(GIT)} rev-parse --verify refs/heads/main)
+[ "$({shlex.quote(GIT)} rev-list --parents -1 "$new")" = "$new $base" ]
 """)
     hook.chmod(0o700)
     subprocess.run([OPENSSL, "req", "-newkey", "rsa:2048", "-x509", "-nodes", "-days", "1",
