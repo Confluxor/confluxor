@@ -71,6 +71,9 @@ internal static class PortableBoundarySql
             WHERE o.rolname::text = $1 AND r.rolname::text = $2
         ), app AS (
             SELECT * FROM pg_namespace WHERE nspname IN ('orchestration', 'accounting', 'observability')
+        ), projects AS (
+            SELECT to_regclass('orchestration.engineering_projects') AS project_table,
+                   to_regclass('orchestration.engineering_project_membership_events') AS member_table
         ), expected_tables(namespace, name) AS (
             VALUES ('orchestration', 'projects'), ('orchestration', 'tasks'),
                    ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
@@ -100,6 +103,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','workspace_provider_read_delegations' WHERE to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_routing_policy_limits' WHERE to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_governance_delegations' WHERE to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL
+            UNION ALL SELECT 'orchestration','engineering_projects' FROM projects WHERE project_table IS NOT NULL
+            UNION ALL SELECT 'orchestration','engineering_project_membership_events' FROM projects WHERE member_table IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -397,6 +402,49 @@ internal static class PortableBoundarySql
                    'CHECK (command_digest ~ ''^[a-f0-9]{64}$''::text)']))
                    FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.team_workspace_creation'))
            ))
+           AND (projects.project_table IS NULL) = (projects.member_table IS NULL)
+           AND (projects.project_table IS NULL OR (
+               $8 AND attribution.installed
+               AND (SELECT count(*)=8 AND bool_and(a.attnotnull AND a.attidentity=''
+                       AND a.atthasdef=(a.attname='legacy_project_id') AND a.atttypmod=-1
+                       AND (a.atttypid<>'text'::regtype OR a.attcollation='pg_catalog."C"'::regcollation)
+                       AND CASE WHEN a.attname='legacy_project_id' THEN a.attgenerated='s' ELSE a.attgenerated='' END)
+                    AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                      ARRAY['workspace_id:uuid','project_id:uuid','owner_id:uuid','owner_revision:bigint','operation_id:uuid',
+                            'display_name:text','visibility:smallint','legacy_project_id:text']
+                    FROM pg_attribute a WHERE a.attrelid=projects.project_table AND a.attnum>0 AND NOT a.attisdropped)
+               AND EXISTS (SELECT FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum
+                    WHERE a.attrelid=projects.project_table AND a.attname='legacy_project_id'
+                      AND pg_get_expr(d.adbin,d.adrelid)='(project_id)::text')
+               AND (SELECT count(*)=9 AND count(DISTINCT pg_get_constraintdef(c.oid,true))=9
+                    AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                      'PRIMARY KEY (workspace_id, project_id)','UNIQUE (workspace_id, owner_id, operation_id)',
+                      'UNIQUE (legacy_project_id)', 'CHECK (project_id <> ''00000000-0000-0000-0000-000000000000''::uuid)',
+                      'CHECK (operation_id <> ''00000000-0000-0000-0000-000000000000''::uuid)',
+                      'CHECK (length(display_name) >= 1 AND length(display_name) <= 120 AND btrim(display_name) = display_name)',
+                      'CHECK (visibility = ANY (ARRAY[0, 1]))',
+                      'FOREIGN KEY (legacy_project_id) REFERENCES orchestration.projects(project_id) ON DELETE RESTRICT',
+                      'FOREIGN KEY (workspace_id, owner_id, owner_revision) REFERENCES orchestration.workspace_membership_events(workspace_id, principal_id, revision) ON DELETE RESTRICT']))
+                    FROM pg_constraint c WHERE c.conrelid=projects.project_table)
+               AND (SELECT count(*)=6 AND bool_and(a.attnotnull AND NOT a.atthasdef
+                      AND a.attidentity='' AND a.attgenerated='' AND a.atttypmod=-1)
+                    AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                      ARRAY['workspace_id:uuid','project_id:uuid','principal_id:uuid','revision:bigint',
+                            'workspace_revision:bigint','active:boolean']
+                    FROM pg_attribute a WHERE a.attrelid=projects.member_table AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=4 AND count(DISTINCT pg_get_constraintdef(c.oid,true))=4
+                    AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                      'PRIMARY KEY (workspace_id, project_id, principal_id, revision)','CHECK (revision > 0)',
+                      'FOREIGN KEY (workspace_id, project_id) REFERENCES orchestration.engineering_projects(workspace_id, project_id) ON DELETE RESTRICT',
+                      'FOREIGN KEY (workspace_id, principal_id, workspace_revision) REFERENCES orchestration.workspace_membership_events(workspace_id, principal_id, revision) ON DELETE RESTRICT']))
+                    FROM pg_constraint c WHERE c.conrelid=projects.member_table)
+               AND NOT EXISTS (SELECT FROM pg_class c WHERE c.oid IN (projects.project_table,projects.member_table)
+                    AND (c.relhasrules OR c.relhassubclass))
+               AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid IN (projects.project_table,projects.member_table))
+               AND (SELECT count(*)=4 AND bool_and(idx.indisvalid AND idx.indisready AND idx.indislive
+                      AND idx.indisunique AND idx.indexprs IS NULL AND idx.indpred IS NULL)
+                    FROM pg_index idx WHERE idx.indrelid IN (projects.project_table,projects.member_table))
+           ))
            AND (to_regclass('orchestration.workspace_name_events') IS NULL OR (
                (SELECT count(*)=7 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -575,6 +623,7 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_name_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.team_workspace_creation') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN projects.project_table IS NOT NULL THEN 2 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL THEN 1 ELSE 0 END
@@ -600,12 +649,13 @@ internal static class PortableBoundarySql
                   OR t.relrowsecurity <> (retention.enabled AND t.relname='operational_events') OR t.relforcerowsecurity OR t.relispartition
                   OR NOT has_table_privilege(i.runtime_oid, t.oid, 'SELECT')
                   OR (t.relname IN ('reporting_events','operational_events','incident_transitions') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'DELETE'))
-                  OR (t.relname NOT IN ('executions', 'scheduler_state') AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
+                  OR (t.relname NOT IN ('executions', 'scheduler_state', 'engineering_project_membership_events')
+                      AND NOT has_table_privilege(i.runtime_oid, t.oid, 'INSERT'))
                   OR EXISTS (
                       SELECT FROM aclexplode(COALESCE(t.relacl, acldefault('r', t.relowner))) a
                       WHERE a.grantee <> i.owner_oid
                         AND (a.grantee <> i.runtime_oid OR a.grantor <> i.owner_oid OR a.is_grantable
-                             OR (a.privilege_type <> 'SELECT' AND NOT (t.relname IN ('reporting_events','operational_events','incident_transitions') AND a.privilege_type = 'DELETE') AND (t.relname IN ('executions', 'scheduler_state') OR a.privilege_type <> 'INSERT')))
+                             OR (a.privilege_type <> 'SELECT' AND NOT (t.relname IN ('reporting_events','operational_events','incident_transitions') AND a.privilege_type = 'DELETE') AND (t.relname IN ('executions', 'scheduler_state', 'engineering_project_membership_events') OR a.privilege_type <> 'INSERT')))
                   )
                   OR EXISTS (
                       SELECT FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a
@@ -633,6 +683,7 @@ internal static class PortableBoundarySql
                     OR t.tgtype <> 19 OR t.tgfoid NOT IN (SELECT oid FROM application_functions))
            )
         FROM identities i
+        CROSS JOIN projects
         CROSS JOIN (SELECT
             COALESCE($16::boolean, to_regclass('orchestration.work_sources_task_identity') IS NOT NULL) AS security_decisions,
             COALESCE($17::boolean, to_regclass('orchestration.scheduled_jobs_work_reference') IS NOT NULL) AS stage_indexes

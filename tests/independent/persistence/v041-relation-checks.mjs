@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
+const sqlDirectory = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql';
 const directory = 'src/Confluxor.Persistence.PostgreSql/';
 const source = readFileSync(directory + 'PostgreSqlConnectionSource.cs', 'utf8');
 const migrations = directory + 'Migrations/';
@@ -85,10 +86,11 @@ async function securityFixture(migrationCount = 35) {
             SET orchestrix.runtime_role='fixture_runtime';
         `);
         await db.exec(bootstrap);
-        const stages = readdirSync(migrations + 'Sql').filter(name => name.startsWith('portable.')).sort();
-        assert.equal(stages.length, 35);
+        const stages = readdirSync(sqlDirectory).filter(name => name.startsWith('portable.')).sort();
+        assert.equal(stages.length, 36);
+        assert.equal(stages.at(-1), 'portable.1036__project_execution.sql');
         for (const stage of stages.slice(0, migrationCount)) {
-            await db.exec(readFileSync(migrations + 'Sql/' + stage, 'utf8'));
+            await db.exec(readFileSync(sqlDirectory + '/' + stage, 'utf8'));
         }
         await db.exec('RESET ROLE; SET search_path=pg_catalog,pg_temp');
         return db;

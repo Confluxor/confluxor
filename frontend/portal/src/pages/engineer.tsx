@@ -15,6 +15,7 @@ import { Investigation, StageGraph } from './execution';
 import { CandidateReview } from './engineering-review';
 import { Finance, Usage } from './financial';
 import { OutcomeEditor, WeeklyReports } from './reports';
+import { Projects } from './projects';
 
 const link = (workspace: string, page: string, ...args: string[]) => href('user', workspace, page, ...args);
 export const taskColumns = [
@@ -200,6 +201,7 @@ export default function Engineer({ route, principal }: { route: Route; principal
   const { workspace, page, args } = route;
   const [task, run] = args;
   if (page === 'overview') return <Overview workspace={workspace}/>;
+  if (page === 'projects') return <Projects key={workspace} workspace={workspace} principal={principal}/>;
   if (page === 'tasks') return uuid(task) ? <Task key={task} workspace={workspace} task={task}/> : <><Heading title="My work" description="Assigned and delegated tasks visible to your current membership."/>
     <TaskList workspace={workspace}/></>;
   if (page === 'runs') return uuid(task) && uuid(run) ? <Run key={task + run} workspace={workspace} task={task} run={run}/> :

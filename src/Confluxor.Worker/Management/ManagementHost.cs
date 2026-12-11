@@ -136,6 +136,16 @@ public static class ManagementHost
                 throw new InvalidOperationException("Workspace hosting requires authoritative membership and member-page reads and durable response delivery.");
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
+            var projectsMode = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_PROJECTS");
+            if (projectsMode is not null && (projectsMode is not ("shared-only" or "personal-and-shared") ||
+                !workspaceEnabled || scheduling is not (IEngineeringProjectStore and IWorkspaceResponseDelivery)))
+                throw new InvalidOperationException("Engineering projects require a supported policy, workspace identity and durable storage.");
+            if (projectsMode is not null && scheduling is IEngineeringProjectStore configuredProjectStore)
+            {
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (!await configuredProjectStore.EngineeringProjectsAvailableAsync(probe.Token))
+                    throw new InvalidOperationException("Engineering projects require the exact project execution migration and runtime privileges.");
+            }
             startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
             var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
@@ -513,6 +523,9 @@ public static class ManagementHost
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
+                    if (projectsMode is not null && scheduling is IEngineeringProjectStore projectStore)
+                        EngineeringProjectsApi.Map(app, projectStore, identity, Transport,
+                            allowPersonalProjects: projectsMode == "personal-and-shared");
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)
                         GuardrailHistoryApi.Map(app, identity, exceptionHistory, Transport, epoch is null ? null : epoch.HoldActiveEpoch);
                     var providerGrants = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");

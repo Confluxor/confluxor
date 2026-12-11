@@ -72,6 +72,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.TeamCreation t => $"installation:workspaces/create/{t.Deployment:N}/{t.Receipt.Operation:N}/{t.Receipt.Workspace:N}",
             WorkspaceProjection.NameChange n => $"workspace:admin/name/{n.Receipt.Workspace:N}/{n.Receipt.Operation:N}",
             WorkspaceProjection.Settings s => $"workspace:read/settings/{s.View.Workspace:N}",
+            WorkspaceProjection.EngineeringProjectPage page => FormattableString.Invariant(
+                $"workspace:read/projects/{page.Workspace:N}/{page.After:N}/{page.Limit}"),
+            WorkspaceProjection.EngineeringProjectCreated receipt => $"workspace:projects/create/{receipt.Project.Workspace:N}/{receipt.Project.Id:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
             _ => throw new ArgumentException("Unknown workspace response.")
@@ -107,6 +110,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.GovernanceDelegation d => d.Workspace,
             WorkspaceProjection.DelegatedGovernanceRead d => d.Evidence.Grant.Authority.Workspace,
             WorkspaceProjection.Settings s => s.View.Workspace,
+            WorkspaceProjection.EngineeringProjectPage page => page.Workspace,
+            WorkspaceProjection.EngineeringProjectCreated receipt => receipt.Project.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
         };
@@ -122,7 +127,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.SchedulerResource.Questions or WorkspaceProjection.SchedulerResource.Clarification
                 => GovernanceRule.ClarificationAuthority,
             WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
-            WorkspaceProjection.TeamCreation => GovernanceRule.WorkspaceAuthorization,
+            WorkspaceProjection.TeamCreation or WorkspaceProjection.EngineeringProjectCreated or
+                WorkspaceProjection.EngineeringProjectPage => GovernanceRule.WorkspaceAuthorization,
             WorkspaceProjection.OutcomeReport or WorkspaceProjection.OutcomeMutationReceipt => GovernanceRule.OutcomeReporting,
             WorkspaceProjection.GovernanceDelegation or WorkspaceProjection.DelegatedGovernanceRead => GovernanceRule.OperationalMonitoring,
             _ => GovernanceRule.MembershipAuthority
@@ -338,6 +344,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 return await ValidateGovernanceDelegationAsync(db, actor, governance, ct);
             case WorkspaceProjection.DelegatedGovernanceRead governance:
                 return await ValidateDelegatedGovernanceReadAsync(db, actor, governance.Evidence, ct);
+            case WorkspaceProjection.EngineeringProjectPage projectPage:
+                var projects = await ReadEngineeringProjectPageAsync(db, projectPage.Workspace, actor, projectPage.After,
+                    projectPage.Limit, ct);
+                if (!projects.HasValue) return SchedulingStatus.Denied;
+                return projects.Value.SequenceEqual(projectPage.Projects) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.EngineeringProjectCreated project:
+                if (project.Project.Owner != actor ||
+                    (project.Project.Visibility == EngineeringProjectVisibility.Shared &&
+                    await CurrentMembershipAsync(db, project.Project.Workspace, actor, ct) is not
+                        { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator }))
+                    return SchedulingStatus.Denied;
+                var createdProject = await ReadEngineeringProjectAsync(db, project.Project.Workspace, actor, project.Project.Id, ct);
+                return createdProject == project.Project ? SchedulingStatus.Applied : SchedulingStatus.Denied;
             case WorkspaceProjection.TeamCreation team:
                 var teamMember = await CurrentMembershipAsync(db, team.Receipt.Workspace, actor, ct);
                 if (teamMember is not { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator })

@@ -673,3 +673,16 @@ inspect its private diagnostics. A failed native TLS import due to Apple
 temporary Keychain restrictions needs a real owner-native session. The CLI
 loopback anchor cannot supply issuer trust or owner reauthentication.
 [Mac rehearsal and stop conditions](verification/v07-owner-native.md)
+
+## Engineering project routes
+
+If an explicitly enabled project mode refuses startup, check the configured
+workspace identity and the runtime database's exact migration and privileges.
+A deployment at legacy 35 or portable 1035 can still run its prior endpoints
+with project mode unset. For project mode, use the paired 36/1036 migration
+for the configured lineage and the existing verified migration procedure.
+[Project policy and commands](implementation/milestone-v08.md#project-metadata-checkpoint)
+
+If the CLI loses the response to a project creation request, repeat the command
+with the same operation UUID, name and visibility. The existing project receipt
+is returned only under current workspace authority.

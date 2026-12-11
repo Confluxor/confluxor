@@ -113,6 +113,18 @@ membership and delegation changes with effective provider projection
 handoff. The Worker applies the current installation activation, token and
 expiry. [Authority flow](../frontend/v06.1/workspace-provider-delegations.md)
 
+## V08 project metadata checkpoint
+
+The stock management host can opt in to project metadata after it verifies
+the project migration and runtime privileges. The Worker uses existing
+workspace identity, PostgreSQL membership and bounded response delivery.
+Project creation updates the execution project identity and the workspace
+project row in the same scheduler-fenced transaction. Ordinary members can
+see their own personal projects. Shared visibility requires current workspace
+administration or an explicit current project grant. This checkpoint
+provides project metadata. Code profiles and source binding remain open.
+[Implementation and configuration](../implementation/milestone-v08.md#project-metadata-checkpoint)
+
 ## V08 execution architecture target
 
 The [V08 execution specification](../../milestones/milestone-v08-execution.md)

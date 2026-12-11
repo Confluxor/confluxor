@@ -1613,6 +1613,23 @@ boundary. The exact-grant governance path requires both fresh owner authority
 and current membership, and emits a bounded redacted view from the existing
 durable tables.
 
+## V08 project metadata authority
+
+```mermaid
+flowchart LR
+    Client[Engineer CLI or portal] --> Identity[Stock workspace identity]
+    Identity --> Project[Opt-in project metadata API]
+    Project --> Fence[PostgreSQL scheduler fence]
+    Fence --> Membership[Current workspace and project visibility]
+    Membership --> Write[Atomic project identity and audit for creation]
+    Membership --> Read[Scoped page or creation receipt]
+    Write --> Read
+    Read --> Deliver[Revalidation under existing response-delivery fence]
+    Deliver --> Client
+```
+
+The source and execution flow below has its own milestone gates.
+
 ## V08 source and execution target
 
 This is the planned V1 composition. Live and installed acceptance have

@@ -63,6 +63,9 @@ public abstract record WorkspaceProjection
     public sealed record TeamCreation(Guid Deployment, TeamWorkspaceReceipt Receipt) : WorkspaceProjection;
     public sealed record NameChange(WorkspaceNameReceipt Receipt, string Policy) : WorkspaceProjection;
     public sealed record Settings(WorkspaceSettingsView View) : WorkspaceProjection;
+    public sealed record EngineeringProjectPage(Guid Workspace, Guid After, int Limit,
+        ImmutableArray<Workflows.EngineeringProject> Projects) : WorkspaceProjection;
+    public sealed record EngineeringProjectCreated(Workflows.EngineeringProject Project) : WorkspaceProjection;
     public abstract record SchedulerResource(long SchedulerVersion, DateTimeOffset? SourceUntil) : WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => SourceUntil;

@@ -4,7 +4,7 @@ export type Mode = 'admin' | 'user';
 export const modes: Record<Mode, string> = { admin: 'Admin', user: 'User' };
 export const navigation: Record<Mode, [string, string, string][]> = {
   admin: [['overview','Overview','grid'], ['backlog','Team backlog','list'], ['members','Members & access','users'], ['sources','Work sources','layers'], ['finance','Budgets & usage','wallet'], ['providers','Model comparisons','layers'], ['quality','Quality & adoption','pulse'], ['governance','Policies & audit','shield'], ['incidents','Incidents','bell'], ['recovery','Recovery','link'], ['setup','System settings','settings']],
-  user: [['overview','Overview','grid'], ['tasks','My work','list'], ['runs','Runs','layers'], ['clarifications','Clarifications','chat'], ['usage','Usage & credits','wallet'], ['quality','Quality & outcomes','pulse'], ['recovery','Recovery','link']],
+  user: [['overview','Overview','grid'], ['projects','Projects','layers'], ['tasks','My work','list'], ['runs','Runs','layers'], ['clarifications','Clarifications','chat'], ['usage','Usage & credits','wallet'], ['quality','Quality & outcomes','pulse'], ['recovery','Recovery','link']],
 };
 
 export type Route = { mode: Mode; workspace: string; page: string; args: string[] };

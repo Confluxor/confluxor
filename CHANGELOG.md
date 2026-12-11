@@ -1,5 +1,10 @@
 # Changelog
 
+## V08 private project metadata checkpoint
+
+- Add opt-in workspace project creation and visibility for the Worker, engineer CLI and signed-in portal. Project creation reuses the scheduler fence and requires current authority for both persistence and receipt delivery. Code-profile routing and direct task admission remain open.
+- Expose the existing engineering cancellation endpoint through the CLI and preserve the reconciliation disposition for uncertain effects.
+
 ## V08 roadmap reconciliation
 
 - Schedule architecture reconciliation and multi-project execution before installed acceptance. Renumber later milestones, including V10 README reconciliation, while retaining historical evidence and V1 qualification scope.
