@@ -485,7 +485,14 @@ AT03 failed before observing authenticated Git upload. AT06 returned
 HTTP 409 at source capture. The disposable Worker and database shut
 down cleanly. A separate managed probe of the same revision sealed the
 exact Git source with fresh database authority at 63 protected
-boundaries. Its pass leaves the native failure unresolved.
+boundaries. A diagnostic of the exact source route reproduced the 409
+when the Worker’s stock macOS Network.framework switch was enabled
+and returned 200 with that switch off. The failed read stopped before
+Git upload. Remote source authority and stock classical publication
+now use the existing bounded TLS receive handling from the gateway
+provider. The exact source route returned 200 with Network.framework
+enabled after the repair. Certificate and Git peer-key checks remain
+in force. Joined native AT03 and AT06 still require a passing run.
 
 ## Focused diagnostic dispositions
 

@@ -36,6 +36,7 @@ internal sealed partial class StockDraftPublication
             maximumResponse: 1024 * 1024) : new SocketsHttpHandler
             {
                 AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+                ConnectCallback = PendingTlsRecordsStream.ConnectAsync,
                 SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }
             };
         var target = binding.Target;

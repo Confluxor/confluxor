@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
+using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.Workflows;
 
@@ -244,6 +245,7 @@ internal sealed partial class LocalDirectorySourceCapture
         using var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+            ConnectCallback = PendingTlsRecordsStream.ConnectAsync,
             SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }
         };
         using var fixtureRoot = policy.FixtureCa is { } ca ? ReadFixtureRoot(ca, policy.FixtureCaSha256!) : null;
