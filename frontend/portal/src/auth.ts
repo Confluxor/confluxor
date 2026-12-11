@@ -79,9 +79,22 @@ export async function localIdentityAvailable(signal: AbortSignal) {
 
 async function localSignIn(signal: AbortSignal, purpose: SignInPurpose): Promise<SignInResult> {
   if (!isLocalIdentityOrigin()) throw new ApiError(0, 'Local sign-in requires a verified loopback connection.');
-  const {body} = await bounded(localIdentityPath, {
-    signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose }),
-  }, 16_384, 120_000);
+  let body: string;
+  try {
+    ({ body } = await bounded(localIdentityPath, {
+      signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose }),
+    }, 16_384, 120_000));
+  } catch (error) {
+    if (signal.aborted) throw error;
+    const status = error instanceof ApiError ? error.status : 0;
+    const messages: Record<number, string> = {
+      401: 'The Mac did not approve authentication. Try again and complete the macOS prompt with the account that enrolled Confluxor.',
+      404: 'This Mac’s local enrollment is unavailable. Open the personal portal from the Confluxor application and try again.',
+      429: 'Another Mac authentication request is running or just finished. Close any open authentication prompt, wait a moment, and try again.',
+      503: 'Confluxor could not verify the local owner. Check the application’s Local status before trying again.',
+    };
+    throw new ApiError(status, messages[status] ?? 'The local authentication service did not respond. Check Local status and reopen the personal portal.');
+  }
   const credential = record(parse(body));
   const { accessToken, expiresIn } = credential;
   if (Object.keys(credential).length !== 2 || typeof accessToken !== 'string' || accessToken.length > 8185 ||

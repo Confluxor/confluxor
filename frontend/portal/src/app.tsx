@@ -9,7 +9,10 @@ import { Icon } from './icons';
 import {BillingAuthority,billingGrant} from './pages/billing-reconciliation';
 import { useInstallation } from './pages/installation-access';
 import { PersonalSetup } from './pages/personal-setup';
+import { directoryPage } from './pages/workspace-directory';
+import { ExceptionHistory } from './pages/exception-history';
 import { PageBoundary } from './page-boundary';
+import brandSymbol from '../../../web/brand/symbol-dark.svg?url&no-inline';
 
 const InstallationAdministration = deferredPanel(panels => panels.InstallationAdministration);
 const WorkspaceProviders = deferredPanel(panels => panels.WorkspaceProviders);
@@ -31,7 +34,7 @@ export function Link({ to, children, className, current }: { to: string; childre
   return <a href={to} onClick={click} className={className} aria-current={current ? 'page' : undefined}>{children}</a>;
 }
 
-function Shell({ current, children, allowed, actions }: { current: Route; children: ReactNode; allowed: boolean; actions?: ReactNode }) {
+function Shell({ current, children, allowed, actions, personal }: { current: Route; children: ReactNode; allowed: boolean; actions?: ReactNode; personal: boolean }) {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [expanded, setExpanded] = useState(false);
   const lastRoute = useRef(current);
@@ -46,18 +49,20 @@ function Shell({ current, children, allowed, actions }: { current: Route; childr
   return <div className="layout">
     <a className="skip" href="#main-content">Skip to content</a>
     <aside className="sidebar">
-      <Link className="brand" to={href(current.mode, current.workspace)}><span className="brand-mark"><Icon name="mark" /></span><span>Confluxor</span></Link>
-      <div className="area-name">{modes[current.mode]}</div>
+      <Link className="brand" to={personal ? href('user') : href(current.mode, current.workspace)}><img className="brand-mark" src={brandSymbol} alt="" width={32} height={32}/><span>Confluxor</span></Link>
+      <div className="area-name">{personal ? 'Personal installation' : modes[current.mode]}</div>
+      {!personal && <>
       <button type="button" className="mobile-nav" aria-controls="section-nav" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Navigation</button>
       <nav id="section-nav" className={expanded ? 'expanded' : ''} aria-label={modes[current.mode]} onClick={() => setExpanded(false)}>
         {(allowed ? navigation[current.mode] : navigation[current.mode].slice(0, 1)).map(([page, name, icon]) =>
           <Link key={page} to={href(current.mode, current.workspace, page)} current={current.page === page}><Icon name={icon}/><span>{name}</span></Link>)}
       </nav>
+      </>}
       <p className="sidebar-footer"><span className="small-dot" /> Confluxor management</p>
     </aside>
     <div className="body">
       <header className="toolbar">
-        <div className="crumb"><Link to={href(current.mode, current.workspace)}>{modes[current.mode]}</Link><span aria-hidden="true">/</span><span>{navigation[current.mode].find(item => item[0] === current.page)?.[1] ?? 'Page'}</span></div>
+        <div className="crumb">{personal ? 'Personal workspace' : <><Link to={href(current.mode, current.workspace)}>{modes[current.mode]}</Link><span aria-hidden="true">/</span><span>{navigation[current.mode].find(item => item[0] === current.page)?.[1] ?? 'Page'}</span></>}</div>
         <div className="toolbar-actions">
           {actions}
           <button type="button" className="quiet" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Icon name="sun" /> {theme === 'light' ? 'Dark theme' : 'Light theme'}</button>
@@ -69,15 +74,58 @@ function Shell({ current, children, allowed, actions }: { current: Route; childr
 }
 
 type User = { canReadIdentity:boolean; secret: string; principal: string | null; expires: number | null; life: AbortController };
+function LocalHistory({ user, workspace }: { user: User; workspace: string }) {
+  const [boundary] = useState(() => createScope(user.secret, workspace, () => undefined, user.life.signal));
+  useEffect(() => () => boundary.dispose(), [boundary]);
+  return <DataScope scope={boundary.scope}><ExceptionHistory workspace={workspace}/></DataScope>;
+}
+
+function LocalWorkspace({ user, expired }: { user: User; expired: () => void }) {
+  const [state, setState] = useState<{ workspace?: string; name?: string; error?: Error } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [showHistory, setShowHistory] = useState(false);
+  const onExpired = useRef(expired);
+  useEffect(() => { onExpired.current = expired; }, [expired]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, user.life.signal]);
+    const read = scopedRequest(user.secret, signal, () => onExpired.current());
+    void read('/api/v1/session/workspaces?limit=50', directoryPage).then(async page => {
+      const personal = page.personal;
+      if (!personal) {
+        setState({});
+        return;
+      }
+      const grant = await read(workspacePath(personal) + '/membership', value => membership(value, personal, user.principal!));
+      if (!grant.active) throw new ApiError(403, 'Your account no longer has access to this personal workspace.');
+      const name = page.workspaces.find(entry => entry.workspace === grant.workspace)?.label;
+      setState({ workspace: grant.workspace, name: name !== grant.workspace ? name : undefined });
+    }).catch(error => {
+      if (!signal.aborted) setState({ error: error instanceof Error ? error : new Error('The personal workspace could not be loaded.') });
+    });
+    return () => controller.abort();
+  }, [attempt, user]);
+  const reload = () => { setState(null); setAttempt(previous => previous + 1); };
+  if (!state) return <Feedback pending />;
+  if (state.error) return <><Heading title="Personal workspace unavailable"/><Feedback error={state.error}/>
+    <button type="button" onClick={reload}>Try loading the workspace again</button></>;
+  if (!state.workspace) return <><Heading title="Set up your personal workspace"/>
+    <PersonalSetup local principal={user.principal!} lifetime={user.life.signal} open={reload}/></>;
+  return <><Heading title={state.name ?? 'Personal workspace'} description="Your personal workspace is ready on this Mac."/>
+    <Panel title="Execution and funding"><p>No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.</p></Panel>
+    <button type="button" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide restricted history' : 'Review restricted history'}</button>
+    {showHistory && <LocalHistory user={user} workspace={state.workspace}/>}
+  </>;
+}
 function Directory({ user, open, expired }: { user: User; open: (workspace: string) => void; expired: () => void }) {
   const [directory] = useState(() => createScope(user.secret, '', expired, user.life.signal));
   return <DataScope scope={directory.scope}><WorkspaceDirectory open={open}/></DataScope>;
 }
 function Portal({ current }: { current: Route }) {
   const [user, setUser] = useState<User | null>(null);
-  const installation = useInstallation(user);
   const [known, setKnown] = useState<string[]>([]);
   const [native, setNative] = useState<boolean | null>(() => isLocalIdentityOrigin() ? null : false);
+  const installation = useInstallation(native === false ? user : null);
   const [profileFailure, setProfileFailure] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
   const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
@@ -147,18 +195,19 @@ function Portal({ current }: { current: Route }) {
     <option value="">Choose a workspace</option>
     {known.map(item => <option key={item} value={item}>{item.slice(0, 8)}…</option>)}
   </select></label>;
-  return <Shell current={current} allowed={allowed} actions={<>{shortcuts}
+  return <Shell current={current} personal={native === true} allowed={allowed} actions={<>{!native && <>{shortcuts}
       {installation && (current.workspace || current.mode !== 'admin') && <Link to={href('admin')}>Installation administration</Link>}
       {user && current.workspace && <Link to={href(current.mode)}>Switch workspace</Link>}
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
-      {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}
+      {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}</>}
       {user && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
-    {!user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description={native ? "Approve sign-in on this Mac." : "Use the identity provider configured for this installation."} />
-      <Panel title="Confluxor sign-in"><Feedback error={profileFailure ? new Error('The local identity profile could not be verified.') : login.error} pending={login.busy || native === null && !profileFailure} />
+    {!user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description={native ? "macOS will ask you to confirm your identity on this Mac." : "Use the identity provider configured for this installation."} />
+      <Panel title="Confluxor sign-in"><Feedback error={profileFailure ? new Error('The local identity service could not be verified. Check Local status in the Confluxor setup helper, then retry.') : login.error} pending={login.busy || native === null && !profileFailure} />
         {profileFailure ? <button type="button" onClick={() => { setProfileFailure(false); setProfileAttempt(previous => previous + 1); }}>Retry identity check</button> :
           <button className="primary" type="button" disabled={login.busy || native === null} onClick={() => void authenticate()}>Sign in</button>}
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
-    </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
+    </div> : native ? <LocalWorkspace user={user} expired={() => logout('This Mac’s session is no longer valid. Sign in with your Mac account to reopen your personal workspace.')}/> :
+      !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
       <Suspense fallback={<Feedback pending/>}>{current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}
       {user.canReadIdentity && user.principal && <PersonalSetup key={user.principal} principal={user.principal} lifetime={user.life.signal} open={workspace => navigate(href(current.mode, workspace))}/>}
       <Directory user={user} open={workspace => navigate(href(current.mode, workspace))} expired={() => logout('Session expired or credentials rejected. Sign in again.')}/></Suspense>

@@ -42,7 +42,13 @@ internal sealed partial class ConsolePortal
                 throw new InvalidOperationException("Unexpected console asset identity.");
             var bytes = Read(file, Math.Min(2_097_152, 8_388_608 - total), installed);
             total += bytes.Length;
-            assets.Add(file.Name, (bytes, file.Extension == ".js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8"));
+            var mediaType = file.Extension switch
+            {
+                ".js" => "text/javascript; charset=utf-8",
+                ".svg" => "image/svg+xml",
+                _ => "text/css; charset=utf-8",
+            };
+            assets.Add(file.Name, (bytes, mediaType));
         }
         if (assets.Count == 0)
             throw new InvalidOperationException("The console asset bundle is empty.");
@@ -127,7 +133,7 @@ internal sealed partial class ConsolePortal
 
     private IResult Reply(HttpContext context, byte[] bytes, string mediaType, bool immutable)
     {
-        context.Response.Headers["Content-Security-Policy"] = policy;
+        context.Response.Headers["Content-Security-Policy"] = policy + "; img-src 'self'";
         context.Response.Headers.CacheControl = immutable ? "public, max-age=31536000, immutable" : "no-store";
         return Results.Bytes(bytes, mediaType);
     }
@@ -155,6 +161,6 @@ internal sealed partial class ConsolePortal
             throw new InvalidOperationException("The static console requires an ordinary asset path.");
     }
 
-    [GeneratedRegex(@"\A[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}\.(?:js|css)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?:[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}\.(?:js|css)|symbol-dark-[A-Za-z0-9_-]{8,}\.svg)\z", RegexOptions.CultureInvariant)]
     private static partial Regex AssetName();
 }

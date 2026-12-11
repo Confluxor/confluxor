@@ -26,20 +26,23 @@ export function setupName(raw: string): string | null {
 }
 
 type Intent = { operation: string; displayName: string; expectedRevision: 0; expectedOwner: string };
-export function PersonalSetup({ principal, lifetime, open }: { principal: string; lifetime: AbortSignal; open: (workspace: string) => void }) {
-  const [available,setAvailable] = useState<boolean | null>(null);
+export function PersonalSetup({ principal, lifetime, open, local = false }: {
+  principal: string; lifetime: AbortSignal; open: (workspace: string) => void; local?: boolean;
+}) {
+  const [available,setAvailable] = useState<boolean | null>(local ? true : null);
   const [status,setStatus] = useState<Status | null>(null);
-  const [name,setName] = useState('');
+  const [name,setName] = useState(local ? 'Personal workspace' : '');
   const [error,setError] = useState<Error>();
   const [busy,setBusy] = useState(false);
   const [intent,setIntent] = useState<Intent | null>(null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
+    if (local) return () => pending.current?.abort();
     const life = new AbortController();
     const signal = AbortSignal.any([life.signal, lifetime]);
     void ownerRegistrationAvailable(signal).then(native => { if (!signal.aborted) setAvailable(native); }).catch(() => undefined);
     return () => { life.abort(); pending.current?.abort(); };
-  }, [lifetime]);
+  }, [lifetime, local]);
 
   async function check(create: boolean) {
     if (pending.current || lifetime.aborted) return;
@@ -67,6 +70,7 @@ export function PersonalSetup({ principal, lifetime, open }: { principal: string
       const result = await request('/api/v1/bootstrap/personal-workspace', value => setupResult(value,principal), { method:'POST', body:submission });
       setStatus(result);
       setIntent(null);
+      if (local && result.state === 'claimed') open(result.workspace);
     } catch (reason) {
       if (!signal.aborted) {
         setStatus(null);
@@ -81,6 +85,16 @@ export function PersonalSetup({ principal, lifetime, open }: { principal: string
   }
 
   if (available === null) return null;
+  if (local) return <Panel title="Create your workspace">
+    <Feedback error={error} pending={busy}/>
+    {status?.state === 'existing' ? <p>This installation already has workspaces. Contact the installation administrator to get access.</p> :
+      status?.state === 'claimed' ? <button type="button" onClick={() => open(status.workspace)}>Open personal workspace</button> :
+      <form className="stack narrow" onSubmit={event => { event.preventDefault(); if (setupName(name)) void check(true); }}>
+        <label>Workspace name<input required aria-describedby="personal-workspace-name" maxLength={128} value={name} disabled={busy || !!intent} onChange={event => setName(event.target.value)}/></label>
+        <p id="personal-workspace-name">Keep the suggested name or choose a label. macOS will ask you to confirm that you own this installation.</p>
+        <button className="primary" type="submit" disabled={busy || !setupName(name)}>{intent ? 'Verify and retry creation' : 'Create personal workspace'}</button>
+      </form>}
+  </Panel>;
   return <Panel title="Personal installation setup">
     <Feedback error={error} pending={busy}/>
     {status?.state === 'existing' && <p>This installation already has workspaces. Select one from your workspace directory.</p>}

@@ -50,6 +50,21 @@ var challenges = new HashSet<string>();
 var identity = NewIdentity();
 try
 {
+    var console = Directory.CreateDirectory(Path.Combine(directory.FullName, "console"));
+    var assets = Directory.CreateDirectory(Path.Combine(console.FullName, "assets"));
+    File.WriteAllText(Path.Combine(console.FullName, "index.html"), "<title>Fixture</title>");
+    var logoPath = Path.Combine(assets.FullName, "symbol-dark-abcdefgh.svg");
+    File.WriteAllText(logoPath, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    _ = new ConsolePortal(console.FullName, null, "https://127.0.0.1:8443", null);
+    File.Move(logoPath, Path.Combine(assets.FullName, "unexpected-abcdefgh.svg"));
+    try
+    {
+        _ = new ConsolePortal(console.FullName, null, "https://127.0.0.1:8443", null);
+        throw new Exception("Unexpected SVG accepted by the static console.");
+    }
+    catch (InvalidOperationException) { }
+    Pass("the static console accepts the fingerprinted brand symbol and rejects unrelated SVG files");
+
     var malformed = enrolled.ToArray();
     malformed[0] = (byte)'!';
     try { _ = new LocalPersonalIdentity(principal, malformed, pin, Read, Proof, clock); }

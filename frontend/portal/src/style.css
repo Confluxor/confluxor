@@ -24,8 +24,7 @@ main:focus{outline:none}
 .layout{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
 .sidebar{position:sticky;top:0;display:flex;flex-direction:column;align-self:start;height:100dvh;overflow:auto;padding:23px 15px;color:var(--rail-text);background:var(--rail)}
 .brand{display:flex;align-items:center;gap:10px;margin:1px 8px 26px;text-decoration:none;color:#fff;font-size:20px;font-weight:740;letter-spacing:-.04em}
-.brand-mark{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;background:#3a55c7;color:#fff}
-.brand-mark svg{width:23px;height:23px}
+.brand-mark{display:block;flex:0 0 32px;width:32px;height:32px}
 .area-name{margin:0 8px 12px;color:var(--rail-muted);font-weight:650;font-size:12px}
 .sidebar nav{display:grid;gap:4px}
 .sidebar nav a{display:flex;align-items:center;gap:11px;text-decoration:none;color:inherit;border-radius:7px;padding:9px 10px;min-height:40px}

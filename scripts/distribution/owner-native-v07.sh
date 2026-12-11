@@ -41,8 +41,8 @@ else
   [[ -f "$failed_receipt" && ! -L "$failed_receipt" && $(sha "$artifact/release-assets.json") == "$inventory_digest" ]] ||
     fail 'The retained failure receipt or replacement release inventory is unavailable.'
   [[ -d "$profile" && ! -L "$profile" && -O "$profile" &&
-     $(/usr/bin/stat -f %Lp "$profile") == 700 && ! -e "$profile/postgres/postmaster.pid" &&
-     ! -L "$profile/postgres/postmaster.pid" ]] || fail 'The retained disposable cluster must be private and stopped.'
+     $(/usr/bin/stat -f %Lp "$profile") == 700 && ! -L "$profile/postgres/postmaster.pid" ]] ||
+    fail 'The retained disposable profile must be private.'
   revisions=$("$python" -I -B - "$artifact/release-assets.json" "$failed_receipt" "$profile" <<'PY'
 import hashlib
 import json
@@ -76,7 +76,12 @@ fi
   fail 'Make the supported PostgreSQL 17 executables available from Homebrew before starting. Leave existing services alone.'
 /bin/launchctl print "$domain" >/dev/null || fail 'Use the logged-in graphical session.'
 for label in management postgres; do
-  if /bin/launchctl print "$domain/org.confluxor.local.$label" >/dev/null 2>&1; then fail "Service label already occupied: $label"; fi
+  if job=$(/bin/launchctl print "$domain/org.confluxor.local.$label" 2>/dev/null); then
+    [[ -n "$failed_receipt" ]] || fail "Service label already occupied: $label"
+    printf '%s\n' "$job" | /usr/bin/awk -v expected="path = $profile/org.confluxor.local.$label.plist" '
+      { sub(/^[[:space:]]+/, "") } $0 == expected { found=1 } END { exit !found }' ||
+      fail "The service label belongs to a different installation: $label"
+  fi
 done
 tree=$("$python" -I -B - "$artifact" "$revision" "$inventory_digest" "$failed_receipt" <<'PY'
 import hashlib
@@ -113,13 +118,14 @@ PY
 ) || fail 'The exact release inventory or an artifact digest failed verification.'
 receipt=$(/usr/bin/mktemp "$artifact/owner-native.XXXXXXXX")
 step=preflight
+owns_lifecycle=0
 record() { printf '%s\n' "$*" >> "$receipt"; }
 cleanup() {
   code=$?
   trap - EXIT
   if [[ $code != 0 ]]; then
     record "FAILED step=$step exit=$code"
-    if [[ -x "$host" && -f "$profile/org.confluxor.local.management.plist" ]]; then
+    if [[ "$owns_lifecycle" == 1 && -x "$host" && -f "$profile/org.confluxor.local.management.plist" ]]; then
       "$host" local stop || record 'Cleanup stop failed. Use the installed local status and stop commands for this profile.'
     fi
     printf 'Incomplete receipt saved to %s. The disposable profile is retained.\n' "$receipt" >&2
@@ -127,6 +133,9 @@ cleanup() {
   exit "$code"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 record "candidate=$revision tree=$tree inventory_sha256=$inventory_digest"
 record 'PASS preflight and all inventoried artifacts'
 step=install
@@ -134,7 +143,11 @@ if [[ -z "$failed_receipt" ]]; then
   confirm 'Install the two private PKGs. Enter administrative approval in Installer and close its window after each installation.' INSTALL
   products=(cli runtime)
 else
-  confirm 'Retain the earlier CLI installation and private profile. Back up the stopped rehearsal cluster, then replace the runtime through Installer. Close Installer when it finishes.' RESUME
+  confirm 'Retain the existing CLI and workspace. Stop this rehearsal’s services, back up the cluster, then replace the runtime through Installer. Close Installer when it finishes.' RESUME
+  owns_lifecycle=1
+  "$host" local stop
+  [[ ! -e "$profile/postgres/postmaster.pid" && ! -L "$profile/postgres/postmaster.pid" ]] ||
+    fail 'The disposable PostgreSQL process is still active.'
   LC_ALL=C "$postgres/pg_controldata" "$profile/postgres" | /usr/bin/awk '/^Database cluster state:/ { ok = ($NF == "down" && $(NF-1) == "shut") } END { exit !ok }' ||
     fail 'The disposable PostgreSQL cluster is not cleanly stopped.'
   evidence=$(/usr/bin/mktemp -d "$artifact/retained-native.XXXXXXXX")
@@ -159,6 +172,7 @@ if [[ -n "$failed_receipt" ]]; then cli_revision=$previous_cli; fi
 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --help >/dev/null
 record 'PASS graphical installation and standalone CLI version/help'
 step=prepare
+owns_lifecycle=1
 if [[ -z "$failed_receipt" ]]; then "$host" local prepare --postgres-bin "$postgres"; fi
 "$host" local start
 "$host" local status
@@ -173,10 +187,10 @@ probe() {
 probe "$ca"
 record 'PASS private postgres/TLS preparation, protected enrollment and readiness'
 step=personal-workspace
-printf 'In the portal, sign in, verify the owner, and create V07 Native Rehearsal. Leave provider credentials and paid funding unset. Close the window to continue.\n'
+printf 'In the portal, sign in with your Mac account. If creating a new workspace, keep the suggested name or enter a label. For a resumed run, verify that the existing workspace opens. Close the window to continue.\n'
 "$host" local portal
-confirm 'In the portal sign in as the Mac owner. In Personal setup, verify owner, then create V07 Native Rehearsal. Open the workspace. Leave provider credentials and paid funding unset.' WORKSPACE
-printf 'Authenticate in the standalone CLI. Run workspace list and confirm V07 Native Rehearsal appears, then type exit.\n'
+confirm 'Confirm the personal workspace opened and paid execution is still disabled.' WORKSPACE
+printf 'Authenticate in the standalone CLI. Run workspace list and confirm the same personal workspace appears, then type exit.\n'
 "$cli" --loopback-ca "$ca" local-login "https://127.0.0.1:$port/"
 confirm 'Confirm the CLI showed the workspace and no billable execution was configured.' VERIFIED
 record 'PASS owner-observed portal enrollment and workspace; standalone CLI verified'

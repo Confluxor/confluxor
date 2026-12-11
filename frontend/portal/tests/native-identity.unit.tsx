@@ -41,6 +41,80 @@ it('checks the local profile before the ordinary sign-in and withdraws credentia
   expect(popup).not.toHaveBeenCalled();
 });
 
+it('creates a personal workspace with just a name, then reopens it without engineering scopes', async () => {
+  const actor = '10000000-0000-0000-0000-000000000001';
+  const workspace = '10000000-0000-0000-0000-000000000002';
+  const receipt = '10000000-0000-0000-0000-000000000003';
+  const purposes: string[] = [];
+  const authenticatedPaths: string[] = [];
+  let created = false;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = new URL(String(input), location.origin).pathname;
+    const token = new Headers(init?.headers).get('Authorization');
+    if (path === endpoint) {
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+      if (init?.method !== 'POST') return response({ available: true });
+      const { purpose } = JSON.parse(String(init.body));
+      purposes.push(purpose);
+      return response({ accessToken: purpose === 'session' ? secret : 'synthetic-owner-proof', expiresIn: purpose === 'session' ? 600 : 60 });
+    }
+    authenticatedPaths.push(path);
+    if (path.startsWith('/api/v1/bootstrap/')) {
+      expect(token).toBe('Bearer synthetic-owner-proof');
+      if (path.endsWith('/status')) return response({ owner: actor, revision: 0, state: 'unclaimed' });
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        operation: expect.stringMatching(/^[\da-f-]{36}$/), expectedOwner: actor, expectedRevision: 0, displayName: 'Personal workspace',
+      });
+      created = true;
+      return response({ owner: actor, workspace, receipt, revision: 1, state: 'claimed' });
+    }
+    expect(token).toBe('Bearer ' + secret);
+    if (path === '/api/v1/identity') return response({ principalId: actor });
+    if (path === '/api/v1/session/workspaces') return response({
+      defaultPersonalWorkspace: created ? workspace : null,
+      entries: created ? [{ id: workspace, relation: 'active', membershipRevision: 1, displayName: 'Personal workspace' }] : [],
+      nextAfter: null, asOfUtc: '2026-12-11T12:00:00Z',
+    });
+    if (path === `/api/v1/workspaces/${workspace}/membership`)
+      return response({ workspace, principal: actor, role: 'Administrator', status: 'Active', revision: 1 });
+    return response({}, 401);
+  });
+  async function signInFromPortal() {
+    const button = await screen.findByRole('button', { name: 'Sign in' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+  }
+  history.replaceState(null, '', '/console/admin');
+  render(<App />);
+  await signInFromPortal();
+  expect((await screen.findByRole('textbox', { name: 'Workspace name' }) as HTMLInputElement).value).toBe('Personal workspace');
+  expect(screen.queryByLabelText('Workspace ID')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Create personal workspace' }));
+  await screen.findByRole('heading', { name: /^Personal workspace$/ });
+  expect(screen.getByText(/No provider or funding is configured/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await signInFromPortal();
+  await screen.findByRole('heading', { name: /^Personal workspace$/ });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(purposes).toEqual(['session', 'bootstrap', 'session']);
+  expect(authenticatedPaths).not.toContain(`/api/v1/workspaces/${workspace}/runs`);
+  expect(authenticatedPaths).not.toContain('/api/v1/session/capabilities');
+});
+
+it.each([401, 429, 503])('explains native authentication failure %s without discarding the retry', async status => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(response({ available: true }))
+    .mockResolvedValueOnce(response({}, status));
+  render(<App />);
+  const button = await screen.findByRole('button', { name: 'Sign in' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  const message = status === 401 ? 'The Mac did not approve' : status === 429 ? 'Another Mac authentication' : 'Confluxor could not verify';
+  expect(await screen.findByText(new RegExp(message))).toBeTruthy();
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+});
+
 it('retries a failed local profile and preserves synchronous OIDC popup on explicit absence', async () => {
   const popup = vi.spyOn(window, 'open').mockReturnValue(null);
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response({}, 503)).mockResolvedValueOnce(response({}, 404));

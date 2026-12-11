@@ -95,3 +95,28 @@ Apple Silicon runtime PKG is needed. Earlier receipts and cold cutoffs remain
 available. Native HTTPS binding, portal authentication and subsequent owner
 steps still require a successful receipt. Software-only verification cannot
 exercise native Apple temporary Keychain creation in the agent sandbox.
+
+### Personal workspace continuation
+
+The subsequent native run reached the portal and recorded verified readiness.
+The owner successfully signed in with macOS and created a personal workspace.
+The retained journal records an authenticated `401` for the engineering runs
+read. Matching the audit digest to the registered route established that the
+engineering overview requested `workflow:run` and discarded the valid personal
+session after the request was refused. Personal setup had also displayed an
+optional raw workspace ID from the general directory workflow. The name field
+was only a human-readable label for the first workspace.
+
+The native portal now presents a dedicated personal workspace view. A first
+installation has one explained, prefilled workspace name and an explicit fresh
+owner confirmation. The returning owner enters the retained workspace directly
+after ordinary authentication and current membership verification. The personal
+view keeps provider and funding selection inactive by default, and offers
+restricted history only on request under its existing authority checks. The
+approved Confluxor symbol is served from the installed console.
+
+For this continuation use the latest partial receipt. It confirms native
+startup, but the owner closed the terminal during the portal step. Resume
+recognizes only launchd jobs whose source is the recorded private profile,
+stops those jobs after confirmation, records a cold cutoff, and updates only
+the runtime package. The existing workspace remains available.
