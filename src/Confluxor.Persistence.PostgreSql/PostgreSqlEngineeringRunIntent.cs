@@ -41,7 +41,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             }
 
             await RecordRunIntentAsync(db, workspace, principal, request.Operation, result.Status, now, ct);
-            if (result.Intent is { } intent && (!currentAuthority() || resolvePolicy(intent.Policy.Binding) != intent.Policy))
+            if (result.Intent is { } intent &&
+                (intent.Imported && !await AuthorizesImportedIntentAsync(db, workspace, principal, intent.Task,
+                    intent.TaskRevision, intent.Policy.WorkSource, ct) ||
+                 !currentAuthority() || resolvePolicy(intent.Policy.Binding) != intent.Policy))
             {
                 await transaction.RollbackAsync(ct);
                 await using var denial = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
