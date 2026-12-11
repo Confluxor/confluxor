@@ -12,12 +12,16 @@ using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Workflows;
 
-public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPlans
+public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPlans, IEngineeringExecutionRecovery
 {
     private const string LocalBuildReference = "v08-local:";
     private const int LocalOutputLimit = 8192;
     private static readonly UTF8Encoding LocalUtf8 = new(false, true);
-    private LocalExecution? local;
+    private (string File, string Pin)? localInventory;
+    private ImmutableDictionary<string, LocalExecution> local = ImmutableDictionary<string, LocalExecution>.Empty;
+
+    private sealed record LocalBuildPolicyFile(string File, string Sha256, Guid? Workspace = null);
+    private sealed record LocalBuildInventory(int Version, LocalBuildPolicyFile[] Policies);
 
     private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
@@ -40,7 +44,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
         internal bool ValidVerification() => Verification is not null && (Version == 1 || HasProtectedChecks());
     }
-    private sealed record LocalExecution(string ConfigurationPath, string Pin, LocalBuildConfiguration Configuration,
+    private sealed record LocalExecution(string ConfigurationPath, string Pin, Guid Workspace, LocalBuildConfiguration Configuration,
         IEngineeringBuildBackend Backend, LocalDirectorySourceCapture Capture, IEngineeringRunSourceStore Sources,
         IEngineeringSchedulingReads Runs, EngineeringProfilePolicies Policies, ProviderRegistry Registry,
         FileEngineeringCandidateStore Artifacts);
@@ -48,6 +52,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
     [JsonSerializable(typeof(LocalBuildConfiguration))]
+    [JsonSerializable(typeof(LocalBuildInventory))]
     private sealed partial class LocalBuildWire : JsonSerializerContext;
 
     internal IEngineeringExecutionRecovery ConfigureLocalBuild(string path, string pin, LocalDirectorySourceCapture capture,
@@ -57,49 +62,111 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         if (!IsOfflineRehearsal || gateways is not null || !Path.IsPathFullyQualified(path) ||
             !EngineeringGenerationInventory.Digest(pin) || OperatingSystem.IsWindows())
             throw new InvalidOperationException("Local Build requires an explicitly pinned offline rehearsal deployment.");
+        var bytes = ReadLocalPolicy(path, pin);
+        using var root = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var executions = ImmutableDictionary.CreateBuilder<string, LocalExecution>(StringComparer.Ordinal);
+        (string File, string Pin)? verifiedInventory = null;
+        if (root.RootElement.ValueKind == JsonValueKind.Object && root.RootElement.TryGetProperty("policies", out _))
+        {
+            var inventory = root.RootElement.Deserialize(LocalBuildWire.Default.LocalBuildInventory);
+            if (inventory is not { Version: 1, Policies.Length: > 0 and <= 32 })
+                throw new InvalidDataException("Invalid local Build policy inventory.");
+            foreach (var entry in inventory.Policies)
+            {
+                if (entry is not { File.Length: > 0 } || !Path.IsPathFullyQualified(entry.File) || !EngineeringGenerationInventory.Digest(entry.Sha256) ||
+                    entry.Workspace == Guid.Empty || executions.ContainsKey(entry.Sha256))
+                    throw new InvalidDataException("Invalid or duplicate local Build policy pin.");
+                Add(entry.File, entry.Sha256, entry.Workspace ?? Workspace, ReadLocalPolicy(entry.File, entry.Sha256));
+            }
+            verifiedInventory = (path, pin);
+        }
+        else Add(path, pin, Workspace, bytes);
+        var verification = executions.Values.Select(selected => selected.Configuration.Verification).ToArray();
+        if (verification.GroupBy(backend => backend.EngineId, StringComparer.Ordinal).Any(group =>
+                group.Select(backend => (backend.DockerExecutable, backend.DockerSocket, Custody(backend))).Distinct().Count() != 1) ||
+            verification.GroupBy(Custody, StringComparer.Ordinal).Any(group =>
+                group.Select(backend => backend.EngineId).Distinct(StringComparer.Ordinal).Count() != 1))
+            throw new InvalidDataException("Local Build policies on one Docker engine need one dedicated ownership scope.");
+        local = executions.ToImmutable();
+        localInventory = verifiedInventory;
+        return this;
+
+        static string Custody(BuildBackendConfiguration backend) =>
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(backend.OwnershipDirectory!));
+
+        void Add(string file, string digest, Guid workspace, byte[] content)
+        {
+            var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
+            if (config is not { Recipient: RehearsalProvider, Model: OfflineEngineeringProvider.Model,
+                    Funding: "local", MaximumUsd: 0 } || config.Catalog != RunningFileDigest ||
+                !config.ValidPaths() || !config.ValidVerification() ||
+                config.Verification.CreateBackend() is not IEngineeringBuildBackend
+                    { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery)
+                throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
+            executions.Add(digest, new(file, digest, workspace, config, backend, capture, sources, runs, policies, registry,
+                new FileEngineeringCandidateStore(OutputDirectory, workspace)));
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static byte[] ReadLocalPolicy(string path, string pin)
+    {
         using var input = PosixPrivateStorage.OpenDeploymentFile(path);
         if (input.Length is < 1 or > 65536) throw new InvalidDataException("Invalid local Build policy length.");
         var bytes = new byte[(int)input.Length];
         input.ReadExactly(bytes);
         if (input.ReadByte() != -1 || Convert.ToHexStringLower(SHA256.HashData(bytes)) != pin)
             throw new InvalidDataException("Local Build policy differs from its approved pin.");
-        var config = JsonSerializer.Deserialize(bytes, LocalBuildWire.Default.LocalBuildConfiguration);
-        if (config is not { Recipient: RehearsalProvider, Model: OfflineEngineeringProvider.Model,
-                Funding: "local", MaximumUsd: 0 } || config.Catalog != RunningFileDigest ||
-            !config.ValidPaths() || !config.ValidVerification() ||
-            config.Verification.CreateBackend() is not IEngineeringBuildBackend
-                { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery recovery)
-            throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
-        local = new(path, pin, config, backend, capture, sources, runs, policies, registry,
-            new FileEngineeringCandidateStore(OutputDirectory, Workspace));
-        return recovery;
+        return bytes;
     }
 
-    public IEngineeringBuildBackend? IntentBuildBackend => local?.Backend;
+    public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
+    {
+        foreach (var selected in local.Values.DistinctBy(entry => entry.Configuration.Verification.EngineId, StringComparer.Ordinal))
+            if (selected.Backend is not IEngineeringExecutionRecovery recovery ||
+                !await recovery.ReconcileExecutionAsync(token)) return false;
+        return true;
+    }
+
+    public IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent) => SelectLocal(intent)?.Backend;
+
+    private LocalExecution? SelectLocal(EngineeringRunIntent intent) =>
+        local.TryGetValue(intent.Policy.ExecutionPolicy, out var configured) && Current(configured, intent) ? configured : null;
 
     public bool IsIntentCurrent(EngineeringIntentExecution admission) =>
-        local is { } configured && Current(configured, admission.Intent) &&
+        SelectLocal(admission.Intent) is { } configured && ExactLocalGrant(configured, admission);
+
+    private static bool ExactLocalGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
         admission.GrantRevision == configured.Pin && admission.MaximumAllowanceUsd == 0 &&
         admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
         admission.RouteVersion == configured.Pin && admission.Source.Repository == admission.Intent.Policy.Repository;
 
-    internal bool LocalBuildPolicyCurrent(EngineeringRunIntent intent) => local is { } configured && Current(configured, intent);
+    internal bool LocalBuildPolicyCurrent(EngineeringRunIntent intent) => SelectLocal(intent) is not null;
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent)
     {
         if (intent is not { Imported: false, Mode: WorkflowMode.Build } ||
             !LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind) ||
-            intent.Workspace != Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
+            intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
             configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
             return false;
-        try { return EngineeringGenerations.FileMatches(configured.ConfigurationPath, configured.Pin, 65536); }
+        return LocalPolicyFilesCurrent(configured);
+    }
+
+    private bool LocalPolicyFilesCurrent(LocalExecution configured)
+    {
+        try
+        {
+            return (localInventory is not { } inventory || EngineeringGenerations.FileMatches(inventory.File, inventory.Pin, 65536)) &&
+                EngineeringGenerations.FileMatches(configured.ConfigurationPath, configured.Pin, 65536);
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
     public async Task<EngineeringIntentPlan?> PrepareIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
         StepInputAuthority authority, CancellationToken token)
     {
-        if (local is not { } selected || !Current(selected, intent) || authority.Scope != intent.DirectAuthority().Scope ||
+        if (SelectLocal(intent) is not { } selected || authority.Scope != intent.DirectAuthority().Scope ||
             authority.Requester != intent.Principal || authority.Owner != intent.Principal || !authority.Delegates.IsEmpty ||
             await PlanLocalAsync(selected, intent, source, token) is not { } build) return null;
         var work = new ScheduledWork(intent.Run, RehearsalProvider, authority.Scope.Task, intent.Project.ToString("D"),
@@ -130,7 +197,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     public async Task<EngineeringInferencePlan?> ResolveIntentAsync(EngineeringIntentExecution admission,
         ScheduledWork work, ScheduledStepInputs inputs, CancellationToken token)
     {
-        if (local is not { } selected || !IsIntentCurrent(admission) ||
+        if (SelectLocal(admission.Intent) is not { } selected || !ExactLocalGrant(selected, admission) ||
             await PrepareIntentAsync(admission.Intent, admission.Source, inputs.Authority, token) is not { Plan: var plan } ||
             plan.Work.Id != work.Id || plan.Work.WorkReference != work.WorkReference ||
             await PlanLocalAsync(selected, admission.Intent, admission.Source, token) is not { } build ||
@@ -221,7 +288,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     public async Task<SchedulingResult> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token)
     {
-        if (local is not { } selected || !IsIntentCurrent(binding) ||
+        if (SelectLocal(binding.Intent) is not { } selected || !ExactLocalGrant(selected, binding) ||
             await PlanLocalAsync(selected, binding.Intent, binding.Source, token) is not { } plan ||
             plan.Policy.Apply(response) is not { } candidate ||
             !await currentAuthority()) return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
@@ -240,10 +307,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     internal async Task<ReviewedBuild?> ReadLocalVerifiedBuildAsync(EngineeringRunIntent intent, CancellationToken token)
     {
-        if (local is not { } selected || !Current(selected, intent)) return null;
+        if (SelectLocal(intent) is not { } selected) return null;
         var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
         if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
-            !IsIntentCurrent(binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
+            !ExactLocalGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             !state.HasExactReceipt || state.HasConflictingReceipt ||
             await selected.Artifacts.ReadLocalReviewAsync(intent.Run, dispatch, token) is not { } review ||
             !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)))

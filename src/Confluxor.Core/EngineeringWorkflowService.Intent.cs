@@ -33,8 +33,7 @@ public interface IEngineeringIntentWorkflowPlans : IEngineeringWorkflowPlans
 
 public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
 {
-    IEngineeringBuildBackend? IntentBuildBackend { get; }
-
+    IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent);
 
     Task<SchedulingResult> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token);
@@ -91,7 +90,7 @@ public sealed partial class EngineeringWorkflowService
             scoped.IsIntentCurrent(binding);
 
         var verification = intent.Mode == WorkflowMode.Build && scoped is IEngineeringIntentBuildPlans localBuild
-            ? localBuild.IntentBuildBackend : backend;
+            ? localBuild.IntentBuildBackend(intent) : backend;
         return await new EngineeringWorkflowAdmission(scheduler, registry, estimates, verification, Controls)
             .EnqueueIntentAsync(binding, plan, resolvePolicy, Current, token);
     }

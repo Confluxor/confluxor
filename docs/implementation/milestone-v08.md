@@ -235,6 +235,25 @@ Portal build, lint and 853 existing tests passed. A separate DOM check
 exercised the new controls. Native Chromium startup was blocked by the
 managed macOS bootstrap policy. The portal journey remains unqualified.
 
+### Multiple local execution policies
+
+`CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE` can point to the existing single
+policy or a version 1 inventory. In the inventory, each `policies`
+entry supplies its protected absolute `file` and exact `sha256`.
+An optional `workspace` binds the policy to another configured workspace.
+An omitted workspace uses the stock catalog workspace. Code profiles
+pin an individual policy digest. The consent, scheduler admission,
+verification backend and quote are selected for that digest and
+checked against current workspace, project and principal authority.
+Policies sharing a Docker engine share its dedicated ownership
+directory. Startup reconciles each engine once.
+
+A component probe selected two different verified policies and
+baselines across workspaces, checked each quote and backend, rejected
+cross-workspace replay and mismatched engine custody, and confirmed
+revocation when policy files changed. AT06/AT07 still require the
+joined scheduling, execution, delivery and denial evidence.
+
 ### Opt-in multi-file Build
 
 A version 2 local Build policy lists exact editable paths in
