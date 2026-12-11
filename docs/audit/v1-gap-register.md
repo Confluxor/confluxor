@@ -278,7 +278,12 @@ Decision and acceptance conditions apply to each row. Recommended first channel:
 
 ## V09 · Independently accept the integrated candidate
 
-Decision and acceptance conditions apply to each row. Obtain separate live identity, source, model and hosted draft authority before those checks. Independent reviewer reproduces clean first task through exact draft, usage, observability and restart on supported matrix. Execute focused suites omitted from regression. Each blocking row has a pass or explicit scope decision and accountable owner.
+Apply the binding V1 scope to every row. Independently exercise the installed
+reference Mac with deterministic fixtures, from first task through approval,
+usage attribution, observability and restart. Each blocking row has a pass or
+explicit scope decision and accountable owner. V09.1 and V09.2 retain the
+separately authorized live provider and hosted effects.
+[V09 execution specification](../../milestones/milestone-v09-execution.md)
 
 |Gap / requirement|Class / severity / blocks release|Evidence and observed boundary|Impact and dependencies|Remediation and acceptance evidence|
 |---|---|---|---|---|

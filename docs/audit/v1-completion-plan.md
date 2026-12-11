@@ -101,9 +101,16 @@ candidate deterministic verification and explicit later target gates.
 
 **Prerequisites** V03,V04,V04.1,V05,V06,V07,V08. **Delivery** Bind every mandatory row to an executable gate and exact artifact; reconcile all registrations, verify cross-component negative cases and close documentation discrepancies.
 
-**Acceptance and definition of done** Independent reviewer reproduces clean first task through exact draft, usage, observability and restart on supported matrix. Execute focused suites omitted from regression. Each blocking row has a pass or explicit scope decision and accountable owner.
+**Acceptance and definition of done** Independently exercise the installed
+reference-Mac journey through first task, exact approval boundary, synthetic
+usage, observability and restart. Include affected registered suites omitted
+from regression. Each blocking row has a pass or explicit scope decision and
+accountable owner. [V09 execution specification](../../milestones/milestone-v09-execution.md)
 
-**Deployment coverage** Release matrix agreed at V06/V07. **Decision and authority** Obtain separate live identity, source, model and hosted draft authority before those checks.
+**Deployment coverage** Use deterministic identity, source and inference
+fixtures under the existing V1 platform reductions. Actual provider and
+funding evidence belongs to V09.1. Actual hosted identity, GitHub source and
+draft effects belong to V09.2 and require separate authority.
 
 **Scope** The 25 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
