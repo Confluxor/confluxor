@@ -16,10 +16,11 @@ internal sealed partial class LocalDirectorySourceCapture
 
     private sealed record Policy([property: JsonRequired] int Version, [property: JsonRequired] Guid Repository,
         [property: JsonRequired] string Directory, [property: JsonRequired] string[] Files,
-        bool AllowGuardedDelivery = false);
+        bool AllowGuardedDelivery = false, string[]? Untracked = null, string? GitExecutable = null);
     internal sealed record Entry(string Path, bool Executable, string Digest, byte[] Content);
     internal sealed record Snapshot(int Version, Guid Workspace, Guid Run, Guid Repository, string Policy,
-        string RootIdentity, DateTimeOffset CapturedAt, Entry[] Files);
+        string RootIdentity, DateTimeOffset CapturedAt, Entry[] Files,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GitSource? Git = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -44,11 +45,13 @@ internal sealed partial class LocalDirectorySourceCapture
         artifacts = new(artifactDirectory);
     }
 
+    internal static bool Supports(string kind) => kind is "local-directory" or "local-git";
+
     internal async Task<EngineeringSourceBaseline?> CaptureAsync(EngineeringRunIntent intent,
         Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token)
     {
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) ||
-            intent.Policy.SourceKind != "local-directory" || !EngineeringGenerationInventory.Digest(intent.Policy.SourcePolicy))
+            !Supports(intent.Policy.SourceKind) || !EngineeringGenerationInventory.Digest(intent.Policy.SourcePolicy))
             return null;
         try
         {
@@ -56,7 +59,9 @@ internal sealed partial class LocalDirectorySourceCapture
             if (descriptor.Repository != intent.Policy.Repository || !await currentAuthority(token)) return null;
             using var root = PosixPrivateStorage.OpenDirectory(descriptor.Directory, requirePrivate: false);
             var rootIdentity = PosixPrivateStorage.Identity(root);
-            if (HasGitMetadata(descriptor.Directory)) return null;
+            if (intent.Policy.SourceKind == "local-git")
+                return await CaptureGitAsync(intent, descriptor, root, rootIdentity, currentAuthority, token);
+            if (descriptor.Untracked is not null || descriptor.GitExecutable is not null || HasGitMetadata(descriptor.Directory)) return null;
 
             var files = new List<Entry>(descriptor.Files.Length);
             var total = 0;
@@ -80,17 +85,10 @@ internal sealed partial class LocalDirectorySourceCapture
             if (PosixPrivateStorage.Identity(checkRoot) != rootIdentity || HasGitMetadata(descriptor.Directory) ||
                 !await currentAuthority(token)) return null;
 
-            var origin = Digest(System.Text.Encoding.UTF8.GetBytes(descriptor.Directory + "\n" + rootIdentity));
-            var artifact = new Snapshot(1, intent.Workspace, intent.Run, descriptor.Repository,
-                intent.Policy.SourcePolicy, origin, DateTimeOffset.UtcNow, files.ToArray());
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(artifact, SourceWire.Default.Snapshot);
-            if (bytes.Length > MaxArtifactBytes) return null;
-            var digest = Digest(bytes);
-            await artifacts.WriteImmutableAsync(ArtifactPath(digest), bytes, intent.Run, "stage-source-baseline", token);
-            return new(intent.Workspace, intent.Run, descriptor.Repository, intent.Policy.SourcePolicy, digest);
+            return await SealSnapshotAsync(intent, descriptor, rootIdentity, files.ToArray(), null, token);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
-            or JsonException or InvalidOperationException or NotSupportedException)
+            or JsonException or InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
         {
             return null;
         }
@@ -110,11 +108,26 @@ internal sealed partial class LocalDirectorySourceCapture
                 value.Files.Any(file => file is null || !AllowedPath(file.Path) ||
                     file.Content is not { Length: <= MaxFileBytes } || Digest(file.Content) != file.Digest) ||
                 value.Files.Sum(file => file.Content.Length) > MaxSourceBytes ||
-                value.Files.Select(file => file.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.Files.Length)
+                value.Files.Select(file => file.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.Files.Length ||
+                value.Git is { } git && !GitSnapshotValid(git, value.Files))
                 return null;
             return value;
         }
         catch (JsonException) { return null; }
+    }
+
+    private async Task<EngineeringSourceBaseline?> SealSnapshotAsync(EngineeringRunIntent intent, Policy descriptor,
+        string rootIdentity, Entry[] files, GitSource? git, CancellationToken token)
+    {
+        if (files.Length == 0) return null;
+        var origin = Digest(System.Text.Encoding.UTF8.GetBytes(descriptor.Directory + "\n" + rootIdentity));
+        var snapshot = new Snapshot(1, intent.Workspace, intent.Run, descriptor.Repository,
+            intent.Policy.SourcePolicy, origin, DateTimeOffset.UtcNow, files, git);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, SourceWire.Default.Snapshot);
+        if (bytes.Length > MaxArtifactBytes) return null;
+        var digest = Digest(bytes);
+        await artifacts.WriteImmutableAsync(ArtifactPath(digest), bytes, intent.Run, "stage-source-baseline", token);
+        return new(intent.Workspace, intent.Run, descriptor.Repository, intent.Policy.SourcePolicy, digest);
     }
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
@@ -131,8 +144,11 @@ internal sealed partial class LocalDirectorySourceCapture
         if (policy is not { Version: 1, Files.Length: > 0 and <= MaxFiles } || policy.Repository == Guid.Empty ||
             !Path.IsPathFullyQualified(policy.Directory) || Path.TrimEndingDirectorySeparator(Path.GetFullPath(policy.Directory)) != policy.Directory ||
             Overlaps(policy.Directory, policyDirectory) || Overlaps(policy.Directory, artifactDirectory) ||
-            policy.Files.Any(file => !AllowedPath(file)) ||
-            policy.Files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != policy.Files.Length)
+            policy.Files.Concat(policy.Untracked ?? []).Any(file => !AllowedPath(file)) ||
+            policy.Files.Length + (policy.Untracked?.Length ?? 0) > MaxFiles ||
+            policy.Files.Concat(policy.Untracked ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Count() !=
+                policy.Files.Length + (policy.Untracked?.Length ?? 0) ||
+            policy.GitExecutable is { } executable && !Path.IsPathFullyQualified(executable))
             throw new InvalidDataException("Invalid local directory policy.");
         return policy;
     }

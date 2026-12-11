@@ -140,6 +140,19 @@ administration or an explicit current project grant. This checkpoint
 provides project metadata. Code profiles and source binding remain open.
 [Implementation and configuration](../implementation/milestone-v08.md#project-metadata-checkpoint)
 
+## V08 local source and Build
+
+The direct loopback Build path admits a sealed local directory or
+authorized ordinary Git checkout through the existing scheduler.
+Local Git snapshots pin HEAD, the index and the current ordinary
+file bytes for tracked paths in deployment policy. Additional untracked
+paths require explicit selection and must pass repository ignore rules.
+A private Git metadata copy supplies provenance. Guarded delivery changes
+only the reviewed working-tree file. It checks both the original selection
+and Git metadata before writing. The directory journey passed owner-native
+AT01. The Git path requires its joined AT02 evidence.
+[Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
+
 ## V08 execution architecture target
 
 The [V08 execution specification](../../milestones/milestone-v08-execution.md)

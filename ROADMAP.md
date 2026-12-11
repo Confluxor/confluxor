@@ -92,8 +92,9 @@ V08 has a private local Build implementation for one authorized file
 replacement. It binds the versioned project and profile to a sealed local
 directory snapshot and uses the existing scheduler, offline provider,
 independent verification and exact guarded delivery. The joined AT01
-journey passed on its exact owner-native candidate. Dirty Git, remote acquisition
-and the broader execution and delivery journeys remain open.
+journey passed on its exact owner-native candidate. The same path now
+supports dirty Git capture and guarded apply, with the joined AT02
+journey pending. Remote acquisition and broader execution remain open.
 [V08 status](docs/implementation/milestone-v08.md)
 
 The [execution pack](milestones/00-index.md) maps previous internal numbers

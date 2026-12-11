@@ -290,6 +290,31 @@ This evidence covers the deterministic native directory journey.
 AT02 and later installer, live-provider and hosted qualification remain open.
 No provider or platform dependency or default routing change was added.
 
+### Local Git capture
+
+Use a profile with `sourceKind: "local-git"` and an exact protected
+source descriptor pin. The descriptor names the authorized repository,
+absolute ordinary checkout root, a verified absolute `gitExecutable`
+and the authorized tracked path list in `files`. Optional `untracked`
+entries explicitly select untracked ordinary paths. Ignored selections
+are refused. A local Git descriptor keeps the same `allowGuardedDelivery`
+control as the directory path.
+
+The immutable source artifact records the exact HEAD, index digest and
+selected paths with HEAD and index blob identities and working byte
+digests. Capture reads Git objects, config and the index through separate
+private metadata. The author and verifier use the sealed working bytes.
+Guarded apply validates the reviewed preimages, original Git metadata
+and other selected paths. Changes to Git HEAD or index and newly
+reappearing selected paths are conflicts. Delivery leaves refs and index
+untouched. The reference checkout must use directly held ordinary Git
+storage. Linked worktrees, alternate object stores and active merge
+or rebase state are refused.
+
+AT02 requires a production end-to-end result. The native capture and
+delivery component checks cover dirty working bytes and stale refusal.
+They do not close AT02.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location

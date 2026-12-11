@@ -40,7 +40,8 @@ internal static partial class EngineeringWorkflowApi
             {
                 var acquisition = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor.PrincipalId,
                     operation, Resolve, Current, ct);
-                if (acquisition is not { Intent.Policy.SourceKind: "local-directory", Baseline: { } baseline } ||
+                if (acquisition is not { Baseline: { } baseline } ||
+                    !LocalDirectorySourceCapture.Supports(acquisition.Intent.Policy.SourceKind) ||
                     await readCandidate(acquisition.Intent, ct) is not { } build ||
                     !LocalEngineeringDelivery.Matches(acquisition.Intent, baseline, build))
                     return Results.NotFound();

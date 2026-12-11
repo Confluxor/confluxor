@@ -18,7 +18,7 @@ internal sealed class LocalEngineeringDelivery(LocalDirectorySourceCapture captu
     internal static bool Matches(EngineeringRunIntent intent, EngineeringSourceBaseline baseline, ReviewedBuild build)
     {
         var candidate = build.Candidate;
-        return intent.Mode == WorkflowMode.Build && intent.Policy.SourceKind == "local-directory" &&
+        return intent.Mode == WorkflowMode.Build && LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind) &&
             baseline.Valid && baseline.Workspace == intent.Workspace && baseline.Run == intent.Run &&
             baseline.Repository == intent.Policy.Repository && baseline.SourcePolicy == intent.Policy.SourcePolicy &&
             candidate.Run == intent.Run && candidate.TaskRevision == intent.TaskRevision &&
@@ -62,7 +62,8 @@ internal sealed partial class LocalDirectorySourceCapture
 
             using var root = PosixPrivateStorage.OpenDirectory(policy.Directory);
             var rootIdentity = PosixPrivateStorage.Identity(root);
-            if (!MatchesRoot(rootIdentity) || HasGitMetadata(policy.Directory)) return LocalDeliveryOutcome.Conflict;
+            if (!MatchesRoot(rootIdentity) || snapshot.Git is null && HasGitMetadata(policy.Directory))
+                return LocalDeliveryOutcome.Conflict;
             using var mutex = PosixPrivateStorage.OpenLockFile(artifactDirectory, "delivery-" + rootIdentity + ".lock");
             if (!PosixPrivateStorage.TryLock(mutex)) return LocalDeliveryOutcome.Retry;
 
@@ -189,8 +190,9 @@ internal sealed partial class LocalDirectorySourceCapture
                 {
                     using var checkRoot = PosixPrivateStorage.OpenDirectory(policy.Directory);
                     using var checkParent = PosixPrivateStorage.OpenDirectory(parentPath, requirePrivate: false);
-                    if (!MatchesRoot(PosixPrivateStorage.Identity(checkRoot)) || HasGitMetadata(policy.Directory) ||
-                        PosixPrivateStorage.Identity(checkParent) != parentIdentity) return null;
+                    if (!MatchesRoot(PosixPrivateStorage.Identity(checkRoot)) ||
+                        PosixPrivateStorage.Identity(checkParent) != parentIdentity ||
+                        !await MatchesGitMetadataAsync(policy, snapshot, readToken)) return null;
                     foreach (var file in snapshot.Files)
                     {
                         readToken.ThrowIfCancellationRequested();
@@ -198,6 +200,10 @@ internal sealed partial class LocalDirectorySourceCapture
                         var observed = await ReadEntryAsync(checkRoot, file.Path, readToken);
                         if (observed.Digest != file.Digest || observed.Executable != file.Executable) return null;
                     }
+                    if (snapshot.Git is { } git)
+                        foreach (var deleted in git.Paths.Where(path => path.WorkingDigest is null))
+                            if (await ReadWorkingFileAsync(policy, checkRoot, deleted.Path, readToken) is not null)
+                                return null;
                     return await ReadAtAsync(name, readToken);
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)

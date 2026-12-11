@@ -37,7 +37,8 @@ internal static partial class EngineeringWorkflowApi
 
             var ct = context.RequestAborted;
             var acquisition = await Read(ct);
-            if (acquisition is not { Intent.Policy.SourceKind: "local-directory" }) return Results.NotFound();
+            if (acquisition is null || !LocalDirectorySourceCapture.Supports(acquisition.Intent.Policy.SourceKind))
+                return Results.NotFound();
             var intent = acquisition.Intent;
             var baseline = acquisition.Baseline;
             if (baseline is null)

@@ -1638,13 +1638,13 @@ separate gates. [V08 execution specification](../../milestones/milestone-v08-exe
 ```mermaid
 flowchart TD
     Client[Authenticated CLI, portal or work-item trigger] --> Admission[Project, profile and exact run authority]
-    Admission --> Queue[Durable scheduling and financial controls]
-    Queue --> Source{Deployment and source policy}
+    Admission --> Source{Deployment and source policy}
     Source -->|Local deployment| Snapshot[Authorized directory or Git snapshot]
     Source -->|Remote SCM| Remote[Independent repository acquisition]
     Snapshot --> Workspace[Sealed baseline and isolated task workspace]
     Remote --> Workspace
-    Workspace --> Execution[Scoped operations and integration]
+    Workspace --> Queue[Durable scheduling and financial controls]
+    Queue --> Execution[Scoped operations and integration]
     Execution --> Verify[Independent protected checks on exact candidate]
     Verify --> Approval[Current authority and exact approval]
     Approval --> Export[Local reviewable delivery or guarded apply]

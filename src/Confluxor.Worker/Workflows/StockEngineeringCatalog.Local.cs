@@ -68,7 +68,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent)
     {
-        if (intent is not { Imported: false, Mode: WorkflowMode.Build, Policy.SourceKind: "local-directory" } ||
+        if (intent is not { Imported: false, Mode: WorkflowMode.Build } ||
+            !LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind) ||
             intent.Workspace != Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
             configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
             return false;
@@ -170,7 +171,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token)
     {
         var snapshot = await local.Capture.ReadAsync(source, token);
-        if (snapshot is null || snapshot.Files.Any(file => !GeneratedBuildPolicy.IsSourcePath(file.Path) || file.Executable))
+        if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
+            snapshot.Files.Any(file => !GeneratedBuildPolicy.IsSourcePath(file.Path) || file.Executable))
             return null;
         var files = snapshot.Files.ToImmutableDictionary(file => file.Path, file => (ImmutableArray<byte>)[..file.Content],
             StringComparer.Ordinal);

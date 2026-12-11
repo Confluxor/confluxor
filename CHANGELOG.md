@@ -1,11 +1,18 @@
 # Changelog
 
+## V08 private Git source checkpoint
+
+- Seal authorized tracked and explicitly selected untracked local Git
+  inputs with HEAD, index and working-tree provenance. The existing stock
+  Build can verify that snapshot and refuses stale guarded apply. The
+  joined AT02 acceptance remains open.
+
 ## V08 private local Build checkpoint
 
 - Route direct local Build through the existing scheduler and offline rehearsal
   provider, independently verify the result, and seal the candidate for guarded
   delivery. The portal can execute, review and approve an exact loopback
-  candidate. Owner-native AT01 verification remains pending.
+  candidate. AT01 passed at the exact owner-native runtime revision.
 
 ## V08 private source capture checkpoint
 
