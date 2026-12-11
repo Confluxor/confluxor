@@ -132,8 +132,11 @@ export function scopedRequest(secret: string, lifetime: AbortSignal, rejected: (
       const privateBuild = options.method === 'POST' && !url.search &&
         ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
         /^\/api\/v1\/workspaces\/[0-9a-f-]{36}\/engineering\/intents\/[0-9a-f-]{36}\/execute$/i.test(url.pathname);
+      const draft = options.method === 'POST' && options.body === undefined && !url.search &&
+        /^\/api\/v1\/workspaces\/([^/]+)\/backlog\/([^/]+)\/runs\/([^/]+)\/candidate\/publication\/[a-f0-9]{64}\/(?:publish|reconcile)$/i.exec(url.pathname);
+      const extendedDeadline = privateBuild || (draft && uuid(draft[1]) && uuid(draft[2]) && uuid(draft[3]));
       const result = await bounded(url, { signal, headers, method: options.method, body: options.body && JSON.stringify(options.body) },
-        undefined, privateBuild ? 150_000 : undefined);
+        undefined, extendedDeadline ? 150_000 : undefined);
       signal.throwIfAborted();
       return decode(parse(result.body));
     } catch (error) {

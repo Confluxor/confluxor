@@ -478,7 +478,11 @@ protected candidate for the exact direct run. Direct remote review binds
 the acquired repository and source digest to the independent report and
 exact draft manifest before enabling separate approval. The portal build
 and lint passed, and 863 jsdom tests passed including four focused route
-cases. The joined browser and stock Worker AT04 gate remains pending.
+cases. Exact same-origin draft publication and reconciliation use
+the existing extended transport window. A disposable socket probe
+observed the authoritative response after the ordinary deadline and
+verified one send per explicit operation. The joined browser and
+stock Worker AT04 gate remains pending.
 
 The first joined native stock remote packet entered both AT03 and AT06.
 AT03 failed before observing authenticated Git upload. AT06 returned
@@ -531,8 +535,8 @@ results retain their individual tested revisions.
 
 The existing per-run operational route can read a direct Build through
 its exact admitted workspace, task, principal, profile and sealed source
-binding. The graph uses the actual author job and dispatch rather than
-the stage layout of an imported multi-stage Build. At response handoff
+binding. The graph identifies the single actual author job and dispatch for
+this execution path. At response handoff
 PostgreSQL reuses the engineering presentation authority under the
 existing operational disclosure fence. Graph and run evidence remain
 inaccessible for another project actor, after a stale revision or after
