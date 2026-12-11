@@ -556,6 +556,21 @@ reconciliation transitions. The disposable PostgreSQL probe passed
 46 assertions across run tracing and cancellation. The full AT09
 interruption matrix remains pending.
 
+### Protected Docker checks for parallel generated Build
+
+The existing generated Build path can select a supplemental protected
+Docker check from its pinned catalog. It retains declarative
+verification, normal author checkpoints and independent review.
+The focused stock catalog and Docker probe passed eight scenarios.
+Both author completion orders produced the same disjoint candidate.
+The reviewer and executable check stayed gated while either author
+was pending. Overlap, stale preimages and outside-grant edits were
+denied, and a seeded boundary regression exited 1 in the independent
+check. An additional source-bound probe independently rejected a
+regressed baseline while its healthy peer produced a passing candidate.
+The project/profile-bound author path still uses one proposal. The
+full joined AT08 and AT10 journeys remain open.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location

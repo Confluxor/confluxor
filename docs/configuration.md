@@ -578,6 +578,17 @@ Set `CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile
 
 Deployments can optionally enroll immutable sampling variants with an exact profile inventory digest. The default file remains deployment-owned. Managed selection takes effect on Worker restart. [Telemetry profile enrollment](frontend/v06.1/telemetry-profiles.md)
 
+### Protected Docker check for generated Build
+
+A generated Build catalog may select an optional `dockerExecutableBuild`
+configuration. It uses the existing Docker backend with a digest-pinned
+image, one protected Python command, configured engine and socket, and
+a private ownership directory. The declarative check and independent
+review still apply. When the same engine also serves source-bound
+Build, both configurations must share its verified custody scope.
+Choose one supplemental executable backend per catalog. The default
+catalog leaves this option absent.
+
 ### Windows executable Build policy
 
 The Windows stock engineering catalog accepts optional `windowsExecutableBuild` for the existing Build path. It requires the declarative check, reviewed Hyper-V deployment, exact guest policy, private NTFS SSH inputs and pinned peer. Opt-in is independent of provider, authentication and funding. The catalog's profile and the rest of the desktop/macOS defaults are unchanged. [Configuration and native prerequisites](deployment/windows-native-qualification.md#isolated-executable-build)

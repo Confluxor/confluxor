@@ -33,7 +33,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
         // Multi-file checks start trusted, pinned script bodies without importing the candidate tree.
         private bool HasProtectedChecks() => Verification.Checks is { Count: > 0 } checks &&
-            checks.Values.All(command => command is ["/usr/bin/python3", "-I", "-B", "-c", { Length: > 0 }, ..]);
+            checks.Values.All(IsProtectedPythonCheck);
 
         internal bool ValidPaths() => Version switch
         {
@@ -83,7 +83,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             verifiedInventory = (path, pin);
         }
         else Add(path, pin, Workspace, bytes);
-        var verification = executions.Values.Select(selected => selected.Configuration.Verification).ToArray();
+        var verification = executions.Values.Select(selected => selected.Configuration.Verification);
+        if (settings.DockerExecutableBuild is { } supplemental)
+            verification = verification.Append(supplemental);
         if (verification.GroupBy(backend => backend.EngineId, StringComparer.Ordinal).Any(group =>
                 group.Select(backend => (backend.DockerExecutable, backend.DockerSocket, Custody(backend))).Distinct().Count() != 1) ||
             verification.GroupBy(Custody, StringComparer.Ordinal).Any(group =>

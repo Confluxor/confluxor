@@ -1,5 +1,15 @@
 # Changelog
 
+## V08 private admission and operational verification
+
+- Register the two accepted remote-source cases with independent custody
+  evidence at their original tested revisions.
+- Keep the portal's exact draft operations within the extended deadline
+  and exercise signed GitHub admission through pinned WorkSources fixtures.
+- Revalidate direct Build cancellation and operational disclosures under
+  existing source-bound authority. Allow the existing parallel generated
+  Build to select a protected Docker check.
+
 ## V08 private remote delivery and admission
 
 - Bind shipped CLI draft review to the exact sealed remote source, Git
