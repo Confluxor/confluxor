@@ -1,5 +1,12 @@
 # Changelog
 
+## V08 private local Build checkpoint
+
+- Route direct local Build through the existing scheduler and offline rehearsal
+  provider, independently verify the result, and seal the candidate for guarded
+  delivery. The portal can execute, review and approve an exact loopback
+  candidate. Owner-native AT01 verification remains pending.
+
 ## V08 private source capture checkpoint
 
 - Capture explicitly listed files from an authorized local directory on private

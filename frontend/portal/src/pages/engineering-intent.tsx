@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ApiError, id, query, record, rows, sameId, uuid, version, type Row } from '../api';
+import { ApiError, digest, id, query, record, rows, sameId, uuid, version, type Decoder, type Row } from '../api';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
 import { Confirm, Facts, Feedback, Refresh } from '../ui';
 
@@ -7,6 +7,9 @@ type Imported = { task: string; revision: string };
 type Mode = 'Analyze' | 'Assist' | 'Build';
 type Project = { id: string; name: string };
 type Profile = Project & { revision: number };
+type IntentReceipt = Row & { run: string; taskRevision: string };
+type SourceReceipt = { repository: string; digest: string };
+type ExecutionStatus = { status: 'Applied' | 'AlreadyApplied' | 'Deferred'; state: string | null };
 const provisionalState = 'AwaitingSourceAndAuthority';
 const modes: Mode[] = ['Analyze', 'Assist', 'Build'];
 const limit = 25;
@@ -49,6 +52,136 @@ const selectionKey = (profile: Profile) => `${profile.id}:${profile.revision}`;
 const validRevision = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 256 && !/\p{Cc}/u.test(value);
 
+function reviewVersion(value: unknown) {
+  const { encoding, content } = record(value);
+  if ((encoding !== 'utf-8' && encoding !== 'base64') || typeof content !== 'string') {
+    throw new ApiError(0, 'The candidate file version could not be verified.');
+  }
+  return { encoding, content };
+}
+
+function localReview(value: unknown, intent: IntentReceipt, source: SourceReceipt) {
+  const { evidence: rawEvidence, changes: rawChanges, reportDigest } = record(value);
+  const { run, taskRevision, baseRevisions, diffDigest, changedFiles, checks: rawChecks, outstandingRisks } = record(rawEvidence);
+  const bases = Object.entries(record(baseRevisions));
+  const [base] = bases;
+  const changes = rows(rawChanges);
+  const [change] = changes;
+  const checks = rows(rawChecks).map(({ name, exitCode }) => {
+    if (!validRevision(name) || exitCode !== 0) throw new ApiError(0, 'The candidate check evidence could not be verified.');
+    return name;
+  });
+  if (!sameId(run, intent.run) || taskRevision !== intent.taskRevision ||
+      bases.length !== 1 || !base || !sameId(base[0], source.repository) || base[1] !== source.digest ||
+      !digest(diffDigest) || diffDigest !== diffDigest.toUpperCase() || !digest(reportDigest) ||
+      changes.length !== 1 || !Array.isArray(changedFiles) || changedFiles.length !== 1 ||
+      !change || !validRevision(change.path) || change.path !== changedFiles[0] ||
+      !checks.length || new Set(checks).size !== checks.length ||
+      !Array.isArray(outstandingRisks) || outstandingRisks.some(risk => typeof risk !== 'string')) {
+    throw new ApiError(0, 'The candidate could not be verified against the captured intent.');
+  }
+  return {
+    diffDigest, reportDigest, checks, outstandingRisks,
+    path: change.path, before: reviewVersion(change.before), after: reviewVersion(change.after),
+  };
+}
+
+function LocalBuild({ path, intent, source }: { path: string; intent: IntentReceipt; source: SourceReceipt }) {
+  const candidatePath = path + '/candidate';
+  const decode: Decoder<ReturnType<typeof localReview>> = value => localReview(value, intent, source);
+  const execution = useAction<ExecutionStatus>(false);
+  const review = useAction<ReturnType<typeof localReview>>(false);
+  const delivery = useAction<boolean>(false);
+  const [approval, setApproval] = useState('');
+  const attempted = execution.busy || !!execution.result || !!execution.error;
+  const busy = execution.busy || review.busy || delivery.busy;
+  const candidate = review.result;
+  const canApply = !!candidate && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
+
+  function loadReview() {
+    setApproval('');
+    delivery.clear();
+    void review.run(request => request(candidatePath, decode));
+  }
+
+  function execute() {
+    if (busy || candidate || delivery.result) return;
+    void execution.run(async (request, signal) => {
+      try {
+        return await request(path + '/execute', value => {
+          const { status, state } = record(value);
+          if ((status !== 'Applied' && status !== 'AlreadyApplied' && status !== 'Deferred') ||
+              (state !== null && !validRevision(state))) {
+            throw new ApiError(0, 'The local Build status could not be verified.');
+          }
+          return { status, state };
+        }, { method: 'POST' });
+      } finally {
+        if (!signal.aborted) loadReview();
+      }
+    });
+  }
+
+  function apply() {
+    if (!canApply || !candidate) return;
+    setApproval('');
+    void delivery.run(async request => {
+      try {
+        const current = await request(candidatePath, decode);
+        if (current.diffDigest !== candidate.diffDigest || current.reportDigest !== candidate.reportDigest) {
+          throw new ApiError(409, 'The verified candidate changed. Reload and review the current candidate.');
+        }
+        return await request(candidatePath + '/' + candidate.diffDigest + '/apply', value => {
+          if (value !== null) throw new ApiError(0, 'The local delivery acknowledgement could not be verified.');
+          return true;
+        }, { method: 'POST' });
+      } catch (error) {
+        review.clear();
+        throw error;
+      }
+    });
+  }
+
+  return <div className="stack">
+    {!candidate && !delivery.result && !delivery.error &&
+      <Confirm label={attempted ? 'Retry local Build' : 'Execute local Build'} action={execute} disabled={busy}>
+        <p>Execute this Build against the sealed source with the configured execution authority. Review and local delivery are separate steps.</p>
+      </Confirm>}
+    <Feedback error={candidate ? undefined : execution.error} pending={execution.busy}/>
+    {execution.result && !candidate && <p role="status">Local Build status: {execution.result.status}{execution.result.state && ` · ${execution.result.state}`}.</p>}
+    {attempted && !delivery.result && <button type="button" onClick={loadReview} disabled={busy}>Refresh local candidate</button>}
+    <Feedback error={review.error} pending={review.busy}/>
+    {candidate && <>
+      <h3>Verified local Build candidate</h3>
+      <Facts data={{ candidateDigest: candidate.diffDigest, reportDigest: candidate.reportDigest }}/>
+      <h4>Passing checks</h4>
+      <ul>{candidate.checks.map(name => <li key={name}>{name}</li>)}</ul>
+      {candidate.outstandingRisks.length > 0 &&
+        <Facts data={{ outstandingRisks: candidate.outstandingRisks }}/>}
+      <details open>
+        <summary>{candidate.path}</summary>
+        <div className="grid diff">
+          <div className="deletion"><h4>Before · {candidate.before.encoding}</h4><pre>{candidate.before.content}</pre></div>
+          <div className="addition"><h4>After · {candidate.after.encoding}</h4><pre>{candidate.after.content}</pre></div>
+        </div>
+      </details>
+      {!delivery.result && <>
+        <label>Type the complete candidate digest to approve local apply
+          <input className="narrow" value={approval} onChange={event => setApproval(event.target.value)}
+            maxLength={64} autoComplete="off" spellCheck={false} disabled={busy}/>
+        </label>
+        <Confirm label="Apply exact local candidate" disabled={!canApply} action={apply}>
+          <p>Apply the reviewed change to <code>{candidate.path}</code> in the registered source directory.</p>
+          <Facts data={{ candidateDigest: candidate.diffDigest }}/>
+        </Confirm>
+      </>}
+    </>}
+    <Feedback error={delivery.error} pending={delivery.busy}/>
+    {delivery.error && <p>Refresh the current candidate before retrying local apply.</p>}
+    {delivery.result && <p role="status">The exact reviewed candidate was applied to the local source directory.</p>}
+  </div>;
+}
+
 export function EngineeringIntent({ principal, imported, available }: {
   principal: string; imported?: Imported; available?: boolean;
 }) {
@@ -89,10 +222,12 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const [profileKey, setProfileKey] = useState('');
   const [mode, setMode] = useState<Mode>('Analyze');
   const [prompt, setPrompt] = useState('');
-  const action = useAction<Row>(false);
-  const source = useAction<Row>(false);
+  const action = useAction<IntentReceipt>(false);
+  const source = useAction<SourceReceipt>(false);
   const [acceptedOperation, setAcceptedOperation] = useState<string>();
   const localConsole = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
+  const directLocalBuild = localConsole && !imported && action.result?.mode === 'Build';
+  const intentPath = acceptedOperation && base + '/engineering/intents/' + acceptedOperation;
   const project = projects.error ? undefined : projects.data?.entries.find(row => row.id === projectId);
   const profiles = useChoices(project ? base + '/projects/' + project.id + '/profiles' : null, 'profiles', profilePages, row => {
     if (!version(row.revision) || row.revision === 0) throw new ApiError(0, 'The code profile revision could not be verified.');
@@ -182,13 +317,14 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     </fieldset>
     <Feedback error={action.error} pending={action.busy}/>
     {action.error && retry && <p>Retry the same request to recover its receipt.</p>}
-    {action.result && <><p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>
+    {action.result && <>{(!directLocalBuild || !source.result) &&
+      <p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>}
       <Facts data={action.result}/>
-      {localConsole && acceptedOperation && !source.result && <Confirm label="Capture registered local source"
+      {localConsole && intentPath && !source.result && <Confirm label="Capture registered local source"
         disabled={source.busy} action={() => {
           const run = action.result?.run;
           if (!uuid(run)) return;
-          void source.run(request => request(base + '/engineering/intents/' + acceptedOperation + '/source', raw => {
+          void source.run(request => request(intentPath + '/source', raw => {
             const { run: capturedRun, repository, digest, state } = record(raw);
             if (!sameId(capturedRun, run) || !uuid(repository) || typeof digest !== 'string' ||
                 !/^[a-f0-9]{64}$/.test(digest) || state !== 'AwaitingExecutionAuthority')
@@ -197,7 +333,10 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
           }, { method: 'POST' }));
         }}><p>Capture the approved source files without changing the original directory. Execution still awaits authority.</p></Confirm>}
       <Feedback error={source.error} pending={source.busy}/>
-      {source.result && <><p role="status">Source captured. Awaiting execution authority.</p><Facts data={source.result}/></>}
+      {source.result && <><p role="status">{directLocalBuild ? 'Source captured and sealed for this local Build.' : 'Source captured. Awaiting execution authority.'}</p>
+        <Facts data={source.result}/>
+        {directLocalBuild && intentPath && <LocalBuild path={intentPath} intent={action.result} source={source.result}/>}
+      </>}
     </>}
   </>;
 }

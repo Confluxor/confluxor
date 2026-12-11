@@ -88,12 +88,13 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and reverification |
 | Public V1 | Successful V12 acceptance and explicit owner authorisation for the exact candidate |
 
-V08 development has reached a private project administration checkpoint.
-The stock management API and clients support scoped projects, shared project
-membership and versioned profile configuration under deployment policy.
-Server-created provisional intake records the exact profile and can seal
-explicitly authorized local directory snapshots. Dirty Git, remote source
-acquisition, effect-authorized admission and the joined journey remain open. [V08 status](docs/implementation/milestone-v08.md)
+V08 has a private local Build implementation for one authorized file
+replacement. It binds the versioned project and profile to a sealed local
+directory snapshot and uses the existing scheduler, offline provider,
+independent verification and exact guarded delivery. The joined AT01
+journey awaits owner-native verification. Dirty Git, remote acquisition
+and the broader execution and delivery journeys remain open.
+[V08 status](docs/implementation/milestone-v08.md)
 
 The [execution pack](milestones/00-index.md) maps previous internal numbers
 to the active sequence. Historical receipts and suite IDs retain their original

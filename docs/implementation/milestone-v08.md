@@ -228,6 +228,45 @@ and candidate receipts without repeating the provider effect. The path and
 guarded delivery still require exact production-host verification before
 AT01 can be accepted.
 
+The signed-in portal exposes execute, review and guarded apply for direct
+Build intents with a sealed local source on loopback. It displays the
+verified before and after bytes, passing checks and report digest.
+It asks for the complete candidate digest and reloads the exact review
+before asking the Worker to apply. A conflict clears the prior approval.
+Portal build, lint and 853 existing tests passed. A separate DOM check
+exercised the new controls. Native Chromium startup was blocked by the
+managed macOS bootstrap policy. The portal journey remains unqualified.
+
+### Owner-native AT01 checkpoint
+
+The owner-reviewed runtime is
+`f6cf1c3423ce3eeda63a02923b8fd35a102f4f92` with tree
+`71f2d8c56cf7ab29065fbe96cdad17de0944fdc1`. The retained private harness
+pins the Worker, shipped CLI, seed, verification oracle and local executable
+identities. It uses existing locally cached ARM64 Docker images, a
+loopback PostgreSQL container with temporary storage, isolated service
+identities and state, and a disposable Python source tree.
+
+The stock Docker backend and fresh database seed passed independently.
+The managed session failed the exact stock PEM private-key attachment
+before Worker startup because the macOS temporary Keychain was unavailable.
+The earlier regular graphical macOS verification established native HTTPS
+for its own candidate. The V08 harness repeats the attachment in that
+session before creating its database and then proceeds directly through
+the stock journey if it passes. Review and machine-mode apply refusal
+use the shipped CLI. The long execute calls and the exact approval after
+operator digest entry use the same authenticated stock HTTPS endpoints.
+The harness checks original bytes before approval, refuses stale preimages,
+and replays execution and delivery after Worker restarts. It retains
+an exact candidate review, result bytes, delivery and settlement evidence
+in a private receipt directory. A failed run keeps its diagnostic
+receipts and cleans its own resources. If cleanup cannot prove their
+disposition, it retains the private fixture for reconciliation.
+
+AT01 remains environment-blocked pending a successful native journey.
+No provider or platform dependency or default routing change was added
+for this checkpoint.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location
