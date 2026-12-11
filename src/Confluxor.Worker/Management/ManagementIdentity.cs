@@ -52,6 +52,12 @@ public sealed partial class ManagementIdentity
     }
 
     internal string? OwnerRevocationFile { get; private init; }
+    internal Func<byte[], Func<VerifiedApiToken, Guid, bool>> OwnerDeclaration { get; private init; } = ReadRevocationDecision;
+
+    internal static ManagementIdentity CreateLocal(ScopedApiIdentity boundary, IApiIssuerAdapter issuer, string resource,
+        OwnerReauthentication owner, string declaration, Func<byte[], Func<VerifiedApiToken, Guid, bool>> readDeclaration) =>
+        new(boundary, [issuer], resource) { Owner = owner, OwnerRevocationFile = declaration, OwnerDeclaration = readDeclaration };
+
     internal OwnerReauthentication? Owner { get; private init; }
 
     internal ApiActor? ReauthenticatedOwner(string? header, CryptoEvidence transport) =>

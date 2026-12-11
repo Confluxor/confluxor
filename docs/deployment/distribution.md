@@ -45,9 +45,13 @@ On Apple Silicon, open the bundled local setup helper to prepare a new private
 PostgreSQL 17 cluster, generate loopback TLS material, apply the existing portable
 schema and use the current user's graphical launchd domain. Obtain a supported
 PostgreSQL 17 build if the helper reports it is missing. The path never attaches
-to a running PostgreSQL service. A supported pinned issuer and a separately
-enrolled owner registration are still required for the personal workspace.
-The current build does not supply that authority on a clean individual host.
+to a running PostgreSQL service. Use the native personal option to enroll the
+device owner with macOS authentication and a Secure Enclave key. The bundled
+personal portal and standalone CLI verify HTTPS against the private loopback
+anchor. The portal guides personal workspace creation with a fresh owner
+prompt. Admission, dispatch and publication start closed. The owner may
+explicitly enable the stock nonbillable diagnostic queue without a provider.
+Hosted and enterprise operators can still select their prepared OIDC issuer.
 [Native verification and the identity boundary](../verification/v07-owner-native.md)
 
 Hosted and enterprise runtime accounts keep their prepared prerequisites.

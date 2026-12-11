@@ -83,6 +83,18 @@ internal static class PosixPrivateStorage
         return resolved;
     }
 
+    internal static string VerifyInstalledTool(string path)
+    {
+        var resolved = VerifyTool(path);
+        if (resolved != path) throw Refused();
+        using var parent = OpenDirectory(Path.GetDirectoryName(path)!, requirePrivate: false, toolPath: true);
+        using var file = OpenAt(Fd(parent), Path.GetFileName(path), Flags);
+        var entry = Read(file);
+        if (entry.Owner != 0 || entry.Links != 1 || (entry.Mode & 0x12) != 0 || Read(parent) is not { Owner: 0 } directory || (directory.Mode & 0x12) != 0)
+            throw Refused();
+        return path;
+    }
+
     internal static SafeFileHandle OpenLockFile(string directory, string name)
     {
         using var parent = OpenDirectory(directory);

@@ -77,7 +77,7 @@ def regular_files(directory):
 
 
 def bundle_mode(path):
-    if path.name in {"confluxor", "Confluxor.Worker", "ConfluxorHost", "DatabaseOperations"}:
+    if path.name in {"confluxor", "Confluxor.Worker", "ConfluxorHost", "DatabaseOperations", "local-identity-signer", "local-portal"}:
         return 0o755
     if path.suffix in {".sh", ".command"} and (os.name == "nt" or path.stat().st_mode & stat.S_IXUSR):
         return 0o755
@@ -371,6 +371,16 @@ def build(args):
             ):
                 publish(source, scratch, project, assembly, rid, directory, args.version, revision, env, sdk_root)
             copy_runtime_overlay(source, runtime)
+            if rid == "osx-arm64":
+                if platform.system() != "Darwin" or not Path("/usr/bin/swiftc").is_file():
+                    raise ValueError("Apple Silicon runtime packaging requires the macOS Swift toolchain.")
+                for swift_source, executable in (("LocalIdentitySigner.swift", "local-identity-signer"),
+                                                 ("LocalPortal.swift", "local-portal")):
+                    run(["/usr/bin/swiftc", "-O", "-target", "arm64-apple-macos14.0",
+                         "-module-cache-path", str(scratch / "swift-module-cache"),
+                         str(source / "deploy/distribution/native" / swift_source), "-o", str(runtime / executable)],
+                        source, env)
+
             if portal:
                 shutil.copytree(portal, runtime / "console")
             for product, directory in (("cli", cli), ("runtime", runtime)):

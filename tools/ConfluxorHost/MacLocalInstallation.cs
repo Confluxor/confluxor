@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -25,6 +26,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
     private string Domain => $"gui/{user}";
     private string Worker => Path.Combine(release, "Confluxor.Worker");
+    private string Signer => Path.Combine(release, "local-identity-signer");
+    private string Portal => Path.Combine(release, "local-portal");
     private string Profile => Path.Combine(root, "profile");
     private string Database => FilePath("postgres");
     private string FilePath(string name) => Path.Combine(Profile, name);
@@ -34,8 +37,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (arguments is [] or ["--help"])
         {
             Console.WriteLine("Usage: ConfluxorHost local prepare [--postgres-bin ABSOLUTE_DIRECTORY]");
+            Console.WriteLine("       ConfluxorHost local start  (enrolls the local macOS owner on first start)");
             Console.WriteLine("       ConfluxorHost local start --identity-file ABSOLUTE_FILE [--cli-template ABSOLUTE_FILE]");
-            Console.WriteLine("       ConfluxorHost local status | stop");
+            Console.WriteLine("       ConfluxorHost local start --diagnostics  (nonbillable queue check only)");
+            Console.WriteLine("       ConfluxorHost local diagnostic | portal | status | stop");
             return 0;
         }
 
@@ -82,7 +87,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             return 130;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
-            or CryptographicException or SocketException or Win32Exception or JsonException)
+            or CryptographicException or SocketException or Win32Exception or JsonException or System.Xml.XmlException)
         {
             Console.Error.WriteLine("Local setup failed a filesystem, process or TLS check. Inspect local status before retrying.");
             return 1;
@@ -93,7 +98,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private async Task Run(string[] arguments, CancellationToken token)
     {
         if (arguments is not (["prepare"] or ["prepare", "--postgres-bin", _] or ["start", "--identity-file", _]
-            or ["start", "--identity-file", _, "--cli-template", _] or ["status"] or ["stop"]))
+            or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
+            or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
 
         if (arguments[0] == "prepare" && !Directory.Exists(root))
@@ -117,7 +123,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (configuration is null)
                 configuration = await Prepare(arguments.Length == 3 ? arguments[2] : null, token);
             Console.WriteLine($"The isolated PostgreSQL database is prepared in {Profile}.");
-            Console.WriteLine("Run local start with the approved identity profile. Admission, inference and publication start disabled.");
+            Console.WriteLine("Run local start to enroll the local macOS owner and start Confluxor. Admission, inference and publication start disabled.");
             return;
         }
         if (configuration is null)
@@ -141,6 +147,25 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
         if ((await Process(Launchctl, ["print", Domain], token)).Code != 0)
             throw new LocalSetupException("Sign in to the macOS desktop to manage this local installation.");
+        if (arguments[0] == "diagnostic")
+        {
+            if (!await JobLoaded(WorkerLabel, token) || !ProfileSetting("LOCAL_DIAGNOSTICS", "enabled"))
+                throw new LocalSetupException("Start Confluxor in explicit diagnostics mode before requesting the fixed queue check.");
+            ConfirmDiagnostics();
+            await RunDiagnostic(workerPort, token);
+            return;
+        }
+        if (arguments[0] == "portal")
+        {
+            if (!Executable(Portal) || !Directory.Exists(Path.Combine(release, "console")))
+                throw new LocalSetupException("This runtime does not include the native local portal.");
+            if (!await JobLoaded(WorkerLabel, token) || !ProfileSetting("LOCAL_IDENTITY_DIRECTORY", Profile))
+                throw new LocalSetupException("Start Confluxor using your macOS account before opening the personal portal.");
+            await WaitForWorker(workerPort, token);
+            VerifyPrivateFile(FilePath("management-ca.pem"), 32768);
+            await OpenLocalPortal(workerPort, token);
+            return;
+        }
         if (arguments[0] == "stop")
         {
             await Bootout(WorkerLabel, token);
@@ -149,9 +174,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             return;
         }
 
-        var identity = arguments[2];
-        if (!Path.IsPathFullyQualified(identity) ||
-            new FileInfo(identity) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 262144 })
+        var diagnostics = arguments is ["start", "--diagnostics"];
+        var identity = arguments.Length >= 3 ? arguments[2] : null;
+        if (identity is not null && (!Path.IsPathFullyQualified(identity) ||
+            new FileInfo(identity) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 262144 }))
             throw new LocalSetupException("Select a readable absolute path to an approved identity profile.");
         if (!File.Exists(Worker) || new FileInfo(Worker).LinkTarget is not null)
             throw new LocalSetupException("The installed runtime Worker is missing.");
@@ -164,6 +190,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException("The local database job is already loaded. Run local stop before starting again.");
 
         await MacLocalPostgreSql.Find(bin, token);
+        if (diagnostics)
+            ConfirmDiagnostics();
+        if (identity is null)
+            await EnsureLocalIdentity(token);
         var databaseProfile = WriteAgent(DatabaseLabel, [Path.Combine(bin, "postgres"), "-D", Database]);
         Dictionary<string, string> settings = new()
         {
@@ -173,8 +203,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["KEY_PEM"] = FilePath("management.key"),
             ["MIN_TLS"] = "1.2",
             ["STATE_DIR"] = FilePath("state"),
-            ["IDENTITY_FILE"] = identity,
-            ["PORTAL"] = Directory.Exists(Path.Combine(release, "console")) ? "operations" : "disabled",
+            ["PORTAL"] = Directory.Exists(Path.Combine(release, "console")) && (identity is not null || Executable(Portal))
+                ? "operations" : "disabled",
             ["WORKSPACES"] = "enabled",
             ["CLARIFICATION_DB"] = "portable",
             ["DB_HOST"] = Host,
@@ -182,10 +212,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["DB_SECRET_DIRECTORY"] = FilePath("runtime"),
             ["DB_CA_FILE"] = FilePath("postgres-ca.pem"),
             ["GOVERNANCE_DEPLOYMENT_ID"] = deployment.ToString("D"),
-            ["ADMISSION"] = "disabled",
-            ["DISPATCH"] = "disabled",
+            ["ADMISSION"] = diagnostics ? "enabled" : "disabled",
+            ["DISPATCH"] = diagnostics ? "enabled" : "disabled",
             ["PUBLICATION"] = "disabled",
         };
+        if (diagnostics)
+            settings["LOCAL_DIAGNOSTICS"] = "enabled";
+        if (identity is null)
+            settings["LOCAL_IDENTITY_DIRECTORY"] = Profile;
+        else
+            settings["IDENTITY_FILE"] = identity;
         if (settings["PORTAL"] != "disabled")
             settings["CONSOLE_ASSETS"] = Path.Combine(release, "console");
         var workerProfile = WriteAgent(WorkerLabel, [Worker, "manage"],
@@ -212,7 +248,226 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (registration is not null)
             Console.WriteLine($"Sign in with: confluxor --loopback-ca {ShellQuote(FilePath("management-ca.pem"))} " +
                 $"login {ShellQuote(FilePath("cli-registration.json"))}");
-        Console.WriteLine("Sign in through your configured issuer, then claim the personal workspace. Inference remains disabled.");
+        if (identity is null)
+        {
+            Console.WriteLine($"Sign in with: confluxor --loopback-ca {ShellQuote(FilePath("management-ca.pem"))} " +
+                $"local-login https://{Host}:{workerPort}/");
+            if (settings["PORTAL"] != "disabled")
+                Console.WriteLine("To use the guided portal, choose Open the personal portal in local-setup.command.");
+            Console.WriteLine("For the first personal-workspace claim, add --owner bootstrap to that sign-in command.");
+            Console.WriteLine("Run bootstrap status, then bootstrap personal-workspace OPERATION OWNER DISPLAY_NAME in the CLI.");
+        }
+        else
+        {
+            Console.WriteLine("Sign in through your configured issuer, then claim the personal workspace.");
+        }
+        if (diagnostics)
+            Console.WriteLine("Diagnostic queue available through local diagnostic. Funding and publication are closed.");
+        Console.WriteLine("Inference remains disabled.");
+    }
+
+    private bool ProfileSetting(string key, string expected)
+    {
+        var path = FilePath(WorkerLabel + ".plist");
+        var bytes = new byte[8193];
+        var size = PostgreSqlMountedCredential.ReadListenerKey(path, bytes);
+        var settings = Value(XDocument.Parse(Utf8.GetString(bytes, 0, size)).Root?.Element("dict"), "EnvironmentVariables");
+        return Value(settings, "CONFLUXOR_MANAGEMENT_" + key) is { } value && value.Name == "string" && value.Value == expected;
+
+        static XElement? Value(XElement? dictionary, string name) =>
+            dictionary?.Elements("key").SingleOrDefault(item => item.Value == name)?.ElementsAfterSelf().FirstOrDefault();
+    }
+
+    private static void ConfirmDiagnostics()
+    {
+        if (Console.IsInputRedirected || Console.IsOutputRedirected)
+            throw new LocalSetupException("The local queue diagnostic requires interactive terminal confirmation.");
+        Console.WriteLine("The fixed local queue check creates one diagnostic record and uses no provider.");
+        Console.Write("Type LOCAL DIAGNOSTIC to confirm: ");
+        if (Console.ReadLine() != "LOCAL DIAGNOSTIC")
+            throw new LocalSetupException("The local queue diagnostic was not confirmed.");
+    }
+
+    private async Task RunDiagnostic(int port, CancellationToken token)
+    {
+        var frames = new byte[131];
+        var length = PostgreSqlMountedCredential.ReadListenerKey(FilePath("management.frames"), frames);
+        try
+        {
+            if (length != 130 || frames[64] != '\n' || frames[129] != '\n' ||
+                frames[..64].Any(value => !char.IsAsciiHexDigitLower((char)value)) ||
+                frames[65..129].Any(value => !char.IsAsciiHexDigitLower((char)value)))
+                throw new LocalSetupException("The private diagnostic grants are unavailable.");
+            var anchorPath = FilePath("management-ca.pem");
+            using var anchor = X509Certificate2.CreateFromPem(VerifyPrivateFile(anchorPath, 32768));
+            using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false };
+            handler.SslOptions.CertificateChainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { anchor },
+                DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.Offline,
+            };
+            using var client = new HttpClient(handler)
+            {
+                Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 4096
+            };
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            var task = Guid.NewGuid();
+            var destination = new Uri(FormattableString.Invariant($"https://{Host}:{port}/api/v1/tasks/{task:D}"));
+            var authorization = new AuthenticationHeaderValue("Bearer", Encoding.ASCII.GetString(frames, 65, 64));
+            using (var submit = new HttpRequestMessage(HttpMethod.Put, destination))
+            {
+                submit.Headers.Authorization = authorization;
+                using var reply = await client.SendAsync(submit, deadline.Token);
+                if (reply.StatusCode != HttpStatusCode.Accepted)
+                    throw new LocalSetupException("The service declined diagnostic admission. Start with --diagnostics to enable the fixed check.");
+            }
+            while (!deadline.IsCancellationRequested)
+            {
+                using var status = new HttpRequestMessage(HttpMethod.Get, destination);
+                status.Headers.Authorization = authorization;
+                using var reply = await client.SendAsync(status, deadline.Token);
+                if (reply.StatusCode != HttpStatusCode.OK)
+                    throw new LocalSetupException("The diagnostic receipt was unavailable from the running service.");
+                using var body = JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync(deadline.Token));
+                if (body.RootElement.ValueKind != JsonValueKind.Object ||
+                    !body.RootElement.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
+                    !id.TryGetGuid(out var recorded) || recorded != task ||
+                    !body.RootElement.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.String ||
+                    state.GetString() is not ("queued" or "completed"))
+                    throw new LocalSetupException("The service did not return a matching diagnostic receipt.");
+                if (state.GetString() == "completed")
+                {
+                    Console.WriteLine("The native nonbillable diagnostic queue check completed.");
+                    return;
+                }
+                await Task.Delay(300, deadline.Token);
+            }
+            throw new LocalSetupException("The diagnostic completion was not confirmed.");
+        }
+        catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            throw new LocalSetupException("The diagnostic completion was not confirmed over the verified local connection.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(frames);
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static bool Executable(string path) =>
+        new FileInfo(path) is { Exists: true, LinkTarget: null } &&
+        (File.GetUnixFileMode(path) & UnixFileMode.UserExecute) != 0;
+
+    private async Task OpenLocalPortal(int port, CancellationToken token)
+    {
+        var start = new ProcessStartInfo(Portal) { UseShellExecute = false };
+        start.Environment.Clear();
+        start.Environment["PATH"] = "/usr/bin:/bin";
+        start.ArgumentList.Add(FormattableString.Invariant($"https://{Host}:{port}/"));
+        start.ArgumentList.Add(FilePath("management-ca.pem"));
+        using var process = System.Diagnostics.Process.Start(start)
+            ?? throw new LocalSetupException("The Confluxor local portal could not open.");
+        try
+        {
+            await process.WaitForExitAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill();
+            throw;
+        }
+        if (process.ExitCode != 0)
+            throw new LocalSetupException("The Confluxor local portal refused the selected loopback service.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task EnsureLocalIdentity(CancellationToken token)
+    {
+        if (!Executable(Signer))
+            throw new LocalSetupException("The installed runtime is missing the native local identity signer.");
+
+        var publicKeyPath = FilePath("identity-public");
+        var blobPath = FilePath("identity-key");
+        var recordPath = FilePath("identity-enrolled");
+        if (Present(publicKeyPath) || Present(blobPath) || Present(recordPath))
+        {
+            try
+            {
+                var key = PostgreSqlMountedCredential.Read(Profile, "identity-public", token);
+                var expected = PostgreSqlMountedCredential.Read(Profile, "identity-enrolled", token);
+                if (Fingerprint(key) != expected)
+                    throw new InvalidOperationException("Unexpected local enrollment record.");
+                VerifyPrivateFile(blobPath, 4096, text: false);
+            }
+            catch (Exception error) when (error is InvalidOperationException or CryptographicException)
+            {
+                throw new LocalSetupException("The local owner enrollment is incomplete or changed. Preserve the profile for recovery.");
+            }
+            return;
+        }
+
+        var staging = FilePath("identity-enrollment-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging, PrivateDirectory);
+        var stagedBlob = Path.Combine(staging, "identity-key");
+        var stagedPublic = Path.Combine(staging, "identity-public");
+        Console.WriteLine("Approve the macOS prompt to enroll the local Confluxor owner.");
+        var result = await Process(Signer, ["enroll", stagedBlob], token);
+        if (result.Code != 0 || !TryReadNativePublicKey(result.Output, out var publicKey))
+            throw new LocalSetupException("macOS did not confirm local owner enrollment. Retry Start from the signed-in desktop session.");
+        VerifyPrivateFile(stagedBlob, 4096, text: false);
+        WritePrivate(stagedPublic, publicKey + "\n");
+        // Record enrollment before releasing either identity input. A partial or withdrawn identity
+        // cannot silently generate a replacement key under the existing installation identifier.
+        WritePrivate(recordPath, Fingerprint(publicKey));
+        File.Move(stagedBlob, blobPath);
+        File.Move(stagedPublic, publicKeyPath);
+        Directory.Delete(staging);
+
+        static bool Present(string path) => File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
+
+        static string Fingerprint(string key) => TryReadNativePublicKey(key + "\n", out var canonical)
+            ? Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(canonical)))
+            : throw new InvalidOperationException("Invalid local owner key.");
+
+    }
+
+    private static string VerifyPrivateFile(string path, int maximumBytes, bool text = true)
+    {
+        var buffer = new byte[maximumBytes + 1];
+        try
+        {
+            var size = PostgreSqlMountedCredential.ReadListenerKey(path, buffer);
+            return text ? Utf8.GetString(buffer, 0, size) : "";
+        }
+        finally { CryptographicOperations.ZeroMemory(buffer); }
+    }
+
+    internal static bool TryReadNativePublicKey(string output, out string publicKey)
+    {
+        publicKey = "";
+        // A successful response is one canonical base64url line followed by LF.
+        if (output.Length != 88 || output[^1] != '\n')
+            return false;
+        var candidate = output[..87];
+        if (candidate.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+            return false;
+        var bytes = Convert.FromBase64String(candidate.Replace('-', '+').Replace('_', '/') + "=");
+        if (bytes is not [4, ..] || bytes.Length != 65 || candidate !=
+            Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
+            return false;
+        try
+        {
+            using var key = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256,
+                Q = new ECPoint { X = bytes[1..33], Y = bytes[33..] } });
+            publicKey = candidate;
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
     }
 
     internal static string ReadLocalRegistration(string path, int port)

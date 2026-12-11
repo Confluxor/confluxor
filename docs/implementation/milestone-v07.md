@@ -13,7 +13,7 @@ without rewriting history. The owner's exact README blob is
 
 | Requirement | V07 delivery and acceptance boundary |
 | --- | --- |
-| R-DST-001–002, R-DOC-001 | Native package prerequisites, a bundled local/hosted onboarding guide, packaged configuration check, and stock readiness. Guided Apple Silicon provisioning implements private PostgreSQL and TLS preparation. Clean individual workspace activation is blocked on issuer authority. Operator preparation is supported for hosted and enterprise deployments. |
+| R-DST-001–002, R-DOC-001 | Native package prerequisites, a bundled local/hosted onboarding guide, packaged configuration check, and stock readiness. Guided Apple Silicon provisioning implements private PostgreSQL and TLS preparation. Native personal enrollment and fresh authentication use a Secure Enclave key on Apple Silicon. Exact installed acceptance remains outstanding. Operator preparation is supported for hosted and enterprise deployments. |
 | R-DST-003, R-DST-007, R-T06-004 | Versioned self-contained .NET 10 CLI and Worker bundles. The CLI has its own archive and installs without SDK, source or portal. The existing SDK-dependent NuGet tool remains an optional channel. |
 | R-DST-004–005 | Candidate commit, SHA-256 checksums, package and runtime inventories, attribution and explicit unsigned status. Reconcile the full supply chain at V09. Sign and attest the exact approved release bytes under V10/V11. |
 | R-DST-006, R-DEP-005–006 | Use the existing service supervisors and migrator. Stage binaries separately from state. Inspect/rehearse start, readiness, stop, replacement, recovery and removal on disposable data. |
@@ -87,3 +87,18 @@ independence follow [ADR 0016](../adr/0016-opinionated-defaults-and-architectura
 
 [Private distribution instructions](../deployment/distribution.md) ·
 [Focused qualification evidence](../verification/v07-distribution.md)
+
+
+### Native personal identity
+
+The packaged Apple Silicon Host enrolls one macOS device owner through the
+installed Secure Enclave signer and explicitly selected native Worker profile.
+Only the matching user’s protected key can answer a fresh Worker challenge.
+The Worker uses the existing authority and audit interfaces, stable deployment
+identity and durable owner fence. Owner bootstrap and exception proofs have
+separate scopes and short lifetimes. Ordinary sessions expire or can be ended
+explicitly. A withdrawn owner cannot be reactivated by restoring old public
+enrollment bytes. The packaged portal verifies the exact literal loopback
+origin using its local certificate anchor. Core and the hosted OIDC contract
+remain independent of the macOS adapter. Native enrollment and service
+behavior require the exact owner-assisted package rehearsal.

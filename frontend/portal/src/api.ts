@@ -54,8 +54,8 @@ export class ApiError extends Error {
 
 export const accessDenied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
 
-export async function bounded(url: string | URL, init: RequestInit = {}, maxBytes = 1_048_576) {
-  const signal = AbortSignal.any([AbortSignal.timeout(15_000), ...(init.signal ? [init.signal] : [])]);
+export async function bounded(url: string | URL, init: RequestInit = {}, maxBytes = 1_048_576, timeoutMs = 15_000) {
+  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(init.signal ? [init.signal] : [])]);
   const response = await fetch(url, {
     ...init, signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
   });

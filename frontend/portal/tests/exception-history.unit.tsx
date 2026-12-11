@@ -27,7 +27,7 @@ it('rejects other tenants, grants and invalid cursors, and keeps only the decisi
 });
 
 it('uses fresh owner authorization for each page, exports ordered redacted JSON, and clears a denied page', async () => {
-  vi.mocked(ownerRegistrationAvailable).mockResolvedValue(undefined);
+  vi.mocked(ownerRegistrationAvailable).mockResolvedValue(false);
   vi.mocked(signIn).mockResolvedValue({secret: 'synthetic-owner-proof', expires: null, canReadIdentity: false});
   const initial = {...envelope, nextAfter: cursor, rows: Array.from({length: 25}, (_, i) => ({...row, request: id(i + 10)}))};
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -50,5 +50,5 @@ it('uses fresh owner authorization for each page, exports ordered redacted JSON,
   await screen.findByRole('alert');
   expect(screen.queryByRole('table')).toBeNull();
   expect(signIn).toHaveBeenCalledTimes(2);
-  expect(signIn).toHaveBeenLastCalledWith(expect.any(AbortSignal), 'exception');
+  expect(signIn).toHaveBeenLastCalledWith(expect.any(AbortSignal), 'exception', false);
 });

@@ -1,0 +1,153 @@
+#!/bin/bash
+# Run interactively on the reference Mac as the owner of a disposable GUI account.
+set -euo pipefail
+umask 077
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+confirm() {
+  printf '%s\nType %s to continue: ' "$1" "$2"
+  read -r response
+  [[ "$response" == "$2" ]] || fail "Confirmation was declined."
+}
+[[ $# == 3 && -t 0 && -t 1 && $(uname -s) == Darwin && $(uname -m) == arm64 && $(id -u) != 0 ]] ||
+  fail 'Use an interactive Apple Silicon desktop account and provide the release directory, revision and inventory digest.'
+artifact=$(cd -P "$1" && pwd)
+revision=$2
+inventory_digest=$3
+python=$(command -v python3) || fail 'Python 3 is required for the private rehearsal receipt verifier.'
+profile="$HOME/.confluxor-local/profile"
+runtime=/Applications/Confluxor
+cli_root=/usr/local/lib/confluxor/cli
+cli="$cli_root/confluxor"
+host="$runtime/host/ConfluxorHost"
+worker="$runtime/Confluxor.Worker"
+path_file=/private/etc/paths.d/confluxor-cli
+postgres=/opt/homebrew/opt/postgresql@17/bin
+prefix=io.github.mmeshref.confluxor
+domain="gui/$(id -u)"
+for path in "$HOME/.confluxor-local" "$runtime" "$cli_root" "$path_file"; do
+  [[ ! -e "$path" && ! -L "$path" ]] || fail "Destination already occupied: $path"
+done
+for id in cli runtime; do
+  if /usr/sbin/pkgutil --pkg-info "$prefix.$id" >/dev/null 2>&1; then fail "Existing package receipt: $id"; fi
+done
+/usr/bin/sw_vers -productVersion | /usr/bin/awk -F. '$1 >= 14 { ok=1 } END { exit !ok }' || fail 'macOS 14 or later is required.'
+[[ -x "$postgres/postgres" ]] && "$postgres/postgres" --version | /usr/bin/awk '/PostgreSQL\) 17\./ { ok=1 } END { exit !ok }' ||
+  fail 'Make the supported PostgreSQL 17 executables available from Homebrew before starting. Leave existing services alone.'
+/bin/launchctl print "$domain" >/dev/null || fail 'Use the logged-in graphical session.'
+for label in management postgres; do
+  if /bin/launchctl print "$domain/org.confluxor.local.$label" >/dev/null 2>&1; then fail "Service label already occupied: $label"; fi
+done
+tree=$("$python" -I -B - "$artifact" "$revision" "$inventory_digest" <<'PY'
+import hashlib
+import json
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1]).resolve()
+revision, digest = sys.argv[2:]
+assert re.fullmatch(r"[0-9a-f]{40}", revision)
+assert re.fullmatch(r"[0-9a-f]{64}", digest)
+manifest = root / "release-assets.json"
+assert not manifest.is_symlink() and hashlib.sha256(manifest.read_bytes()).hexdigest() == digest
+inventory = json.loads(manifest.read_bytes())
+assert inventory["sourceRevision"] == revision and inventory["version"] == "0.7.0"
+assert inventory["signature"] == "unsigned-private-development"
+rows = inventory["artifacts"]
+expected = {f"native/confluxor-{product}-0.7.0-osx-arm64.pkg" for product in ("cli", "runtime")}
+assert len(rows) == len({row["path"] for row in rows}) == 21
+assert expected <= {row["path"] for row in rows}
+for row in rows:
+    path = root / row["path"]
+    assert path.resolve().is_relative_to(root) and path.is_file() and not path.is_symlink()
+    with path.open("rb") as stream:
+        assert path.stat().st_size == row["size"] and hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"], row["path"]
+assert re.fullmatch(r"[0-9a-f]{40}", inventory["sourceTree"])
+print(inventory["sourceTree"])
+PY
+) || fail 'The exact release inventory or an artifact digest failed verification.'
+receipt=$(/usr/bin/mktemp "$artifact/owner-native.XXXXXXXX")
+step=preflight
+record() { printf '%s\n' "$*" >> "$receipt"; }
+cleanup() {
+  code=$?
+  trap - EXIT
+  if [[ $code != 0 ]]; then
+    record "FAILED step=$step exit=$code"
+    if [[ -x "$host" && -f "$profile/org.confluxor.local.management.plist" ]]; then
+      "$host" local stop || record 'Cleanup stop failed. Use the installed local status and stop commands for this profile.'
+    fi
+    printf 'Incomplete receipt saved to %s. The disposable profile is retained.\n' "$receipt" >&2
+  fi
+  exit "$code"
+}
+trap cleanup EXIT
+record "candidate=$revision tree=$tree inventory_sha256=$inventory_digest"
+record 'PASS preflight and all 21 artifacts'
+step=install
+confirm 'This run will use the graphical Installer to install the two privately delivered PKGs. Enter administrative approval only in Installer.' INSTALL
+for product in cli runtime; do
+  /usr/bin/open -W -a Installer "$artifact/native/confluxor-$product-0.7.0-osx-arm64.pkg"
+  /usr/sbin/pkgutil --pkg-info "$prefix.$product" >/dev/null
+done
+[[ -x "$host" && -x "$worker" && -x "$cli" && -x "$runtime/local-identity-signer" && -x "$runtime/local-portal" ]]
+version=$(/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --version)
+[[ "$version" == "0.7.0"* && "$version" == *"$revision"* ]] || fail "Unexpected installed CLI revision."
+/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --help >/dev/null
+record 'PASS graphical installation and standalone CLI version/help'
+step=prepare
+"$host" local prepare --postgres-bin "$postgres"
+"$host" local start
+"$host" local status
+port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:CONFLUXOR_MANAGEMENT_PORT' "$profile/org.confluxor.local.management.plist")
+[[ "$port" =~ ^[0-9]+$ ]]
+ca="$profile/management-ca.pem"
+probe() {
+  CONFLUXOR_MANAGEMENT_PORT="$port" CONFLUXOR_MANAGEMENT_PROBE_CA_PEM="$1" "$worker" ready
+}
+probe "$ca"
+record 'PASS private postgres/TLS preparation, protected enrollment and readiness'
+step=personal-workspace
+printf 'Complete personal workspace setup in the portal, then close its window to resume this procedure.\n'
+"$host" local portal
+confirm 'In the portal sign in as the Mac owner. In Personal setup, verify owner, then create V07 Native Rehearsal. Open the workspace. Leave provider credentials and paid funding unset.' WORKSPACE
+printf 'Authenticate in the standalone CLI. Run workspace list and confirm V07 Native Rehearsal appears, then type exit.\n'
+"$cli" --loopback-ca "$ca" local-login "https://127.0.0.1:$port/"
+confirm 'Confirm the CLI showed the workspace and no billable execution was configured.' VERIFIED
+record 'PASS owner-observed portal enrollment and workspace; standalone CLI verified'
+step=diagnostics
+set +e
+probe "$profile/postgres-ca.pem"
+wrong_ca=$?
+set -e
+[[ "$wrong_ca" == 1 ]] || fail "Wrong-anchor readiness had exit $wrong_ca."
+if "$host" local diagnostic; then fail 'The diagnostic task was enabled in ordinary mode.'; fi
+"$host" local stop
+"$host" local start --diagnostics
+"$host" local diagnostic
+"$host" local stop
+queue="$profile/state/tasks-v1.json"
+[[ -s "$queue" ]] || fail 'The completed diagnostic snapshot was unavailable.'
+before=$(/usr/bin/shasum -a 256 "$queue" | /usr/bin/awk '{print $1}')
+"$host" local start
+probe "$ca"
+"$host" local stop
+after=$(/usr/bin/shasum -a 256 "$queue" | /usr/bin/awk '{print $1}')
+[[ "$before" == "$after" ]] || fail 'The diagnostic snapshot changed on restart.'
+record 'PASS wrong trust anchor exit 1, normal diagnostic denial, nonbillable task, restart and durable snapshot'
+step=removal
+confirm 'Remove the two packages installed during this run. Keep the disposable database, configuration and credential files. The next prompt may require macOS administrative approval.' REMOVE
+/usr/bin/sudo /bin/rm -rf -- "$runtime" "$cli_root"
+/usr/bin/sudo /bin/rm -- "$path_file"
+for product in cli runtime; do
+  /usr/bin/sudo /usr/sbin/pkgutil --forget "$prefix.$product" >/dev/null
+done
+[[ ! -e "$runtime" && ! -e "$cli_root" && ! -e "$path_file" && -d "$profile/postgres" &&
+   -f "$profile/identity-key" && -f "$profile/identity-public" && -f "$profile/management.key" ]]
+[[ "$before" == "$(/usr/bin/shasum -a 256 "$queue" | /usr/bin/awk '{print $1}')" ]]
+for label in management postgres; do
+  if /bin/launchctl print "$domain/org.confluxor.local.$label" >/dev/null 2>&1; then fail "Service remains loaded: $label"; fi
+done
+record 'PASS data-preserving package removal and both private services stopped'
+record 'COMPLETE exit=0; owner assisted with Installer, native authentication, workspace, CLI and explicit diagnostics'
+printf 'Native receipt saved to %s. The disposable profile is retained in %s.\n' "$receipt" "$profile"

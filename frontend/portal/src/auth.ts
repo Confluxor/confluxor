@@ -58,12 +58,58 @@ function ownerContext(config: ReturnType<typeof record>, purpose: OwnerPurpose) 
   return context;
 }
 
-export async function ownerRegistrationAvailable(signal: AbortSignal, purpose: OwnerPurpose = 'bootstrap') {
-  const response = await bounded(ownerPurposes[purpose].path, { signal }, 16_384);
-  ownerContext(record(parse(response.body)), purpose);
+type SignInPurpose = 'session' | OwnerPurpose;
+export type SignInResult = { secret: string; expires: number | null; canReadIdentity: boolean; revoke?: () => Promise<void> };
+const localIdentityPath = '/api/v1/local-identity';
+export const isLocalIdentityOrigin = () => location.protocol === 'https:' && location.hostname === '127.0.0.1';
+
+export async function localIdentityAvailable(signal: AbortSignal) {
+  if (!isLocalIdentityOrigin()) return false;
+  try {
+    const {body} = await bounded(localIdentityPath, { signal }, 1024);
+    const profile = record(parse(body));
+    if (Object.keys(profile).length !== 1 || profile.available !== true)
+      throw new ApiError(0, 'The local identity profile could not be verified.');
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return false;
+    throw error;
+  }
 }
 
-export async function signIn(signal: AbortSignal, purpose: 'session' | OwnerPurpose = 'session'): Promise<{ secret: string; expires: number | null; canReadIdentity: boolean }> {
+async function localSignIn(signal: AbortSignal, purpose: SignInPurpose): Promise<SignInResult> {
+  if (!isLocalIdentityOrigin()) throw new ApiError(0, 'Local sign-in requires a verified loopback connection.');
+  const {body} = await bounded(localIdentityPath, {
+    signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose }),
+  }, 16_384, 120_000);
+  const credential = record(parse(body));
+  const { accessToken, expiresIn } = credential;
+  if (Object.keys(credential).length !== 2 || typeof accessToken !== 'string' || accessToken.length > 8185 ||
+      !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(accessToken) || !version(expiresIn) || expiresIn === 0 ||
+      expiresIn > (purpose === 'session' ? 600 : 60))
+    throw new ApiError(0, 'The local identity service returned an invalid sign-in response.');
+  let unrevoked = true;
+  async function revoke() {
+    if (!unrevoked) return;
+    unrevoked = false;
+    try {
+      await bounded(localIdentityPath, {
+        method: 'DELETE', headers: { Authorization: 'Bearer ' + accessToken }, keepalive: true,
+      }, 1024, 3000);
+    } catch { /* The local credential still expires if withdrawal cannot be reached. */ }
+  }
+  return { secret: accessToken, expires: Date.now() + expiresIn * 1000, canReadIdentity: purpose === 'session', revoke };
+}
+
+export async function ownerRegistrationAvailable(signal: AbortSignal, purpose: OwnerPurpose = 'bootstrap') {
+  if (await localIdentityAvailable(signal)) return true;
+  const response = await bounded(ownerPurposes[purpose].path, { signal }, 16_384);
+  ownerContext(record(parse(response.body)), purpose);
+  return false;
+}
+
+export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'session', native = false): Promise<SignInResult> {
+  if (native) return localSignIn(signal, purpose);
   const popup = window.open('about:blank', '_blank', 'popup,width=600,height=750');
   if (!popup) throw new ApiError(0, 'Allow the sign-in popup and try again.');
   try {

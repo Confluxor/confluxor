@@ -2,6 +2,9 @@
 
 ## V07 private packaging candidate
 
+- Enroll a personal owner on Apple Silicon with a protected Secure Enclave key, verify fresh authority for owner operations, and use the private loopback portal and CLI without an external issuer.
+- Offer an explicit nonbillable local queue diagnostic with provider and publication configuration closed.
+
 - Guide isolated Apple Silicon PostgreSQL and loopback TLS preparation with the existing migration and GUI launchd paths. Scope the CLI loopback trust pin to the management API.
 - Expose exact-grant exception and expiry history through the current owner and workspace authorization boundaries. Record portable schema transition and separate cutoff restore evidence.
 

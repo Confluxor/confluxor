@@ -26,7 +26,9 @@
 <details>
 <summary>Run a local installation</summary>
 <p>On Apple Silicon, open <strong>local-setup.command</strong> from the installed runtime in Finder and choose <strong>Prepare</strong>. The setup uses installed PostgreSQL 17 tools to create a new private database, separate database logins, HTTPS credentials and the current schema. If the tools are missing, install an approved PostgreSQL 17 distribution before retrying. No .NET SDK is required.</p>
-<p>To start, choose <strong>Start</strong> and select the approved workspace identity profile. This step requires an enrolled issuer, client and owner. Select the approved local CLI registration template when prompted. The setup displays the CLI sign-in command after readiness passes. Sign in and claim the personal workspace. Start and stop require the signed-in macOS desktop session.</p>
+<p>Choose <strong>Start using your macOS account</strong>. On the first start, approve the macOS prompt to enroll your local owner identity. The setup keeps its encrypted signing key bound to this Mac. Start and stop use the signed-in macOS desktop session.</p>
+<p>Choose <strong>Open the personal portal</strong> if your runtime includes it. Sign in with your Mac and follow the workspace setup. For CLI use, copy the sign-in command printed at startup. To claim your first workspace in the CLI, append <code>--owner bootstrap</code> and run <code>bootstrap status</code> after the macOS prompt.</p>
+<p>An administrator can also supply a prepared issuer profile and public CLI registration through the operator-prepared start option.</p>
 <p>To retry after a preparation failure, choose <strong>Prepare</strong> again. Setup preserves previous attempts separately. Use <strong>Check local status</strong> after a start failure and inspect the private log in the local profile.</p>
 <p>For a different local operating system or a separately managed service, use the <a href="deployment-guide.txt">native deployment steps</a> for prepared prerequisites.</p>
 <h2>Provider and funding</h2>

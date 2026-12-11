@@ -26,7 +26,7 @@ export function exceptionHistory(raw: unknown, workspace: string, grant: string)
 
 export function ExceptionHistory({ workspace }: { workspace: string }) {
   const { signal: lifetime } = useScope();
-  const [available, setAvailable] = useState(false);
+  const [available, setAvailable] = useState<boolean | null>(null);
   const [grant, setGrant] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
@@ -36,8 +36,8 @@ export function ExceptionHistory({ workspace }: { workspace: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, lifetime]);
-    void ownerRegistrationAvailable(signal, 'exception').then(() => {
-      if (!signal.aborted) setAvailable(true);
+    void ownerRegistrationAvailable(signal, 'exception').then(native => {
+      if (!signal.aborted) setAvailable(native);
     }).catch(() => undefined);
     return () => { controller.abort(); active.current?.abort(); };
   }, [lifetime]);
@@ -51,8 +51,10 @@ export function ExceptionHistory({ workspace }: { workspace: string }) {
     setBusy(true);
     setPage(undefined);
     setError(undefined);
+    let revoke: (() => Promise<void>) | undefined;
     try {
-      const proof = await signIn(signal, 'exception');
+      const proof = await signIn(signal, 'exception', available === true);
+      revoke = proof.revoke;
       const request = scopedRequest(proof.secret, signal, () => undefined);
       const path = workspacePath(workspace) + '/governance/exception-history/' + selected +
         (after ? '?after=' + encodeURIComponent(after) : '');
@@ -61,13 +63,14 @@ export function ExceptionHistory({ workspace }: { workspace: string }) {
     } catch (reason) {
       if (!signal.aborted) setError(reason instanceof Error ? reason : invalid());
     } finally {
+      void revoke?.();
       active.current = null;
       if (!signal.aborted) setBusy(false);
       controller.abort();
     }
   }
 
-  if (!available) return null;
+  if (available === null) return null;
   return <Panel title="Owner exception history">
     <form className="stack narrow" onSubmit={event => { event.preventDefault(); void load(); }}>
       <label>Exception grant ID<input value={grant} maxLength={36} autoComplete="off" spellCheck={false}

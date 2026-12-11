@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function open(ui: React.ReactNode, respond: (url: URL, init?: RequestInit) => Response) {
   const current = createScope('local-fixture', workspace, vi.fn(), new AbortController().signal);
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => respond(new URL(String(input)), init));
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => respond(new URL(String(input), location.origin), init));
   render(<DataScope scope={current.scope}>{ui}</DataScope>);
   return { current, fetch };
 }
@@ -357,6 +357,7 @@ it('paginates authorized backlog records, resets the status filter and never car
 
 it.each([false,true])('summarizes only the authenticated user projections and clears unavailable measurements (denied %s)', async denied => {
   const {fetch} = open(<Engineer principal={principal} route={{mode:'user',workspace,page:'overview',args:[]}}/>, url => {
+    if (url.pathname === '/console/exception-owner-registration') return response({},404);
     if (denied) return response({},403);
     if (url.pathname.endsWith('/backlog')) return response([{id:task,issue:{key:'ENG-7',title:'My retained task'}},{id:null}]);
     if (url.pathname.endsWith('/runs')) return response([{id:run,task,mode:'Analyze',state:'Running'},{id:run,task:'invalid'},{id:'invalid'}]);
@@ -374,6 +375,16 @@ it.each([false,true])('summarizes only the authenticated user projections and cl
     expect(recent.getAttribute('href')).toBe('/console/user/'+workspace+'/runs/'+task+'/'+run);
     await screen.findByText('3.25');
   }
-  expect(new Set(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname))).toEqual(new Set(
+  const calls = fetch.mock.calls.map(([input, init]) => ({
+    path: new URL(String(input), location.origin).pathname,
+    method: init?.method ?? 'GET',
+    authorization: new Headers(init?.headers).get('Authorization'),
+  }));
+  expect(calls.filter(call => call.authorization === null)).toEqual([
+    { path: '/console/exception-owner-registration', method: 'GET', authorization: null },
+  ]);
+  const projections = calls.filter(call => call.authorization !== null);
+  expect(projections.every(call => call.authorization === 'Bearer local-fixture' && call.method === 'GET')).toBe(true);
+  expect(new Set(projections.map(call => call.path))).toEqual(new Set(
     ['backlog','runs','balance','questions'].map(suffix => base+'/'+suffix)));
 });

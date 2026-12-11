@@ -1,7 +1,7 @@
 import { deferredPanel } from './pages/deferred-panel';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
-import { membership, principal, signIn, type Membership } from './auth';
+import { isLocalIdentityOrigin, localIdentityAvailable, membership, principal, signIn, type Membership } from './auth';
 import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
@@ -77,9 +77,13 @@ function Portal({ current }: { current: Route }) {
   const [user, setUser] = useState<User | null>(null);
   const installation = useInstallation(user);
   const [known, setKnown] = useState<string[]>([]);
+  const [native, setNative] = useState<boolean | null>(() => isLocalIdentityOrigin() ? null : false);
+  const [profileFailure, setProfileFailure] = useState(false);
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
   const [activeGrant, setActiveGrant] = useState<{ workspace: string; mode: Mode; admin: boolean } | null>(null);
   const holder = useRef<AbortController | null>(null);
+  const revoke = useRef<(() => Promise<void>) | undefined>(undefined);
   const navigate = useNavigate();
   const [target, setTarget] = useState('');
   const [scopeIdentity, setScopeIdentity] = useState({ mode: current.mode, workspace: current.workspace });
@@ -91,6 +95,8 @@ function Portal({ current }: { current: Route }) {
   const logout = (message?: string) => {
     holder.current?.abort();
     holder.current = null;
+    void revoke.current?.();
+    revoke.current = undefined;
     setKnown([]);
     setActiveGrant(null);
     setTarget('');
@@ -98,9 +104,19 @@ function Portal({ current }: { current: Route }) {
     setLogin({ busy: false, error: message ? new Error(message) : undefined });
   };
   useEffect(() => {
+    if (!isLocalIdentityOrigin()) return;
+    const profile = new AbortController();
+    void localIdentityAvailable(profile.signal).then(value => {
+      if (!profile.signal.aborted) setNative(value);
+    }).catch(() => {
+      if (!profile.signal.aborted) setProfileFailure(true);
+    });
+    return () => profile.abort();
+  }, [profileAttempt]);
+  useEffect(() => {
     const discard = () => logout();
     window.addEventListener('pagehide', discard);
-    return () => { holder.current?.abort(); window.removeEventListener('pagehide', discard); };
+    return () => { holder.current?.abort(); void revoke.current?.(); window.removeEventListener('pagehide', discard); };
   }, []);
   useEffect(() => {
     if (!user?.expires) return;
@@ -108,12 +124,14 @@ function Portal({ current }: { current: Route }) {
     return () => clearTimeout(expiration);
   }, [user]);
   async function authenticate() {
-    if (holder.current && !holder.current.signal.aborted) return;
+    if (native === null || holder.current && !holder.current.signal.aborted) return;
     const life = new AbortController();
     holder.current = life;
     setLogin({ busy: true });
     try {
-      const result = await signIn(life.signal);
+      const result = await signIn(life.signal, 'session', native);
+      if (life.signal.aborted) { void result.revoke?.(); return; }
+      revoke.current = result.revoke;
       const account = result.canReadIdentity ? await scopedRequest(result.secret, life.signal, () => undefined)('/api/v1/identity', principal) : null;
       if (life.signal.aborted) return;
       setUser({ ...result, principal: account, life });
@@ -135,8 +153,10 @@ function Portal({ current }: { current: Route }) {
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
       {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}
       {user && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
-    {!user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description="Use the identity provider configured for this installation." />
-      <Panel title="Confluxor sign-in"><Feedback error={login.error} pending={login.busy} /><button className="primary" type="button" disabled={login.busy} onClick={() => void authenticate()}>Sign in</button>
+    {!user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description={native ? "Approve sign-in on this Mac." : "Use the identity provider configured for this installation."} />
+      <Panel title="Confluxor sign-in"><Feedback error={profileFailure ? new Error('The local identity profile could not be verified.') : login.error} pending={login.busy || native === null && !profileFailure} />
+        {profileFailure ? <button type="button" onClick={() => { setProfileFailure(false); setProfileAttempt(previous => previous + 1); }}>Retry identity check</button> :
+          <button className="primary" type="button" disabled={login.busy || native === null} onClick={() => void authenticate()}>Sign in</button>}
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
     </div> : !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
       <Suspense fallback={<Feedback pending/>}>{current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}

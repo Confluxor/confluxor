@@ -27,7 +27,7 @@ export function setupName(raw: string): string | null {
 
 type Intent = { operation: string; displayName: string; expectedRevision: 0; expectedOwner: string };
 export function PersonalSetup({ principal, lifetime, open }: { principal: string; lifetime: AbortSignal; open: (workspace: string) => void }) {
-  const [available,setAvailable] = useState(false);
+  const [available,setAvailable] = useState<boolean | null>(null);
   const [status,setStatus] = useState<Status | null>(null);
   const [name,setName] = useState('');
   const [error,setError] = useState<Error>();
@@ -37,7 +37,7 @@ export function PersonalSetup({ principal, lifetime, open }: { principal: string
   useEffect(() => {
     const life = new AbortController();
     const signal = AbortSignal.any([life.signal, lifetime]);
-    void ownerRegistrationAvailable(signal).then(() => { if (!signal.aborted) setAvailable(true); }).catch(() => undefined);
+    void ownerRegistrationAvailable(signal).then(native => { if (!signal.aborted) setAvailable(native); }).catch(() => undefined);
     return () => { life.abort(); pending.current?.abort(); };
   }, [lifetime]);
 
@@ -48,9 +48,11 @@ export function PersonalSetup({ principal, lifetime, open }: { principal: string
     const signal = AbortSignal.any([lifetime, requestLife.signal]);
     setBusy(true);
     setError(undefined);
+    let revoke: (() => Promise<void>) | undefined;
     try {
       // Each user gesture gets a separate, short-lived owner token. Never reuse it for workspace APIs.
-      const proof = await signIn(signal, 'bootstrap');
+      const proof = await signIn(signal, 'bootstrap', available === true);
+      revoke = proof.revoke;
       const request = scopedRequest(proof.secret, signal, () => undefined);
       const current = await request('/api/v1/bootstrap/status', value => setupStatus(value, principal));
       if (!create || current.state !== 'unclaimed') {
@@ -71,13 +73,14 @@ export function PersonalSetup({ principal, lifetime, open }: { principal: string
         setError(reason instanceof Error ? reason : invalid());
       }
     } finally {
+      void revoke?.();
       pending.current = null;
       if (!signal.aborted) setBusy(false);
       requestLife.abort();
     }
   }
 
-  if (!available) return null;
+  if (available === null) return null;
   return <Panel title="Personal installation setup">
     <Feedback error={error} pending={busy}/>
     {status?.state === 'existing' && <p>This installation already has workspaces. Select one from your workspace directory.</p>}

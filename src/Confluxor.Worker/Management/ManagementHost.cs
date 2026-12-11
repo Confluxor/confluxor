@@ -64,6 +64,16 @@ public static class ManagementHost
                 identity = ManagementIdentity.LoadEpoch(identityPath, epoch, recoveryRevocations);
             }
             else identity ??= identityPath is null ? null : ManagementIdentity.LoadDeployed(identityPath, recoveryRevocations);
+            LocalPersonalIdentity? personalIdentity = null;
+            if (Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY") is { } localIdentity)
+            {
+                if (!OperatingSystem.IsMacOS() || identity is not null || epoch is not null ||
+                    operationConfiguration.Deployment is not { } principal || workflowComposition is not null ||
+                    rehearsalPublisher is not null || workSources is not null || scheduling is not null)
+                    throw new InvalidOperationException("Select the installed native personal identity profile independently.");
+                personalIdentity = LocalPersonalIdentity.Load(localIdentity, principal);
+                identity = personalIdentity.Identity;
+            }
             startupStage = "database";
             var databaseProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CLARIFICATION_DB");
             var rehearsalDatabase = databaseProfile == "portable-test-loopback";
@@ -128,6 +138,15 @@ public static class ManagementHost
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
             startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
+            var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
+            var localDiagnostics = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_DIAGNOSTICS");
+            if (localDiagnostics is not null && (localDiagnostics != "enabled" || personalIdentity is null ||
+                !operationConfiguration.AdmissionEnabled || !operationConfiguration.DispatchEnabled))
+                throw new InvalidOperationException("The diagnostic queue requires explicit native personal admission and dispatch.");
+            if (personalIdentity is not null && (operationConfiguration.PublicationEnabled ||
+                localDiagnostics is null && (operationConfiguration.AdmissionEnabled || operationConfiguration.DispatchEnabled) ||
+                engineeringFile is not null && localDiagnostics is not null || sourceProfile is not null && localDiagnostics is not null))
+                throw new InvalidOperationException("Native personal setup accepts only the explicitly enabled stock nonbillable diagnostic queue.");
             if (rehearsalDatabase && engineeringFile is null)
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
@@ -205,7 +224,6 @@ public static class ManagementHost
                 ? new OutcomeReportingService(scheduling, evidence, receipts, ReportingConfiguration.Load(reportingPath), workflow)
                 : throw new InvalidOperationException("Reporting requires workspace management and durable reporting storage.");
             if (workflow is not null) operationConfiguration.Apply(workflow.Controls);
-            var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
             if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
                 (sourceProfile is not null && workSources is not null))
                 throw new InvalidOperationException("Work sources require workspace management and one configuration source.");
@@ -264,6 +282,9 @@ public static class ManagementHost
             using var certificate = LoadEpochListener(epoch);
             if (epoch?.Selects("management-tls") == true)
                 epoch.RequireArtifact("management-tls", certificate.RawData);
+            if (personalIdentity is not null && (!workspaceEnabled || databaseProfile != "portable" || !directListener ||
+                ingressPort != 0 || consolePublicOrigin is not null || scheduling is not (IOwnerBootstrapFenceStore and IGovernanceDecisionJournal)))
+                throw new InvalidOperationException("Native personal identity requires the private loopback workspace listener and durable owner evidence.");
             var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
             if (ingressEpoch != null && ingressPort == 0)
                 throw new InvalidOperationException("The selected ingress trust epoch requires its authenticated listener.");
@@ -462,6 +483,9 @@ public static class ManagementHost
             if (identity is not null)
             {
                 MapIdentity(app, identity, questions);
+                if (personalIdentity is not null)
+                    LocalPersonalIdentityApi.Map(app, personalIdentity, (IOwnerBootstrapFenceStore)scheduling!,
+                        (IGovernanceDecisionJournal)scheduling!, port);
                 var modelCatalogue = catalogueEvidence == null ? null : new InstalledModelCatalogue(catalogueEvidence,
                     operationConfiguration.Deployment!.Value, id => catalog?.CredentialRoute(id) != null, clock);
                 var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||

@@ -72,6 +72,19 @@ try
     Require(!Directory.Exists(Path.Combine(scratch, "postgres")), "A failed prerequisite must not create a cluster.");
     Console.WriteLine("PASS missing database tooling fails before cluster creation");
 
+    using var fixture = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var point = fixture.ExportParameters(includePrivateParameters: false).Q;
+    var nativeLine = Convert.ToBase64String([4, .. point.X!, .. point.Y!]).TrimEnd('=')
+        .Replace('+', '-').Replace('/', '_') + "\n";
+    Require(MacLocalInstallation.TryReadNativePublicKey(nativeLine, out var ownerKey) && ownerKey == nativeLine[..^1],
+        "The exact uncompressed P-256 native output must be accepted.");
+    Require(!MacLocalInstallation.TryReadNativePublicKey(nativeLine.TrimEnd(), out _) &&
+            !MacLocalInstallation.TryReadNativePublicKey(nativeLine + "\n", out _) &&
+            !MacLocalInstallation.TryReadNativePublicKey(nativeLine.Replace("\n", "\r\n"), out _) &&
+            !MacLocalInstallation.TryReadNativePublicKey("A" + nativeLine[1..], out _),
+        "Incomplete, multiline, CRLF and invalid point representations must be refused.");
+    Console.WriteLine("PASS native enrollment output admits only one canonical P-256 public key");
+
     if (native)
     {
         var bin = await MacLocalPostgreSql.Find(null, CancellationToken.None);

@@ -1,4 +1,6 @@
+using System.Net.Http.Headers;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -9,7 +11,7 @@ return await MainAsync(args);
 
 static async Task<int> MainAsync(string[] args)
 {
-    const string usage = "confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
+    const string usage = "confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
     if (args is ["--version"])
     {
         var version = typeof(EngineerClient).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -25,7 +27,7 @@ static async Task<int> MainAsync(string[] args)
     try
     {
         string? loopbackCa = null;
-        if (args is ["--loopback-ca", var ca, "--origin" or "login", ..])
+        if (args is ["--loopback-ca", var ca, "--origin" or "login" or "local-login", ..])
         {
             loopbackCa = ca;
             args = args[2..];
@@ -38,17 +40,30 @@ static async Task<int> MainAsync(string[] args)
             using var interactiveHttp = apiRoot is null ? PublicClientSignIn.CreateClient() : CreateLoopbackClient(apiRoot);
             var client = new EngineerClient(interactiveHttp, registration.Origin, Console.Out);
             client.SignIn(await new PublicClientSignIn(registration.Identity).SignInAsync(CancellationToken.None));
-            Console.Error.WriteLine("Signed in for this process only. Select a workspace. logout clears the session; exit closes it.");
-            while (true)
+            return await RunSessionAsync(client);
+        }
+        if (args is ["local-login", var address, .. var owner])
+        {
+            if (Console.IsInputRedirected || Console.IsOutputRedirected) return Failure("Interactive login requires a terminal.");
+            if (loopbackCa is null || !Uri.TryCreate(address, UriKind.Absolute, out var localOrigin) ||
+                !EngineerClient.ValidOrigin(localOrigin) || localOrigin.Host != "127.0.0.1" ||
+                owner is not ([] or ["--owner", "bootstrap" or "exception"]))
+                return Failure(usage);
+            using var apiRoot = ReadLoopbackTrust(localOrigin, loopbackCa);
+            using var proofHttp = CreateLoopbackClient(apiRoot, TimeSpan.FromMinutes(2));
+            using var interactiveHttp = CreateLoopbackClient(apiRoot);
+            var endpoint = new Uri(localOrigin, "/api/v1/local-identity");
+            var client = new EngineerClient(interactiveHttp, localOrigin, Console.Out);
+            var localToken = await LocalSignInAsync(proofHttp, endpoint, owner.Length == 0 ? "session" : owner[1]);
+            try
             {
-                Console.Error.Write("confluxor> ");
-                var line = Console.ReadLine();
-                if (line is null or "exit") { client.Logout(); return 0; }
-                var command = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (command.Length == 0) continue;
-                var exitCode = await client.ExecuteAsync(command, false, false, prompt =>
-                { Console.Error.WriteLine(prompt); return Task.FromResult(Console.ReadLine()); });
-                if (!client.IsSignedIn) return exitCode;
+                client.SignIn(localToken);
+                return await RunSessionAsync(client);
+            }
+            finally
+            {
+                client.Logout();
+                await EndLocalSessionAsync(interactiveHttp, endpoint, localToken);
             }
         }
         var scoped = args is ["--origin", _, "--workspace", _, "--token-stdin", ..];
@@ -87,6 +102,63 @@ static async Task<int> MainAsync(string[] args)
     { return Failure("Client operation failed. No credential or protocol details were logged.", args.Contains("--json", StringComparer.Ordinal)); }
 }
 
+static async Task<int> RunSessionAsync(EngineerClient client)
+{
+    Console.Error.WriteLine("Signed in for this process only. Select a workspace. logout clears the session; exit closes it.");
+    while (true)
+    {
+        Console.Error.Write("confluxor> ");
+        var line = Console.ReadLine();
+        if (line is null or "exit") { client.Logout(); return 0; }
+        var command = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (command.Length == 0) continue;
+        var exitCode = await client.ExecuteAsync(command, false, false, prompt =>
+        { Console.Error.WriteLine(prompt); return Task.FromResult(Console.ReadLine()); });
+        if (!client.IsSignedIn) return exitCode;
+    }
+}
+
+static async Task<string> LocalSignInAsync(HttpClient client, Uri endpoint, string purpose)
+{
+    using (var profile = await client.GetAsync(endpoint))
+    {
+        profile.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await profile.Content.ReadAsByteArrayAsync());
+        if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.EnumerateObject().Count() != 1 ||
+            json.RootElement.GetProperty("available").ValueKind != JsonValueKind.True)
+            throw new InvalidOperationException("Native identity profile unavailable.");
+    }
+    // The parsed command selects this value from a closed set.
+    using var content = new StringContent($"{{\"purpose\":\"{purpose}\"}}", Encoding.UTF8, "application/json");
+    using var response = await client.PostAsync(endpoint, content);
+    response.EnsureSuccessStatusCode();
+    using var result = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+    var payload = result.RootElement;
+    if (payload.ValueKind != JsonValueKind.Object || payload.EnumerateObject().Count() != 2 ||
+        payload.GetProperty("accessToken").GetString() is not { Length: > 0 and <= 8185 } token ||
+        token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '~' or '+' or '/' or '-' or '=')) ||
+        !payload.GetProperty("expiresIn").TryGetInt32(out var expiresIn) || expiresIn < 1 || expiresIn > (purpose == "session" ? 600 : 60))
+        throw new InvalidOperationException("Native identity response unavailable.");
+    return token;
+}
+
+static async Task EndLocalSessionAsync(HttpClient client, Uri endpoint, string token)
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+    using var request = new HttpRequestMessage(HttpMethod.Delete, endpoint);
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    try
+    {
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.Unauthorized)
+            Console.Error.WriteLine("The local session ended. The service did not confirm credential withdrawal.");
+    }
+    catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+    {
+        Console.Error.WriteLine("The local session ended. The service did not confirm credential withdrawal.");
+    }
+}
+
 static X509Certificate2 ReadLoopbackTrust(Uri origin, string file)
 {
     if (origin.Host != "127.0.0.1" || !Path.IsPathFullyQualified(file) || new FileInfo(file).Length is <= 0 or > 32768)
@@ -94,7 +166,7 @@ static X509Certificate2 ReadLoopbackTrust(Uri origin, string file)
     return X509Certificate2.CreateFromPem(File.ReadAllText(file));
 }
 
-static HttpClient CreateLoopbackClient(X509Certificate2 root)
+static HttpClient CreateLoopbackClient(X509Certificate2 root, TimeSpan? timeout = null)
 {
     var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
     var policy = new X509ChainPolicy
@@ -106,7 +178,7 @@ static HttpClient CreateLoopbackClient(X509Certificate2 root)
     policy.CustomTrustStore.Add(root);
     policy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
     handler.SslOptions.CertificateChainPolicy = policy;
-    return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 131072 };
+    return new HttpClient(handler) { Timeout = timeout ?? TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 131072 };
 }
 
 static int Failure(string message, bool json = false)
