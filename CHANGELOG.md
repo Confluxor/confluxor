@@ -1,5 +1,20 @@
 # Changelog
 
+## V08 private remote delivery and admission
+
+- Bind shipped CLI draft review to the exact sealed remote source, Git
+  commit and independently verified candidate. Exercise the pinned stock
+  publisher on an isolated HTTPS fixture with the usual exact approval
+  and reconciliation controls.
+- Preserve complete bounded SCM responses on macOS when TCP closes
+  with TLS records pending. Remote acquisition and classical draft
+  publication reuse the gateway's existing receive handling.
+- Route direct and imported remote Builds through the same project
+  profile and stock admission. The portal can review the exact direct
+  candidate. A configured signed GitHub label trigger verifies the
+  current issue and actor before using existing synchronization and
+  admission.
+
 ## V08 private remote Build recovery
 
 - Resume protected verification through the existing engineering pump after a

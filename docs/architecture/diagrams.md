@@ -1637,7 +1637,9 @@ separate gates. [V08 execution specification](../../milestones/milestone-v08-exe
 
 ```mermaid
 flowchart TD
-    Client[Authenticated CLI, portal or work-item trigger] --> Admission[Project, profile and exact run authority]
+    Client[Authenticated CLI or portal] --> Admission[Project, profile and exact run authority]
+    Trigger[Configured signed GitHub label event] --> Issue[Current issue, actor and work-source sync]
+    Issue --> Admission
     Admission --> Source{Deployment and source policy}
     Source -->|Local deployment| Snapshot[Authorized directory or Git snapshot]
     Source -->|Remote SCM| Remote[Independent repository acquisition]

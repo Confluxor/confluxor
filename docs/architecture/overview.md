@@ -156,6 +156,10 @@ record in the same PostgreSQL transaction as settlement. The existing
 engineering pump can resume checks using the sealed output and the
 current source and project authority. The protected candidate reference
 then anchors draft preparation and separate exact publication approval.
+An opt-in signed GitHub label event enters through authorized work-source
+synchronization. The Worker verifies the current collaborator and issue
+before resolving the mapped principal and submitting the same exact
+source-bound intent used by the CLI and portal.
 [Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
 
 ## V08 execution architecture target
