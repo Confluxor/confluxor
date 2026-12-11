@@ -59,18 +59,24 @@ and public release retain their separate authority requirements.
 The owner then approved the exact legacy catalog assertion updates in
 `PostgreSqlRepositoryTests.cs` and `MilestoneBDatabaseChecks.cs`, and
 the legacy cutoff scope in `T05ExactApprovalChecks.cs`,
-`T06JourneyChecks.cs` and `WorkflowControlChecks.cs`. The current-head
-retention fixture's separate exact count remains outside that approval.
+`T06JourneyChecks.cs` and `WorkflowControlChecks.cs`. At checkpoint
+`9a86a0663f5995970033390f06e00b7f218d1dbc`, the owner additionally
+approved the current-head retention fixture's exact count update from 35
+to 36. Mechanical current-head expectations can recognize that pair under
+the same bounded authorization. Historical cutoff fixtures stay pinned.
 
-## Project metadata checkpoint
+## Project administration and profile configuration
 
 Set `CONFLUXOR_MANAGEMENT_ENGINEERING_PROJECTS=shared-only` to enable project
 listing and shared creation by workspace administrators. Select
 `personal-and-shared` to also allow eligible members to create personal
 projects. Unset the variable to keep the project routes disabled. The stock
 management host requires workspace identity, durable response delivery and
-the exact project schema and privileges before enabling these routes. Apply
-migration 36 or 1036 for the configured PostgreSQL lineage.
+the exact project schema and privileges before enabling these routes. The
+profile candidate adds legacy 37 and portable 1037, after the immutable
+project execution pair 36 and 1036. The new step allows append-only
+membership commands and stores immutable profile revisions. The current-head
+test inventory for the new step remains an acceptance gate.
 
 In the CLI, select a workspace and run `project list`. Create with
 `project create personal|shared NAME OPERATION_UUID` and reuse the operation
@@ -79,7 +85,59 @@ project. Reusing that UUID for a different request conflicts. The signed-in
 User console exposes Projects and the deployment's creation policy.
 `run cancel TASK RUN` uses the existing engineering cancellation boundary.
 
-Project membership administration, code-profile selection and direct
-engineering execution remain open. This slice changes no inference provider,
-platform dependency or subscription routing default. AT07 still requires
-joined multi-profile execution and independent acceptance evidence.
+Shared project administrators can list, grant or revoke explicit project
+membership using the current workspace authority. Grants bind to the exact
+workspace membership revision. A workspace membership change withdraws
+the existing project grant. The roster includes recorded grants and
+revocations. Project owners and workspace administrators can have access
+under the project visibility policy without appearing in that roster.
+
+Use `project members PROJECT [--after UUID] [--limit N]` and
+`project set-member PROJECT PRINCIPAL grant|revoke EXPECTED_REVISION OPERATION`.
+Use revision zero for a principal with no recorded project membership.
+Reuse the exact operation UUID for a retry.
+
+Configure profile management with
+`CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE` and
+`CONFLUXOR_MANAGEMENT_PROFILE_POLICY_SHA256`. Use an absolute protected file
+path and the lowercase SHA-256 of the exact file bytes. Both settings require
+the opt-in project routes. The bounded JSON inventory contains `version: 1`
+and a `policies` array. Each entry has UUID fields `id`, `workspace`,
+`project` and `repository`, a `sourceKind` of `local-directory`,
+`local-git` or `remote-git`, lowercase SHA-256 `sourcePolicy` and
+`executionPolicy` strings, and an explicit `principals` array of UUIDs.
+Use a distinct policy ID for each selectable binding. The server binds an
+authorized entry to a profile revision and checks the file pin again before
+committing and returning a write. Project membership alone confers no SCM
+permission. Repository effects require separate source and SCM validation.
+
+Use `project profiles PROJECT [--after UUID] [--limit N]` and
+`project save-profile PROJECT new|PROFILE EXPECTED_REVISION NAME POLICY OPERATION`.
+Creation starts at revision zero. A revision update requires the current
+positive revision and the same project. A personal owner can save a profile
+when explicitly listed in the policy. Shared settings require active
+workspace administration and explicit policy membership.
+
+Profile administration is implemented. Stock execution still requires
+admission and source adapters to consume an exact profile revision,
+enforce source authorization and bind the run to its immutable baseline.
+The checkpoint changes no inference provider, platform dependency or
+subscription routing default. Gate A, AT01–AT11 and full V08 acceptance
+remain open. AT12 remains assigned to later milestones.
+
+## Focused diagnostic dispositions
+
+A protected Git scratch lock receipt fails in the default scratch location
+in the local environment. The retained T05 failure reproduced on the
+accepted baseline. WorkflowControl reached the same failing manifest
+condition. Separate disposable probes passed the original exact-commit
+checks using an explicit private scratch parent. Stock draft publication
+already configures an explicit scratch parent. The bounded probes preserve
+the full fixture failure results.
+
+T06 stalled independently in ASP.NET host construction before Git review.
+With polling file watching, a bounded probe reached the exact portal
+manifest assertion. The original full T06 suite remains timed out.
+Desktop and mobile website rendering remain environment-blocked. The
+explicitly selectable V07 installer fixture retains its missing
+`dpkg-deb` prerequisite disposition.

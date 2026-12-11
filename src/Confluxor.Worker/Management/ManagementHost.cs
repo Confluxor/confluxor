@@ -144,8 +144,14 @@ public static class ManagementHost
             {
                 using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 if (!await configuredProjectStore.EngineeringProjectsAvailableAsync(probe.Token))
-                    throw new InvalidOperationException("Engineering projects require the exact project execution migration and runtime privileges.");
+                    throw new InvalidOperationException("Engineering projects require the project profile schema and append-only runtime privileges.");
             }
+            var profilePolicyPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE");
+            var profilePolicyPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROFILE_POLICY_SHA256");
+            if ((profilePolicyPath is null) != (profilePolicyPin is null) ||
+                (profilePolicyPath is not null && projectsMode is null))
+                throw new InvalidOperationException("Engineering profile policies require project management and both inventory settings.");
+            var profilePolicies = profilePolicyPath is null ? null : EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!);
             startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
             var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
@@ -524,8 +530,13 @@ public static class ManagementHost
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
                     if (projectsMode is not null && scheduling is IEngineeringProjectStore projectStore)
+                    {
                         EngineeringProjectsApi.Map(app, projectStore, identity, Transport,
                             allowPersonalProjects: projectsMode == "personal-and-shared");
+                        EngineeringProjectMembersApi.Map(app, projectStore, identity, Transport);
+                        if (profilePolicies is not null)
+                            EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies);
+                    }
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)
                         GuardrailHistoryApi.Map(app, identity, exceptionHistory, Transport, epoch is null ? null : epoch.HoldActiveEpoch);
                     var providerGrants = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");

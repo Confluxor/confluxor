@@ -48,6 +48,15 @@ Future V06 trusted enforcement boundaries mediate every enabled effect and keep 
 
 Engineering execution separates the inference recipient, authentication, funding contract, hosting boundary, trusted verification and human publication. A qualified deployment can operate local-only, commercial-only or mixed. Its task/run grants select eligible routes. Only the personal reference strategy prefers subscriptions. [Decision and status](../adr/0036-engineering-recipients-and-funding.md) · [Source Build diagram](diagrams.md#v028-source-build-and-funding-boundaries)
 
+The opt-in V08 project boundary reuses the workspace directory and scheduler
+transaction. A personal project is visible to its owner. Shared project access
+uses active administration, ownership or a current explicit membership grant.
+Each stored code-profile revision binds one operator-pinned source and
+execution policy entry. A workspace membership change invalidates an earlier
+grant. Profile configuration does not issue repository credentials. Binding a
+run to that revision and its authorized source baseline remains part of V08
+admission. [Configuration and implementation status](../implementation/milestone-v08.md#project-administration-and-profile-configuration)
+
 Confluxor is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 The [canonical context](../project-context.md) reconciles decisions and evidence.

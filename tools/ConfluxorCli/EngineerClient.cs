@@ -104,7 +104,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             { poll = count; args = args[..^2]; }
             var paging = new List<string>();
             string? beforeGovernance = null;
-            while (args is not ["project", "create", ..] && HasPaginationSuffix(args))
+            int? requestedPageSize = null;
+            while (args is not ["project", "create" or "set-member" or "save-profile", ..] && HasPaginationSuffix(args))
             {
                 var name = args[^2]; var value = args[^1];
                 if (name == "--before")
@@ -122,6 +123,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     (!int.TryParse(value, out var pageSize) || pageSize is < 1 or > 100 || args is ["observe", "run-governance", ..] && pageSize > 25) ||
                     paging.Any(item => item.StartsWith(field + "=", StringComparison.Ordinal)))
                     return Emit("invalid-pagination", 400, null, json);
+                if (name == "--limit") requestedPageSize = int.Parse(value, CultureInfo.InvariantCulture);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
             if (commandWorkspace == Guid.Empty && !AllowsWorkspaceFreeCommand(args))
@@ -131,7 +133,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
                 item.StartsWith("after=",StringComparison.Ordinal) && runEvents)) return Emit("invalid-pagination",400,null,json);
-            if (paging.Count > 0 && !runEvents && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["project" or "task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
+            if (paging.Count > 0 && !runEvents && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["project" or "task", "list"] and not ["project", "members" or "profiles", _] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {
@@ -440,6 +442,51 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                         ValidProject(project, commandWorkspace, projectName, visibility);
                     break;
                 }
+                case ["project", ("members" or "profiles") and var collection, var projectArg]
+                    when Id(projectArg, out var projectId):
+                    path = root + $"/projects/{projectId:D}/{collection}";
+                    expectedWorkspaceResponse = data => ValidProjectSettingsPage(data, collection, requestedPageSize ?? 50);
+                    break;
+                case ["project", "set-member", var targetProject, var targetPrincipal, ("grant" or "revoke") and var action,
+                    var memberRevisionArg, var memberOperationArg]
+                    when Id(targetProject, out var membershipProject) && Id(targetPrincipal, out var membershipPrincipal) &&
+                         Id(memberOperationArg, out var membershipOperation) && ProjectRevision(memberRevisionArg, out var memberRevision):
+                {
+                    method = HttpMethod.Post;
+                    path = root + $"/projects/{membershipProject:D}/members";
+                    var active = action == "grant";
+                    body = EncodeProjectSetting(writer =>
+                    {
+                        writer.WriteString("principal", membershipPrincipal);
+                        writer.WriteString("operation", membershipOperation);
+                        writer.WriteNumber("expectedRevision", memberRevision);
+                        writer.WriteBoolean("active", active);
+                    });
+                    expectedWorkspaceResponse = data => data is { } row &&
+                        ValidProjectSetting(row, "members", membershipPrincipal, memberRevision + 1, active);
+                    break;
+                }
+                case ["project", "save-profile", var targetProject, var profileArg, var profileRevisionArg, var profileName,
+                    var policyArg, var profileOperationArg]
+                    when Id(targetProject, out var profileProject) && Id(policyArg, out var policy) &&
+                         Id(profileOperationArg, out var profileOperation) && ProjectRevision(profileRevisionArg, out var profileRevision) &&
+                         ValidProjectName(profileName) && (profileRevision == 0 ? profileArg == "new" : Id(profileArg, out _)):
+                {
+                    var profile = profileRevision == 0 ? (Guid?)null : Guid.Parse(profileArg);
+                    method = HttpMethod.Post;
+                    path = root + $"/projects/{profileProject:D}/profiles";
+                    body = EncodeProjectSetting(writer =>
+                    {
+                        if (profile.HasValue) writer.WriteString("profile", profile.Value);
+                        writer.WriteString("operation", profileOperation);
+                        writer.WriteNumber("expectedRevision", profileRevision);
+                        writer.WriteString("name", profileName);
+                        writer.WriteString("policy", policy);
+                    });
+                    expectedWorkspaceResponse = data => data is { } row &&
+                        ValidProjectSetting(row, "profiles", profile, profileRevision + 1, expectedName: profileName);
+                    break;
+                }
                 case ["recovery", "list"]:
                     path = root + "/reconciliation"; break;
                 case ["recovery", "resolve", var job, var dispatch, var revision] when Id(job, out _) && Id(dispatch, out _) &&
@@ -583,6 +630,54 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             // Do not print exception messages, request bodies, credentials or uncertain server errors.
             return Emit("unavailable-or-invalid-input", 503, null, json);
         }
+    }
+
+    private static byte[] EncodeProjectSetting(Action<Utf8JsonWriter> encode)
+    {
+        using var payload = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(payload))
+        {
+            writer.WriteStartObject();
+            encode(writer);
+            writer.WriteEndObject();
+        }
+        return payload.ToArray();
+    }
+
+    private static bool ProjectRevision(string value, out long revision) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out revision) && revision is >= 0 and < long.MaxValue;
+
+    private static bool ValidProjectSettingsPage(JsonElement? payload, string collection, int limit)
+    {
+        if (payload is not { ValueKind: JsonValueKind.Object } page || page.EnumerateObject().Count() != 2 ||
+            !page.TryGetProperty(collection, out var rows) || rows.ValueKind != JsonValueKind.Array ||
+            rows.GetArrayLength() > limit || !page.TryGetProperty("after", out var after)) return false;
+        var identities = new HashSet<Guid>();
+        var last = Guid.Empty;
+        foreach (var row in rows.EnumerateArray())
+        {
+            if (!ValidProjectSetting(row, collection)) return false;
+            last = row.GetProperty(collection == "members" ? "principal" : "id").GetGuid();
+            if (!identities.Add(last)) return false;
+        }
+        return after.ValueKind == JsonValueKind.Null || rows.GetArrayLength() == limit &&
+            after.ValueKind == JsonValueKind.String && after.TryGetGuid(out var cursor) && cursor == last;
+    }
+
+    private static bool ValidProjectSetting(JsonElement row, string collection, Guid? expectedId = null,
+        long? expectedRevision = null, bool? expectedActive = null, string? expectedName = null)
+    {
+        var member = collection == "members";
+        if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Count() != 3 ||
+            !row.TryGetProperty(member ? "principal" : "id", out var identity) || identity.ValueKind != JsonValueKind.String ||
+            !identity.TryGetGuid(out var id) || id == Guid.Empty || (expectedId.HasValue && id != expectedId) ||
+            !row.TryGetProperty("revision", out var value) || value.ValueKind != JsonValueKind.Number ||
+            !value.TryGetInt64(out var revision) || revision < 1 || (expectedRevision.HasValue && revision != expectedRevision)) return false;
+        return member
+            ? row.TryGetProperty("active", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+                (!expectedActive.HasValue || active.GetBoolean() == expectedActive)
+            : row.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+                name.GetString() is { } text && ValidProjectName(text) && (expectedName is null || text == expectedName);
     }
 
     private static bool ValidProjectPage(JsonElement? payload, Guid workspace) =>

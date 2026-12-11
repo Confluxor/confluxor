@@ -1,5 +1,10 @@
 # Changelog
 
+## V08 private project administration checkpoint
+
+- Add shared project membership administration with exact revision and replay checks. Withdraw prior project grants after workspace membership changes.
+- Configure immutable code-profile revisions from a pinned deployment policy inventory. Profile setup requires explicit policy authorization. Stock-run admission and source acquisition remain open.
+
 ## V08 private project metadata checkpoint
 
 - Add opt-in workspace project creation and visibility for the Worker, engineer CLI and signed-in portal. Project creation reuses the scheduler fence and requires current authority for both persistence and receipt delivery. Code-profile routing and direct task admission remain open.

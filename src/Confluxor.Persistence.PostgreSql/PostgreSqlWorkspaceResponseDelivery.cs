@@ -75,6 +75,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.EngineeringProjectPage page => FormattableString.Invariant(
                 $"workspace:read/projects/{page.Workspace:N}/{page.After:N}/{page.Limit}"),
             WorkspaceProjection.EngineeringProjectCreated receipt => $"workspace:projects/create/{receipt.Project.Workspace:N}/{receipt.Project.Id:N}",
+            WorkspaceProjection.EngineeringProjectMemberPage members => FormattableString.Invariant(
+                $"workspace:admin/project-members/{members.Workspace:N}/{members.Project:N}/{members.After:N}/{members.Limit}"),
+            WorkspaceProjection.EngineeringProjectMemberChanged change =>
+                $"workspace:admin/project-member/{change.Workspace:N}/{change.Project:N}/{change.Operation:N}",
+            WorkspaceProjection.EngineeringCodeProfilePage profiles => FormattableString.Invariant(
+                $"workspace:read/code-profiles/{profiles.Workspace:N}/{profiles.Project:N}/{profiles.After:N}/{profiles.Limit}"),
+            WorkspaceProjection.EngineeringCodeProfileSaved saved =>
+                $"workspace:code-profile/{saved.Workspace:N}/{saved.Project:N}/{saved.Profile.Id:N}",
             WorkspaceProjection.BootstrapStatus => "installation:bootstrap/status",
             WorkspaceProjection.BootstrapClaim c => $"installation:bootstrap/claim/{c.Claim.Operation:N}",
             _ => throw new ArgumentException("Unknown workspace response.")
@@ -112,6 +120,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.Settings s => s.View.Workspace,
             WorkspaceProjection.EngineeringProjectPage page => page.Workspace,
             WorkspaceProjection.EngineeringProjectCreated receipt => receipt.Project.Workspace,
+            WorkspaceProjection.EngineeringProjectMemberPage members => members.Workspace,
+            WorkspaceProjection.EngineeringProjectMemberChanged change => change.Workspace,
+            WorkspaceProjection.EngineeringCodeProfilePage profiles => profiles.Workspace,
+            WorkspaceProjection.EngineeringCodeProfileSaved saved => saved.Workspace,
             WorkspaceProjection.BootstrapClaim c => c.Claim.Workspace,
             _ => (Guid?)null
         };
@@ -128,7 +140,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 => GovernanceRule.ClarificationAuthority,
             WorkspaceProjection.SchedulerResource => GovernanceRule.SourceAuthority,
             WorkspaceProjection.TeamCreation or WorkspaceProjection.EngineeringProjectCreated or
-                WorkspaceProjection.EngineeringProjectPage => GovernanceRule.WorkspaceAuthorization,
+                WorkspaceProjection.EngineeringProjectPage or WorkspaceProjection.EngineeringProjectMemberPage or
+                WorkspaceProjection.EngineeringProjectMemberChanged or WorkspaceProjection.EngineeringCodeProfilePage or
+                WorkspaceProjection.EngineeringCodeProfileSaved => GovernanceRule.WorkspaceAuthorization,
             WorkspaceProjection.OutcomeReport or WorkspaceProjection.OutcomeMutationReceipt => GovernanceRule.OutcomeReporting,
             WorkspaceProjection.GovernanceDelegation or WorkspaceProjection.DelegatedGovernanceRead => GovernanceRule.OperationalMonitoring,
             _ => GovernanceRule.MembershipAuthority
@@ -357,6 +371,31 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                     return SchedulingStatus.Denied;
                 var createdProject = await ReadEngineeringProjectAsync(db, project.Project.Workspace, actor, project.Project.Id, ct);
                 return createdProject == project.Project ? SchedulingStatus.Applied : SchedulingStatus.Denied;
+            case WorkspaceProjection.EngineeringProjectMemberPage memberPage:
+                var members = await ReadEngineeringProjectMembersAsync(db, memberPage.Workspace, memberPage.Project, actor,
+                    memberPage.After, memberPage.Limit, ct);
+                if (!members.HasValue) return SchedulingStatus.Denied;
+                return members.Value.SequenceEqual(memberPage.Entries) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.EngineeringProjectMemberChanged memberChange:
+                if (!await CanAdministerEngineeringProjectMembersAsync(db, memberChange.Workspace, memberChange.Project, actor, ct))
+                    return SchedulingStatus.Denied;
+                var memberOperation = await ReadProjectMemberOperationAsync(db, memberChange.Workspace, memberChange.Project,
+                    actor, memberChange.Operation, ct);
+                var member = await ReadCurrentEngineeringProjectMemberAsync(db, memberChange.Workspace, memberChange.Project,
+                    memberChange.Member.Principal, ct);
+                return member == memberChange.Member && memberOperation?.Member == memberChange.Member
+                    ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.EngineeringCodeProfilePage profilePage:
+                var profiles = await ReadEngineeringCodeProfilePageAsync(db, profilePage.Workspace, profilePage.Project,
+                    actor, profilePage.After, profilePage.Limit, ct);
+                if (!profiles.HasValue) return SchedulingStatus.Denied;
+                return profiles.Value.SequenceEqual(profilePage.Profiles) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+            case WorkspaceProjection.EngineeringCodeProfileSaved savedProfile:
+                if (!await CanSaveEngineeringCodeProfileAsync(db, savedProfile.Workspace, savedProfile.Project, actor, ct))
+                    return SchedulingStatus.Denied;
+                var latestProfile = await ReadLatestCodeProfileAsync(db, savedProfile.Workspace, savedProfile.Project,
+                    savedProfile.Profile.Id, ct);
+                return latestProfile == savedProfile.Profile ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.TeamCreation team:
                 var teamMember = await CurrentMembershipAsync(db, team.Receipt.Workspace, actor, ct);
                 if (teamMember is not { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator })

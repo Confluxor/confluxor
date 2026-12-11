@@ -1,22 +1,23 @@
 import { useState } from 'react';
-import { ApiError, query, record, rows, sameId, uuid } from '../api';
+import { ApiError, id, query, record, rows, sameId, uuid } from '../api';
 import { membership } from '../auth';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
 import { Confirm, Feedback, Heading, Panel, Refresh, Table } from '../ui';
 import { keyColumns } from './data';
+import { ProjectSettings } from './project-settings';
 
 type Visibility = 'personal' | 'shared';
 const pageSize = 50;
 const columns = keyColumns('name', 'visibility', 'owner', 'id');
 // Navigation can interrupt receipt delivery. Keep retry keys in the current authenticated scope only.
 const projectOperations = new WeakMap<ReturnType<typeof useScope>, ReadonlyMap<string, string>>();
-const validName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 120 &&
+const validProjectName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 120 &&
   !/^\p{White_Space}|\p{White_Space}$|\p{Cc}/u.test(value);
 
 function project(value: unknown, workspace: string, principal: string) {
   const row = record(value);
   const { id, owner, name, visibility } = row;
-  if (!sameId(row.workspace, workspace) || !uuid(id) || !uuid(owner) || !validName(name) ||
+  if (!sameId(row.workspace, workspace) || !uuid(id) || !uuid(owner) || !validProjectName(name) ||
       (visibility !== 'personal' && visibility !== 'shared') || (visibility === 'personal' && !sameId(owner, principal))) {
     throw new ApiError(0, 'The project could not be verified in this workspace.');
   }
@@ -37,27 +38,42 @@ export function Projects({ workspace, principal }: { workspace: string; principa
   const base = useWorkspace();
   const path = base + '/projects';
   const [pages, setPages] = useState<string[]>([]);
+  const [selectedProject, selectProject] = useState<string>();
   const cursor = pages.at(-1);
   const result = useRead(path + query({ limit: pageSize, after: cursor }), value => projectPage(value, workspace, principal, cursor));
   const member = useRead(base + '/membership', value => membership(value, workspace, principal));
   const data = result.error ? undefined : result.data;
   const unavailable = result.error instanceof ApiError && result.error.status === 404;
-  return <><Heading title="Projects" description="View and create project metadata for this workspace. Code profiles are planned."/>
+  const active = !member.error && member.data?.active === true;
+  const administrator = active && member.data?.administrator === true;
+  const selected = active ? data?.projects.find(row => sameId(row.id, selectedProject)) : undefined;
+  if (selectedProject && (!active || result.error || (data && !selected))) selectProject(undefined);
+  function page(next: string[]) {
+    selectProject(undefined);
+    setPages(next);
+  }
+  return <><Heading title="Projects" description="View projects and manage project access and code profiles."/>
     <Panel title="Visible projects" actions={<Refresh query={result}>Refresh projects</Refresh>}>
       {unavailable ? <Feedback empty="Projects are unavailable in this workspace."/> :
         <Feedback error={result.error} pending={result.isPending}/>}
-      {data && <><Table caption="Visible projects" data={data.projects} columns={columns}/>
+      {data && <><Table caption="Visible projects" data={data.projects} columns={columns} actions={active ? row =>
+        <button type="button" aria-label={`Settings for ${String(row.name)}`}
+          aria-pressed={sameId(row.id, selected?.id)} onClick={() => selectProject(sameId(row.id, selectedProject) ? undefined : id(row.id))}>
+          Settings
+        </button> : undefined}/>
         <div className="actions"><span className="meta">Page {pages.length + 1}</span>
-          <button type="button" disabled={pages.length === 0} onClick={() => setPages(previous => previous.slice(0, -1))}>Previous page</button>
+          <button type="button" disabled={pages.length === 0} onClick={() => page(pages.slice(0, -1))}>Previous page</button>
           <button type="button" disabled={!data.after} onClick={() => {
             const next = data.after;
-            if (next) setPages(previous => [...previous, next]);
+            if (next) page([...pages, next]);
           }}>Next page</button></div></>}
-      {!data && cursor && <button type="button" onClick={() => setPages([])}>Return to first page</button>}
+      {!data && cursor && <button type="button" onClick={() => page([])}>Return to first page</button>}
     </Panel>
+    {selected && <ProjectSettings key={id(selected.id)} path={path + '/' + id(selected.id)} name={selected.name}
+      shared={selected.visibility === 'shared'} administrator={administrator} validName={validProjectName}/>}
     {data && <CreateProject path={path} workspace={workspace} principal={principal}
-      personalCreationAllowed={data.personalCreationAllowed} enabled={!member.error && member.data?.active === true}
-      administrator={member.data?.administrator === true && !member.error} membershipError={member.error}/>}
+      personalCreationAllowed={data.personalCreationAllowed} enabled={active}
+      administrator={administrator} membershipError={member.error}/>}
   </>;
 }
 
@@ -73,7 +89,7 @@ function CreateProject({ path, workspace, principal, personalCreationAllowed, en
   const { busy, error, result, run } = useAction<ReturnType<typeof project>>();
   const key = JSON.stringify([name, visibility]);
   const existing = operations?.get(key);
-  const canCreate = enabled && validName(name) && (visibility === 'personal' || administrator);
+  const canCreate = enabled && validProjectName(name) && (visibility === 'personal' || administrator);
 
   function remember(operation?: string) {
     const next = new Map(projectOperations.get(scope));
@@ -106,7 +122,7 @@ function CreateProject({ path, workspace, principal, personalCreationAllowed, en
   return <Panel title="Create project"><fieldset disabled={!enabled || busy} className="stack narrow">
     <legend>Project details</legend>
     <label>Project name<input maxLength={120} value={name} onChange={event => setName(event.target.value)}/></label>
-    {name && !validName(name) && <p role="status">Use a name of up to 120 characters without leading or trailing whitespace or control characters.</p>}
+    {name && !validProjectName(name) && <p role="status">Use a name of up to 120 characters without leading or trailing whitespace or control characters.</p>}
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value === 'shared' ? 'shared' : 'personal')}>
       <option value="personal" disabled={!personalCreationAllowed}>Personal</option>
       <option value="shared" disabled={!administrator}>Shared (workspace administrators)</option>

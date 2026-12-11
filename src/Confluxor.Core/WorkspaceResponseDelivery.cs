@@ -66,6 +66,14 @@ public abstract record WorkspaceProjection
     public sealed record EngineeringProjectPage(Guid Workspace, Guid After, int Limit,
         ImmutableArray<Workflows.EngineeringProject> Projects) : WorkspaceProjection;
     public sealed record EngineeringProjectCreated(Workflows.EngineeringProject Project) : WorkspaceProjection;
+    public sealed record EngineeringProjectMemberPage(Guid Workspace, Guid Project, Guid After, int Limit,
+        ImmutableArray<Workflows.EngineeringProjectMember> Entries) : WorkspaceProjection;
+    public sealed record EngineeringProjectMemberChanged(Guid Workspace, Guid Project, Guid Operation,
+        Workflows.EngineeringProjectMember Member) : WorkspaceProjection;
+    public sealed record EngineeringCodeProfilePage(Guid Workspace, Guid Project, Guid After, int Limit,
+        ImmutableArray<Workflows.EngineeringCodeProfile> Profiles) : WorkspaceProjection;
+    public sealed record EngineeringCodeProfileSaved(Guid Workspace, Guid Project,
+        Workflows.EngineeringCodeProfile Profile) : WorkspaceProjection;
     public abstract record SchedulerResource(long SchedulerVersion, DateTimeOffset? SourceUntil) : WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => SourceUntil;

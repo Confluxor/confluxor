@@ -88,10 +88,10 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and reverification |
 | Public V1 | Successful V12 acceptance and explicit owner authorisation for the exact candidate |
 
-V08 development has reached a private project metadata checkpoint. The
-stock management API and clients can create and list scoped project records
-under the configured policy. Multi-profile admission and the joined user
-journey remain open. [V08 status](docs/implementation/milestone-v08.md)
+V08 development has reached a private project administration checkpoint.
+The stock management API and clients support scoped projects, shared project
+membership and versioned profile configuration under deployment policy.
+Multi-profile admission and the joined user journey remain open. [V08 status](docs/implementation/milestone-v08.md)
 
 The [execution pack](milestones/00-index.md) maps previous internal numbers
 to the active sequence. Historical receipts and suite IDs retain their original
