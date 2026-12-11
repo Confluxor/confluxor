@@ -28,10 +28,8 @@ internal static partial class EngineeringWorkflowApi
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
             var acquisition = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor.PrincipalId, operation,
                 Resolve, Current, effect.Token);
-            if (acquisition?.Baseline is not { } source ||
-                acquisition.Intent is not { Imported: false, Mode: WorkflowMode.Build }) return Results.NotFound();
-
-            var intent = acquisition.Intent;
+            if (acquisition?.Baseline is not { } source || acquisition.Intent is not { Mode: WorkflowMode.Build } intent ||
+                intent.Imported && (!allowRemote || intent.Policy.SourceKind != "remote-git")) return Results.NotFound();
             bool ScopedCurrent() => Current() && (Loopback() || allowRemote && intent.Policy.SourceKind == "remote-git");
             if (!ScopedCurrent()) return Results.NotFound();
             var admission = await workflow.SubmitIntentAsync(intent, source, binding => Resolve(intent.Project, binding),

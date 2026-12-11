@@ -159,7 +159,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent)
     {
-        if (intent is not { Imported: false, Mode: WorkflowMode.Build } ||
+        if (intent.Mode != WorkflowMode.Build || intent.Imported && intent.Policy.SourceKind != "remote-git" ||
             !SupportsEngineeringSource(configured, intent) ||
             intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
             configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
@@ -185,8 +185,11 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     public async Task<EngineeringIntentPlan?> PrepareIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
         StepInputAuthority authority, CancellationToken token)
     {
-        if (SelectLocal(intent) is not { } selected || authority.Scope != intent.DirectAuthority().Scope ||
-            authority.Requester != intent.Principal || authority.Owner != intent.Principal || !authority.Delegates.IsEmpty ||
+        var scope = intent.DirectAuthority().Scope;
+        if (SelectLocal(intent) is not { } selected || authority.Scope != scope || authority.Requester != intent.Principal ||
+            (intent.Imported ? !authority.MayAnswer(scope, intent.Principal)
+                : authority.Owner != intent.Principal || !authority.Delegates.IsEmpty) ||
+            intent.Imported && await ReadIntentInstructionAsync(selected, intent, source, token) is null ||
             await PlanLocalAsync(selected, intent, source, token) is not { } build) return null;
         var work = new ScheduledWork(intent.Run, RehearsalProvider, authority.Scope.Task, intent.Project.ToString("D"),
             LocalBuildReference + selected.Pin, intent.TaskRevision, ExecutionFunding.Local,
@@ -201,7 +204,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             [new(ContextOrigin.Repository, sourceId)], [source.Digest]);
         ImmutableArray<WorkflowBoundary> boundaries =
             [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry, WorkflowBoundary.Resume];
-        if (intent.Policy.SourceKind == "remote-git" && RemoteDraftsEnabled && DraftTarget!.Reviewers.Contains(intent.Principal))
+        if (!intent.Imported && intent.Policy.SourceKind == "remote-git" && RemoteDraftsEnabled && DraftTarget!.Reviewers.Contains(intent.Principal))
             boundaries = boundaries.Add(WorkflowBoundary.PreparePublication);
         var definition = new StepInputDefinition(1, selected.Pin, "local-author", WorkflowMode.Build, boundaries, [requirement]);
         var checks = build.Policy.Baseline.Checks;
@@ -223,7 +226,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             await PrepareIntentAsync(admission.Intent, admission.Source, inputs.Authority, token) is not { Plan: var plan } ||
             plan.Work.Id != work.Id || plan.Work.WorkReference != work.WorkReference ||
             await PlanLocalAsync(selected, admission.Intent, admission.Source, token) is not { } build ||
-            await selected.Sources.ReadEngineeringIntentPromptAsync(admission.Intent, admission.Source, token) is not { } instruction)
+            await ReadIntentInstructionAsync(selected, admission.Intent, admission.Source, token) is not { } instruction)
             return null;
 
         var files = new JsonArray();
@@ -261,6 +264,13 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             Execution = ExecutionRequest.ForPureInference(prompt, OfflineEngineeringProvider.Model, TimeSpan.FromSeconds(25))
                 with { ContextBudget = budget, ContextReceipt = receipt }
         });
+    }
+
+    private static async Task<string?> ReadIntentInstructionAsync(LocalExecution selected, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, CancellationToken token)
+    {
+        var instruction = await selected.Sources.ReadEngineeringIntentPromptAsync(intent, source, token);
+        return intent.Imported && ContextDisclosure.ContainsCredential(instruction) ? null : instruction;
     }
 
     private static (RoutingRequest Routing, CoordinatedExecutionRequest Execution) RouteLocal(LocalExecution configured,

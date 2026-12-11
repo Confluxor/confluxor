@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text;
 using Confluxor.Core.Observability;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
@@ -7,6 +8,8 @@ namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRunSourceStore
 {
+    private const int MaximumImportedInstructionBytes = 8192;
+
     public Task<bool> EngineeringSourceBaselinesAvailableAsync(CancellationToken token) =>
         ReadAsync(async (db, ct) => await db.ScalarAsync("""
             SELECT has_table_privilege(baselines, 'SELECT') AND has_table_privilege(baselines, 'INSERT')
@@ -110,7 +113,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
             var db = new Session(connection, transaction);
-            if (intent.Imported || !await IntentBindingIsCurrentAsync(db, intent, source, ct)) return null;
+            if (!await IntentBindingIsCurrentAsync(db, intent, source, ct)) return null;
+            if (intent.Imported)
+            {
+                // Use the same snapshot that established the exact revision and current assignment above.
+                if (intent is not { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } ||
+                    await ReadAuthoritySourceAsync(db, intent.Task, ct) is not { Tasks: [var task] } workSource ||
+                    workSource.Registration.Key != intent.Policy.WorkSource) return null;
+                var description = task.Issue.Description;
+                // Preserve structured Build directives exactly, including the original whitespace.
+                var instruction = string.IsNullOrWhiteSpace(description) ? task.Issue.Title : description;
+                return !string.IsNullOrWhiteSpace(instruction) && !instruction.Contains('\0') &&
+                    Encoding.UTF8.GetByteCount(instruction) <= MaximumImportedInstructionBytes ? instruction : null;
+            }
             return await db.ScalarAsync("""
                 SELECT prompt FROM orchestration.engineering_run_intents
                 WHERE workspace_id=$1 AND principal_id=$2 AND operation_id=$3 AND run_id=$4

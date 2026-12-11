@@ -451,6 +451,17 @@ effect unresolved. AT03 retains its joined Worker
 and shipped client acceptance requirement. Live GitHub qualification
 remains assigned to V09.2.
 
+### Imported remote Build admission
+
+An authorized imported work item can use a remote code profile through
+the same run intent and scheduler as a direct Build. The stored issue
+revision binds the title and body. Inference receives the exact bounded
+body, or the title if the body is blank, only while its assignment,
+membership, source, profile and SCM authority remain current. The
+offline recipient and disposable persistence probe verified the
+retrieved instruction, expected edit and preimage. Signed GitHub
+trigger acceptance remains open.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location
