@@ -8,13 +8,14 @@ confirm() {
   read -r response
   [[ "$response" == "$2" ]] || fail "Confirmation was declined."
 }
-[[ ( $# == 3 || ( $# == 5 && $4 == --resume ) ) && -t 0 && -t 1 &&
+[[ ( $# == 3 || ( $# == 5 && ( $4 == --resume || $4 == --diagnostics ) ) ) && -t 0 && -t 1 &&
    $(uname -s) == Darwin && $(uname -m) == arm64 && $(id -u) != 0 ]] ||
   fail 'Use an interactive Apple Silicon desktop account and provide the release directory, revision and inventory digest.'
 artifact=$(cd -P "$1" && pwd)
 revision=$2
 inventory_digest=$3
 failed_receipt=${5:-}
+mode=${4:-}
 python=$(command -v python3) || fail 'Python 3 is required for the private rehearsal receipt verifier.'
 profile="$HOME/.confluxor-local/profile"
 runtime=/Applications/Confluxor
@@ -43,14 +44,14 @@ else
   [[ -d "$profile" && ! -L "$profile" && -O "$profile" &&
      $(/usr/bin/stat -f %Lp "$profile") == 700 && ! -L "$profile/postgres/postmaster.pid" ]] ||
     fail 'The retained disposable profile must be private.'
-  revisions=$("$python" -I -B - "$artifact/release-assets.json" "$failed_receipt" "$profile" <<'PY'
+  revisions=$("$python" -I -B - "$artifact/release-assets.json" "$failed_receipt" "$profile" "$mode" <<'PY'
 import hashlib
 import json
 import pathlib
 import re
 import sys
 
-inventory, receipt, profile = map(pathlib.Path, sys.argv[1:])
+inventory, receipt, profile = map(pathlib.Path, sys.argv[1:4])
 retained = json.loads(inventory.read_bytes())["retainedNative"]
 assert re.fullmatch(r"[0-9a-f]{40}", retained["sourceRevision"])
 files = retained["profileEvidence"]
@@ -58,6 +59,12 @@ assert set(files) == {"identity-public", "postgres-ca.pem", "management-ca.pem",
 assert not any(path.is_symlink() for path in profile.parents)
 for path, expected in [(receipt, retained["failedReceiptSha256"]), *((profile / name, digest) for name, digest in files.items())]:
     assert not path.is_symlink() and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == expected
+checkpoint = retained.get("checkpoint")
+assert (sys.argv[4] == "--diagnostics") == (checkpoint == "diagnostics")
+if checkpoint == "diagnostics":
+    lines = receipt.read_text().splitlines()
+    assert "PASS owner-observed portal enrollment and workspace; standalone CLI verified" in lines
+    assert any(line.startswith("FAILED step=diagnostics exit=") for line in lines)
 print(retained["sourceRevision"])
 cli_revision = retained.get("cliRevision", retained["sourceRevision"])
 assert re.fullmatch(r"[0-9a-f]{40}", cli_revision)
@@ -171,6 +178,7 @@ else
   products=(runtime)
 fi
 for product in "${products[@]}"; do
+  if [[ -n "$failed_receipt" && "$installed" == "$revision" ]]; then break; fi
   /usr/bin/open -W -a Installer "$artifact/native/confluxor-$product-0.7.0-osx-arm64.pkg"
   /usr/sbin/pkgutil --pkg-info "$prefix.$product" >/dev/null
 done
@@ -181,45 +189,53 @@ if [[ -n "$failed_receipt" ]]; then cli_revision=$previous_cli; fi
 [[ "$version" == "0.7.0+$cli_revision" && $(installed_source) == "$revision" ]] || fail "Unexpected installed CLI or runtime revision."
 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin "$cli" --help >/dev/null
 record 'PASS graphical installation and standalone CLI version/help'
-step=prepare
 owns_lifecycle=1
-if [[ -z "$failed_receipt" ]]; then "$host" local prepare --postgres-bin "$postgres"; fi
-"$host" local start
-"$host" local status
-[[ $(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:LC_ALL' "$profile/org.confluxor.local.postgres.plist") == C ]] ||
-  fail 'The running PostgreSQL job does not declare the supported locale.'
-port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:CONFLUXOR_MANAGEMENT_PORT' "$profile/org.confluxor.local.management.plist")
-[[ "$port" =~ ^[0-9]+$ ]]
 ca="$profile/management-ca.pem"
+verify_start() {
+  "$host" local status
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:LC_ALL' "$profile/org.confluxor.local.postgres.plist") == C ]] ||
+    fail 'The running PostgreSQL job does not declare the supported locale.'
+  port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:CONFLUXOR_MANAGEMENT_PORT' "$profile/org.confluxor.local.management.plist")
+  [[ "$port" =~ ^[0-9]+$ ]]
+  probe "$ca"
+}
 probe() {
   CONFLUXOR_MANAGEMENT_PORT="$port" CONFLUXOR_MANAGEMENT_PROBE_CA_PEM="$1" "$worker" ready
 }
-probe "$ca"
-record 'PASS private postgres/TLS preparation, protected enrollment and readiness'
-step=personal-workspace
-printf 'In the portal, sign in with your Mac account. If creating a new workspace, keep the suggested name or enter a label. For a resumed run, verify that the existing workspace opens. Close the window to continue.\n'
-"$host" local portal
-confirm 'Confirm the personal workspace opened and paid execution is still disabled.' WORKSPACE
-printf 'Authenticate in the standalone CLI. Run workspace list and confirm the same personal workspace appears, then type exit.\n'
-"$cli" --loopback-ca "$ca" local-login "https://127.0.0.1:$port/"
-confirm 'Confirm the CLI showed the workspace and no billable execution was configured.' VERIFIED
-record 'PASS owner-observed portal enrollment and workspace; standalone CLI verified'
+if [[ "$mode" == --diagnostics ]]; then
+  record 'RETAINED prior native readiness, owner-observed portal authentication and workspace, standalone CLI and no paid funding'
+else
+  step=prepare
+  if [[ -z "$failed_receipt" ]]; then "$host" local prepare --postgres-bin "$postgres"; fi
+  "$host" local start
+  verify_start
+  record 'PASS private postgres/TLS preparation, protected enrollment and readiness'
+  step=personal-workspace
+  printf 'In the portal, sign in with your Mac account. If creating a new workspace, keep the suggested name or enter a label. For a resumed run, verify that the existing workspace opens. Close the window to continue.\n'
+  "$host" local portal
+  confirm 'Confirm the personal workspace opened and paid execution is still disabled.' WORKSPACE
+  printf 'Authenticate in the standalone CLI. Run workspace list and confirm the same personal workspace appears, then type exit.\n'
+  "$cli" --loopback-ca "$ca" local-login "https://127.0.0.1:$port/"
+  confirm 'Confirm the CLI showed the workspace and no billable execution was configured.' VERIFIED
+  record 'PASS owner-observed portal enrollment and workspace; standalone CLI verified'
+  "$host" local stop
+fi
 step=diagnostics
-set +e
-probe "$profile/postgres-ca.pem"
-wrong_ca=$?
-set -e
-[[ "$wrong_ca" == 1 ]] || fail "Wrong-anchor readiness had exit $wrong_ca."
-if "$host" local diagnostic; then fail 'The diagnostic task was enabled in ordinary mode.'; fi
-"$host" local stop
 "$host" local start --diagnostics
+verify_start
 "$host" local diagnostic
 "$host" local stop
 queue="$profile/state/tasks-v1.json"
 [[ -s "$queue" ]] || fail 'The completed diagnostic snapshot was unavailable.'
 before=$(/usr/bin/shasum -a 256 "$queue" | /usr/bin/awk '{print $1}')
 "$host" local start
-probe "$ca"
+verify_start
+set +e
+probe "$profile/postgres-ca.pem"
+wrong_ca=$?
+set -e
+[[ "$wrong_ca" == 1 ]] || fail "Wrong-anchor readiness had exit $wrong_ca."
+if "$host" local diagnostic; then fail 'The diagnostic task was enabled in ordinary mode.'; fi
 "$host" local stop
 after=$(/usr/bin/shasum -a 256 "$queue" | /usr/bin/awk '{print $1}')
 [[ "$before" == "$after" ]] || fail 'The diagnostic snapshot changed on restart.'
@@ -238,5 +254,5 @@ for label in management postgres; do
   if /bin/launchctl print "$domain/org.confluxor.local.$label" >/dev/null 2>&1; then fail "Service remains loaded: $label"; fi
 done
 record 'PASS data-preserving package removal and both private services stopped'
-record 'COMPLETE exit=0; owner assisted with Installer, native authentication, workspace, CLI and explicit diagnostics'
+record 'COMPLETE exit=0; owner assisted with installation and explicit diagnostics'
 printf 'Native receipt saved to %s. The disposable profile is retained in %s.\n' "$receipt" "$profile"

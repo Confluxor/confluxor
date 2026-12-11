@@ -121,6 +121,30 @@ try
     }
     Console.WriteLine("PASS owned PID matching, delayed process exit and bounded stop refusal");
 
+    Directory.CreateDirectory(pgDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    var pidFile = Path.Combine(pgDirectory, "postmaster.pid");
+    string PidRecord(string directory, string status) => $"987\n{directory}\n0\n41000\n\n127.0.0.1\n0 0\n{status}\n";
+    MacLocalInstallation.WritePrivate(pidFile, PidRecord(pgDirectory, "starting"));
+    using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+    {
+        var ready = MacLocalPostgreSql.WaitForPostmasterReady(pgDirectory, 41000, deadline.Token);
+        Require(!ready.IsCompleted, "A bound but starting PostgreSQL postmaster was reported usable.");
+        File.WriteAllText(pidFile, PidRecord(pgDirectory, "ready   "));
+        await ready;
+    }
+    await Refused(async () =>
+    {
+        await MacLocalPostgreSql.WaitForPostmasterReady(pgDirectory, 41001, CancellationToken.None);
+        return true;
+    }, "A ready PID file for a different port must be refused.");
+    File.Delete(pidFile);
+    Require(MacLocalPostgreSql.ListenerUnavailable(new PostgresException("fixture", "FATAL", "FATAL", "57P03")) &&
+        MacLocalPostgreSql.ListenerUnavailable(new NpgsqlException("fixture", new EndOfStreamException())) &&
+        !MacLocalPostgreSql.ListenerUnavailable(new NpgsqlException("fixture", new AuthenticationException("fixture", new EndOfStreamException()))) &&
+        !MacLocalPostgreSql.ListenerUnavailable(new PostgresException("fixture", "FATAL", "FATAL", "28P01")),
+        "Startup retries must preserve terminal credential and TLS failures.");
+    Console.WriteLine("PASS bound-but-starting PostgreSQL waits for the exact ready cluster and retries only transient connection failures");
+
     var diagnosticCases = new (Exception Error, string Expected)[]
     {
         (new NpgsqlException("fixture-sensitive", new SocketException((int)SocketError.ConnectionRefused)), "loopback connection"),

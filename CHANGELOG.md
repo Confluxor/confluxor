@@ -2,6 +2,8 @@
 
 ## V07 private packaging candidate
 
+- Wait for the exact private PostgreSQL cluster to report ready before verifying the local runtime connection, and resume native acceptance at the diagnostics checkpoint.
+
 - Wait for the owned Worker and a bounded PostgreSQL smart shutdown before reporting local services stopped.
 
 - Guide personal users through Mac sign-in and workspace setup with a prefilled name, reopen their existing workspace without engineering-only requests, and display the approved Confluxor symbol.

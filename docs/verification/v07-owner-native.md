@@ -138,3 +138,22 @@ unregistering the idle job. A timeout leaves the database intact and fails
 the stop command. The continuation independently checks the offline cluster
 before copying it. It replaces the already-stopped earlier runtime without
 invoking its asynchronous stop command.
+
+### Diagnostic checkpoint
+
+The owner accepted the native portal and standalone CLI journey in
+`owner-native.hNQeXdhD`. The first diagnostics-mode launch then attempted
+the PostgreSQL runtime connection while the new postmaster was still
+accepting only startup traffic. PostgreSQL recorded a startup refusal
+(SQLSTATE `57P03`) before role authentication or catalog checks. The normal
+and diagnostic launches share the database, trust root and credential mount.
+Only admission, dispatch and the fixed local diagnostics selection change.
+Publication remains closed.
+
+The Mac host now verifies that the exact private cluster PID file reports
+`ready` within a bounded startup window before attempting the same verified
+TLS and runtime checks. The continuation accepts the prior native evidence
+only with the sealed diagnostics failure receipt. It updates the affected
+runtime, starts directly in diagnostics mode, and verifies the task, clean
+stop, ordinary restart, denial in ordinary mode and data-preserving removal.
+It retains the earlier portal, workspace, CLI and no-paid-funding evidence.

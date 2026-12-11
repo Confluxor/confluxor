@@ -232,6 +232,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         try
         {
             await Bootstrap(databaseProfile, "PostgreSQL", token);
+            await MacLocalPostgreSql.WaitForPostmasterReady(Database, postgresPort, token);
             await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true);
             await Bootstrap(workerProfile, "Confluxor", token);
             await WaitForWorker(workerPort, token);

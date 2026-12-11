@@ -28,14 +28,48 @@ internal static class MacLocalPostgreSql
 
     internal static int? ReadPostmasterPid(string directory, int port)
     {
+        var state = ReadPostmasterFile(directory);
+        return state is null ? null : ParsePostmasterPid(state, directory, port);
+    }
+
+    private static string? ReadPostmasterFile(string directory)
+    {
         if (!HasPostmasterFile(directory)) return null;
+        var path = Path.Combine(directory, "postmaster.pid");
         Span<byte> data = stackalloc byte[8193];
         try
         {
-            var length = PostgreSqlMountedCredential.ReadListenerKey(Path.Combine(directory, "postmaster.pid"), data);
-            return ParsePostmasterPid(System.Text.Encoding.UTF8.GetString(data[..length]), directory, port);
+            if (new FileInfo(path).Length == 0) return null;
+            var length = PostgreSqlMountedCredential.ReadListenerKey(path, data);
+            return System.Text.Encoding.UTF8.GetString(data[..length]);
         }
-        catch (InvalidOperationException) when (!HasPostmasterFile(directory)) { return null; }
+        catch (Exception error) when ((error is IOException or InvalidOperationException) && !HasPostmasterFile(directory))
+        { return null; }
+    }
+
+    internal static async Task WaitForPostmasterReady(string directory, int port, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            while (true)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                var state = ReadPostmasterFile(directory);
+                if (state?.Split('\n') is { Length: >= 9 } lines &&
+                    lines[7].TrimEnd() == "ready")
+                {
+                    _ = ParsePostmasterPid(state, directory, port);
+                    return;
+                }
+                await Task.Delay(100, deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new LocalSetupException("The private PostgreSQL postmaster did not report ready. Inspect org.confluxor.local.postgres.log before retrying.");
+        }
     }
 
     internal static int ParsePostmasterPid(string value, string directory, int port)
@@ -227,7 +261,7 @@ internal static class MacLocalPostgreSql
                 await using var connection = await source.OpenConnectionAsync(token);
                 return;
             }
-            catch (Exception error) when (error is NpgsqlException or InvalidOperationException or
+            catch (Exception error) when (error is NpgsqlException or InvalidOperationException or SocketException or
                 CryptographicException or AuthenticationException or IOException or UnauthorizedAccessException)
             {
                 if (!wait || attempt == 9 || !ListenerUnavailable(error))
@@ -237,11 +271,15 @@ internal static class MacLocalPostgreSql
         }
     }
 
-    private static bool ListenerUnavailable(Exception error)
+    internal static bool ListenerUnavailable(Exception error)
     {
         for (Exception? cause = error; cause is not null; cause = cause.InnerException)
-            if (cause is SocketException or TimeoutException or PostgresException { SqlState: "57P03" })
-                return true;
+            switch (cause)
+            {
+                case PostgresException server: return server.SqlState == "57P03";
+                case AuthenticationException or CryptographicException: return false;
+                case SocketException or TimeoutException or EndOfStreamException: return true;
+            }
         return false;
     }
 
