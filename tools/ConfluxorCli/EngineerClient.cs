@@ -782,7 +782,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         var last = Guid.Empty;
         foreach (var row in rows.EnumerateArray())
         {
-            if (!ValidProjectSetting(row, collection)) return false;
+            if (!ValidProjectSetting(row, collection, allowSourceKind: collection == "profiles")) return false;
             last = row.GetProperty(collection == "members" ? "principal" : "id").GetGuid();
             if (!identities.Add(last)) return false;
         }
@@ -791,10 +791,13 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
     }
 
     private static bool ValidProjectSetting(JsonElement row, string collection, Guid? expectedId = null,
-        long? expectedRevision = null, bool? expectedActive = null, string? expectedName = null)
+        long? expectedRevision = null, bool? expectedActive = null, string? expectedName = null, bool allowSourceKind = false)
     {
         var member = collection == "members";
-        if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Count() != 3 ||
+        if (row.ValueKind != JsonValueKind.Object) return false;
+        var fields = row.EnumerateObject().Count();
+        if ((fields != 3 && !(fields == 4 && allowSourceKind &&
+                 row.TryGetProperty("sourceKind", out var sourceKind) && sourceKind.ValueEquals("remote-git"))) ||
             !row.TryGetProperty(member ? "principal" : "id", out var identity) || identity.ValueKind != JsonValueKind.String ||
             !identity.TryGetGuid(out var id) || id == Guid.Empty || (expectedId.HasValue && id != expectedId) ||
             !row.TryGetProperty("revision", out var value) || value.ValueKind != JsonValueKind.Number ||

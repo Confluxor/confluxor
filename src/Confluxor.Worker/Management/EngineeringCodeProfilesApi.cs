@@ -14,9 +14,11 @@ internal static partial class EngineeringCodeProfilesApi
     private sealed record SaveRequest(Guid? Profile, [property: JsonRequired] Guid Operation,
         [property: JsonRequired] long ExpectedRevision, [property: JsonRequired] string Name,
         [property: JsonRequired] Guid Policy);
-    private sealed record ProfileView(Guid Id, long Revision, string Name)
+    private sealed record ProfileView(Guid Id, long Revision, string Name,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceKind = null)
     {
-        internal static ProfileView From(EngineeringCodeProfile value) => new(value.Id, value.Revision, value.Name);
+        internal static ProfileView From(EngineeringCodeProfile value, string? sourceKind = null) =>
+            new(value.Id, value.Revision, value.Name, sourceKind);
     }
     private sealed record ProfilePage(ProfileView[] Profiles, Guid? After);
 
@@ -28,7 +30,7 @@ internal static partial class EngineeringCodeProfilesApi
     private sealed partial class EngineeringCodeProfilesWire : JsonSerializerContext;
 
     internal static void Map(WebApplication app, IEngineeringProjectStore store, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport, EngineeringProfilePolicies policies)
+        Func<HttpContext, CryptoEvidence> transport, EngineeringProfilePolicies policies, bool exposeRemoteSource = false)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/projects/{project:guid}/profiles";
         app.MapGet(route, async (HttpContext context, Guid workspace, Guid project, Guid? after, int? limit) =>
@@ -47,11 +49,18 @@ internal static partial class EngineeringCodeProfilesApi
                 pageSize + 1, Current, context.RequestAborted);
             if (!profiles.HasValue || !Current()) return Results.NotFound();
 
-            var page = profiles.Value.Take(pageSize).Select(ProfileView.From).ToArray();
+            var selected = profiles.Value.Take(pageSize).ToArray();
+            var page = selected.Select(value => ProfileView.From(value, SourceKind(value))).ToArray();
             return await WorkspaceResponse.Write(context, store, actor.PrincipalId,
                 new WorkspaceProjection.EngineeringCodeProfilePage(workspace, project, cursor, pageSize + 1, profiles.Value),
-                Current, new ProfilePage(page, profiles.Value.Length > pageSize ? page[^1].Id : null),
+                () => Current() && selected.Where((value, i) => page[i].SourceKind is not null)
+                    .All(value => SourceKind(value) is not null),
+                new ProfilePage(page, profiles.Value.Length > pageSize ? page[^1].Id : null),
                 EngineeringCodeProfilesWire.Default.ProfilePage);
+
+            string? SourceKind(EngineeringCodeProfile value) =>
+                exposeRemoteSource && policies.ResolvePolicy(workspace, project, actor.PrincipalId, value.Binding.Policy)
+                    is { SourceKind: "remote-git" } policy && policy.Binding == value.Binding ? policy.SourceKind : null;
         });
 
         app.MapPost(route, async (HttpContext context, Guid workspace, Guid project) =>

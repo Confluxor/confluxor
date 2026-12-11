@@ -579,7 +579,8 @@ public static class ManagementHost
                         EngineeringProjectMembersApi.Map(app, projectStore, identity, Transport);
                         if (profilePolicies is not null)
                         {
-                            EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies);
+                            EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies,
+                                exposeRemoteSource: remoteSourcePolicies is not null && localBuildFile is not null);
                             if (workflow is not null && projectStore is IEngineeringRunIntentStore intents)
                                 EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
                             if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)

@@ -404,8 +404,11 @@ scratch with a pinned Git HTTPS key and a bounded object pack. Only
 verified Git blob bytes and credential-free provenance reach the
 immutable source artifact. The server seals authorized remote source
 even if the requesting client disconnects. Source-bound admission
-uses the existing engineering pump. Local original-directory apply
-remains fenced to local source kinds and loopback.
+uses the existing engineering pump. The portal exposes acquisition,
+queueing and read-only review for the exact remote code-profile
+revision. It retries with the same operation after a lost response.
+Local original-directory apply remains fenced to local source kinds
+and loopback.
 
 The deterministic component used fixed loopback GitHub-shaped API
 responses and an actual local smart Git HTTPS server. It proved

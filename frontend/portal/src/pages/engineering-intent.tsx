@@ -6,7 +6,7 @@ import { Confirm, Facts, Feedback, Refresh } from '../ui';
 type Imported = { task: string; revision: string };
 type Mode = 'Analyze' | 'Assist' | 'Build';
 type Project = { id: string; name: string };
-type Profile = Project & { revision: number };
+type Profile = Project & { revision: number; sourceKind?: 'remote-git' };
 type IntentReceipt = Row & { run: string; taskRevision: string };
 type SourceReceipt = { repository: string; digest: string };
 type ExecutionStatus = { status: 'Applied' | 'AlreadyApplied' | 'Deferred'; state: string | null };
@@ -61,7 +61,7 @@ function reviewVersion(value: unknown) {
   return { encoding, content };
 }
 
-function localReview(value: unknown, intent: IntentReceipt, source: SourceReceipt) {
+function buildReview(value: unknown, intent: IntentReceipt, source: SourceReceipt) {
   const { evidence: rawEvidence, changes: rawChanges, reportDigest } = record(value);
   const { run, taskRevision, baseRevisions, diffDigest, changedFiles, checks: rawChecks, outstandingRisks } = record(rawEvidence);
   const bases = Object.entries(record(baseRevisions));
@@ -89,18 +89,20 @@ function localReview(value: unknown, intent: IntentReceipt, source: SourceReceip
   return { diffDigest, reportDigest, checks, outstandingRisks, changes };
 }
 
-function LocalBuild({ path, intent, source }: { path: string; intent: IntentReceipt; source: SourceReceipt }) {
+function IntentBuild({ path, intent, source, remote }: { path: string; intent: IntentReceipt; source: SourceReceipt; remote: boolean }) {
   const candidatePath = path + '/candidate';
-  const decode: Decoder<ReturnType<typeof localReview>> = value => localReview(value, intent, source);
+  const decode: Decoder<ReturnType<typeof buildReview>> = value => buildReview(value, intent, source);
   const execution = useAction<ExecutionStatus>(false);
-  const review = useAction<ReturnType<typeof localReview>>(false);
+  const review = useAction<ReturnType<typeof buildReview>>(false);
   const delivery = useAction<boolean>(false);
   const [approval, setApproval] = useState('');
   const attempted = execution.busy || !!execution.result || !!execution.error;
   const busy = execution.busy || review.busy || delivery.busy;
   const candidate = review.result;
   const singleChange = candidate?.changes.length === 1 ? candidate.changes[0] : undefined;
-  const canApply = !!candidate && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
+  const canApply = !remote && !!candidate && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
+  const unavailable = remote && review.error instanceof ApiError && review.error.status === 404;
+  const buildName = remote ? 'remote Build' : 'local Build';
 
   function loadReview() {
     setApproval('');
@@ -116,7 +118,7 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
           const { status, state } = record(value);
           if ((status !== 'Applied' && status !== 'AlreadyApplied' && status !== 'Deferred') ||
               (state !== null && !validRevision(state))) {
-            throw new ApiError(0, 'The local Build status could not be verified.');
+            throw new ApiError(0, `The ${buildName} status could not be verified.`);
           }
           return { status, state };
         }, { method: 'POST' });
@@ -153,15 +155,19 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
 
   return <div className="stack">
     {!candidate && !delivery.result && !delivery.error &&
-      <Confirm label={attempted ? 'Retry local Build' : 'Execute local Build'} action={execute} disabled={busy}>
-        <p>Execute this Build against the sealed source with the configured execution authority. Review and local delivery are separate steps.</p>
+      <Confirm label={attempted ? `Retry ${buildName}` : remote ? 'Queue remote Build' : 'Execute local Build'} action={execute} disabled={busy}>
+        {remote
+          ? <p>Submit this Build against the sealed remote Git source. The worker runs it in the background under the configured execution authority.</p>
+          : <p>Execute this Build against the sealed source with the configured execution authority. Review and local delivery are separate steps.</p>}
       </Confirm>}
     <Feedback error={candidate ? undefined : execution.error} pending={execution.busy}/>
-    {execution.result && !candidate && <p role="status">Local Build status: {execution.result.status}{execution.result.state && ` · ${execution.result.state}`}.</p>}
-    {attempted && !delivery.result && <button type="button" onClick={loadReview} disabled={busy}>Refresh local candidate</button>}
-    <Feedback error={review.error} pending={review.busy}/>
+    {execution.result && !candidate && <p role="status">{remote ? 'Remote Build request' : 'Local Build status'}: {execution.result.status}{execution.result.state && ` · ${execution.result.state}`}.</p>}
+    {attempted && !delivery.result &&
+      <button type="button" onClick={loadReview} disabled={busy}>Refresh {remote ? 'remote' : 'local'} candidate</button>}
+    <Feedback error={unavailable ? undefined : review.error} pending={review.busy}
+      empty={unavailable ? 'A verified remote candidate is unavailable for this intent. Refresh to check again.' : undefined}/>
     {candidate && <>
-      <h3>Verified local Build candidate</h3>
+      <h3>Verified {buildName} candidate</h3>
       <Facts data={{ candidateDigest: candidate.diffDigest, reportDigest: candidate.reportDigest }}/>
       <h4>Passing checks</h4>
       <ul>{candidate.checks.map(name => <li key={name}>{name}</li>)}</ul>
@@ -174,7 +180,7 @@ function LocalBuild({ path, intent, source }: { path: string; intent: IntentRece
           {file.after && <div className="addition"><h4>After · {file.after.encoding}</h4><pre>{file.after.content}</pre></div>}
         </div>
       </details>)}
-      {!delivery.result && <>
+      {!remote && !delivery.result && <>
         <label>Type the complete candidate digest to approve local apply
           <input className="narrow" value={approval} onChange={event => setApproval(event.target.value)}
             maxLength={64} autoComplete="off" spellCheck={false} disabled={busy}/>
@@ -236,14 +242,19 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const [prompt, setPrompt] = useState('');
   const action = useAction<IntentReceipt>(false);
   const source = useAction<SourceReceipt>(false);
-  const [acceptedOperation, setAcceptedOperation] = useState<string>();
+  const [accepted, setAccepted] = useState<{ operation: string; remote: boolean }>();
   const localConsole = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
-  const directLocalBuild = localConsole && !imported && action.result?.mode === 'Build';
-  const intentPath = acceptedOperation && base + '/engineering/intents/' + acceptedOperation;
+  const localSource = localConsole && accepted && !accepted.remote;
+  const directBuild = !imported && action.result?.mode === 'Build';
+  const remoteBuild = directBuild && accepted?.remote;
+  const acquireLabel = remoteBuild
+    ? source.error ? 'Retry remote Git source acquisition' : 'Acquire registered remote Git source'
+    : 'Capture registered local source';
+  const intentPath = accepted && base + '/engineering/intents/' + accepted.operation;
   const project = projects.error ? undefined : projects.data?.entries.find(row => row.id === projectId);
-  const profiles = useChoices(project ? base + '/projects/' + project.id + '/profiles' : null, 'profiles', profilePages, row => {
+  const profiles = useChoices<Profile>(project ? base + '/projects/' + project.id + '/profiles' : null, 'profiles', profilePages, row => {
     if (!version(row.revision) || row.revision === 0) throw new ApiError(0, 'The code profile revision could not be verified.');
-    return { ...choice(row), revision: row.revision };
+    return { ...choice(row), revision: row.revision, sourceKind: row.sourceKind === 'remote-git' ? 'remote-git' : undefined };
   });
   const profile = profiles.error ? undefined : profiles.data?.entries.find(row => selectionKey(row) === profileKey);
   const validPrompt = !!prompt.trim() && !prompt.includes('\0') && !/[\uD800-\uDFFF]/u.test(prompt) &&
@@ -283,7 +294,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
       }, { method: 'POST', body: { operation, ...command } });
       signal.throwIfAborted();
       pending.delete(key);
-      setAcceptedOperation(operation);
+      setAccepted({ operation, remote: profile?.sourceKind === 'remote-git' });
       return receipt;
     });
   }
@@ -311,7 +322,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
             onChange={event => setProfileKey(event.target.value)}>
             <option value="">Choose a code profile revision</option>
             {profiles.data && !profiles.error && profiles.data.entries.map(row =>
-              <option key={selectionKey(row)} value={selectionKey(row)}>{row.name} · revision {row.revision} · {row.id}</option>)}
+              <option key={selectionKey(row)} value={selectionKey(row)}>{row.name}{row.sourceKind && ' · remote Git'} · revision {row.revision} · {row.id}</option>)}
           </select></label><Refresh query={profiles}>Refresh code profiles</Refresh>
         </div>
         <Feedback error={profiles.error} pending={profiles.isPending} empty={profiles.data?.entries.length === 0 ? 'No code profiles for this project.' : undefined}/>
@@ -329,10 +340,11 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     </fieldset>
     <Feedback error={action.error} pending={action.busy}/>
     {action.error && retry && <p>Retry the same request to recover its receipt.</p>}
-    {action.result && <>{(!directLocalBuild || !source.result) &&
+    {action.result && <>{(!directBuild || !source.result) &&
       <p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>}
       <Facts data={action.result}/>
-      {localConsole && intentPath && !source.result && <Confirm label="Capture registered local source"
+      {(localSource || remoteBuild) && intentPath && !source.result &&
+        <Confirm label={acquireLabel}
         disabled={source.busy} action={() => {
           const run = action.result?.run;
           if (!uuid(run)) return;
@@ -343,11 +355,16 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
               throw new ApiError(0, 'The source receipt could not be verified.');
             return { repository, digest };
           }, { method: 'POST' }));
-        }}><p>Capture the approved source files without changing the original directory. Execution still awaits authority.</p></Confirm>}
+        }}>
+          {remoteBuild
+            ? <p>Acquire the commit and source files bound to this code profile revision. Execution requires a separate request.</p>
+            : <p>Capture the approved source files without changing the original directory. Execution still awaits authority.</p>}
+        </Confirm>}
       <Feedback error={source.error} pending={source.busy}/>
-      {source.result && <><p role="status">{directLocalBuild ? 'Source captured and sealed for this local Build.' : 'Source captured. Awaiting execution authority.'}</p>
+      {source.result && <><p role="status">{remoteBuild ? 'Remote Git source acquired and sealed for this Build.'
+        : directBuild ? 'Source captured and sealed for this local Build.' : 'Source captured. Awaiting execution authority.'}</p>
         <Facts data={source.result}/>
-        {directLocalBuild && intentPath && <LocalBuild path={intentPath} intent={action.result} source={source.result}/>}
+        {directBuild && intentPath && <IntentBuild path={intentPath} intent={action.result} source={source.result} remote={!!remoteBuild}/>}
       </>}
     </>}
   </>;
