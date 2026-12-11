@@ -14,7 +14,7 @@ and explicit funding selection from V07. V09.2 and V09.3 cover the authorised
 hosted exercise and targeted remediation. V10 owns README reconciliation.
 V11 freezes the strict candidate and V12 independently assesses it. Historical
 milestone references retain their original meaning.
-[Roadmap and milestone mapping](../ROADMAP.md#approved-v06-to-public-v1-sequence)
+[Roadmap and milestone mapping](../ROADMAP.md#approved-v06-to-public-v1-sequence) · [V08 approvals](implementation/milestone-v08.md)
 
 Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 

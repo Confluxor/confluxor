@@ -124,6 +124,12 @@ V06_FOCUSED_PYTHON = {
     "tests/independent/persistence/v06_guardrail_authority_postgresql.py": (2, ("dotnet",), True),
     "tests/independent/pilot/archive_key_links.py": (1, ("openssl",), False),
 }
+# Retain the V07 fixtures for explicit selection without reopening V07 or
+# changing historical and cumulative witness membership.
+V07_INSTALLERS = "tests/independent/distribution/test_installers.py"
+V07_GUARDRAIL_HISTORY = "tests/independent/persistence/test_v07_guardrail_history_postgresql.py"
+V07_PYTHON = (V07_INSTALLERS, V07_GUARDRAIL_HISTORY)
+V07_PACKAGE_TOOLS = ("pkgbuild", "productbuild", "pkgutil", "dpkg-deb")
 V06_CLARIFICATION = "tests/independent/engineering-clarification/V06ClarificationCapacity.csproj"
 BROWSERS = ["tests/independent/clients/PortalBrowserChecks.mjs",
             "tests/independent/reporting/clients/ReportingPortalBrowserChecks.mjs"]
@@ -163,7 +169,8 @@ def inventory():
     check_registration("tools/ConfluxorHost/tests/*Checks.cs",
                        [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in PORTABLE])
     for root in ("governance/tests", "tests/independent"):
-        check_registration(root + "/**/test_*.py", [p for p in PY_SOURCES if p.startswith(root)])
+        check_registration(root + "/**/test_*.py",
+                           [p for p in (*PY_SOURCES, *V07_PYTHON) if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
     for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
         if not (ROOT / file).is_file():
@@ -852,6 +859,23 @@ def reference_inventory():
                         "local integration", ("dotnet", "git"), postgres=True, unit="functional scenario")
 
 
+
+def retained_v07_inventory():
+    missing_package_tools = [tool for tool in V07_PACKAGE_TOOLS if shutil.which(tool) is None]
+    for fixture, count, tools, database in (
+        (V07_INSTALLERS, 7, V07_PACKAGE_TOOLS, False),
+        (V07_GUARDRAIL_HISTORY, 2, ("dotnet",), True),
+    ):
+        path = Path(fixture)
+        prerequisite = ""
+        if fixture == V07_INSTALLERS and missing_package_tools:
+            prerequisite = "Requires the existing macOS and Debian package tools: " + ", ".join(missing_package_tools)
+        yield Suite(fixture.removesuffix(".py").replace("/", "-"),
+                    PYTHON + ["scripts/platform/v06-focused-suite.py", path.parent.as_posix(), path.name],
+                    {}, "local integration" if database else "offline", tools, "test bodies",
+                    prerequisite=prerequisite, postgres=database, expected_test_bodies=count)
+
+
 def corroborate(suite, output):
     counts={}
     if suite.expected_test_bodies is not None:
@@ -977,6 +1001,9 @@ def main():
         return verification_receipts.native_main(ROOT, list(inventory() if args.historical_native else reference_inventory()),
                                                  input_digest, corroborate, args.resume_native)
     suites=list(reference_inventory())
+    if args.list or args.only:
+        suites.extend(suite for suite in retained_v07_inventory()
+                      if args.list or suite.name in args.only)
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
     mandatory_inventory = sum(not s.prerequisite and not s.withdrawal for s in suites)
     if args.only: suites=[s for s in suites if s.name in args.only]

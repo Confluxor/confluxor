@@ -124,17 +124,37 @@ test("pre-launch output is discoverable and every public resource remains closed
       /Orchestrate AI\.\s*<span[^>]*>Keep engineering in control\./,
     );
     const roadmap = read("roadmap/index.html");
-    assert.match(roadmap, /V1\.0 capabilities/);
-    assert.match(roadmap, /V2 · AI change governance/);
-    assert.match(roadmap, /V3 · AI augmentation and continuous improvement/);
+    const horizons = [
+      ["v1", "V1.0 capabilities · Governed engineering"],
+      ["v2", "V2 · Distributed execution"],
+      ["v3", "V3 · AI change governance"],
+      ["v4", "V4 · AI augmentation and continuous improvement"],
+    ];
+    for (const [anchor, title] of horizons) {
+      const section = roadmap.match(
+        new RegExp(`<section[^>]* id="${anchor}"[^>]*>(.*?)</section>`, "s"),
+      )?.[1];
+      assert.ok(section, anchor);
+      assert.equal(section.match(/<h2\b[^>]*>(.*?)<\/h2>/s)?.[1], title);
+      assert.ok(roadmap.includes(`href="#${anchor}"`), anchor);
+    }
+    assert.match(roadmap, /Hosted tasks use remote\s+repositories/);
+    assert.match(roadmap, /no access to a developer.s local working tree/);
+    assert.match(
+      roadmap,
+      /Planned V2 allows a local or hosted Confluxor orchestrator/,
+    );
+    assert.match(roadmap, /Authorised developer environments/);
+    assert.match(roadmap, /Managed remote execution/);
+    const artwork = roadmap.match(
+      /<details\b[^>]*>\s*<summary\b[^>]*>Original pre-launch artwork<\/summary>(.*?)<\/details>/s,
+    )?.[1];
+    assert.ok(artwork);
     for (const stage of ["v1", "v2", "v3"]) {
-      const asset = new RegExp(
-        `/assets/[a-f0-9]{64}/diagrams/roadmap-${stage}\\.png`,
+      const link = new RegExp(
+        `href="/assets/[a-f0-9]{64}/diagrams/roadmap-${stage}\\.png"`,
       );
-      const image = roadmap.match(asset)?.[0];
-      assert.ok(image);
-      assert.ok(roadmap.includes(`href="${image}"`));
-      assert.ok(roadmap.includes(`src="${image}"`));
+      assert.match(artwork, link);
     }
     assert.match(roadmap, /href="\/features\/#policy-routing"/);
     const features = read("features/index.html");
