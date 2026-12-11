@@ -2,6 +2,8 @@
 
 ## V07 private packaging candidate
 
+- Wait for the owned Worker and a bounded PostgreSQL smart shutdown before reporting local services stopped.
+
 - Guide personal users through Mac sign-in and workspace setup with a prefilled name, reopen their existing workspace without engineering-only requests, and display the approved Confluxor symbol.
 - Load the root-owned portal assets installed by the macOS PKG and distinguish console, queue and HTTPS listener startup errors.
 - Give the personal PostgreSQL launchd job the same explicit locale as preparation, and report distinct connection, TLS, login, runtime role and catalog errors. The native acceptance procedure can resume with the existing disposable profile.

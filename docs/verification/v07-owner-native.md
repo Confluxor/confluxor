@@ -120,3 +120,21 @@ startup, but the owner closed the terminal during the portal step. Resume
 recognizes only launchd jobs whose source is the recorded private profile,
 stops those jobs after confirmation, records a cold cutoff, and updates only
 the runtime package. The existing workspace remains available.
+
+### Shutdown completion before replacement
+
+The next continuation stopped at the cold-backup guard. The old stop command
+reported completion after launchd accepted unregistration. The private
+PostgreSQL log records one smart shutdown, followed by its shutdown checkpoint
+and clean exit. The PID file was still present at the script's immediate check
+and subsequently disappeared. Both jobs are now absent and PostgreSQL reports
+the cluster as cleanly shut down.
+
+The corrected Host waits for the previously observed Worker process and its
+state lock to release. It matches the PostgreSQL launchd process to the
+private cluster PID file, asks PostgreSQL for a bounded smart shutdown,
+and verifies the observed process exits and the PID file is removed before
+unregistering the idle job. A timeout leaves the database intact and fails
+the stop command. The continuation independently checks the offline cluster
+before copying it. It replaces the already-stopped earlier runtime without
+invoking its asynchronous stop command.

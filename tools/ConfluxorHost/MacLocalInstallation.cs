@@ -141,6 +141,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             }
             else
             {
+                if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database))
+                    throw new LocalSetupException("Local shutdown is not confirmed. Run local stop before taking a backup.");
                 Console.WriteLine($"Local installation prepared and stopped. State is in {root}.");
             }
             return;
@@ -169,8 +171,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
         if (arguments[0] == "stop")
         {
-            await Bootout(WorkerLabel, token);
-            await Bootout(DatabaseLabel, token);
+            await StopOwnedServices(bin, postgresPort, token);
             Console.WriteLine("Confluxor is stopped. The local database and private state are preserved.");
             return;
         }
@@ -187,8 +188,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         var workerWasLoaded = await JobLoaded(WorkerLabel, token);
         if (workerWasLoaded)
             throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
-        if (await JobLoaded(DatabaseLabel, token))
-            throw new LocalSetupException("The local database job is already loaded. Run local stop before starting again.");
+        if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database))
+            throw new LocalSetupException("An existing local process has not stopped. Run local stop before starting again.");
 
         await MacLocalPostgreSql.Find(bin, token);
         if (diagnostics)
@@ -239,9 +240,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
         catch
         {
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await Bootout(WorkerLabel, cleanup.Token);
-            await Bootout(DatabaseLabel, cleanup.Token);
+            await StopOwnedServices(bin, postgresPort, CancellationToken.None);
             throw;
         }
         Console.WriteLine($"Confluxor is ready at https://{Host}:{workerPort}.");
@@ -647,20 +646,112 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException($"The private {name} launchd job could not start. Inspect its private log.");
     }
 
-    private async Task<bool> JobLoaded(string label, CancellationToken token)
+    private async Task<bool> JobLoaded(string label, CancellationToken token) =>
+        (await InspectJob(label, token)).Loaded;
+
+    private async Task<(bool Loaded, ProcessIdentity? Process)> InspectJob(string label, CancellationToken token)
     {
         var inspected = await Process(Launchctl, ["print", $"{Domain}/{label}"], token);
-        if (inspected.Code != 0) return false;
-        if (!inspected.Output.Split('\n').Any(line => line.Trim() == $"path = {FilePath(label + ".plist")}"))
-            throw new LocalSetupException("An existing launchd job has the same label and a different origin. It was left untouched.");
-        return true;
+        if (inspected.Code != 0) return (false, null);
+        var pid = OwnedJobPid(inspected.Output, FilePath(label + ".plist"));
+        return (true, pid is { } active ? ProcessIdentity.Observe(active) : null);
     }
 
-    private async Task Bootout(string label, CancellationToken token)
+    internal static int? OwnedJobPid(string output, string profile)
     {
-        if (await JobLoaded(label, token) &&
+        var lines = output.Split('\n').Select(line => line.Trim()).ToArray();
+        if (!lines.Contains($"path = {profile}", StringComparer.Ordinal))
+            throw new LocalSetupException("An existing launchd job has the same label and a different origin. It was left untouched.");
+        var entries = lines.Where(line => line.StartsWith("pid = ", StringComparison.Ordinal)).ToArray();
+        if (entries.Length == 0) return null;
+        if (entries.Length != 1 || !int.TryParse(entries[0].AsSpan(6), out var pid) || pid <= 1)
+            throw new LocalSetupException("The private launchd job did not report an unambiguous process.");
+        return pid;
+    }
+
+    private async Task Bootout(string label, CancellationToken token, bool requireInactive = false)
+    {
+        var job = await InspectJob(label, token);
+        if (requireInactive && (job.Process?.IsRunning() == true || MacLocalPostgreSql.HasPostmasterFile(Database)))
+            throw new LocalSetupException("PostgreSQL is still active. The launchd job was left in place.");
+        if (job.Loaded &&
             (await Process(Launchctl, ["bootout", $"{Domain}/{label}"], token)).Code != 0)
             throw new LocalSetupException("The private launchd job could not stop. Inspect local status before retrying.");
+    }
+
+    private async Task StopOwnedServices(string bin, int postgresPort, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(70));
+        var stop = deadline.Token;
+        try
+        {
+            var worker = await InspectJob(WorkerLabel, stop);
+            var database = await InspectJob(DatabaseLabel, stop);
+            var postmaster = MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort);
+            var postgres = postmaster is { } pid ? ProcessIdentity.Observe(pid) : null;
+            if (database.Process is { } job && postgres is { } running && job != running)
+                throw new LocalSetupException("PostgreSQL launchd and private cluster process identities differ. No database signal was sent.");
+            await Bootout(WorkerLabel, stop);
+            await WaitUntilStopped(() => worker.Process?.IsRunning() == true || WorkerOwnsState(), stop);
+            if (await JobLoaded(WorkerLabel, stop))
+                throw new LocalSetupException("The private management job remains loaded.");
+
+            // Do not ask launchd to terminate a live postmaster: it may escalate
+            // after ExitTimeOut. Let PostgreSQL shut itself down before unloading.
+            if (database.Process is { } owned && owned.IsRunning())
+            {
+                if (postgres != owned || MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != owned.Id)
+                    throw new LocalSetupException("The live PostgreSQL job could not be matched to the private cluster. No database signal was sent.");
+                await MacLocalPostgreSql.RequestSmartShutdown(bin, Database, stop);
+            }
+            await WaitUntilStopped(() => database.Process?.IsRunning() == true || postgres?.IsRunning() == true ||
+                MacLocalPostgreSql.HasPostmasterFile(Database), stop);
+            await Bootout(DatabaseLabel, stop, requireInactive: true);
+            if (await JobLoaded(DatabaseLabel, stop) || MacLocalPostgreSql.HasPostmasterFile(Database))
+                throw new LocalSetupException("PostgreSQL shutdown is not confirmed. Keep the cluster and inspect its private log.");
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new LocalSetupException("Confluxor shutdown could not be confirmed before the deadline. Keep the cluster intact and inspect its private logs.");
+        }
+    }
+
+    private bool WorkerOwnsState()
+    {
+        var file = new FileInfo(FilePath("state/management.lock"));
+        if (file.LinkTarget is not null)
+            throw new LocalSetupException("The private Worker state lock has an unexpected link.");
+        if (!file.Exists) return false;
+        try
+        {
+            using var probe = file.Open(FileMode.Open, FileAccess.Read, FileShare.None);
+            return false;
+        }
+        catch (IOException) { return true; }
+    }
+
+    internal static async Task WaitUntilStopped(Func<bool> active, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        while (active())
+            await Task.Delay(100, token);
+    }
+
+    internal readonly record struct ProcessIdentity(int Id, DateTime Started)
+    {
+        internal static ProcessIdentity? Observe(int id)
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(id);
+                return process.HasExited ? null : new ProcessIdentity(id, process.StartTime);
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        internal bool IsRunning() => Observe(Id) == this;
     }
 
     private async Task WaitForWorker(int port, CancellationToken token)

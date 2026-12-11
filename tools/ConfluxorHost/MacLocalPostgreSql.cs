@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -18,6 +19,42 @@ internal static class MacLocalPostgreSql
     private const UnixFileMode DirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private static readonly PostgreSqlDeploymentIdentity Identity = PostgreSqlDeploymentIdentity.Orchestrix;
     private static readonly PostgreSqlRoleSet Roles = Identity.Production;
+
+    internal static bool HasPostmasterFile(string directory)
+    {
+        var file = new FileInfo(Path.Combine(directory, "postmaster.pid"));
+        return file.Exists || file.LinkTarget is not null;
+    }
+
+    internal static int? ReadPostmasterPid(string directory, int port)
+    {
+        if (!HasPostmasterFile(directory)) return null;
+        Span<byte> data = stackalloc byte[8193];
+        try
+        {
+            var length = PostgreSqlMountedCredential.ReadListenerKey(Path.Combine(directory, "postmaster.pid"), data);
+            return ParsePostmasterPid(System.Text.Encoding.UTF8.GetString(data[..length]), directory, port);
+        }
+        catch (InvalidOperationException) when (!HasPostmasterFile(directory)) { return null; }
+    }
+
+    internal static int ParsePostmasterPid(string value, string directory, int port)
+    {
+        var lines = value.Split('\n');
+        if (lines.Length < 5 || !int.TryParse(lines[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ||
+            pid <= 1 || lines[1] != directory ||
+            !int.TryParse(lines[3], NumberStyles.None, CultureInfo.InvariantCulture, out var actualPort) || actualPort != port)
+            throw new LocalSetupException("The PostgreSQL PID file does not identify the prepared private cluster. Preserve it for diagnosis.");
+        return pid;
+    }
+
+    internal static async Task RequestSmartShutdown(string bin, string directory, CancellationToken token)
+    {
+        var tool = Path.Combine(bin, "pg_ctl");
+        if (!File.Exists(tool) || await Process(tool, ["-D", directory, "-m", "smart", "-t", "30", "-w", "stop"], token)
+            is not { Code: 0 })
+            throw new LocalSetupException("PostgreSQL did not complete smart shutdown. Preserve the cluster and inspect its private log.");
+    }
 
     internal static async Task<string> Find(string? bin, CancellationToken token)
     {

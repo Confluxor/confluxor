@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Authentication;
 using System.Text.Json;
 using System.Xml.Linq;
+using System.Diagnostics;
 using Confluxor.Host;
 using Npgsql;
 
@@ -86,6 +87,39 @@ try
     Require(PlistValue(workerEnvironment, "FIXTURE")?.Value == "preserved" &&
         PlistValue(workerEnvironment, "LC_ALL") is null, "The locale fix must be scoped to PostgreSQL.");
     Console.WriteLine("PASS PostgreSQL launchd plist includes LC_ALL=C and leaves management configuration intact");
+
+    var ownedPlist = Path.Combine(scratch, "owned.plist");
+    var pgDirectory = Path.Combine(scratch, "postgres");
+    Require(MacLocalInstallation.OwnedJobPid($"\tpath = {ownedPlist}\n\tpid = 987", ownedPlist) == 987,
+        "The product failed to identify the registered process.");
+    Require(MacLocalInstallation.OwnedJobPid($"\tpath = {ownedPlist}\n\tstate = not running", ownedPlist) is null,
+        "The product treated an idle job as a running process.");
+    await Refused(() => Task.FromResult(MacLocalInstallation.OwnedJobPid("path = /different.plist\npid = 987", ownedPlist)),
+        "An unrelated launchd job must be refused before a process signal.");
+    Require(MacLocalPostgreSql.ParsePostmasterPid($"987\n{pgDirectory}\n0\n41000\n", pgDirectory, 41000) == 987,
+        "PostgreSQL ownership must match both the data directory and port.");
+    await Refused(() => Task.FromResult(MacLocalPostgreSql.ParsePostmasterPid($"987\n{pgDirectory}\n0\n41000\n", pgDirectory, 41001)),
+        "A PID file with a different port must not authorize stopping the server.");
+    using (var child = Process.Start("/bin/sleep", "1") ?? throw new InvalidOperationException("Missing fixture process"))
+    {
+        var watched = MacLocalInstallation.ProcessIdentity.Observe(child.Id)
+            ?? throw new InvalidOperationException("The fixture process exited prematurely.");
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ownedExit = MacLocalInstallation.WaitUntilStopped(watched.IsRunning, wait.Token);
+        Require(!ownedExit.IsCompleted, "Stop reported success while the known process still ran.");
+        await ownedExit;
+        Require(!watched.IsRunning(), "Stop returned before the known process exited.");
+    }
+    using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(250)))
+    {
+        try
+        {
+            await MacLocalInstallation.WaitUntilStopped(() => true, deadline.Token);
+            throw new InvalidOperationException("A live process was reported stopped at the deadline.");
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+    }
+    Console.WriteLine("PASS owned PID matching, delayed process exit and bounded stop refusal");
 
     var diagnosticCases = new (Exception Error, string Expected)[]
     {

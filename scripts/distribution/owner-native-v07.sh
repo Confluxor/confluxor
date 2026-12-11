@@ -144,8 +144,18 @@ if [[ -z "$failed_receipt" ]]; then
   products=(cli runtime)
 else
   confirm 'Retain the existing CLI and workspace. Stop this rehearsal’s services, back up the cluster, then replace the runtime through Installer. Close Installer when it finishes.' RESUME
-  owns_lifecycle=1
-  "$host" local stop
+  if [[ "$installed" == "$revision" ]]; then
+    owns_lifecycle=1
+    "$host" local stop
+  else
+    # An older runtime may return from bootout before PostgreSQL has exited.
+    # Use the clean cutoff from the prior rehearsal, without its stop command.
+    for label in management postgres; do
+      if /bin/launchctl print "$domain/org.confluxor.local.$label" >/dev/null 2>&1; then
+        fail 'The retained older runtime is still registered. A cold replacement is unavailable.'
+      fi
+    done
+  fi
   [[ ! -e "$profile/postgres/postmaster.pid" && ! -L "$profile/postgres/postmaster.pid" ]] ||
     fail 'The disposable PostgreSQL process is still active.'
   LC_ALL=C "$postgres/pg_controldata" "$profile/postgres" | /usr/bin/awk '/^Database cluster state:/ { ok = ($NF == "down" && $(NF-1) == "shut") } END { exit !ok }' ||
