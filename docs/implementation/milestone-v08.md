@@ -496,8 +496,17 @@ in force. The repaired native packet reached both stock journeys at revision
 `57382645b39723a418e5856f08f01048dc752e54`. The AT06 test passed:
 both authors overlapped on a shared capacity account, settled, kept
 their independently verified results, and could not publish after
-the base moved. Member-account attribution and the remaining
-same-base publication evidence are tracked separately.
+the base moved. AT06 is accepted at this native revision with
+supplemental managed production-mechanism verification. At a saturated
+one-slot global limit, the second author waited without a dispatch or
+reservation until the first settled. Both dispatches were attributed
+to their expected member accounts with zero cost and no remaining
+holds. Two separately approved drafts on the same unchanged base then
+produced exactly two branch writes and two draft requests. Lookup and
+replay recovered the deliberately lost acknowledgement without another
+write. The supplemental probes exercised the same Worker, scheduler,
+ledger, verifier and publisher source. Mixed-backlog A24 measurement
+and hosted acceptance remain separate.
 AT03 captured the source after the CLI disconnected and reached
 exact approval. The draft count was zero where the fixture expected
 one draft with a lost acknowledgement. The failed receipt records
