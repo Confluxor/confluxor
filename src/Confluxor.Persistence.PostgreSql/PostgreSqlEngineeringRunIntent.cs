@@ -11,6 +11,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         ReadAsync(async (db, ct) => await db.ScalarAsync("""
             SELECT has_table_privilege(intents, 'SELECT') AND has_table_privilege(intents, 'INSERT')
                AND NOT has_table_privilege(intents, 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+               AND NOT has_any_column_privilege(intents, 'UPDATE,REFERENCES')
             FROM (SELECT to_regclass('orchestration.engineering_run_intents') AS intents) AS schema
             """, ct) is true, token);
 

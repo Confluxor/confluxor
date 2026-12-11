@@ -12,10 +12,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPro
         ReadAsync(async (db, ct) => await db.ScalarAsync("""
             SELECT has_table_privilege(projects, 'SELECT') AND has_table_privilege(projects, 'INSERT')
                AND NOT has_table_privilege(projects, 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+               AND NOT has_any_column_privilege(projects, 'UPDATE,REFERENCES')
                AND has_table_privilege(members, 'SELECT') AND has_table_privilege(members, 'INSERT')
                AND NOT has_table_privilege(members, 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+               AND NOT has_any_column_privilege(members, 'UPDATE,REFERENCES')
                AND has_table_privilege(profiles, 'SELECT') AND has_table_privilege(profiles, 'INSERT')
                AND NOT has_table_privilege(profiles, 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+               AND NOT has_any_column_privilege(profiles, 'UPDATE,REFERENCES')
             FROM (SELECT to_regclass('orchestration.engineering_projects') AS projects,
                          to_regclass('orchestration.engineering_project_membership_events') AS members,
                          to_regclass('orchestration.engineering_code_profiles') AS profiles) AS project_stage
