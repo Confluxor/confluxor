@@ -96,10 +96,16 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        var intent = checkpoint.Inputs.EngineeringIntent;
+        var scoped = plans as IEngineeringIntentWorkflowPlans;
+        if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
+            !scoped.IsIntentCurrent(intent) || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
+            return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false;
+        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false &&
+            (intent is null || scoped?.IsIntentCurrent(intent) == true);
         if (!CurrentIdentity())
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var continuation = storage as IEngineeringContinuationAuthority;
@@ -145,8 +151,10 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         return result;
 
         async Task<bool> MayDiscloseAsync() => hasCurrentIdentity?.Invoke() != false &&
+            (intent is null || scoped?.IsIntentCurrent(intent) == true && storage is IEngineeringIntentScheduling intentStore &&
+                await intentStore.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)) &&
             (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope &&
-            hasCurrentIdentity?.Invoke() != false;
+            hasCurrentIdentity?.Invoke() != false && (intent is null || scoped?.IsIntentCurrent(intent) == true);
 
         Task RecordOutcomeAsync(GovernanceOutcome outcome, SchedulingReason? reason,
             GovernanceRule rule = GovernanceRule.EngineeringContinuation)
@@ -182,7 +190,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 outputs is null ? null : (dispatch, receipt, ct) =>
                     outputs.StageAsync(dispatch, receipt.FinalResponse!, ct),
                 outputs is null ? null : receipt => receipt.Outcome == CoordinatedExecutionOutcome.Succeeded &&
-                    EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null, hasCurrentIdentity);
+                    EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null,
+                intent is null ? hasCurrentIdentity : CurrentIdentity) { EngineeringIntent = intent };
             var inference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
             var output = inference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
                 ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
@@ -556,9 +565,14 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             CancellationToken cancellationToken)
         {
             using var routingSpan = EngineTrace.Start(EngineOperation.Routing, work.Id);
-            var proposal = parentRun is { } parent && plans is IEngineeringStagePlans stages
-                ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
-                : await plans.ResolveAsync(work, inputs, cancellationToken);
+            var intent = registered.EngineeringIntent;
+            if (inputs.EngineeringIntent != intent) return null;
+            var proposal = intent is not null
+                ? plans is IEngineeringIntentWorkflowPlans scoped && scoped.IsIntentCurrent(intent)
+                    ? await scoped.ResolveIntentAsync(intent, work, inputs, cancellationToken) : null
+                : parentRun is { } parent && plans is IEngineeringStagePlans stages
+                    ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
+                    : await plans.ResolveAsync(work, inputs, cancellationToken);
             if (proposal is null || inputs.Definition is not { } definition ||
                 definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||
                 proposal.Step.Bind(proposal.Action) != inputs.EngineeringPolicyDigest ||
@@ -598,6 +612,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 { } route || route.Estimate != execution.Estimate ||
                 route.LocalComputeSlotsAvailable != execution.LocalComputeSlotsAvailable || route.PrepaidBalance != execution.PrepaidBalance ||
                 proposal.Routing.AttemptsAlreadyUsed != execution.AttemptsAlreadyUsed)
+                return null;
+            if (intent is not null && (exact != intent.Route || route.Version != intent.RouteVersion ||
+                !intent.MatchesReceipt(execution.Execution.ContextReceipt) || proposal.Routing.IsFallback))
                 return null;
             return execution;
         }

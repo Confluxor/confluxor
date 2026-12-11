@@ -90,6 +90,9 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const [mode, setMode] = useState<Mode>('Analyze');
   const [prompt, setPrompt] = useState('');
   const action = useAction<Row>(false);
+  const source = useAction<Row>(false);
+  const [acceptedOperation, setAcceptedOperation] = useState<string>();
+  const localConsole = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
   const project = projects.error ? undefined : projects.data?.entries.find(row => row.id === projectId);
   const profiles = useChoices(project ? base + '/projects/' + project.id + '/profiles' : null, 'profiles', profilePages, row => {
     if (!version(row.revision) || row.revision === 0) throw new ApiError(0, 'The code profile revision could not be verified.');
@@ -133,6 +136,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
       }, { method: 'POST', body: { operation, ...command } });
       signal.throwIfAborted();
       pending.delete(key);
+      setAcceptedOperation(operation);
       return receipt;
     });
   }
@@ -179,6 +183,21 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     <Feedback error={action.error} pending={action.busy}/>
     {action.error && retry && <p>Retry the same request to recover its receipt.</p>}
     {action.result && <><p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>
-      <Facts data={action.result}/></>}
+      <Facts data={action.result}/>
+      {localConsole && acceptedOperation && !source.result && <Confirm label="Capture registered local source"
+        disabled={source.busy} action={() => {
+          const run = action.result?.run;
+          if (!uuid(run)) return;
+          void source.run(request => request(base + '/engineering/intents/' + acceptedOperation + '/source', raw => {
+            const { run: capturedRun, repository, digest, state } = record(raw);
+            if (!sameId(capturedRun, run) || !uuid(repository) || typeof digest !== 'string' ||
+                !/^[a-f0-9]{64}$/.test(digest) || state !== 'AwaitingExecutionAuthority')
+              throw new ApiError(0, 'The source receipt could not be verified.');
+            return { repository, digest };
+          }, { method: 'POST' }));
+        }}><p>Capture the approved source files without changing the original directory. Execution still awaits authority.</p></Confirm>}
+      <Feedback error={source.error} pending={source.busy}/>
+      {source.result && <><p role="status">Source captured. Awaiting execution authority.</p><Facts data={source.result}/></>}
+    </>}
   </>;
 }

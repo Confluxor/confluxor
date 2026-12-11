@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local V1 regression inventory. Detailed child-process output stays under diagnostics."""
 import argparse
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -25,6 +26,11 @@ import postgres_fixture
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
+MACOS_PRIVATE_GIT_SCRATCH = {
+    "portable-T05ExactApproval",
+    "tests-independent-clients-test_t06_journey",
+    "tests-independent-pilot-test_operational_controls",
+}
 PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
             "Providers.Codex Routing RuntimeTelemetry WorkSources Workflows").split()
 PORTABLE = ("CoreApiIdentity CoreClarification CoreScheduledExecution CoreStepInput MilestoneB "
@@ -1049,7 +1055,14 @@ def main():
             path=out/(s.name+".log")
             announce("executing", time.time())
             env = browser_tools.environment() if uses_browser(s) else None
-            result["exit"] = observed_command(s, path, env, announce)
+            with ExitStack() as stack:
+                if sys.platform == "darwin" and s.name in MACOS_PRIVATE_GIT_SCRATCH:
+                    # These fixtures use Git's implicit scratch root. Give each suite its own
+                    # physical temp directory so shared owner-lock state cannot affect the run.
+                    scratch = stack.enter_context(tempfile.TemporaryDirectory(
+                        prefix="confluxor-verify-", dir="/private/tmp"))
+                    env = {**(os.environ if env is None else env), "TMPDIR": scratch}
+                result["exit"] = observed_command(s, path, env, announce)
             output=path.read_text(errors="replace")
             try:
                 if result["exit"]: raise ValueError(f"process exit {result['exit']}")

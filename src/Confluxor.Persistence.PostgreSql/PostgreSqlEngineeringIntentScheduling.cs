@@ -1,0 +1,73 @@
+using System.Data;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+
+namespace Confluxor.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringIntentScheduling
+{
+    async Task<SchedulingResult> IEngineeringIntentScheduling.RegisterEngineeringIntentAsync(
+        SchedulingMutation.RegisterEngineeringIntent mutation, CancellationToken token)
+    {
+        var binding = mutation.Binding;
+        var intent = binding.Intent;
+        var denied = new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        try
+        {
+            return await TransactAsync(mutation.ApplyVerified, MutationDependencies.For(mutation), token, mutation,
+                acknowledged: (result, now) => IntentAdmissionDecision(intent, result, now),
+                checkBeforeCommit: async (db, result, ct) =>
+                {
+                    if (result.Job is not null && (!await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct) ||
+                        !mutation.AuthorityIsCurrent()))
+                        throw new EngineeringIntentAuthorityWithdrawn();
+                },
+                mayApply: async (db, ct) => mutation.AuthorityIsCurrent() && await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct),
+                deny: () => denied);
+        }
+        catch (EngineeringIntentAuthorityWithdrawn)
+        {
+            await AppendGovernanceAsync(IntentAdmissionDecision(intent, denied, default), token);
+            return denied;
+        }
+    }
+
+    public Task<bool> IsEngineeringIntentCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token) =>
+        UseAsync(async (connection, _, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var db = new Session(connection, transaction);
+            await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
+            var current = await IntentBindingIsCurrentAsync(db, intent, source, ct);
+            await transaction.RollbackAsync(ct);
+            return current;
+        }, token);
+
+    private static async Task<bool> IntentBindingIsCurrentAsync(Session db, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, CancellationToken token)
+    {
+        if (!intent.Imported || intent.Policy.WorkSource is null || !MatchesSource(intent, source) ||
+            await db.ScalarAsync("SELECT to_regclass('orchestration.engineering_source_baselines') IS NOT NULL", token) is not true ||
+            await ValidateEngineeringIntentProjectionAsync(db, intent.Principal, intent, token) != SchedulingStatus.Applied)
+            return false;
+        return await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == source;
+    }
+
+    private static OperationalEvent IntentAdmissionDecision(EngineeringRunIntent intent, SchedulingResult result, DateTimeOffset now)
+    {
+        var allowed = result.Job is not null && result.Status is
+            SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Deferred;
+        var outcome = allowed ? result.Status == SchedulingStatus.AlreadyApplied ? GovernanceOutcome.Replayed : GovernanceOutcome.Changed
+            : result.Status == SchedulingStatus.Conflict ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied;
+        return SecurityEvent(allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied, null,
+            null, null, null, result.Reason, now) with
+        {
+            Governance = new(GovernanceRule.EngineeringAdmission, outcome, intent.Operation, intent.Principal,
+                After: (int)result.Status) { Workspace = allowed ? intent.Workspace : null }
+        };
+    }
+
+    private sealed class EngineeringIntentAuthorityWithdrawn : Exception;
+}

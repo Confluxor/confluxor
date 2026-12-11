@@ -240,6 +240,19 @@ public static class ManagementHost
                 if (scheduling is not IEngineeringRunIntentStore intents || !await intents.EngineeringRunIntentsAvailableAsync(probe.Token))
                     throw new InvalidOperationException("Project run intents require their append-only runtime schema.");
             }
+            var localSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR");
+            var localSourceArtifacts = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR");
+            LocalDirectorySourceCapture? localSource = null;
+            if (localSourcePolicies is not null || localSourceArtifacts is not null)
+            {
+                if (localSourcePolicies is null || localSourceArtifacts is null || workflow is null || profilePolicies is null ||
+                    scheduling is not IEngineeringRunSourceStore sources)
+                    throw new InvalidOperationException("Local source capture requires both protected directories and project intent intake.");
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (!await sources.EngineeringSourceBaselinesAvailableAsync(probe.Token))
+                    throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
+                localSource = new(localSourcePolicies, localSourceArtifacts);
+            }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
                 scheduling is Confluxor.Core.Persistence.IOrchestrationPersistence receipts
@@ -301,6 +314,8 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            if (localSource is not null && (!directListener || ingressPort != 0 || consolePublicOrigin is not null))
+                throw new InvalidOperationException("Local source capture requires private direct loopback management without forwarding.");
             startupStage = "listener-credential";
             using var listenerLease = epoch?.HoldManagementListener(port, minimumTls, directListener, ingressPort);
             using var certificate = LoadEpochListener(epoch);
@@ -545,6 +560,8 @@ public static class ManagementHost
                             EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies);
                             if (workflow is not null && projectStore is IEngineeringRunIntentStore intents)
                                 EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
+                            if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)
+                                EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport);
                         }
                     }
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)

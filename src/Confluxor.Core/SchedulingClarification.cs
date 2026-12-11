@@ -31,6 +31,9 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
 
     public string? EngineeringPolicyDigest { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EngineeringIntentExecution? EngineeringIntent { get; init; }
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
@@ -68,6 +71,8 @@ public sealed partial class SchedulingTransaction
     {
         if (leased.Lease is not { } lease)
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        if (inputs.EngineeringIntent is { } intent && !intent.MatchesReceipt(inputs.ContextReceipt))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (jobs.TryGetValue(lease.JobId, out var existing) && existing.Governed &&
             existing.Lease == lease && existing.DispatchId == dispatchId)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
@@ -121,7 +126,8 @@ public sealed partial class SchedulingTransaction
         if (registered is null || registered.Inputs.Authority.Scope != inputs.Authority.Scope ||
             !SameDefinition(registered.Inputs.Definition, inputs.Definition) ||
             registered.Inputs.Checkpoint != inputs.Checkpoint ||
-            registered.Inputs.EngineeringPolicyDigest != inputs.EngineeringPolicyDigest)
+            registered.Inputs.EngineeringPolicyDigest != inputs.EngineeringPolicyDigest ||
+            registered.Inputs.EngineeringIntent != inputs.EngineeringIntent)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
         var current = CurrentInputs(registered, inputs);
         if (!MembershipAllows(current) || !ProviderPolicyAllows(job.Work, current))
@@ -305,6 +311,7 @@ public sealed partial class SchedulingTransaction
     internal bool MatchesEngineeringCheckpoint(Guid jobId, ScheduledStepInputs inputs) =>
         !jobs.ContainsKey(jobId) ||
         clarifications.LastOrDefault(item => item.JobId == jobId) is { Inputs: var existing } &&
+        existing.EngineeringIntent == inputs.EngineeringIntent &&
         existing.Checkpoint == inputs.Checkpoint && existing.FallbackFrom == inputs.FallbackFrom && existing.Capacity == inputs.Capacity && existing.EngineeringPolicyDigest == inputs.EngineeringPolicyDigest &&
         SameDefinition(existing.Definition, inputs.Definition);
 
@@ -334,6 +341,7 @@ public sealed partial class SchedulingTransaction
             RequireWorkspaceFundingAllowance = checkpoint.Inputs.RequireWorkspaceFundingAllowance,
             UsageQuote = checkpoint.Inputs.UsageQuote,
             EngineeringPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest,
+            EngineeringIntent = checkpoint.Inputs.EngineeringIntent,
             StageGraph = checkpoint.Inputs.StageGraph,
             Capacity = checkpoint.Inputs.Capacity,
             FallbackFrom = checkpoint.Inputs.FallbackFrom,

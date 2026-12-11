@@ -34,3 +34,27 @@ public interface IEngineeringRunIntentStore : IWorkspaceResponseDelivery
         EngineeringRunIntentRequest request, Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy,
         Func<bool> currentAuthority, CancellationToken token);
 }
+
+/// <summary>Address of a verified immutable source artifact held outside the writable execution workspace.</summary>
+public sealed record EngineeringSourceBaseline(Guid Workspace, Guid Run, Guid Repository, string SourcePolicy, string Digest)
+{
+    public bool Valid => Workspace != Guid.Empty && Run != Guid.Empty && Repository != Guid.Empty &&
+        DigestFormat(SourcePolicy) && DigestFormat(Digest);
+
+    private static bool DigestFormat(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
+}
+
+public sealed record EngineeringSourceAcquisition(EngineeringRunIntent Intent, EngineeringSourceBaseline? Baseline);
+
+public interface IEngineeringRunSourceStore : IEngineeringRunIntentStore
+{
+    Task<bool> EngineeringSourceBaselinesAvailableAsync(CancellationToken token);
+
+    Task<EngineeringSourceAcquisition?> ReadEngineeringSourceAcquisitionAsync(Guid workspace, Guid principal, Guid operation,
+        Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy, Func<bool> currentAuthority,
+        CancellationToken token);
+
+    Task<EngineeringSourceBaseline?> SealEngineeringSourceAsync(EngineeringRunIntent intent, EngineeringSourceBaseline captured,
+        Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy, Func<bool> currentAuthority,
+        CancellationToken token);
+}

@@ -123,6 +123,18 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
     internal Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
         ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
         ImmutableArray<StepInputEvidence> evidence, CancellationToken token, Func<bool>? hasCurrentIdentity)
+        => EnqueueAsync(workspace, task, authenticatedRequester, work, step, action, evidence, token, hasCurrentIdentity, null, null);
+
+    internal Task<SchedulingResult> EnqueueIntentAsync(EngineeringIntentExecution binding, EngineeringSubmissionPlan plan,
+        Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy, Func<bool> hasCurrentIdentity,
+        CancellationToken token) =>
+        EnqueueAsync(binding.Intent.Workspace, binding.Intent.Task, binding.Intent.Principal, plan.Work, plan.Step,
+            plan.Action, plan.Evidence, token, hasCurrentIdentity, binding, resolvePolicy);
+
+    private Task<SchedulingResult> EnqueueAsync(Guid workspace, Guid task, Guid authenticatedRequester,
+        ScheduledWork work, EngineeringWorkflowStep step, EngineeringWorkflowAction action,
+        ImmutableArray<StepInputEvidence> evidence, CancellationToken token, Func<bool>? hasCurrentIdentity,
+        EngineeringIntentExecution? intent, Func<EngineeringProfileBinding, EngineeringProfilePolicy?>? resolvePolicy)
     {
         token.ThrowIfCancellationRequested();
         if (!StageGraphAllows(step, action))
@@ -149,6 +161,13 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
         if (quote is not { Enforceable: true } || quote.MaximumUsd > step.MaximumAllowanceUsd)
             return scheduling.DenyAdmissionAsync(SecurityDecision.AuthorityDenied, SchedulingReason.MissingEstimate, token);
 
+        if (intent is not null)
+        {
+            var schedulingRegistration = new SchedulingMutation.RegisterEngineering(work, workspace, task, authenticatedRequester,
+                step.Inputs, evidence, quote, step.Bind(action), controls, null, step.Capacity, null,
+                step.RoutingEvidence, hasCurrentIdentity);
+            return scheduling.EnqueueEngineeringIntentAsync(new(schedulingRegistration, intent, resolvePolicy!), token);
+        }
         return scheduling.EnqueueEngineeringAsync(work, workspace, task, authenticatedRequester,
             step.Inputs, evidence, quote, step.Bind(action), token, controls, step.StageGraph, step.Capacity, step.FallbackFrom,
             step.RoutingEvidence, hasCurrentIdentity);

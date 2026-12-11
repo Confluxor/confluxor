@@ -523,6 +523,12 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = Run(root, task, run) + "/output"; break;
                 case ["run", "show", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run); break;
+                case ["run", "capture-source", var sourceOperationArg, var expectedRunArg]
+                    when Id(sourceOperationArg, out var sourceOperation) && Id(expectedRunArg, out var expectedRun):
+                    method = HttpMethod.Post;
+                    path = root + $"/engineering/intents/{sourceOperation:D}/source";
+                    expectedWorkspaceResponse = data => MatchesSourceBaseline(data, expectedRun);
+                    break;
                 case ["run", "intent", var intentProjectArg, var intentProfileArg, var profileVersionArg,
                     ("Analyze" or "Assist" or "Build") and var intentMode, var intentOperationArg, .. var intentInput]
                     when Id(intentProjectArg, out var intentProject) && Id(intentProfileArg, out var intentProfile) &&
@@ -656,7 +662,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 !WorkspaceDelegationCommand.MatchesReceipt(response.Data, expectedDelegation))
                 return Emit("invalid-response", 502, null, json);
             if (expectedWorkspaceResponse is not null && response.Code is >= 200 and < 300 &&
-                (args is ["project", ..] or ["run", "intent", ..] || response.Code is 200 or 201) && !expectedWorkspaceResponse(response.Data))
+                (args is ["project", ..] or ["run", "intent" or "capture-source", ..] || response.Code is 200 or 201) && !expectedWorkspaceResponse(response.Data))
                 return Emit("invalid-response", 502, null, json);
             if (args is ["run", "cancel", _, _] && response.Code == 202 &&
                 response.Data is { ValueKind: JsonValueKind.Object } cancelled &&
@@ -692,6 +698,17 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             return null;
         }
     }
+
+    private static bool MatchesSourceBaseline(JsonElement? payload, Guid run) =>
+        payload is { ValueKind: JsonValueKind.Object } row && row.EnumerateObject().Count() == 4 &&
+        row.TryGetProperty("run", out var runValue) && runValue.ValueKind == JsonValueKind.String &&
+        runValue.TryGetGuid(out var actualRun) && actualRun == run &&
+        row.TryGetProperty("repository", out var repository) && repository.ValueKind == JsonValueKind.String &&
+        repository.TryGetGuid(out var repo) && repo != Guid.Empty &&
+        row.TryGetProperty("digest", out var digest) && digest.ValueKind == JsonValueKind.String &&
+        digest.GetString() is { } text && Digest(text) &&
+        row.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String &&
+        state.ValueEquals("AwaitingExecutionAuthority");
 
     private static bool MatchesIntent(JsonElement? payload, Guid project, Guid profile, long revision, string mode,
         Guid? importedTask, string? expectedTaskRevision) =>

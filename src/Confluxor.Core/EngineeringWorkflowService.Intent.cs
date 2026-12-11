@@ -1,0 +1,85 @@
+using Confluxor.Core.Observability;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+
+namespace Confluxor.Core.Workflows;
+
+/// <summary>The durable input and exact qualified route for profile-bound inference.</summary>
+public sealed record EngineeringIntentExecution(EngineeringRunIntent Intent, EngineeringSourceBaseline Source,
+    RouteIdentity Route, string RouteVersion, string GrantRevision, decimal MaximumAllowanceUsd)
+{
+    internal bool MatchesReceipt(ExecutionContextReceipt? receipt) =>
+        receipt is { } && receipt.RepositoryRevision == Source.Digest &&
+        receipt.Model == Route.Model && receipt.Recipient == Route.ProviderId;
+}
+
+/// <summary>Normalized plan and independently authorized exact per-run grant from trusted composition.</summary>
+public sealed record EngineeringIntentPlan(EngineeringSubmissionPlan Plan, string GrantRevision, decimal MaximumAllowanceUsd);
+
+/// <summary>
+/// Trusted server composition for a profile-bound run. Read only from the verified source artifact,
+/// and check the current profile, artifact and grant without starting any effect.
+/// </summary>
+public interface IEngineeringIntentWorkflowPlans : IEngineeringWorkflowPlans
+{
+    Task<EngineeringIntentPlan?> PrepareIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        StepInputAuthority authority, CancellationToken token);
+
+    bool IsIntentCurrent(EngineeringIntentExecution admission);
+
+    Task<EngineeringInferencePlan?> ResolveIntentAsync(EngineeringIntentExecution admission,
+        ScheduledWork work, ScheduledStepInputs inputs, CancellationToken token);
+}
+
+public sealed partial class EngineeringWorkflowService
+{
+    public async Task<SchedulingResult> SubmitIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy, Func<bool> hasCurrentIdentity,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(resolvePolicy);
+        ArgumentNullException.ThrowIfNull(hasCurrentIdentity);
+        if (plans is not IEngineeringIntentWorkflowPlans scoped || storage is not IEngineeringIntentScheduling intents ||
+            intent is not { Imported: true, Mode: WorkflowMode.Analyze or WorkflowMode.Assist } ||
+            intent.Policy is not { WorkSource: not null } ||
+            !Controls.AdmissionEnabled || !hasCurrentIdentity() ||
+            source is not { Valid: true } || source.Workspace != intent.Workspace || source.Run != intent.Run ||
+            source.Repository != intent.Policy.Repository || source.SourcePolicy != intent.Policy.SourcePolicy)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        if (!await intents.IsEngineeringIntentCurrentAsync(intent, source, token) ||
+            !hasCurrentIdentity() || resolvePolicy(intent.Policy.Binding) != intent.Policy)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        var authority = await scheduler.ReadBacklogAuthorityAsync(intent.Workspace, intent.Task, intent.Principal, token);
+        if (authority?.Scope.Revision != intent.TaskRevision)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        using var span = EngineTrace.Start(EngineOperation.Admission, intent.Run, intent.Workspace, intent.Task);
+        var authorized = await scoped.PrepareIntentAsync(intent, source, authority, token);
+        if (authorized?.Plan is not { } plan || !WorkspaceProviderPolicy.ValidRevision(authorized.GrantRevision) ||
+            !SchedulingTransaction.IsAllowanceUsd(authorized.MaximumAllowanceUsd) ||
+            plan.Step.MaximumAllowanceUsd > authorized.MaximumAllowanceUsd || plan.Work.Id != intent.Run || plan.Work.ProjectId != intent.Project.ToString("D") ||
+            plan.Work.TaskId != authority.Scope.Task || plan.Work.WorkVersion != intent.TaskRevision ||
+            plan.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
+            plan.Action.Mode != intent.Mode || plan.Step.Inputs.Mode != intent.Mode ||
+            plan.Step.StageGraph is not null || plan.Step.FallbackFrom is not null ||
+            plan.Step.RoutingEvidence is not { ProposedRoute: { } route } decision ||
+            decision.TaskId != plan.Work.TaskId || route.ProviderId != plan.Work.ProviderId ||
+            string.IsNullOrWhiteSpace(route.Model) || decision.Assessments.IsDefaultOrEmpty)
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+
+        var eligible = decision.Assessments.Where(entry => entry.Route == route && entry.Gate == RouteGate.Eligible &&
+            entry.Funding == plan.Work.Funding).Take(2).ToArray();
+        if (eligible is not [{ SnapshotVersion.Length: > 0 and <= 256 } assessment])
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        var binding = new EngineeringIntentExecution(intent, source, route, assessment.SnapshotVersion,
+            authorized.GrantRevision, authorized.MaximumAllowanceUsd);
+        bool Current() => hasCurrentIdentity() && Controls.AdmissionEnabled && Controls.MayDispatch(plan.Work.ProviderId) &&
+            scoped.IsIntentCurrent(binding);
+
+        return await new EngineeringWorkflowAdmission(scheduler, registry, estimates, backend, Controls)
+            .EnqueueIntentAsync(binding, plan, resolvePolicy, Current, token);
+    }
+}

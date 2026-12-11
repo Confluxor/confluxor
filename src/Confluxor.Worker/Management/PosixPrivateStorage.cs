@@ -97,6 +97,34 @@ internal static class PosixPrivateStorage
         catch { handle.Dispose(); throw; }
     }
 
+    internal static FileStream OpenSourceFile(SafeFileHandle root, string relative)
+    {
+        var parts = relative.Split('/');
+        if (parts.Any(part => part is "" or "." or ".." || part.Contains('\0'))) throw Refused();
+        SafeFileHandle current = root;
+        try
+        {
+            foreach (var component in parts[..^1])
+            {
+                var next = OpenAt(Fd(current), component, Flags | DirectoryFlag);
+                if (current != root) current.Dispose();
+                current = next;
+                VerifyDirectory(current, onlyOwner: false, toolPath: false);
+            }
+            var file = OpenAt(Fd(current), parts[^1], Flags);
+            try
+            {
+                var entry = Read(file);
+                if ((entry.Mode & 0xF000) != 0x8000 || entry.Links != 1 ||
+                    (entry.Owner != 0 && entry.Owner != User) || (entry.Mode & 0x12) != 0)
+                    throw Refused();
+                return new FileStream(file, FileAccess.Read);
+            }
+            catch { file.Dispose(); throw; }
+        }
+        finally { if (current != root) current.Dispose(); }
+    }
+
     internal static string VerifyTool(string path)
     {
         if (!Path.IsPathFullyQualified(path)) throw Refused();

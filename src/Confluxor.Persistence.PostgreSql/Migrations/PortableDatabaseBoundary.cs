@@ -56,6 +56,7 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
                AND (to_regclass('orchestration.engineering_project_membership_events') IS NOT NULL) = $14
                AND (to_regclass('orchestration.engineering_code_profiles') IS NOT NULL) = $15
                AND (to_regclass('orchestration.engineering_run_intents') IS NOT NULL) = $16
+               AND (to_regclass('orchestration.engineering_source_baselines') IS NOT NULL) = $17
             """, connection, transaction);
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1020 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1021 });
@@ -73,6 +74,7 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1036 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1037 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1038 });
+        stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1039 });
         if (await stage.ExecuteScalarAsync(token) is not true) return false;
         using var personalIndexes = new NpgsqlCommand("""
             SELECT (to_regclass('observability.personal_governance_actor_seek') IS NOT NULL)=$1

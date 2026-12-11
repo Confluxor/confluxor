@@ -78,7 +78,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var after = changes.Snapshot;
             // Recheck published rows and account conservation including independently summed omitted reservations.
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
-            var changed = await SaveSchedulingAsync(db, before, after, token);
+            var changed = await SaveSchedulingAsync(db, before, after, token,
+                (operation as SchedulingMutation.RegisterEngineeringIntent)?.Binding);
             var audit = acknowledged?.Invoke(result, new DateTimeOffset(now)) ??
                 (result is SchedulingResult status ? AuditSchedulingDecision(operation, status, before, new DateTimeOffset(now)) : null);
             if (!changed && audit is null)
@@ -337,7 +338,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         };
     }
 
-    private static async Task<bool> SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after, CancellationToken token)
+    private static async Task<bool> SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after,
+        CancellationToken token, EngineeringIntentExecution? verifiedIntent = null)
     {
         var changed = false;
         async Task SaveOneAsync(string sql, CancellationToken ct, params NpgsqlParameter[] args)
@@ -410,8 +412,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var w = job.Work;
             if (!oldJobs.TryGetValue(w.Id, out var old))
             {
-                if (after.Clarifications.Any(item => item.JobId == w.Id &&
-                    item.Kind == ClarificationEventKind.Registered && item.Inputs.EngineeringPolicyDigest is not null))
+                var registration = after.Clarifications.FirstOrDefault(item => item.JobId == w.Id &&
+                    item.Kind == ClarificationEventKind.Registered);
+                if (registration?.Inputs.EngineeringIntent is { } intent
+                    ? intent != verifiedIntent || intent.Intent.Run != w.Id
+                    : !await MayUseLegacyRunIdAsync(db, w.Id, token))
+                    throw new InvalidOperationException("A server-issued run requires verified intent registration.");
+                if (registration?.Inputs.EngineeringPolicyDigest is not null)
                     await db.ExecuteAsync("""
                         INSERT INTO orchestration.tasks (task_key, task_id, project_id, registered_at)
                         SELECT $1, $2, $3, $4

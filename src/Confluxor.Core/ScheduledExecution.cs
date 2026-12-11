@@ -40,6 +40,8 @@ public sealed class ScheduledExecution(
     private readonly ProviderRegistry registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly IScheduledExecutionResolver resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
 
+    internal EngineeringIntentExecution? EngineeringIntent { get; init; }
+
     public async Task<ScheduledExecutionResult> RunNextAsync(string worker, TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
     {
@@ -60,7 +62,7 @@ public sealed class ScheduledExecution(
             if (!controls.DispatchEnabled || pending is not null && !controls.MayDispatch(pending.Work.ProviderId))
                 return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred));
         }
-        var acquired = await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, cancellationToken).ConfigureAwait(false);
+        var acquired = await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, EngineeringIntent, cancellationToken).ConfigureAwait(false);
         if (acquired.Status != SchedulingStatus.Applied) return new(acquired);
         var job = acquired.Job!;
         // A failed resolver leaves an undispatched lease recoverable after its deadline.

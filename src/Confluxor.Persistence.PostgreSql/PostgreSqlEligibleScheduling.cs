@@ -47,6 +47,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                 foreach (var job in page)
                 {
                     var checkpoint = job.Governed ? await ReadCheckpointEventAsync(db, job.Work.Id, false, ct) : null;
+                    if (checkpoint?.Inputs.EngineeringIntent is { } intent &&
+                        (!engineering || !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct))) continue;
                     var authority = await ReadJobAuthorityAsync(db, job, checkpoint, ct);
                     if (SchedulingTransaction.IsDueAndAuthorized(authority, now)) eligible.Add(new(job, checkpoint));
                 }

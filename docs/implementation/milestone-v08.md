@@ -161,6 +161,38 @@ authority and atomic consumption through the scheduler remain open.
 Admission, acceptance, and the existing legacy workflow retain distinct
 status and verification evidence.
 
+## Immutable local directory capture
+
+For POSIX deployments with direct private loopback management, set
+`CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR` to the protected policy
+directory and `CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR` to an
+existing private custody directory. Forwarded management listeners and
+a public console origin are incompatible with local capture. Migration
+39/1039 adds the append-only baseline reference table.
+
+An enrolled profile of source kind `local-directory` pins the exact SHA-256
+of its descriptor. Store the protected descriptor as `HASH.json` with
+`version: 1`, the matching `repository` UUID, a canonical absolute
+`directory`, and an explicit `files` array. Up to 128 regular files are
+accepted, with 1 MiB per file and 8 MiB total. The allowlist excludes hidden
+segments and common secret-bearing filenames. Protected policy and custody
+directories must lie outside the selected source. Symlinks, hardlinks,
+non-regular files, and a Git working directory are refused by this adapter.
+
+After intake, run `run capture-source OPERATION EXPECTED_RUN` or select
+**Capture registered local source** from the provisional receipt in a
+loopback console. The Worker records bytes, per-file modes and hashes,
+scoped root provenance and capture time in a digest-verified artifact.
+It rechecks identity, project, profile and task authority before sealing
+and delivering a reference. A retry retains the exact existing artifact
+after source changes. A failed integrity check prevents reuse. The
+original directory remains unmodified.
+
+Capture advances the receipt to `AwaitingExecutionAuthority`. No job,
+financial reservation or provider invocation occurs during capture.
+Ordinary dirty Git, remote acquisition and stock execution of captured
+profiles remain open.
+
 ## Focused diagnostic dispositions
 
 A protected Git scratch lock receipt fails in the default scratch location
@@ -172,8 +204,11 @@ already configures an explicit scratch parent. The bounded probes preserve
 the full fixture failure results.
 
 T06 stalled independently in ASP.NET host construction before Git review.
-With polling file watching, a bounded probe reached the exact portal
-manifest assertion. The original full T06 suite remains timed out.
+T05, T06 and operational controls later passed their original full scopes
+using private scratch and .NET polling on the exact earlier checkpoint.
+The ordinary macOS verifier now supplies an isolated private scratch
+directory to those three suites and retains its existing polling default.
+Native verification and resume retain their explicit environment receipt.
 Desktop and mobile website rendering remain environment-blocked. The
 explicitly selectable V07 installer fixture retains its missing
 `dpkg-deb` prerequisite disposition.

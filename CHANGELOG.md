@@ -1,5 +1,12 @@
 # Changelog
 
+## V08 private source capture checkpoint
+
+- Capture explicitly listed files from an authorized local directory on private
+  loopback installations. Seal exact file bytes and provenance in an immutable
+  artifact, keep the original untouched and record an append-only reference.
+- Give the affected ordinary macOS regression suites private scratch directories.
+
 ## V08 private run intake checkpoint
 
 - Issue server-side task and run IDs for direct prompts and authorized imported

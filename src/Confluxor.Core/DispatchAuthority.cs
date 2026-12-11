@@ -166,6 +166,10 @@ public sealed partial class SchedulingTransaction
                 evidence.Members, evidence.TaskSource), now))
             return false;
 
+        var intent = registered.Inputs.EngineeringIntent;
+        if (latest.Inputs.EngineeringIntent != intent || intent is not null && !intent.MatchesReceipt(latest.Inputs.ContextReceipt))
+            return false;
+
         if (evidence.ProviderPolicy is { } policy && (!policy.Valid ||
             !TryWorkspace(registered.Inputs.Authority.Scope.Workspace, out var policyWorkspace) ||
             policyWorkspace != policy.Workspace || !policy.Allows(job.Work, latest.Inputs, prepared: true)))

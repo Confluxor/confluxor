@@ -31,8 +31,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
         TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
             MutationDependencies.For(mutation), token, mutation,
-            mayApply: mutation.Registration is { } registration ?
-                (db, ct) => MayUseLegacyRunIdAsync(db, registration.Work.Id, ct) : null,
+            mayApply: mutation switch
+            {
+                { Registration: { } registration } => (db, ct) => MayUseLegacyRunIdAsync(db, registration.Work.Id, ct),
+                SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
+                    (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } =>
+                    (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                _ => null
+            },
             deny: () => new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
 
     private static async Task<bool> MayUseLegacyRunIdAsync(Session db, Guid run, CancellationToken ct)

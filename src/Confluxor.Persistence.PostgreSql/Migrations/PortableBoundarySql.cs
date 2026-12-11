@@ -75,7 +75,8 @@ internal static class PortableBoundarySql
             SELECT to_regclass('orchestration.engineering_projects') AS project_table,
                    to_regclass('orchestration.engineering_project_membership_events') AS member_table,
                    to_regclass('orchestration.engineering_code_profiles') AS profile_table,
-                   to_regclass('orchestration.engineering_run_intents') AS intent_table
+                   to_regclass('orchestration.engineering_run_intents') AS intent_table,
+                   to_regclass('orchestration.engineering_source_baselines') AS baseline_table
         ), expected_tables(namespace, name) AS (
             VALUES ('orchestration', 'projects'), ('orchestration', 'tasks'),
                    ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
@@ -109,6 +110,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','engineering_project_membership_events' FROM projects WHERE member_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_code_profiles' FROM projects WHERE profile_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_run_intents' FROM projects WHERE intent_table IS NOT NULL
+            UNION ALL SELECT 'orchestration','engineering_source_baselines' FROM projects WHERE baseline_table IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -500,6 +502,27 @@ internal static class PortableBoundarySql
                       AND idx.indisunique AND idx.indexprs IS NULL AND idx.indpred IS NULL)
                     FROM pg_index idx WHERE idx.indrelid=projects.intent_table)
            ))
+           AND (projects.baseline_table IS NULL OR (
+               projects.intent_table IS NOT NULL
+               AND (SELECT bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity=''
+                       AND a.attgenerated='' AND a.atttypmod=-1
+                       AND (a.atttypid<>'text'::regtype OR a.attcollation='pg_catalog."C"'::regcollation))
+                    AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                        ARRAY['workspace_id:uuid','run_id:uuid','repository_id:uuid','source_policy:text','artifact_digest:text']
+                    FROM pg_attribute a WHERE a.attrelid=projects.baseline_table AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=4 AND count(DISTINCT pg_get_constraintdef(c.oid,true))=4
+                    AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
+                      'PRIMARY KEY (run_id)',
+                      'FOREIGN KEY (run_id) REFERENCES orchestration.engineering_run_intents(run_id) ON DELETE RESTRICT',
+                      'CHECK (source_policy ~ ''^[a-f0-9]{64}$''::text)',
+                      'CHECK (artifact_digest ~ ''^[a-f0-9]{64}$''::text)']))
+                    FROM pg_constraint c WHERE c.conrelid=projects.baseline_table)
+               AND NOT EXISTS (SELECT FROM pg_class c WHERE c.oid=projects.baseline_table AND (c.relhasrules OR c.relhassubclass))
+               AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid=projects.baseline_table)
+               AND (SELECT count(*)=1 AND bool_and(idx.indisvalid AND idx.indisready AND idx.indislive
+                      AND idx.indisunique AND idx.indexprs IS NULL AND idx.indpred IS NULL)
+                    FROM pg_index idx WHERE idx.indrelid=projects.baseline_table)
+           ))
            AND (to_regclass('orchestration.workspace_name_events') IS NULL OR (
                (SELECT count(*)=7 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -681,6 +704,7 @@ internal static class PortableBoundarySql
                - CASE WHEN projects.project_table IS NOT NULL THEN 2 ELSE 0 END
                - CASE WHEN projects.profile_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.intent_table IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN projects.baseline_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_read_delegations') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_routing_policy_limits') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_governance_delegations') IS NOT NULL THEN 1 ELSE 0 END
