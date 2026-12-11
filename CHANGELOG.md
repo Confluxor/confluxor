@@ -1,5 +1,10 @@
 # Changelog
 
+## V08 roadmap reconciliation
+
+- Schedule architecture reconciliation and multi-project execution before installed acceptance. Renumber later milestones, including V10 README reconciliation, while retaining historical evidence and V1 qualification scope.
+- Extend the planned public roadmap with V1 local and remote execution and V2 distributed orchestration. Retain the previous change governance and continuous improvement horizons as V3 and V4.
+
 ## V07 private packaging candidate
 
 - Record owner acceptance of the provider-free native installation and transfer the outstanding actual provider authentication and explicit funding selection acceptance to V08.1.

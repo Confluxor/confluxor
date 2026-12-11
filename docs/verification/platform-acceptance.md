@@ -2,11 +2,11 @@
 
 ## V1 owner disposition, 9 December 2026
 
-The owner closed cross-platform qualification for V1 and accepted the residual risk of platform regressions after the recorded runs. This decision applies to V06 and V06.1, V06.2 through V11, and the public V1 acceptance decision. Retain each receipt's original host, revision, configuration, result and exclusions. Classify the platform obligation as closed by owner risk acceptance. Reserve a current-revision pass for a workload actually run on that revision.
+The owner closed cross-platform qualification for V1 and accepted the residual risk of platform regressions after the recorded runs. This decision applies to V06 and V06.1, V06.2 through V12, and the public V1 acceptance decision. Retain each receipt's original host, revision, configuration, result and exclusions. Classify the platform obligation as closed by owner risk acceptance. Reserve a current-revision pass for a workload actually run on that revision.
 
 The existing native Windows x64/ARM64, Linux x64/ARM64, Intel macOS and container receipts are sufficient for this disposition. Earlier lists of outstanding platform batches are historical. Do not schedule additional target runs, environments or qualification matrices. A difference between the receipt revision and the current revision alone cannot hold integration or release.
 
-Continue the approved Apple Silicon reference-Mac cumulative run. Preserve platform compatibility and address demonstrated security, correctness or compatibility defects through the ordinary defect process. The practical Mac and EC2 deployment exercises retain their V08.1 and V08.2 purposes and existing operational controls. Independent security assurance, custody, financial integrity, recovery and explicit public-release approval retain their own acceptance criteria.
+Continue the approved Apple Silicon reference-Mac cumulative run. Preserve platform compatibility and address demonstrated security, correctness or compatibility defects through the ordinary defect process. The practical Mac and EC2 deployment exercises retain their V09.1 and V09.2 purposes and existing operational controls. Independent security assurance, custody, financial integrity, recovery and explicit public-release approval retain their own acceptance criteria.
 
 ## Historical execution evidence
 

@@ -2,13 +2,13 @@
 
 For remaining V1 work apply the [V1 qualification scope](v1-qualification-contracts.md#binding-v1-qualification-scope) to all historical milestone allocations and release-blocking statements below. An owner-withdrawn programme carries its recorded residual risk through public release.
 
-Current scope is the union of the original milestone rows and the [versioned V06–V10 contracts](v1-qualification-contracts.md). The matrix contains 248 IDs. Historical counts below refer to the original milestone allocation.
+Current scope is the union of the original milestone rows and the [versioned V06–V11 contracts](v1-qualification-contracts.md). The matrix contains 248 IDs. Historical counts below refer to the original milestone allocation.
 
 V01 ends with these proposals. For every phase preserve the reference defaults and all runtime controls. Record source and artifact revisions, actual exits, pass/fail/skip counts, target and unresolved evidence. Update configuration, implementation notes, architecture diagrams, ADRs and matrix at closure. Routine engineering follows private governance; live effects, spending, credentials, host changes, deployment, public release and external integrations require separate authority. No milestone authorises automatic public release.
 
 ## Implementation and real-world acceptance
 
-Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects before V09 repository and supply-chain cleanup. V10 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [External gates](../verification/v03-live-acceptance-register.md)
+Complete implementation and local verification through V08 and installed V09 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V09.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V09.2 exercises the full EC2 system including remote engineer CLI access. V09.3 remediates real-world defects before V10 repository and supply-chain cleanup. V11 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [External gates](../verification/v03-live-acceptance-register.md)
 
 Historical V02/V02.8 live criteria below transfer to the real-world gates. Independent implementation can proceed.
 
@@ -88,47 +88,56 @@ The original 50 V02 dispositions remain the historical baseline. V02.8 extends t
 
 **Scope** The 8 original requirements plus 4 additions assigned to V07 form the delivery checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
-## V08 · Independently accept the integrated candidate
+## V08 · Reconcile architecture and support multi-project execution
 
-**Prerequisites** V03,V04,V04.1,V05,V06,V07. **Delivery** Bind every mandatory row to an executable gate and exact artifact; reconcile all registrations, verify cross-component negative cases and close documentation discrepancies.
+**Prerequisite** Closed V07 and accepted one-time roadmap reconciliation.
+**Delivery** Complete the canonical task admission, source binding, isolated
+execution, verification, delivery and recovery workstreams in the
+[V08 execution specification](../../milestones/milestone-v08-execution.md).
+**Acceptance** Reconcile A01–A26 and AT01–AT12, including independent exact
+candidate deterministic verification and explicit later target gates.
+
+## V09 · Independently accept the installed integrated candidate
+
+**Prerequisites** V03,V04,V04.1,V05,V06,V07,V08. **Delivery** Bind every mandatory row to an executable gate and exact artifact; reconcile all registrations, verify cross-component negative cases and close documentation discrepancies.
 
 **Acceptance and definition of done** Independent reviewer reproduces clean first task through exact draft, usage, observability and restart on supported matrix. Execute focused suites omitted from regression. Each blocking row has a pass or explicit scope decision and accountable owner.
 
 **Deployment coverage** Release matrix agreed at V06/V07. **Decision and authority** Obtain separate live identity, source, model and hosted draft authority before those checks.
 
-**Scope** The 25 requirements and corresponding gap IDs in the V08 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
+**Scope** The 25 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
-## V08.1 · Native Mac mini acceptance
+## V09.1 · Native Mac mini acceptance
 
-Run the complete native control plane. V08.1 owns the outstanding V07 transfer:
+Run the complete native control plane. V09.1 owns the outstanding V07 transfer:
 exercise actual supported ChatGPT subscription authentication and actual Amazon
 Bedrock authentication, explicitly select provider and funding, verify
 authorization and enforcement, and demonstrate subscription-first operation.
 Invoke both supported providers under separate authorization, reconcile actual
 usage and continue to reject unauthorized paid execution. Capture protocol,
 identity, funding, accounting and recovery receipts for the exact candidate.
-These exercises remain open. [Qualification contract](v1-qualification-contracts.md#v081-provider-and-funding-acceptance-transferred-from-v07)
+These exercises remain open. [Qualification contract](v1-qualification-contracts.md#v091-provider-and-funding-acceptance-transferred-from-v07)
 
-## V08.2 · AWS EC2 acceptance
+## V09.2 · AWS EC2 acceptance
 
 Exercise the complete EC2 deployment chosen at V06, secure service lifecycle, recovery and engineer CLI from a separate authorized machine.
 
-## V08.3 · Real-world defect remediation and final regression
+## V09.3 · Real-world defect remediation and final regression
 
 Reproduce and fix the defects from both reference environments. Verify both the local regression and affected real-world scenarios on the corrected candidate.
 
-## V09 · Repository cleanup, documentation architecture and supply-chain audit
+## V10 · Repository cleanup, documentation architecture and supply-chain audit
 
-After V08.3 classify every tracked path, remove justified low-value material under the applicable protection rules, generate semantically equivalent human and machine documentation from one authoritative contract source, and reconcile licence and provenance obligations to shipped artifacts. Rerun applicable regression and installation acceptance on the cleaned candidate. [Acceptance criteria](v1-qualification-contracts.md#v09-repository-quality-documentation-and-redistribution)
+After V09.3 classify every tracked path, remove justified low-value material under the applicable protection rules, generate semantically equivalent human and machine documentation from one authoritative contract source, and reconcile licence and provenance obligations to shipped artifacts. Rerun applicable regression and installation acceptance on the cleaned candidate. [Acceptance criteria](v1-qualification-contracts.md#v10-repository-quality-documentation-and-redistribution)
 
 ### Mandatory README audit and reconciliation
 
-Keep all tracked READMEs frozen in pre-V09 implementation milestones except
+Keep all tracked READMEs frozen in pre-V10 implementation milestones except
 for specific owner-authorized corrections. Keep specifications, configuration,
 architecture, milestone records, verification and the changelog current in
 their authoritative files.
 
-At V09, inventory tracked root and nested README files for all components,
+At V10, inventory tracked root and nested README files for all components,
 deployments, tooling and integrations. Reconcile capabilities, executable
 commands, configuration, prerequisites, dependencies, architecture diagrams,
 provider support and security claims with exact implementation and evidence.
@@ -146,11 +155,11 @@ the inventory. Preserve the clean owner-selected root structure absent specific
 owner approval for a presentation change. Keep journals, milestone reports and
 evidence ledgers in their dedicated records. [Qualification contract](v1-qualification-contracts.md#repository-wide-readme-reconciliation)
 
-## V10 · Restore release governance and verify exact distribution
+## V11 · Restore release governance and verify exact distribution
 
-**Prerequisites** V09. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
+**Prerequisites** V10. **Delivery** Restore strict development controls and remote enforcement only under future authority. Independently inspect check origin, release artifacts, licensing, dependency and crypto inventories.
 
-**Acceptance and definition of done** Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Check documentation drift since the V09 audit against the exact candidate. Require explicit public-release decision after all gates pass.
+**Acceptance and definition of done** Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Check documentation drift since the V10 audit against the exact candidate. Require explicit public-release decision after all gates pass.
 
 **Deployment coverage** Exact release artifacts and private remote. **Decision and authority** Operator chooses independent enforcement and signing authority and separately authorises any publication.
 
@@ -160,14 +169,14 @@ V02 implementation was subsequently authorised on the V01 integrated revision. F
 
 ## V04 implementation checkpoint
 
-The registered regression includes both the synthetic four-profile instrumentation probe and the paired installed workload. The original V04 acceptance required a clean native run of all applicable suites. V08.1, V08.2 and V08.3 retain their independent gates. [V04 receipt](../verification/v04-runtime-acceptance.md)
+The registered regression includes both the synthetic four-profile instrumentation probe and the paired installed workload. The original V04 acceptance required a clean native run of all applicable suites. V09.1, V09.2 and V09.3 retain their independent gates. [V04 receipt](../verification/v04-runtime-acceptance.md)
 
 V05 candidate implementation now includes receipt-bound reconciliation, signing-key lifecycle, two-tenant workspace reads, exact draft lookup, security events, fenced period rollover and interrupted local Build verification. [Implementation and remaining gates](../implementation/milestone-v05.md)
 
-## V11 · Mandatory independent cybersecurity assurance
+## V12 · Mandatory independent cybersecurity assurance
 
-V10 freezes the independently verified private candidate. V11 assesses the
+V11 freezes the independently verified private candidate. V12 assesses the
 complete release candidate on the authorised scope, validates findings
 independently and requalifies the exact candidate after remediation. Check documentation drift introduced by later release-candidate and remediation changes.
-Public V1 requires successful V11 acceptance, closure of both custody
-exceptions and explicit release authorisation. [V11 specification](../implementation/milestone-v11.md)
+Public V1 requires successful V12 acceptance, closure of both custody
+exceptions and explicit release authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)

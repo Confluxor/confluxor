@@ -1,6 +1,6 @@
 # V1 gap register
 
-The current inventory contains 248 requirements. The 21 newly registered gaps below are open, release-blocking and use the corresponding R-identifier for their acceptance criterion. The original four release rows move intact to V10. [Versioned acceptance contracts](v1-qualification-contracts.md)
+The current inventory contains 248 requirements. The 21 newly registered gaps below are open, release-blocking and use the corresponding R-identifier for their acceptance criterion. The original four release rows move intact to V11. [Versioned acceptance contracts](v1-qualification-contracts.md). The separate V08 architecture audit checklist is prospective until its contract gate.
 
 | Gap | Requirement | Implementation milestone | Scope |
 |---|---|---|---|
@@ -12,18 +12,18 @@ The current inventory contains 248 requirements. The 21 newly registered gaps be
 | G-DST-008 | R-DST-008 | V07 | Channel and architecture coverage |
 | G-DST-009 | R-DST-009 | V07 | Offline and enterprise installation |
 | G-DST-010 | R-DST-010 | V07 | Independent nontechnical acceptance |
-| G-QLT-001 | R-QLT-001 | V09 | Complete tracked-file inventory |
-| G-QLT-002 | R-QLT-002 | V09 | Subtractive engineering |
-| G-DOC-005 | R-DOC-005 | V09 | Versioned contract source and parity |
-| G-DOC-006 | R-DOC-006 | V09 | Independent documentation usability |
-| G-DST-011 | R-DST-011 | V09 | Artifact supply chain and licensing |
+| G-QLT-001 | R-QLT-001 | V10 | Complete tracked-file inventory |
+| G-QLT-002 | R-QLT-002 | V10 | Subtractive engineering |
+| G-DOC-005 | R-DOC-005 | V10 | Versioned contract source and parity |
+| G-DOC-006 | R-DOC-006 | V10 | Independent documentation usability |
+| G-DST-011 | R-DST-011 | V10 | Artifact supply chain and licensing |
 | G-GOV-003 | R-GOV-003 | V06 | Privileged guardrail exception |
 | G-GOV-004 | R-GOV-004 | V06 | Non-disableable foundations |
 | G-GOV-005 | R-GOV-005 | V06 | Mandatory governance journal |
 | G-GOV-006 | R-GOV-006 | V06 | Audit durability and protection |
 | G-GOV-007 | R-GOV-007 | V07 | Deterministic operator timeline |
-| G-GOV-008 | R-GOV-008 | V10 | Independent adversarial acceptance |
-| G-GOV-009 | R-GOV-009 | V10 | Operator comprehension |
+| G-GOV-008 | R-GOV-008 | V11 | Independent adversarial acceptance |
+| G-GOV-009 | R-GOV-009 | V11 | Operator comprehension |
 | G-SCL-010 | R-SCL-010 | V06 | Verified checkout and database cost attribution |
 
 Each ID identifies the residual gap for one requirement. Related facets share remediation and dependencies in the linked [completion plan](v1-completion-plan.md). Counts measure requirement-level findings, not unique software defects. A decision flag holds scope open. Severity reflects the supported product claim.
@@ -276,7 +276,7 @@ Decision and acceptance conditions apply to each row. Recommended first channel:
 | G-DST-007 / R-DST-007 | DST / P1 / yes | bootstrap.sh; doctor.sh; Containerfile in scripts/bootstrap.sh; scripts/doctor.sh; deploy/Containerfile; tools/OrchestrixCli — No independently accepted release artifact or installation lifecycle | Bind signed provenance, licence and advisories to exact bytes; depends on Supported target/channel decision | Runtime-dependent, self-contained and native AOT support claims — demonstrate No independently accepted release artifact or installation lifecycle under the milestone gate above. |
 | G-DOC-001 / R-DOC-001 | Documentation and scope / P1 / yes | Markdown documentation in docs/installation.md; docs/team-platform/spec.md; docs/architecture/diagrams.md — Installation page still describes a future CLI and two migrations | Preserve exact effect boundaries; depends on Canonical decisions | Accurate source-install and onboarding references — demonstrate Independent edition or target evidence as applicable under the milestone gate above. |
 
-## V08 · Independently accept the integrated candidate
+## V09 · Independently accept the integrated candidate
 
 Decision and acceptance conditions apply to each row. Obtain separate live identity, source, model and hosted draft authority before those checks. Independent reviewer reproduces clean first task through exact draft, usage, observability and restart on supported matrix. Execute focused suites omitted from regression. Each blocking row has a pass or explicit scope decision and accountable owner.
 
@@ -308,7 +308,7 @@ Decision and acceptance conditions apply to each row. Obtain separate live ident
 | G-DOC-002 / R-DOC-002 | Documentation and scope / P2 / no | Markdown documentation in docs/installation.md; docs/team-platform/spec.md; docs/architecture/diagrams.md — Edition 1 comparison unavailable in reachable main history; retain as unresolved | Preserve exact effect boundaries; depends on Canonical decisions | Preserve source-edition changes and security/recovery diagrams — demonstrate Independent edition or target evidence as applicable under the milestone gate above. |
 | G-DOC-003 / R-DOC-003 | Documentation and scope / P2 / no | Markdown documentation in docs/installation.md; docs/team-platform/spec.md; docs/architecture/diagrams.md — Historical P and draft G/I receipts are easily read as present deployment claims | Preserve exact effect boundaries; depends on Canonical decisions | Differentiate historical acceptance from current implementation — demonstrate Independent edition or target evidence as applicable under the milestone gate above. |
 
-## V10 · Restore release governance and verify exact distribution
+## V11 · Restore release governance and verify exact distribution
 
 Decision and acceptance conditions apply to each row. Operator chooses independent enforcement and signing authority and separately authorises any publication. Demonstrate protected change rejection and trusted checks on exact candidate. Verify signed artifact identities and independent receipts. Require explicit public-release decision after all gates pass.
 

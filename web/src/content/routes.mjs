@@ -57,7 +57,7 @@ export const routes = [
   [
     "roadmap/",
     "Roadmap",
-    "V1 governs engineering work from request to deployment. Two planned stages extend that workflow to pull request review and improvements informed by production outcomes.",
+    "Explore the V1 governed engineering target and three planned horizons: distributed execution, AI pull request governance and continuous improvement.",
   ],
   [
     "contributing/",

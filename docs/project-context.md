@@ -1,13 +1,20 @@
 # Confluxor project context
 
-V06, V06.1 and V06.2 are formally accepted. V07 starts from
-`ee5e1e4ddf667988bf8a91e6e79eabc00adece44` and prepares versioned private
-artifacts, guided Apple Silicon prerequisite preparation and scoped governance history export. Exact
-verification and owner decisions are tracked independently of V08 and public
-release. The owner accepted the provider-free native installation and lifecycle.
-Exact private integration awaits separate authorization. Actual provider
-authentication and explicit funding selection remain open in V08.1.
-[V07 handoff](implementation/milestone-v07.md)
+V06, V06.1 and V06.2 are formally accepted. The owner confirms that V07 is
+accepted, integrated and closed. Main at
+`d92fba253d40f572b744f7c01939f014d105e733` contains the accepted
+provider-free native installation and lifecycle implementation. Its retained
+receipts identify the tested runtime and artifacts.
+[V07 owner-native evidence](verification/v07-owner-native.md#final-owner-native-acceptance)
+
+The active engineering sequence begins with
+[V08 architecture reconciliation and multi-project execution](../milestones/milestone-v08-execution.md).
+V09 is installed local acceptance. V09.1 carries actual provider authentication
+and explicit funding selection from V07. V09.2 and V09.3 cover the authorised
+hosted exercise and targeted remediation. V10 owns README reconciliation.
+V11 freezes the strict candidate and V12 independently assesses it. Historical
+milestone references retain their original meaning.
+[Roadmap and milestone mapping](../ROADMAP.md#approved-v06-to-public-v1-sequence)
 
 Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
@@ -23,7 +30,7 @@ The installation incident read binds the configured operations source and curren
 
 The provider registration lifecycle can select a separate signed enrollment without changing independent recipient, funding, or execution authority. The focused fixture verifies actual stock registry state on restart and denial after removal. [Provider registration evidence](frontend/v06.1/provider-registration.md)
 
-Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. V07–V11 and public release retain their existing gates. [Integrated management](frontend/v06.1/integrated-management.md)
+Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. The [current roadmap](../ROADMAP.md#approved-v06-to-public-v1-sequence) retains those gates under the reconciled numbering. [Integrated management](frontend/v06.1/integrated-management.md)
 
 Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](verification/v06-residual-closure.md#published-draft-receipt-handoff)
 
@@ -151,7 +158,7 @@ Independent native verification of `d13717b` ran every applicable suite and pass
 
 The V03 implementation is at `ef1ac6cbad6ae6be97c6c55103b1613cf8304c0a`. The clean regression at `d4ffe78ba91fe6ac488f89e026610fb1f8dd3b22` passed 48 of 55 applicable suites. Five PostgreSQL and two Chromium suites failed before test execution because of sandbox permissions. The task branch remains pending native acceptance. [Exact suite ledger](verification/v03-runtime-acceptance.md)
 
-V02.8 integrated at `5ed58726ea5aa8035847f14259e37fb9186cb174` after independent native acceptance of 54 suites. V03 develops qualified stage-specific routes, durable dependencies, scoped context and shared capacity. Implementation and local evidence precede real-world execution. Native Mac mini (ChatGPT subscription plus Bedrock) and full EC2 deployment with remote CLI have separate pending acceptance gates. V08.3 consolidates fixes before V09. Earlier stops in historical receipts apply to those revisions. [Milestone and documentation coverage](implementation/milestone-v03.md) · [Acceptance register](verification/v03-live-acceptance-register.md)
+V02.8 integrated at `5ed58726ea5aa8035847f14259e37fb9186cb174` after independent native acceptance of 54 suites. V03 develops qualified stage-specific routes, durable dependencies, scoped context and shared capacity. Implementation and local evidence precede real-world execution. Native Mac mini (ChatGPT subscription plus Bedrock) and full EC2 deployment with remote CLI have separate pending acceptance gates. V09.3 consolidates fixes before V10. Earlier stops in historical receipts apply to those revisions. [Milestone and documentation coverage](implementation/milestone-v03.md) · [Acceptance register](verification/v03-live-acceptance-register.md)
 
 ## V02.8 private development checkpoint
 
@@ -1103,15 +1110,15 @@ certification or official OpenAI endorsement.
 
 This plan was superseded when the owner confirmed Daybreak access and selected
 mandatory independent cybersecurity assurance as the final milestone before
-public V1. V10 freezes the private candidate and supplies its independently
-verified deterministic governance evidence. V11 assesses the complete exact
+public V1. Under the current numbering V11 freezes the private candidate and supplies its independently
+verified deterministic governance evidence. V12 assesses the complete exact
 candidate and requires independent findings validation, remediation, affected
 correctness and performance regression and re-verification. Both existing
 custody exceptions and every unresolved Critical, High or foundational
 governance finding block release. Medium and Low findings require independently
 reviewed disposition. The owner gives separate explicit release authority.
 The current decision changes neither the canonical inventory nor V06
-dispositions. [V11 specification](implementation/milestone-v11.md)
+dispositions. [V12 specification](../milestones/milestone-v12-execution.md)
 
 ## V06 approved mechanisms candidate
 

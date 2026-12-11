@@ -2,7 +2,7 @@
 
 V07 produces unsigned private builds. Use the candidate's receipt for its
 exact source revision, supported artifact files and focused check results.
-Public release and package-manager submission require V10/V11 and an explicit
+Public release and package-manager submission require V11/V12 and an explicit
 owner decision.
 
 ## Install a client

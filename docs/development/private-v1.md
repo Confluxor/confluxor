@@ -82,11 +82,11 @@ V02.8 focused verification on the native macOS development host used Git 2.56.1.
 
 ## Mandatory restoration before public release
 
-V10 restores the strict profile and freezes the private candidate after
-independent enforcement verification. V11 then assesses the complete
+V11 restores the strict profile and freezes the private candidate after
+independent enforcement verification. V12 then assesses the complete
 candidate and re-verifies affected evidence after remediation. Public
-release requires V11 acceptance and explicit exact-candidate owner
-authorisation. [V11 specification](../implementation/milestone-v11.md)
+release requires V12 acceptance and explicit exact-candidate owner
+authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)
 
 1. Stop autonomous milestone progression at V1 pre-release. Select `strict` in the
    profile and reconcile all instruction summaries to strict operation; retain this

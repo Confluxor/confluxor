@@ -2,7 +2,7 @@
 
 The qualified Astro checkpoint tied search discovery to public product release. The owner approved a design with separate website and product lifecycles. This decision applies to the website preparation branch. Initial public publication requires a future exact owner decision.
 
-Private preview is the default. Public pre-launch produces crawlable informational pages on the apex. Product source, binaries, unreleased installation commands and the production portal stay unavailable. The release clock has access only to its presentation element. A future release build also requires matching V11 revision evidence and exact product approval.
+Private preview is the default. Public pre-launch produces crawlable informational pages on the apex. Product source, binaries, unreleased installation commands and the production portal stay unavailable. The release clock has access only to its presentation element. A future release build also requires matching independent V12 revision evidence and exact product approval.
 
 Website hosting uses a private regional S3 REST origin, CloudFront OAC, a certificate in us-east-1 and DNS-only Cloudflare records. GoDaddy retains the registration. Locked Terraform configurations isolate state, DNS bootstrap and hosting from versioned content deployments. The repository keeps GitHub workflows dormant while the candidate awaits review. Temporary OIDC content credentials have separate authority from infrastructure administration.
 

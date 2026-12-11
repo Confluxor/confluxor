@@ -113,6 +113,24 @@ membership and delegation changes with effective provider projection
 handoff. The Worker applies the current installation activation, token and
 expiry. [Authority flow](../frontend/v06.1/workspace-provider-delegations.md)
 
+## V08 execution architecture target
+
+The [V08 execution specification](../../milestones/milestone-v08-execution.md)
+extends the bounded assigned-ticket production path. It plans one authenticated
+admission lifecycle for direct requests and supported work-item triggers.
+Admission resolves a versioned project and code profile, a sealed source
+baseline and exact run authority. The same durable scheduler and accounting
+controls govern both local and hosted execution. [Target flow](diagrams.md#v08-source-and-execution-target)
+
+Local deployment can use explicitly authorized local directories or Git
+sources, including selected working changes. Hosted execution acquires an
+authorized remote repository independently, starting with GitHub. Task
+workspaces, execution tools and verification are scoped to that baseline.
+Independent checks and exact approval gate candidate delivery. Provider,
+hosting, platform, authentication and funding choices remain independently
+configured. Distributed access to a developer's workstation is planned for
+public V2.
+
 ## Stable end-state boundaries
 
 These responsibilities are architectural boundaries, not claims that new classes

@@ -36,4 +36,4 @@ Subscription-first is a personal deployment preference. The general ranking poli
 
 ## Real-world reference acceptance
 
-V08.1 runs the control plane on the 24 GB native Apple Silicon Mac mini. The operator intends to use ChatGPT subscription and Amazon Bedrock remote inference. Routing between them requires separate eligible funding and disclosure grants. Local model serving remains optional. V08.2 exercises the same control plane as a full AWS EC2 deployment with secure remote CLI access. Neither environment has V03 live acceptance. [Target evidence register](../verification/v03-live-acceptance-register.md)
+V09.1 runs the control plane on the 24 GB native Apple Silicon Mac mini. The operator intends to use ChatGPT subscription and Amazon Bedrock remote inference. Routing between them requires separate eligible funding and disclosure grants. Local model serving remains optional. V09.2 exercises the same control plane as a full AWS EC2 deployment with secure remote CLI access. Neither environment has V03 live acceptance. [Target evidence register](../verification/v03-live-acceptance-register.md)

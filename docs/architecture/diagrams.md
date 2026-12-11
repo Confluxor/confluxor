@@ -1298,7 +1298,7 @@ flowchart TB
         mac[Management and workers] --- localdb[(Existing PostgreSQL)]
         mac --- state[Private bounded history]
     end
-    subgraph hosted[Hosted design subject to V08.2]
+    subgraph hosted[Hosted design subject to V09.2]
         cli[Remote engineer] --> ingress[Qualified authenticated ingress]
         ingress --> service[Management instances with private local state]
         service ---|verified TLS| shareddb[(Shared PostgreSQL)]
@@ -1612,3 +1612,24 @@ TLS and user LaunchAgent files. It uses the existing migration and readiness
 boundary. The exact-grant governance path requires both fresh owner authority
 and current membership, and emits a bounded redacted view from the existing
 durable tables.
+
+## V08 source and execution target
+
+This is the planned V1 composition. Live and installed acceptance have
+separate gates. [V08 execution specification](../../milestones/milestone-v08-execution.md)
+
+```mermaid
+flowchart TD
+    Client[Authenticated CLI, portal or work-item trigger] --> Admission[Project, profile and exact run authority]
+    Admission --> Queue[Durable scheduling and financial controls]
+    Queue --> Source{Deployment and source policy}
+    Source -->|Local deployment| Snapshot[Authorized directory or Git snapshot]
+    Source -->|Remote SCM| Remote[Independent repository acquisition]
+    Snapshot --> Workspace[Sealed baseline and isolated task workspace]
+    Remote --> Workspace
+    Workspace --> Execution[Scoped operations and integration]
+    Execution --> Verify[Independent protected checks on exact candidate]
+    Verify --> Approval[Current authority and exact approval]
+    Approval --> Export[Local reviewable delivery or guarded apply]
+    Approval --> Draft[Remote draft publication and reconciliation]
+```

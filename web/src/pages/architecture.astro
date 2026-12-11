@@ -70,6 +70,26 @@ import { href } from "../config/publication.mjs";
       workspace sign-in.
     </p>
   </section>
+  <section class="prose-block" id="execution-locality">
+    <h2>Execution locality on the product roadmap</h2>
+    <p>
+      The V1 target binds each run to a sealed source workspace. Local
+      deployments can capture a directory or Git working tree. Hosted execution
+      acquires an authorised remote repository and proceeds without a developer
+      workstation. The same admission, verification and approval boundaries
+      apply to both routes.
+    </p>
+    <p>
+      Planned distributed execution in V2 adds scoped requests between an
+      orchestrator and registered local clients when a task depends on local
+      context or execution.
+    </p>
+    <a href={href("roadmap/#v1")}>V1 local and hosted execution flow</a>
+    <br />
+    <a href={href("roadmap/#v2-architecture")}>
+      Planned V2 distributed architecture
+    </a>
+  </section>
   <section class="prose-block" id="workflow">
     <h2>Engineering workflow</h2>
     <p>
