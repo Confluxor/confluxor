@@ -161,7 +161,7 @@ class Suite:
 
 
 def uses_browser(suite):
-    return suite.name.startswith("browser-") or suite.name in {"tests-independent-engineering-test_v06_clients_postgresql",
+    return suite.name.startswith("browser-") or suite.name in {"v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
         "tests-independent-engineering-test_v06_pilot_postgresql",
         "tests-independent-engineering-v06_joined_pilot_refusals_postgresql"}
 
@@ -876,6 +876,11 @@ def reference_inventory():
                 path.parent.as_posix(), path.name, "RemoteSourceDelivery"], {}, "local integration",
                 ("dotnet", "git", "openssl", "docker"), "test bodies",
                 postgres=True, expected_test_bodies=2)
+
+    yield Suite("v08-admission", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "Admission"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker", "node", "npm"), "test bodies",
+                postgres=True, expected_test_bodies=3)
 
 
 

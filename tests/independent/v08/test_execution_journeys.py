@@ -3,12 +3,14 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import hashlib
+import hmac
 import http.client
 import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -352,7 +354,7 @@ class LocalSourceDelivery(unittest.TestCase):
                          tuple(paths[untracked][key] for key in keys))
 
 
-class RemoteSourceDelivery(unittest.TestCase):
+class _StockRemoteJourney:
     runtime_log_directory = "v02/v08-remote-source-delivery"
     docker = classmethod(LocalSourceDelivery.docker.__func__)
     route = LocalSourceDelivery.route
@@ -369,13 +371,9 @@ class RemoteSourceDelivery(unittest.TestCase):
         self.artifacts = self.local / "artifacts"
         for directory in (self.artifacts, self.local / "policies", self.local / "ownership"):
             directory.mkdir(mode=0o700)
-        output = (self.local / "scm-private.log").open("wb")
-        self.addCleanup(output.close)
-        self.scm = subprocess.Popen([sys.executable, "-I", "-B", str(_REMOTE_SCM_FIXTURE), "--cleanup",
-            "--git", str(Path(self.runtime.tools["git"]).resolve()),
-            "--openssl", str(Path(self.runtime.tools["openssl"]).resolve())], cwd=self.local,
-            env={"HOME": str(self.local), "PATH": os.environ.get("PATH", os.defpath)}, stdout=output, stderr=subprocess.STDOUT)
-        self.addCleanup(self.stop_scm)
+        self.scm = self.start_scm(self.local)
+        self.subject_workspaces = {}
+        self.subject_repositories = {}
         desc = self.local / "endpoint-at03.json"
         self.wait(desc.is_file, "disposable SCM ready")
         self.peer = json.loads(desc.read_bytes())
@@ -383,16 +381,26 @@ class RemoteSourceDelivery(unittest.TestCase):
         self.repo = str(uuid.uuid4())
         self.addCleanup(lambda: self.assertEqual("", self.docker("ps", "-aq", "--filter", "label=org.orchestrix.build.owner")))
 
-    def stop_scm(self):
-        if self.scm.poll() is None:
-            self.scm.terminate()
+    def start_scm(self, directory, *configuration):
+        output = (directory / "scm-private.log").open("wb")
+        self.addCleanup(output.close)
+        process = subprocess.Popen([sys.executable, "-I", "-B", str(_REMOTE_SCM_FIXTURE), "--cleanup",
+            "--git", str(Path(self.runtime.tools["git"]).resolve()),
+            "--openssl", str(Path(self.runtime.tools["openssl"]).resolve()), *configuration], cwd=directory,
+            env={"HOME": str(directory), "PATH": os.defpath}, stdout=output, stderr=subprocess.STDOUT)
+        self.addCleanup(self.stop_scm, process)
+        return process
+
+    def stop_scm(self, process):
+        if process.poll() is None:
+            process.terminate()
             try:
-                self.scm.wait(timeout=12)
+                process.wait(timeout=12)
             except subprocess.TimeoutExpired:
-                self.scm.kill()
-                self.scm.wait(timeout=8)
+                process.kill()
+                process.wait(timeout=8)
                 self.fail("Disposable SCM graceful cleanup failed")
-        self.assertEqual(0, self.scm.returncode)
+        self.assertEqual(0, process.returncode)
 
     def wait(self, predicate, label, seconds=75):
         until = time.monotonic() + seconds
@@ -412,14 +420,14 @@ class RemoteSourceDelivery(unittest.TestCase):
         staging.write_text(json.dumps(data))
         staging.replace(self.git_state)
 
-    def command(self, *argv):
+    def command(self, *argv, subject="owner"):
         f = self.runtime
         return [f.tools["dotnet"], str(f.root / "cli/confluxor.dll"), "--loopback-ca", str(f.tls_cert),
-                "--origin", f"https://127.0.0.1:{f.web_port}", "--workspace", f.workspace, "--token-stdin", "--json", *argv]
+                "--origin", f"https://127.0.0.1:{f.web_port}", "--workspace", self.subject_workspaces.get(subject, f.workspace), "--token-stdin", "--json", *argv]
 
     def result(self, *argv, subject="owner"):
         f = self.runtime
-        proc = subprocess.run(self.command(*argv), input=f.jwt(subject) + "\n", text=True, capture_output=True,
+        proc = subprocess.run(self.command(*argv, subject=subject), input=f.jwt(subject) + "\n", text=True, capture_output=True,
             timeout=160, cwd=f.root, env={"HOME": str(f.root), "PATH": os.defpath})
         self.assertTrue(proc.stdout, "CLI produced no result for " + " ".join(argv[:2]))
         response = json.loads(proc.stdout)
@@ -517,12 +525,14 @@ class RemoteSourceDelivery(unittest.TestCase):
         self.assertEqual(200, status, "shipped CLI source capture")
         return data
 
-    def sealed_source(self, sealed):
+    def sealed_source(self, sealed, peer=None, repository=None):
+        peer = peer or self.peer
+        repository = repository or self.repo
         data = (self.artifacts / (sealed["digest"] + ".source")).read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), sealed["digest"])
         source = json.loads(data)
         remote = source["remote"]
-        self.assertEqual((self.repo, self.peer["repositoryId"], self.peer["commit"], self.peer["tree"]),
+        self.assertEqual((repository, peer["repositoryId"], peer["commit"], peer["tree"]),
             (source["repository"], remote["repositoryId"], remote["commit"], remote["tree"]))
         self.assertEqual(b"def in_range(value, lower, upper):\n    return lower < value < upper\n",
                          base64.b64decode(source["files"][0]["content"], validate=True))
@@ -530,15 +540,15 @@ class RemoteSourceDelivery(unittest.TestCase):
     def start(self, op, subject):
         self.cli("run", "execute-intent", op, subject=subject, expected=202)
 
-    def review(self, op, sealed, subject):
+    def review(self, op, sealed, subject, check="python-boundaries"):
         def candidate():
             status, result, _ = self.result("run", "review-intent", op, subject=subject)
             self.assertIn(status, (200, 404))
             return result if status == 200 else None
 
         checked = self.wait(candidate, "protected review after enqueue and client exit", seconds=125)
-        self.assertEqual({self.repo: sealed["digest"]}, checked["evidence"]["baseRevisions"])
-        self.assertEqual([{"name": "python-boundaries", "exitCode": 0, "outcome": 0}], checked["evidence"]["checks"])
+        self.assertEqual({self.subject_repositories.get(subject, self.repo): sealed["digest"]}, checked["evidence"]["baseRevisions"])
+        self.assertEqual([{"name": check, "exitCode": 0, "outcome": 0}], checked["evidence"]["checks"])
         self.assertEqual("    return lower <= value < upper\n", checked["changes"][0]["after"]["content"].splitlines(keepends=True)[1])
         self.assert_ledger(sealed, checked)
         return checked
@@ -558,6 +568,7 @@ class RemoteSourceDelivery(unittest.TestCase):
         self.route("POST", route + "/" + manifest["digest"] + "/approve", 202, subject=subject)
         return manifest
 
+class RemoteSourceDelivery(_StockRemoteJourney, unittest.TestCase):
     def test_at03_managed_remote_draft(self):
         profiles, project = self.select()
         f = self.runtime
@@ -703,3 +714,341 @@ class RemoteSourceDelivery(unittest.TestCase):
         self.assertEqual(2, len(Path(self.peer["gitWrites"]).read_text().splitlines()))
         self.assertEqual(2, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
         self.assertEqual(2, Path(self.peer["requests"]).read_text().splitlines().count("POST /repos/team/source/pulls"))
+
+
+class Admission(_StockRemoteJourney, unittest.TestCase):
+    runtime_log_directory = "v02/v08-admission"
+
+    def test_at04_portal_exact_intent(self):
+        node, npm = shutil.which("node"), shutil.which("npm")
+        portal = ROOT / "frontend/portal"
+        playwright = Path(os.environ.get("PLAYWRIGHT_MODULE", portal / "node_modules/playwright"))
+        if node is None or npm is None or not (playwright / "package.json").is_file():
+            self.skipTest("AT04 requires cached locked portal dependencies and Node")
+        assets = self.local / "console-dist"
+        built = subprocess.run([npm, "run", "build", "--", "--outDir", str(assets)],
+                               cwd=portal, text=True, capture_output=True, timeout=120)
+        self.assertEqual(0, built.returncode, "building the pinned portal bundle failed")
+        self.assertTrue((assets / "index.html").is_file())
+        fixture = self.runtime
+        origin = "https://127.0.0.1:" + str(fixture.web_port)
+        issuer = self.installed.ISSUER
+        resource = self.installed.RESOURCE
+        scope = self.installed.SCOPES + " identity:read"
+        registration = self.local / "console-registration.json"
+        _local_policy(registration, {
+            "issuer": issuer, "discovery": issuer + "discovery", "authorizationEndpoint": issuer + "authorize",
+            "tokenEndpoint": issuer + "token", "clientId": "fixture-cli", "redirectUri": origin + "/console/callback",
+            "resourceParameter": "resource", "resource": resource, "scope": scope,
+        })
+
+        def signed(subject):
+            now = int(time.time())
+            claims = {"iss": issuer, "aud": resource, "sub": subject, "scope": scope,
+                      "client_id": "fixture-cli", "iat": now - 2, "exp": now + 360}
+            if subject == "admin":
+                claims["scope"] += " workspace:admin"
+            parts = [self.installed.b64(json.dumps(item).encode()) for item in
+                     [{"alg": "RS256", "typ": "at+jwt", "kid": "local"}, claims]]
+            body = ".".join(parts)
+            signature = fixture.openssl("dgst", "-sha256", "-sign", str(fixture.signer), data=body.encode())
+            return body + "." + self.installed.b64(signature)
+
+        start_worker = fixture.start_worker
+
+        def start_portal_worker(*args, engineering_env=None, **kwargs):
+            config = {**(engineering_env or {})}
+            prefix = "CONFLUXOR_MANAGEMENT_"
+            profile_config = config.get(prefix + "PROFILE_POLICY_FILE")
+            if profile_config is not None:
+                path = Path(profile_config)
+                profile_data = json.loads(path.read_bytes())
+                for row in profile_data["policies"]:
+                    row.update(workSourceConnection=fixture.source, workSourceContainer="team/release")
+                data = json.dumps(profile_data, separators=(",", ":")).encode()
+                path.write_bytes(data)
+                config[prefix + "PROFILE_POLICY_SHA256"] = hashlib.sha256(data).hexdigest()
+            config.update(CONFLUXOR_MANAGEMENT_PORTAL="operations",
+                          CONFLUXOR_MANAGEMENT_CONSOLE_REGISTRATION=str(registration),
+                          CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS=str(assets))
+            return start_worker(*args, engineering_env=config, **kwargs)
+
+        fixture.start_worker = start_portal_worker
+        profiles, project = self.select(concurrent=True)
+        public = fixture.openssl("x509", "-in", str(fixture.tls_cert), "-pubkey", "-noout")
+        der = fixture.openssl("pkey", "-pubin", "-outform", "DER", data=public)
+        data = dict(origin=origin, issuer=issuer, resource=resource, workspace=fixture.workspace, principal=fixture.owner,
+                    profile=profiles["owner"], project=project, task=fixture.task, ownerToken=signed("owner"),
+                    adminToken=signed("admin"), outsiderToken=signed("outsider"),
+                    spki=base64.b64encode(hashlib.sha256(der).digest()).decode(), psql=fixture.tools["psql"],
+                    scmState=self.peer["state"], scmRequests=self.peer["requests"], scmWrites=self.peer["gitWrites"],
+                    scmPulls=self.peer["pulls"])
+        driver = Path(__file__).with_name("portal_intent_fixture.mjs")
+        result = subprocess.run([node, str(driver)], input=json.dumps(data), capture_output=True, text=True,
+                                timeout=360, env={**os.environ, **fixture.env,
+                                                  "PLAYWRIGHT_MODULE": str(playwright)})
+        if result.returncode == 75:
+            self.fail("Owner-native Chromium startup was blocked before a case entered.")
+        self.assertEqual(0, result.returncode, result.stderr.strip())
+        proofs = json.loads(result.stdout)
+        self.assertEqual({"staleAndForeignZeroEffects": True, "approvedAndRecoveredDrafts": 1, "gitWrites": 1}, proofs)
+
+    def test_at05_github_trigger_replay(self):
+        f = self.runtime
+        _, project = self.select()
+        f.stop()
+        peer = self.peer
+        prefix = "CONFLUXOR_MANAGEMENT_"
+        connection = str(uuid.uuid4())
+        policy_path = self.local / "trigger-profile.json"
+        rows = json.loads((self.local / "profiles.json").read_bytes())
+        policy = rows["policies"][0]
+        policy.update(id=str(uuid.uuid4()), workSourceConnection=connection, workSourceContainer=str(peer["repositoryId"]))
+        policy_pin = _local_policy(policy_path, rows)
+        fixture_path = self.local / "work-source-fixture.json"
+        fixture_pin = _local_policy(fixture_path, {"version": 1, "origin": peer["uri"],
+            "certificatePath": peer["cert"], "certificateSha256": peer["pin"]})
+        owner, repo = peer["repository"].split("/")
+        source = {"workspace": f.workspace, "connectionId": connection, "container": str(peer["repositoryId"]),
+                  "kind": "github", "owner": owner, "repository": repo, "readers": [f.owner], "freshnessMinutes": 60,
+                  "credential": "CONFLUXOR_WORK_SOURCE_TOKEN_AT05"}
+        env = self.config | {prefix + "PROFILE_POLICY_FILE": str(policy_path), prefix + "PROFILE_POLICY_SHA256": policy_pin,
+            prefix + "WORK_SOURCE_FIXTURE_FILE": str(fixture_path), prefix + "WORK_SOURCE_FIXTURE_SHA256": fixture_pin,
+            prefix + "WORK_SOURCES": json.dumps([source]),
+            "CONFLUXOR_WORK_SOURCE_TOKEN_AT05": Path(peer["workSourceCredential"]).read_text().strip()}
+        f.start_worker(engineering_env=env)
+        mapping = f"/api/v1/workspaces/{f.workspace}/work-sources/{connection}"
+        query = f"container={peer['repositoryId']}"
+        status, checkpoint = f.api("GET", f"{mapping}?{query}", subject="admin")
+        self.assertEqual(200, status)
+        status, _ = f.api("PUT", f"{mapping}/mapping?{query}&account=42&verifiedPrincipal={f.owner}&version={checkpoint['version']}",
+                          subject="admin")
+        self.assertIn(status, (200, 201, 204))
+        profile = self.cli("project", "save-profile", project, "new", "0", "Authorized ticket Build",
+                           policy["id"], str(uuid.uuid4()), expected=201)["id"]
+        self.route("POST", f"{mapping}/sync?{query}", 200, subject="admin")
+        f.stop()
+
+        secret = secrets.token_bytes(32)
+        secret_path = self.local / "webhook-secret"
+        with os.fdopen(os.open(secret_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+            stream.write(secret)
+        trigger = str(uuid.uuid4())
+        trigger_path = self.local / "trigger.json"
+        trigger_pin = _local_policy(trigger_path, {"version": 1, "trigger": trigger, "workspace": f.workspace,
+            "connection": connection, "repositoryId": peer["repositoryId"], "repository": peer["repository"],
+            "principal": f.owner, "syncPrincipal": f.admin, "actorId": 42, "actor": "fixture-owner",
+            "labelId": 5302, "label": "confluxor-run", "project": project, "profile": profile,
+            "profileRevision": 1, "webhookSecret": str(secret_path)})
+        f.start_worker(engineering_env=env | {prefix + "GITHUB_TRIGGER_FILE": str(trigger_path),
+                                              prefix + "GITHUB_TRIGGER_SHA256": trigger_pin})
+        body = {"action": "labeled", "repository": {"id": peer["repositoryId"], "full_name": peer["repository"]},
+                "sender": {"id": 42, "login": "fixture-owner"}, "label": {"id": 5302, "name": "confluxor-run"},
+                "issue": peer["workSourceIssue"]}
+
+        def send(value, valid=True, event="issues"):
+            payload = json.dumps(value, separators=(",", ":")).encode()
+            signature = hmac.new(secret, payload, hashlib.sha256).hexdigest() if valid else "0" * 64
+            with closing(http.client.HTTPSConnection("127.0.0.1", f.web_port, context=f.tls, timeout=125)) as client:
+                client.request("POST", f"/api/v1/github/issues/{trigger}", body=payload, headers={
+                    "Content-Type": "application/json", "X-GitHub-Event": event, "X-GitHub-Delivery": str(uuid.uuid4()),
+                    "X-Hub-Signature-256": "sha256=" + signature})
+                response = client.getresponse()
+                response.read(131073)
+                return response.status
+
+        def counts():
+            return json.loads(f.sql("orchestrix_test", """
+                SELECT json_build_array(
+                    (SELECT count(*) FROM orchestration.engineering_run_intents),
+                    (SELECT count(*) FROM orchestration.engineering_source_baselines),
+                    (SELECT count(*) FROM orchestration.scheduled_jobs j
+                     JOIN orchestration.engineering_run_intents i ON j.job_id=i.run_id))
+            """).stdout)
+
+        request_log = Path(peer["requests"])
+        before = request_log.read_bytes()
+        self.assertEqual(401, send(body, valid=False))
+        self.assertEqual(204, send(body, event="issue_comment"))
+        self.assertEqual(204, send(body | {"sender": {"id": 43, "login": "fixture-owner"}}))
+        self.assertEqual(before, request_log.read_bytes())
+        self.state(issuePermission="read")
+        self.assertEqual(409, send(body))
+        self.assertEqual([0, 0, 0], counts())
+
+        self.state(issuePermission="write", issueTitle="New revision without an authorized event")
+        self.assertEqual(409, send(body))
+        self.assertEqual([0, 0, 0], counts())
+        self.state(issueTitle=peer["workSourceIssue"]["title"])
+        self.assertEqual(202, send(body))
+        self.assertEqual(202, send(body))
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            replies = list(threads.map(send, (body, body)))
+        self.assertTrue(all(status in (202, 409) for status in replies), replies)
+        self.assertEqual([1, 1, 1], counts())
+
+        operation = str(uuid.UUID(f.sql("orchestrix_test",
+            "SELECT operation_id FROM orchestration.engineering_run_intents").stdout.strip()))
+        source = json.loads(f.sql("orchestrix_test", """
+            SELECT json_build_object('run', run_id, 'digest', artifact_digest) FROM orchestration.engineering_source_baselines
+        """).stdout)
+        self.review(operation, source, "owner")
+        trigger_path.write_text("{}")
+        self.assertEqual(503, send(body))
+        self.assertEqual([1, 1, 1], counts())
+        self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+        self.assertEqual(b"", Path(peer["gitWrites"]).read_bytes())
+
+    def test_at07_cross_project_repository_isolation(self):
+        f = self.runtime
+        profiles, project = self.select()
+        workspace = str(uuid.uuid4())
+        repository = str(uuid.uuid4())
+        self.subject_workspaces["outsider"] = workspace
+        self.subject_repositories["outsider"] = repository
+        f.command("dotnet", str(f.seed), "v08-workspace", str(f.port), workspace, f.outsider, f.admin,
+                  str(uuid.uuid4()), data=f.password + "\n")
+        second_project = self.cli("project", "create", "personal", "Independent repository Build", str(uuid.uuid4()),
+                                  subject="outsider", expected=201)["id"]
+        f.stop()
+
+        second_root = self.local / "independent-scm"
+        second_root.mkdir(mode=0o700)
+        second_scm = self.start_scm(second_root, "--repository", "other/independent", "--repository-id", "9282")
+        second_endpoint = second_root / "endpoint-at03.json"
+
+        def second_ready():
+            self.assertIsNone(second_scm.poll(), "Independent SCM stopped before readiness.")
+            return second_endpoint.is_file()
+
+        self.wait(second_ready, "independent disposable SCM ready")
+        independent = json.loads(second_endpoint.read_bytes())
+        self.assertEqual(("other/independent", 9282), (independent["repository"], independent["repositoryId"]))
+        self.assertNotEqual(self.peer["uri"], independent["uri"])
+        self.assertNotEqual(self.peer["pin"], independent["pin"])
+        peers = {"owner": self.peer, "outsider": independent}
+        workspaces = {"owner": f.workspace, "outsider": workspace}
+        repositories = {"owner": self.repo, "outsider": repository}
+        actors = tuple(peers)
+        prefix = "CONFLUXOR_MANAGEMENT_"
+        inventory = json.loads((self.local / "profiles.json").read_bytes())
+        first = inventory["policies"][0]
+        first_build = self.local / "build.json"
+        second_build = self.local / "independent-build.json"
+        verification = json.loads(first_build.read_bytes())
+        second_check = "independent-python-boundaries"
+        checks = verification["verification"]["checks"]
+        checks[second_check] = checks.pop("python-boundaries")
+        second_build_pin = _local_policy(second_build, verification)
+        build_inventory = self.local / "workspace-build-inventory.json"
+        build_pin = _local_policy(build_inventory, {"version": 1, "policies": [
+            {"workspace": f.workspace, "file": str(first_build), "sha256": first["executionPolicy"]},
+            {"workspace": workspace, "file": str(second_build), "sha256": second_build_pin},
+        ]})
+        policy_directory = self.local / "policies"
+        independent_source = json.loads((policy_directory / (first["sourcePolicy"] + ".json")).read_bytes())
+        independent_source.update(repository=repository, repositoryId=independent["repositoryId"],
+            repositoryName=independent["repository"], principal=f.outsider, scmActorId=43, branch=independent["branch"],
+            commit=independent["commit"], files=independent["files"], apiCredential=independent["secondApiCredential"],
+            gitCredential=independent["secondGitCredential"], gitPublicKeyPin=independent["gitPublicKeyPin"],
+            fixtureApiOrigin=independent["uri"], fixtureGitOrigin=independent["uri"], fixtureCa=independent["cert"],
+            fixtureCaSha256=independent["pin"])
+        source_path = policy_directory / "independent-source.json"
+        source_pin = _local_policy(source_path, independent_source)
+        source_path.rename(source_path.with_name(source_pin + ".json"))
+        second = first | {"id": str(uuid.uuid4()), "workspace": workspace, "project": second_project,
+                          "repository": repository, "sourcePolicy": source_pin, "executionPolicy": second_build_pin,
+                          "principals": [f.outsider]}
+        inventory["policies"].append(second)
+        profile_inventory = self.local / "workspace-profiles.json"
+        profile_pin = _local_policy(profile_inventory, inventory)
+        f.start_worker(engineering_env=self.config | {prefix + "LOCAL_BUILD_FILE": str(build_inventory),
+            prefix + "LOCAL_BUILD_SHA256": build_pin, prefix + "PROFILE_POLICY_FILE": str(profile_inventory),
+            prefix + "PROFILE_POLICY_SHA256": profile_pin})
+        profiles["outsider"] = self.cli("project", "save-profile", second_project, "new", "0", "Independent scoped Build",
+                                        second["id"], str(uuid.uuid4()), subject="outsider", expected=201)["id"]
+        work = {"owner": self.submit(profiles["owner"], project),
+                "outsider": self.submit(profiles["outsider"], second_project, "outsider")}
+
+        def set_peers(**flags):
+            for peer in peers.values():
+                state = Path(peer["state"])
+                configuration = json.loads(state.read_bytes())
+                temporary = state.with_name("at07-state-stage.json")
+                temporary.write_text(json.dumps(configuration | flags))
+                temporary.replace(state)
+
+        def assert_foreign_operations():
+            before = {actor: Path(peer["requests"]).read_bytes() for actor, peer in peers.items()}
+            for actor, foreign in (("owner", "outsider"), ("outsider", "owner")):
+                operation, intent = work[foreign]
+                self.assertIsNone(self.cli("run", "capture-source", operation, intent["run"], subject=actor, expected=404))
+                self.assertIsNone(self.cli("run", "execute-intent", operation, subject=actor, expected=404))
+                self.assertIsNone(self.cli("run", "review-intent", operation, subject=actor, expected=404))
+                route = f"/api/v1/workspaces/{workspaces[foreign]}/engineering/intents/{operation}"
+                for method, suffix in (("POST", "source"), ("POST", "execute"), ("GET", "candidate")):
+                    self.assertIsNone(self.route(method, f"{route}/{suffix}", 404, subject=actor))
+            self.assertEqual(before, {actor: Path(peer["requests"]).read_bytes() for actor, peer in peers.items()})
+
+        assert_foreign_operations()
+        self.assertEqual("0|0", f.sql("orchestrix_test", """
+            SELECT (SELECT count(*) FROM orchestration.engineering_source_baselines),
+                (SELECT count(*) FROM orchestration.scheduled_jobs j
+                 JOIN orchestration.engineering_run_intents i ON j.job_id=i.run_id)
+        """).stdout.strip())
+        set_peers(holdUpload=True)
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            capture = {actor: threads.submit(self.begin, *work[actor], actor) for actor in actors}
+            try:
+                self.wait(lambda: all(Path(peer["uploadHeld"]).is_file() for peer in peers.values()),
+                          "both repository-scoped captures in flight", seconds=35)
+            finally:
+                set_peers(holdUpload=False)
+            sealed = {actor: capture[actor].result(timeout=85) for actor in actors}
+        self.assertEqual(["42", "43"], [Path(peers[actor]["uploadHeld"]).read_text() for actor in actors])
+        self.assertNotEqual(sealed["owner"]["digest"], sealed["outsider"]["digest"])
+        for actor in actors:
+            self.sealed_source(sealed[actor], peers[actor], repositories[actor])
+
+        ids = ",".join(f"'{uuid.UUID(work[actor][1]['run'])}'" for actor in actors)
+        concurrent_sql = f"""
+            SELECT count(*) FROM (
+                SELECT a.account_id FROM orchestration.scheduled_jobs j
+                JOIN accounting.resource_reservations r ON r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch
+                JOIN accounting.capacity_accounts a ON a.account_id=r.account_id
+                WHERE j.job_id IN ({ids}) AND j.state IN (2,3) AND a.scope=0
+                    AND a.resource_kind=9 AND r.held_amount=1
+                GROUP BY a.account_id HAVING count(DISTINCT j.job_id)=2
+            ) shared_hold
+        """
+        set_peers(delayAuthority=True)
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            starts = [threads.submit(self.start, work[actor][0], actor) for actor in actors]
+            try:
+                self.wait(lambda: f.sql("orchestrix_test", concurrent_sql).stdout.strip() == "1",
+                          "both workspace jobs held the shared global concurrency account", seconds=45)
+            finally:
+                set_peers(delayAuthority=False)
+            for pending in starts:
+                pending.result(timeout=30)
+        primary = self.review(work["owner"][0], sealed["owner"], "owner")
+        secondary = self.review(work["outsider"][0], sealed["outsider"], "outsider", check=second_check)
+        self.assertNotEqual(primary["evidence"]["authorDispatch"], secondary["evidence"]["authorDispatch"])
+        assert_foreign_operations()
+
+        first_intent = work["owner"][1]
+        manifest = self.cli("candidate", "manifest", first_intent["task"], first_intent["run"])
+        self.assertEqual(primary["reportDigest"], manifest["manifest"]["reportDigest"])
+        before = {actor: Path(peer["requests"]).read_bytes() for actor, peer in peers.items()}
+        for candidate_workspace in (f.workspace, workspace):
+            route = (f"/api/v1/workspaces/{candidate_workspace}/backlog/{first_intent['task']}/runs/{first_intent['run']}"
+                     f"/candidate/publication/{manifest['digest']}/approve")
+            denial = self.route("POST", route, 409, subject="outsider")
+            if denial is not None:
+                self.assertIsNone(denial.get("output"))
+        self.assertEqual(before, {actor: Path(peer["requests"]).read_bytes() for actor, peer in peers.items()})
+        self.assertEqual("0", f.sql("orchestrix_test", f"SELECT count(*) FROM orchestration.draft_publication_intents "
+                                      f"WHERE job_id IN ({ids})").stdout.strip())
+        for peer in peers.values():
+            self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+            self.assertEqual(b"", Path(peer["gitWrites"]).read_bytes())

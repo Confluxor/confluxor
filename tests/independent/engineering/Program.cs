@@ -29,6 +29,19 @@ if (args[0] == "initial")
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
+if (args[0] == "v08-workspace" && args.Length == 6)
+{
+    Applied(await store.BootstrapDeclaredWorkspaceAsync(workspace, admin, CancellationToken.None));
+    await store.TransactAsync(tx =>
+    {
+        Applied(tx.ChangeMembership(workspace, admin, owner, 0, MembershipChange.Invite));
+        Applied(tx.ChangeMembership(workspace, owner, owner, 1, MembershipChange.Accept));
+        Applied(tx.ChangeMemberCredit(workspace, admin, owner,
+            new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 0, "Disposable isolated Build acceptance")));
+        return true;
+    });
+    return;
+}
 if (args[0] == "v08-developer" && args.Length == 7)
 {
     var developer = Guid.Parse(args[6]);
