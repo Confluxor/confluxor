@@ -34,7 +34,7 @@ const policy = {
   rule: RULE, version: 1, metric:'QueueAgeSeconds', enabled:true, windowSeconds:3600, minimumSamples:3,
   threshold:15, atOrAbove:true, severity:2, escalateSeconds:900, baseline:null,
 };
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
 const provider = { provider:'fixture-local', qualification:'Qualified', verifiedAt:stamp, statusExpiresAt:'2026-12-09T08:00:00Z' };
 const latest = { observedAt:stamp, processCpuCores:.27, residentBytes:23068672, hostNetworkReceiveBytesPerSecond:127, hostNetworkSendBytesPerSecond:null,
   volumeUsedBytes:4194304, databaseReadMilliseconds:4.25, exportFailures:0, databaseHealth:'Available', schemaReadiness:'Current',
@@ -146,9 +146,10 @@ async function serve(request, response) {
   }
   if (pathname.startsWith('/console/assets/')) {
     const name = pathname.split('/').at(-1);
-    if (!/^[\w-]+\.(css|js)$/.test(name)) return fail(response,404);
+    if (!/^(?:[\w-]+\.(css|js)|symbol-dark-[\w-]{8,}\.svg)$/.test(name)) return fail(response,404);
     const file = readFileSync(new URL('../dist/assets/' + name, import.meta.url));
-    response.writeHead(200, { 'Content-Type': name.endsWith('.css') ? 'text/css' : 'text/javascript' });
+    const media = name.endsWith('.svg') ? 'image/svg+xml' : name.endsWith('.css') ? 'text/css' : 'text/javascript';
+    response.writeHead(200, { 'Content-Type': media });
     return response.end(file);
   }
   if (pathname === '/console' || pathname.startsWith('/console/')) {
