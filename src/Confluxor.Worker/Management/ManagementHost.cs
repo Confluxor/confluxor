@@ -646,11 +646,13 @@ public static class ManagementHost
                     OperationExceptionApi.Map(app, identity, (PostgreSqlOrchestrationPersistence)scheduling!, eligibility, Transport);
                 if (workspaceEnabled)
                 {
+                    Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview =
+                        localBuildFile is not null && catalog is not null ? catalog.ReadBuildActivityReviewAsync : null;
                     if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)
-                        WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry);
+                        WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry, protectedReview);
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
-                    WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
+                    WorkspaceApi.MapHosted(app, scheduling!, identity, Transport, protectedReview);
                     if (projectsMode is not null && scheduling is IEngineeringProjectStore projectStore)
                     {
                         EngineeringProjectsApi.Map(app, projectStore, identity, Transport,

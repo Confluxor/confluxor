@@ -128,3 +128,26 @@ An owner acceptance receipt must record the actual visible completed run and
 candidate. A clean portal process exit is recorded only as launch/close
 evidence. The production-persistence registration for the exact 16-check
 personal provisioning fixture is owner-approved. No existing oracle changed.
+
+## Protected Build activity
+
+The reporting replacement exposed a separate activity defect. The verified
+personal Build was visible on the run list and detail, and the protected
+candidate matched its retained receipt. Personal activity returned one unknown
+attempt and zero completed Builds in both the correct UTC window and a wider
+one. The database held one confirmed author dispatch and a terminal settlement.
+The scheduler's execution reference records the author dispatch. The separately
+bound protected review records the Build outcome.
+
+The activity projection resolves the exact persisted execution and validates
+the protected review against the run, dispatch, frozen source and configured
+checks. Missing, conflicting or incomplete evidence stays unknown. Legacy
+candidate settlements retain their original classification. The shared
+projection covers self, named member and workspace aggregate activity. Scoped
+operational reports use the recorded project when reading execution history
+and recognize protected checks without treating the local Build as a separate
+reviewer-stage run. Existing UTC and workspace disclosure rules remain in force.
+
+V09 qualification uses the retained delivered Build and a read-only production
+PostgreSQL projection. Installed reporting and visual acceptance remain a
+separate owner-native checkpoint.

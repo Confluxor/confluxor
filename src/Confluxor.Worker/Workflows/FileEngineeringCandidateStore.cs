@@ -137,6 +137,16 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         catch (JsonException) { return null; }
     }
 
+    internal async Task<(EngineeringCandidate Candidate, string Reference)?> ReadActivityReviewAsync(
+        Guid run, Guid dispatch, bool remote, IEnumerable<string> required, CancellationToken token)
+    {
+        if (await ReadLocalReviewReceiptAsync(run, dispatch, remote, token) is not { } receipt ||
+            !receipt.Review.HasBoundDiff() ||
+            !required.All(name => receipt.Review.Candidate.Checks.Any(check => check.Name == name)))
+            return null;
+        return (receipt.Review.Candidate, receipt.Reference);
+    }
+
     private string LocalReviewPath(Guid run, Guid dispatch, bool remote) =>
         Path.Combine(directory, $"{run:N}-{dispatch:N}.{(remote ? "remote-review" : "local-review")}");
 

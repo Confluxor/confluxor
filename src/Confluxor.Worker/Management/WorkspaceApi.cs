@@ -8,6 +8,7 @@ using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Persistence;
 using Confluxor.Core.Observability;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Worker.Management;
 
@@ -17,13 +18,16 @@ internal static partial class WorkspaceApi
         Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: false);
 
     internal static void MapHosted(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: true);
+        Func<HttpContext, CryptoEvidence> transport,
+        Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview = null) =>
+        MapCore(app, storage, identity, transport, requireDurableMembership: true, protectedReview);
 
     internal static bool SupportsHostedMembership(IAtomicSchedulingStorage? storage) =>
         storage is IWorkspaceMembershipReader and IWorkspaceMembersPageReader and IWorkspaceResponseDelivery;
 
     private static void MapCore(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport, bool requireDurableMembership)
+        Func<HttpContext, CryptoEvidence> transport, bool requireDurableMembership,
+        Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview = null)
     {
         var memberships = new WorkspaceMembershipReads(storage);
         var scheduling = new DurableScheduling(storage);
@@ -143,7 +147,7 @@ internal static partial class WorkspaceApi
             };
         });
 
-        var reports = new MemberActivityReports(storage, storage as IOrchestrationPersistence);
+        var reports = new MemberActivityReports(storage, storage as IOrchestrationPersistence, protectedReview);
         app.MapPost(route + "/members/{principal:guid}/credit",
             async (HttpContext context, Guid workspace, Guid principal) =>
             {
