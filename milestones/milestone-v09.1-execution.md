@@ -6,6 +6,8 @@
 **Purpose:** Qualify the real reference-Mac installation with both supported Sign in with ChatGPT/subscription execution and AWS Bedrock, using the production orchestration and accounting path.  
 **Status:** prospective target-specific qualification; live effects require explicit authorization.
 
+The offline successor is permitted while the V09 owner-native checks remain open. Its [provider readiness record](../docs/verification/v09.1-provider-preparation.md) lists the production composition gaps and exact prerequisites for a callable live procedure.
+
 ## Transferred V07 acceptance
 
 The owner accepted the provider-free and unfunded personal installation for
