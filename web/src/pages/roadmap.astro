@@ -1,35 +1,76 @@
 ---
+import DistributedExecution from "../components/DistributedExecution.astro";
 import Guide from "../layouts/Guide.astro";
-import { futureDirections, releaseScope } from "../content/product";
+import {
+  distributedExecution,
+  futureDirections,
+  releaseScope,
+} from "../content/product";
 import { href } from "../config/publication.mjs";
+
 const [changeGovernance, augmentation] = futureDirections;
+const horizons = [
+  ["v1", "Governed engineering"],
+  ["v2", "Distributed execution"],
+  ["v3", "AI change governance"],
+  ["v4", "Continuous improvement"],
+] as const;
 ---
 
 <Guide path="roadmap/">
+  <nav class="horizons" aria-label="Product roadmap versions">
+    <ol>
+      {horizons.map(([version, label]) => (
+        <li>
+          <a href={`#${version}`}>
+            <strong>{version.toUpperCase()}</strong>
+            <span>{label}</span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  </nav>
+
   <section class="prose-block" id="v1">
     <h2>V1.0 capabilities · Governed engineering</h2>
     <p>
-      An engineer requests work in a workspace. Confluxor selects an eligible
-      execution route, records independent checks and gives reviewers evidence
-      tied to the exact change. Deployment requires its own authority. Durable
-      run records support recovery, cost tracking and service maturity reviews.
+      The pre-launch V1 target gives multiple users, projects, code profiles,
+      repositories and tasks one admission and execution lifecycle. Confluxor
+      selects an eligible execution route and records independent checks tied to
+      the exact candidate. Durable run records support recovery, cost tracking
+      and service maturity reviews. Deployment requires its own authority.
     </p>
-    <figure class="diagram">
-      <a href={href("diagrams/roadmap-v1.png")}>
-        <img
-          src={href("diagrams/roadmap-v1.png")}
-          alt="Engineering teams submit work and context. Workspace policy checks disclosure, authority and spending before routing to an eligible external or local model. Verification, audit and human approval span the workflow."
-          width="1752"
-          height="897"
-          loading="lazy"
-        />
-      </a>
-      <figcaption>
-        <a href={href("diagrams/roadmap-v1.png")}>
-          Open the full-resolution V1 roadmap
-        </a>
-      </figcaption>
-    </figure>
+    <h3>Local and hosted execution</h3>
+    <ol class="flow" role="list">
+      <li>
+        <strong>Admit</strong> Accept work from the CLI, optional portal or a
+        work item and bind workspace authority, the code profile and source.
+      </li>
+      <li>
+        <strong>Schedule</strong> Queue work durably after checking disclosure,
+        tools, credentials, spending, capacity and route eligibility.
+      </li>
+      <li>
+        <strong>Seal the source</strong> A local deployment captures an
+        authorised directory or Git workspace, including selected uncommitted
+        changes. A hosted deployment acquires the exact revision from an
+        authorised remote source-control repository, with GitHub first.
+      </li>
+      <li>
+        <strong>Execute and verify</strong> Work in isolated workspaces,
+        integrate the candidate and run protected independent checks.
+      </li>
+      <li>
+        <strong>Approve and deliver</strong> Apply exact approval before local
+        delivery or opening a remote draft pull request. Retain the evidence and
+        reconcile uncertain effects.
+      </li>
+    </ol>
+    <p>
+      Local-only projects run on local deployments. Hosted tasks use remote
+      repositories and can finish after the submitting device disconnects. They
+      have no access to a developer's local working tree.
+    </p>
     <dl class="definition-list">
       {releaseScope.map(([title, text]) => (
         <div>
@@ -43,46 +84,211 @@ const [changeGovernance, augmentation] = futureDirections;
       and routing rules before a request reaches an external provider.
       <a href={href("features/#policy-routing")}>See the routing decision</a>.
     </p>
+    <p>
+      <a href={href("architecture/#execution-locality")}>
+        See architecture and deployment boundaries
+      </a>
+    </p>
     <a href={href("releases/")}>Check release availability</a>
   </section>
+
   <section class="prose-block" id="v2">
+    <h2>V2 · Distributed execution</h2>
+    <p>
+      Planned V2 allows a local or hosted Confluxor orchestrator to coordinate
+      multiple authenticated users, registered clients, code profiles,
+      repositories, sessions and outstanding execution requests. The
+      orchestrator's location is independent of the source location. A
+      registered client can provide authorised local context or run approved
+      work against a local-only directory or Git workspace with uncommitted
+      changes.
+    </p>
+    <h3 id="v2-architecture">Distributed architecture</h3>
+    <DistributedExecution />
+    <dl class="definition-list">
+      {distributedExecution.map(([title, description]) => (
+        <div>
+          <dt>{title}</dt>
+          <dd>{description}</dd>
+        </div>
+      ))}
+    </dl>
+    <p>
+      Remote-only tasks continue when developer devices are offline. A
+      local-dependent task can pause when its required client capability is
+      unavailable and recover when authorised access returns. Whole-job dispatch
+      and the communication transport remain open design choices.
+    </p>
+    <p>
+      V1 runs next to its sealed source workspace, reducing coordination,
+      connectivity, synchronisation and recovery overhead. V2 supports more
+      combinations of source and execution location and adds distributed state,
+      delegation, source consistency, credential lifecycle and recovery
+      requirements.
+    </p>
+  </section>
+
+  <section class="prose-block" id="v3">
     <h2>{changeGovernance[0]}</h2>
     <p>{changeGovernance[1]}</p>
-    <figure class="diagram">
-      <a href={href("diagrams/roadmap-v2.png")}>
-        <img
-          src={href("diagrams/roadmap-v2.png")}
-          alt="On the V1 foundation, a pull request passes deterministic checks, contextual risk assessment and policy evaluation. Reviewer routing selects human review or an approved low-risk path. Post-merge audit informs future decisions."
-          width="1774"
-          height="887"
-          loading="lazy"
-        />
-      </a>
-      <figcaption>
-        <a href={href("diagrams/roadmap-v2.png")}>
-          Open the full-resolution V2 roadmap
-        </a>
-      </figcaption>
-    </figure>
+    <h3>Pull request decision flow</h3>
+    <ol class="flow" role="list">
+      <li>
+        <strong>Check</strong> Evaluate the proposed change for policy
+        compliance, sensitive areas, required controls and build and test gates.
+      </li>
+      <li>
+        <strong>Assess risk</strong> Consider scope, code ownership, change
+        history, affected services and potential impact.
+      </li>
+      <li>
+        <strong>Apply policy</strong> Evaluate organisation policy, workspace
+        rules, model and tool use and review requirements.
+      </li>
+      <li>
+        <strong>Route review</strong> Select reviewers by ownership, expertise
+        and workload. Use targeted human review or a policy-approved low-risk
+        path with automated checks.
+      </li>
+      <li>
+        <strong>Merge with an audit trail</strong> Record the decision and
+        rationale. Post-merge review compares decisions with outcomes and policy
+        goals, detects drift and calibrates future risk assessments and routing.
+      </li>
+    </ol>
+    <p>
+      The goal is proportionate oversight, fewer unnecessary manual reviews and
+      safer engineering changes, with audit evidence used to improve subsequent
+      decisions.
+    </p>
   </section>
-  <section class="prose-block" id="v3">
+
+  <section class="prose-block" id="v4">
     <h2>{augmentation[0]}</h2>
     <p>{augmentation[1]}</p>
-    <figure class="diagram">
-      <a href={href("diagrams/roadmap-v3.png")}>
-        <img
-          src={href("diagrams/roadmap-v3.png")}
-          alt="V3 builds on V1 orchestration and V2 change governance. Service signals reveal gaps, proposed improvements pass isolated evaluation and review, and measured outcomes guide the next round."
-          width="1752"
-          height="897"
-          loading="lazy"
-        />
-      </a>
-      <figcaption>
-        <a href={href("diagrams/roadmap-v3.png")}>
-          Open the full-resolution V3 roadmap
-        </a>
-      </figcaption>
-    </figure>
+    <h3>Continuous augmentation cycle</h3>
+    <ol class="flow" role="list">
+      <li>
+        <strong>Observe and identify gaps</strong> Use code changes, pull
+        requests, service behaviour, project context and operational signals
+        such as metrics, alerts and incidents.
+      </li>
+      <li>
+        <strong>Evaluate policy and risk</strong> Assess affected services,
+        scope, history and impact against organisation policy.
+      </li>
+      <li>
+        <strong>Generate in isolation</strong> Propose targeted tests, technical
+        documentation, configuration or other engineering changes in a
+        controlled workspace.
+      </li>
+      <li>
+        <strong>Evaluate evidence</strong> Check build and test results,
+        coverage, policy compliance and expected impact.
+      </li>
+      <li>
+        <strong>Review, approve and promote</strong> Apply risk-appropriate
+        human oversight and integrate approved improvements through normal
+        engineering workflows such as pull requests, with traceability.
+      </li>
+      <li>
+        <strong>Measure and learn</strong> Track quality, reliability, coverage,
+        incidents and service maturity. Feed outcomes back into gap detection
+        and risk assessment.
+      </li>
+    </ol>
+    <p>
+      Examples include tests for changed behaviour, alerts or diagnostics for
+      new failure modes, documentation updates, reliability fixes prompted by
+      incidents or trends, and targeted changes for recurring code quality
+      issues.
+    </p>
   </section>
+
+  <details class="prose-block historical">
+    <summary>Original pre-launch artwork</summary>
+    <p>
+      These illustrations retain the original roadmap numbering for reference.
+      The current product horizons are described above.
+    </p>
+    <ul>
+      <li>
+        <a href={href("diagrams/roadmap-v1.png")}>
+          Original V1 engineering orchestration
+        </a>
+      </li>
+      <li>
+        <a href={href("diagrams/roadmap-v2.png")}>
+          Original V2 change governance · now V3
+        </a>
+      </li>
+      <li>
+        <a href={href("diagrams/roadmap-v3.png")}>
+          Original V3 continuous augmentation · now V4
+        </a>
+      </li>
+    </ul>
+  </details>
 </Guide>
+
+<style>
+  .horizons ol {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5rem;
+    list-style: none;
+    padding: 0;
+  }
+  .horizons a {
+    display: grid;
+    align-content: start;
+    height: 100%;
+    padding: 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--mint);
+  }
+  .horizons strong {
+    color: var(--ink);
+    font-family: var(--mono);
+  }
+  .flow {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0.85rem 0;
+    padding: 0;
+    list-style: none;
+  }
+  .flow li {
+    position: relative;
+    margin: 0;
+    padding: 0.55rem 0.75rem;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+  }
+  .flow li:not(:last-child)::after {
+    position: absolute;
+    bottom: -0.53rem;
+    left: 0.65rem;
+    width: 0.27rem;
+    height: 0.27rem;
+    transform: rotate(45deg);
+    border-right: 1px solid var(--accent);
+    border-bottom: 1px solid var(--accent);
+    content: "";
+  }
+  .flow strong {
+    display: block;
+    color: var(--accent);
+  }
+  .historical summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  @media (max-width: 48rem) {
+    .horizons ol {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

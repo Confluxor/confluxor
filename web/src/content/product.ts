@@ -244,13 +244,36 @@ export const releaseScope = [
   ],
 ] as const;
 
+export const distributedExecution = [
+  [
+    "Device authority and availability",
+    "Register and authenticate multiple devices per user, record scoped capabilities and availability, revoke access, and reconnect safely. Device trust does not grant access to a repository, project or task.",
+  ],
+  [
+    "Profiles, sessions and source",
+    "Bind authorised code profiles to active sessions and track task, run and attempt state across projects. Record source provenance and immutable snapshots or checkpoints so work remains consistent when files change outside Confluxor.",
+  ],
+  [
+    "Scoped requests and receipts",
+    "Authenticate requests and responses in both directions. A client can supply approved files, diffs or context, or delegate execution to a local isolated worker. It applies local policy and obtains consent where required. Outstanding requests have deadlines, safe retry and recovery, idempotency and cancellation.",
+  ],
+  [
+    "Execution and delivery",
+    "Coordinate isolated local and remote workers and source-control adapters. Integrate candidates, run protected independent checks and gate local delivery or remote branch and pull-request delivery on the relevant approval.",
+  ],
+  [
+    "Containment and recovery",
+    "Enforce authorisation on both sides, isolate user-delegated credentials, contain untrusted prompts, tools and source content, and retain scoped audit and recovery evidence. Clients expose bounded capabilities, with no unrestricted remote shell.",
+  ],
+] as const;
+
 export const futureDirections = [
   [
-    "V2 · AI change governance",
+    "V3 · AI change governance",
     "When a pull request is ready for review, a planned AI-assisted gate will assess its scope, the affected services and the available test evidence against company policy. A routine change could follow standard review, while a change to access controls could require security review and additional checks. The decision and its rationale will travel with the candidate through approval and deployment.",
   ],
   [
-    "V3 · AI augmentation and continuous improvement",
-    "After deployment, Confluxor will use review findings and operational outcomes to identify gaps. A recurring incident, for example, could prompt a proposal for a regression test, a monitor with an alert, or a runbook update. Each proposal will return through the V2 change gate for verification and approval before adoption.",
+    "V4 · AI augmentation and continuous improvement",
+    "After deployment, Confluxor will use review findings and operational outcomes to identify gaps. A recurring incident, for example, could prompt a proposal for a regression test, a monitor with an alert, or a runbook update. Each proposal will return through the V3 change gate for verification and approval before adoption.",
   ],
 ] as const;
