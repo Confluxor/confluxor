@@ -111,7 +111,7 @@ run "role" {
     }
   }
   assert {
-    condition     = jsondecode(aws_iam_role.content.assume_role_policy).Statement[0].Condition.StringLike["token.actions.githubusercontent.com:sub"] == "repo:mmeshref@123/orchestrix@456:actor_id:123:event_name:workflow_dispatch:workflow_ref:mmeshref/orchestrix/.github/workflows/website-publish.yml@refs/heads/main:workflow_sha:${strrep("?", 40)}" && jsondecode(aws_iam_role.content.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "mmeshref/orchestrix/.github/workflows/website-delivery.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    condition     = jsondecode(aws_iam_role.content.assume_role_policy).Statement[0].Condition.StringLike["token.actions.githubusercontent.com:sub"] == "repo:mmeshref@123/orchestrix@456:actor_id:123:event_name:workflow_dispatch:workflow_ref:mmeshref/orchestrix/.github/workflows/website-publish.yml@refs/heads/main:workflow_sha:????????????????????????????????????????" && jsondecode(aws_iam_role.content.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "mmeshref/orchestrix/.github/workflows/website-delivery.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     error_message = "Only the approved owner, manual event and exact workflow can assume the role."
   }
   assert {
