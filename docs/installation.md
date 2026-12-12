@@ -6,6 +6,8 @@ page covers installation from a source checkout.
 
 On macOS, keep the published runtime configuration beside the app binaries when installing or replacing the Worker, engineer CLI or standalone migrator. Launchd uses the same Worker artifact as manual startup. The portable file-based tools select the outbound .NET 10 TLS backend during startup. [Transport prerequisites](adr/0044-macos-client-transport-initialization.md)
 
+The personal product target is distinct from developer tool installation. The personal runtime uses an ordinary OS account and protected local sessions. OS authorization for a system package or tool installation is a separate exact operation. V09 installed verification remains open. [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
 ## Prerequisites
 
 The automated bootstrap currently runs on native Apple Silicon macOS. A reference installation used a 24 GB Apple Silicon Mac mini. There is no established product hardware minimum. The full offline verification and scoped live acceptance evidence apply to the reference environment. [Verification](verification/milestone-a-final.md)

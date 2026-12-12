@@ -4,9 +4,9 @@ All eleven V08 deterministic native acceptance journeys passed at their
 individually tested revisions. The final AT05 GitHub trigger and replay case
 passed at clean candidate `b047322c8602daa7e82d306f49c7b03f3eae72a4`.
 The separate controlled six-file guarded delivery also retains acceptance.
-Private integration awaits owner authorization and reconciliation with the
-newer network upstream main. AT12, live providers, EC2 deployment, V10
-documentation cleanup and release authority remain later stages.
+The retained closure receipt records private integration at `70237a4d3d5e804f1b82322d136b7425d314a62b`. V08 remains closed. AT12 local qualification proceeds in V09. Live providers, EC2 deployment, V10 documentation cleanup and release authority remain separately gated.
+
+V09 must correct the historical interactive native personal default and the diagnostic-only restriction before installed closure. The owner approved OS-account-backed personal sessions and exact-operation privilege authorization in [ADR 0049](docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md). Corrected implementation and installed qualification remain open.
 [V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)
 
 V07 is formally accepted, integrated and closed on main at `d92fba253d40f572b744f7c01939f014d105e733`. The provider-free and unfunded Apple Silicon installation and lifecycle retain their tested revision. Actual provider authentication and explicit funding selection remain open in V09.1. [Native acceptance](docs/verification/v07-owner-native.md#final-owner-native-acceptance)

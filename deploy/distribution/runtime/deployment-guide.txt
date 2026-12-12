@@ -9,6 +9,14 @@ matching private source revision.
 
 Guided Apple Silicon setup
 
+The steps below document the existing V07-derived packages. V09's approved
+personal target uses protected, automatic OS-account-backed sessions and
+unprivileged ordinary engineering. It supersedes the personal authentication
+prompt and diagnostic-only limit prospectively. Corrected commands and
+installed qualification are pending. See ADR 0049 at the source revision.
+Native OS authorization applies only to an approved exact system operation.
+Managed shared and remote deployments still require explicit authentication.
+
 Open local-setup.command in Finder from the installed runtime directory.
 Prepare creates an isolated PostgreSQL 17 cluster, purpose-bound credentials,
 private HTTPS trust and the current portable schema in ~/.confluxor-local.

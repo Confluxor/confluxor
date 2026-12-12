@@ -1,5 +1,9 @@
 # How Confluxor is expected to work
 
+## Local-first identity and privilege
+
+Apply [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md). Ordinary personal use is account-backed, offline-capable and free of interactive Confluxor authentication. Require protected local proof even at loopback. Scope any necessary OS administrator authorization to the exact separately approved operation. Keep it outside regular Worker and agent processes. Explicit authentication remains mandatory for shared and remote access. Preserve engineering and financial authorization independently from identity.
+
 ## Implementation and real-world acceptance
 
 Complete V08 implementation and deterministic verification, then V09 installed local acceptance before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V09.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V09.2 exercises the full EC2 system including remote engineer CLI access. V09.3 remediates real-world defects before V10 repository and supply-chain cleanup. V11 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](verification/v03-live-acceptance-register.md)

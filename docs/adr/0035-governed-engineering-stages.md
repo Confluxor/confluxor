@@ -15,3 +15,7 @@
 ## V02.8 operator clarification
 
 The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)
+
+## V09 identity and privilege clarification
+
+Personal OS-account-backed sessions use the same stage graph and exact-intent authority. Identity does not open admission, grant dispatch or bypass any protected gate. Ordinary execution remains unprivileged. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)

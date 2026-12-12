@@ -101,6 +101,11 @@ settled at the V08 contract gate.
 
 ## V09 integrated installed local acceptance and live gates
 
+V09 applies [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md). R-DST-001–002, R-DST-006, R-DST-009–010 and R-DOC-001 keep their existing IDs and require corrected personal first use, protected sessions without interactive or network-dependent identity establishment, private installation and data preservation. R-T06-001/002/004 cover transparent CLI and portal parity, denial and revocation. R-T01-001/002/004 retain explicit managed identity, separate principals and authorization. R-RUN-001/004/005/006, R-GOV-002–005 and R-SEC-036/044 retain ordinary execution, exact authority, protected custody and independent safeguards, including an unprivileged executor and scoped or refused privileged operations.
+
+V07 prompt-assisted identity and diagnostic refusal remain accepted at their historical revisions. R-DST-009's deferral of advanced fully offline packaging does not extend to personal identity establishment. R-GOV-003 still requires separate fresh owner proof and exact approval for an exception. Managed owner reauthentication remains explicit. An ordinary personal session grants no exception or OS elevation.
+
+
 V09 reconciles applicable earlier requirements with retained evidence and
 independent installed reference-Mac checks using deterministic fixtures.
 Live provider and hosted deployment exercises remain V09.1 and V09.2. Apply the existing separate statuses for implementation, deterministic tests, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility. Register all deferred, excluded and failed items with an owner, target and evidence. A fixture cannot satisfy live model quality. Complete implementation, preventive controls and applicable local verification before the live gate.

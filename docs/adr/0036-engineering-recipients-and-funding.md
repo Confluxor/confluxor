@@ -15,3 +15,7 @@ A model's instructions, a command's read-only option, a final diff, an endpoint 
 The selectable V06.1 model-review profile independently approves the exact signed gateway payload, model revision and review evidence digest. The Worker verifies current qualification during selection and launch. Public catalogue metadata and scoped custody verification have separate authority. [Qualification declaration](../frontend/v06.1/provider-model-qualification.md)
 
 This decision qualifies earlier subscription-first wording in ADRs 0002, 0007 and 0016, retains the provider-specific decisions in 0003 and 0022, and extends the scheduling, publication and execution designs in 0021, 0029 and 0035. No database migration, strict release rule or historical acceptance receipt changes.
+
+## V09 identity and privilege clarification
+
+The personal platform identity is established locally from the OS account. This neither authenticates a provider or SCM recipient nor qualifies a route or authorizes funds. All deployment models use the shared mediation and accounting path. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)

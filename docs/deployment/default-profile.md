@@ -34,6 +34,10 @@ composition. The reference profile has no managed-tool registration.
 
 Subscription-first is a personal deployment preference. The general ranking policy is funding-neutral. The portable profile starts offline; production can explicitly select local-only, metered/prepaid-only or mixed qualified services, without a Codex executable or subscription account. [Configuration](../configuration.md#execution-and-spending)
 
+## Personal identity and privileges
+
+The approved V09 personal profile derives its persistent identity from the existing OS account. Its CLI and portal establish protected local sessions without Confluxor login, biometric prompts or an external issuer. It serves locally by default and runs normal engineering with standard user privileges. Native administrator authorization is reserved for exact separately approved operations. Provider sign-in, route qualification and funding retain their own gates. This is the target, with implementation and installed verification pending. [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
 ## Real-world reference acceptance
 
 V09.1 runs the control plane on the 24 GB native Apple Silicon Mac mini. The operator intends to use ChatGPT subscription and Amazon Bedrock remote inference. Routing between them requires separate eligible funding and disclosure grants. Local model serving remains optional. V09.2 exercises the same control plane as a full AWS EC2 deployment with secure remote CLI access. Neither environment has V03 live acceptance. [Target evidence register](../verification/v03-live-acceptance-register.md)

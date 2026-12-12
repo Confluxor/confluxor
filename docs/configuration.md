@@ -376,6 +376,10 @@ installation provider management grant and scopes. Grant recipients use
 `workspace:providers:read` and `workspace:read` for the narrower policy view.
 [Delegation configuration](frontend/v06.1/workspace-provider-delegations.md)
 
+## Personal local configuration target
+
+[ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) requires a protected account-backed session path in the personal installation. The issuer settings below apply to the managed deployment. Account-backed access must preserve the exact listener and database TLS policy, independent credential custody and current effect authorization. The legacy plaintext loopback rehearsal profile does not qualify for corrected personal acceptance. The corrected settings and installed commands remain pending.
+
 ## Workspace identity draft
 
 Set `CONFLUXOR_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and

@@ -2,6 +2,8 @@
 
 Confluxor maps an issuer and external subject to a canonical application principal. The Worker validates signed access tokens, issuer, audience, selected client IDs, lifetime, token kind and withdrawal evidence. It independently owns application memberships and permission decisions. The same canonical identity applies to Admin, User, CLI and management API access. Recovery, financial and owner-only operations retain their distinct application checks.
 
+The issuer instructions below are for shared and remote profiles, including managed owner bootstrap. The V09 personal target establishes its owner principal from the verified OS account and supplies protected transparent CLI and portal sessions. Ordinary access has no Confluxor sign-in or owner-presence challenge. Managed reauthentication and protected exact operation approvals retain their own authority. [ADR 0049](../../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
 ## Amazon Cognito reference setup
 
 Use a separately provisioned user pool, managed-login domain, public app client and an API resource. Enable the authorization code grant with S256 PKCE and register the exact `https://<portal-origin>/console/callback`. Configure the public registration with the pool issuer, discovery URL, the managed-login authorization and token endpoints, client ID, `resourceParameter: "resource"`, and the exact qualified API resource and scopes. Use the Worker’s existing `cognito` verifier with explicit allowed client IDs, pinned signing keys, and canonical subject links. Separate browser and CLI registrations may share the canonical identity while using their respective callback mechanisms. [Cognito authorization endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html) · [Cognito token endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html)
@@ -14,7 +16,7 @@ For a separately provisioned Auth0 deployment, configure a public application, A
 
 For the CLI use the [public CLI registration and startup contract](../../../tools/ConfluxorCli/README.md). An approved headless client may provide an already-issued short-lived token via the supported credential stream. Protected machine and service authorization remain separate and purpose-limited. The current session capabilities restrict installation reads to individually granted operations. Configuration planning requires both the configuration read and configuration plan grants and OAuth scopes.
 
-## Initial personal workspace
+## Initial personal workspace in an explicitly authenticated managed deployment
 
 Configure the Worker identity's canonical owner principal, pinned issuer, dedicated interactive client and audience, required authentication context, maximum authentication age and current revocation file. Enable workspaces with the migrated PostgreSQL store. Configure the separate public console declaration in `CONFLUXOR_MANAGEMENT_CONSOLE_OWNER_REGISTRATION` with scope `installation:bootstrap` and the same exact console callback. The Worker publishes its validated registration at `/console/owner-registration` and supplies the configured owner authentication context.
 

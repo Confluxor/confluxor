@@ -595,6 +595,8 @@ The optional gateway model-review profile binds launch to an independently appro
 
 ## Private V07 distribution
 
+This section records the V07 packaging boundary. For V09 the approved personal setup derives identity from the verified OS account, serves personal clients locally by default, and uses transparent protected sessions. Shared and remote access retain explicit authentication. Both compose the same engineering pipeline. On-demand OS privilege authorization is a separate exact-operation boundary. The corrected personal behavior awaits implementation and independent installed qualification. [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) · [Trust diagram](diagrams.md#v09-personal-identity-and-privilege-target)
+
 The self-contained CLI and Worker are published independently per runtime
 identifier. Archive, native installer and package-manager metadata are outer
 delivery concerns. The configuration probe and separate migrator ship with

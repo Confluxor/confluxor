@@ -10,6 +10,8 @@ The integrated billing command accepts `version`, `operation`, `workspace`, `job
 
 ## Identity and onboarding
 
+The issuer-specific claims and interactive owner flows below describe managed deployments. For ordinary personal installation, [ADR 0049](../../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) requires a protected transparent account-backed session. Preserve tenant, scope, exact bootstrap operation and durable audit controls. Application owner assurance is separate from native OS administrator authorization.
+
 | Operation | Proposed request and response | Authority, validation and evidence |
 | --- | --- | --- |
 | Current session | `GET /api/v1/session/capabilities?workspace={id}` → `{ principal, identityKind, authorizationVersion, installationGrants: Grant[], workspace:?WorkspaceAccess }`. Grant contains `{ operation, scope, resource?, revision, validUntil? }`. WorkspaceAccess contains `{ id, displayName, relation, membershipRevision, grants }`. | Validate issuer/client/audience and current application membership. Return grants only for this principal and disclosed resources. Reuse baseline identity and workspace membership. Mark responses no-store. Recheck current authority at the resource and effect boundary. |

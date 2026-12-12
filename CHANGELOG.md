@@ -1,5 +1,9 @@
 # Changelog
 
+## V09 architecture decision
+
+- Adopt OS-account-backed personal identity with protected transparent sessions, default-private service and ordinary-user engineering. Reserve native elevation for a separately approved exact OS operation. Preserve historical V07 prompt evidence and V08 deterministic acceptance. This entry records the approved target. The installed correction remains open. [ADR 0049](docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
 ## V08 interrupted native batch correction candidate
 
 - Accept the complete AT05 native GitHub sync, signed trigger, refusal,

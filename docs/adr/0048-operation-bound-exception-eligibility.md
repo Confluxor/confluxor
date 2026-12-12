@@ -20,3 +20,7 @@ uncertain reconciliation and independent authority verification remain open.
 
 [Exact owner approval](../verification/v06-owner-approvals/owner-architecture-approval.txt)
 · [Qualification limits](../verification/v06-final-candidate.md)
+
+## V09 identity and privilege clarification
+
+The personal profile’s ordinary session grants no exception or OS administrator authority. Protected exception approval remains separate and operation-bound. Shared and remote owner reauthentication remains explicit. Any genuine OS elevation follows the separate native authorization boundary. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
