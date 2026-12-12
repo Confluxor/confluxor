@@ -113,12 +113,15 @@ public sealed class QualifiedGateway
     public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null) =>
         Load(evidencePath, publicKeyPath, clock, null);
 
-    internal static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock, Func<bool>? credentialEpoch)
+    internal static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock, Func<bool>? credentialEpoch,
+        string? publicKeyDigest = null)
     {
         try
         {
             var envelope = JsonSerializer.Deserialize<Envelope>(ReadTrustedFile(evidencePath, 32768), Json);
             var spki = ReadTrustedFile(publicKeyPath, 4096);
+            if (publicKeyDigest is not null && Convert.ToHexStringLower(SHA256.HashData(spki)) != publicKeyDigest)
+                throw Invalid();
             using var key = ECDsa.Create();
             key.ImportSubjectPublicKeyInfo(spki, out int used);
             if (envelope is not { Version: 1, Algorithm: "ES256", Signature.Length: 64, Payload.Length: > 0 and <= 16384 }

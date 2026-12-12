@@ -1,0 +1,40 @@
+# V09 corrective personal installation candidate
+
+[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) supersedes the earlier required user-presence step for ordinary local personal use. The approved [installed ledger](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) remains open. Accepted V07 and V08 artifacts, verification and profile state retain their original scope.
+
+## Implemented boundaries
+
+The native setup verifies the existing macOS account and a private installation. Its durable installation identifier is the internal local principal. The Host creates a per-installation account credential in protected storage. On ordinary restart it checks the existing enrollment and refuses incomplete, changed or legacy credentials rather than opening the installation under a different owner. Existing named profile selection keeps separate state, database, listener trust and LaunchAgent labels. It leaves a retained default profile available to its historic package.
+
+The CLI resolves the canonical account home, reads the selected profile through the existing descriptor-checked private reader and verifies the exact loopback certificate. The native portal uses a nonpersistent webview and a main-frame, exact-origin bridge. The native wrapper reads the private proof, checks the certificate and disables redirects for the exchange. It returns only a scoped short-lived session to the bundled portal. Browser-origin credential exchange, anonymous loopback, mismatched proof, revoked proof and expired or previous-process sessions fail closed. The account proof is a reusable OS-custodied capability carried only over the pinned native connection. A process with unrestricted access to the same account can exercise that account's authority. Do not give agent workloads access to the profile, launcher credentials or the native bridge.
+
+The existing bootstrap fence and audit journal still distinguish normal sessions from bootstrap authority. The new personal account exchange does not issue exception authority. The CLI and native portal bootstrap against current durable owner evidence. Managed installations retain their separate explicit issuer and owner reauthentication. Historical interactive-wire tests remain valid for their compatibility path.
+
+## Prepare a named personal fixture
+
+Use the exact installed candidate after the bounded checks and package verification. These examples refer to the proposed reference-Mac fixture and are not a package-install authorization.
+
+```sh
+/Applications/Confluxor/host/ConfluxorHost local --profile v09 prepare --rehearsal
+/Applications/Confluxor/host/ConfluxorHost local --profile v09 start --engineering-setup
+/Applications/Confluxor/host/ConfluxorHost local --profile v09 portal
+/usr/local/lib/confluxor/cli/confluxor local --profile v09
+```
+
+Use the installed portal to choose the workspace, then use the CLI to create/select the authorized personal project while effects remain closed. The independent PostgreSQL rehearsal purpose uses the existing PostgreSQL 17 toolchain, separate test login and database names, SCRAM and verified TLS. Preserve any failure and the previous profile. Do not use the historical plaintext loopback test profile for this exercise.
+
+Stop the selected service before switching to the audited engineering configuration. Under its private `profile/engineering` directory place `selection.json`, `catalog.json` and `profiles.json` with owner-private permissions. The selection binds `version: 1`, `installation` from the selected profile preparation output, `catalogSha256` and `profilePolicySha256`. Set admission and dispatch to `true` only when the operator authorizes those effects. Add `localBuildSha256` for the existing pinned `build.json`, and place local source policies and artifacts in separate `sources` and `artifacts` directories. `guardedApply: true` separately permits exact authorized local delivery. Optional qualified gateway trust uses an independently approved `gateway-public.der` and `gatewayTrustKeySha256`. Pin the selection file itself and start with:
+
+```sh
+/Applications/Confluxor/host/ConfluxorHost local --profile v09 start --engineering-profile "$HOME/.confluxor-local-profiles/v09/profile/engineering/selection.json" --sha256 APPROVED_SELECTION_SHA256
+```
+
+The selected account and scope do not add provider grants. The runtime uses the stock management API, catalog, project and source policies, exact intent, scheduler and ledger, Docker containment where separately qualified, protected checks and guarded delivery. The deterministic catalog is restricted to the dedicated TLS rehearsal database and cannot add other inference routes. Publication remains closed in the personal V09 mode. Managed ticket and multi-user acceptance remain separate.
+
+## Elevated operations
+
+Start and run as the ordinary account. If a system package requires administrator approval, confirm that one operation in the OS Installer. If a different exact operation has no safe delegation, stop and perform it separately through the documented native administration interface. Confluxor contains no general elevation path, and neither the Worker nor its agents receive an administrator credential.
+
+## Verification status
+
+See the [V09 verification record](../verification/v09-local-first-correction.md). Earlier receipts keep their exact revisions. The candidate adds focused account proof, native client routing and profile checks. Real macOS Keychain credential creation and PostgreSQL System V shared memory are blocked in the restricted environment. Those failures remain as environment evidence and require the normal authorized reference-Mac context for native requalification. The sealed baseline packages have not been replaced.

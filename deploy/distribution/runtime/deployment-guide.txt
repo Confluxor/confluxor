@@ -9,13 +9,8 @@ matching private source revision.
 
 Guided Apple Silicon setup
 
-The steps below document the existing V07-derived packages. V09's approved
-personal target uses protected, automatic OS-account-backed sessions and
-unprivileged ordinary engineering. It supersedes the personal authentication
-prompt and diagnostic-only limit prospectively. Corrected commands and
-installed qualification are pending. See ADR 0049 at the source revision.
-Native OS authorization applies only to an approved exact system operation.
-Managed shared and remote deployments still require explicit authentication.
+This guide describes the corrected V09 candidate. Installed qualification is
+pending. Historical V07 versions use their own owner authentication procedure.
 
 Open local-setup.command in Finder from the installed runtime directory.
 Prepare creates an isolated PostgreSQL 17 cluster, purpose-bound credentials,
@@ -25,21 +20,44 @@ distribution can be selected in Terminal with
 host/ConfluxorHost local prepare --postgres-bin /absolute/bin/directory.
 Setup does not start or use a PostgreSQL service supplied by that distribution.
 
-Choose Start using your macOS account. On first start, approve the macOS
-device-owner prompt to enroll the Secure Enclave key. The installed profile
-retains the device-bound encrypted key representation and the public key.
-Start again after a desktop sign-out to use the same enrollment. A declined
-prompt leaves the profile available for retry.
+To prepare an independent named installation in the same macOS account, use
+host/ConfluxorHost local --profile NAME prepare
+or add --postgres-bin with the approved PostgreSQL 17 binary directory.
+Use the same --profile NAME before start, status, stop, diagnostic and portal.
+A name starts with a lowercase ASCII letter, has at most 32 characters, and
+uses lowercase ASCII letters, digits and single interior hyphens. Omitting
+the selector addresses the existing default installation. Named profiles
+use ~/.confluxor-local-profiles/NAME with their own database, state, owner
+enrollment, certificates and launchd labels. Use the named Start command's
+printed CLI origin and trust anchor together. The portal command selects
+the matching origin and trust anchor automatically.
 
-If your package includes the console, choose Open the personal portal from
-the same menu. The native window uses the exact local HTTPS origin and its
-private trust anchor. Choose the Mac sign-in option, approve the macOS
-prompt, and follow the personal workspace setup in the portal. For terminal
-use, copy the pinned HTTPS local-login command printed at startup. The first
-workspace claim requires the --owner bootstrap option. In the CLI, run
-bootstrap status to find the approved owner, then run bootstrap
-personal-workspace OPERATION OWNER DISPLAY_NAME with a new operation UUID.
-The initial profile has admission, inference and publication disabled.
+
+Choose Start using your macOS account. The service runs as that ordinary OS
+account using a protected local profile and stable internal owner. Open the
+personal portal or run confluxor local in Terminal. For a named profile use
+confluxor local --profile NAME. CLI and portal obtain short-lived sessions
+through the selected loopback HTTPS listener; ordinary use needs no sign-in
+prompt or external identity provider. A regular browser cannot establish
+the native portal session. In the portal, choose a name to create the
+workspace. For a separately scoped CLI bootstrap, add --owner bootstrap
+and use the exact bootstrap operation. Admission, dispatch and publication
+remain closed on ordinary startup.
+
+For authorized engineering, start personal project setup with execution
+closed, then use the existing workspace and project commands. Stop this
+service before changing its configuration. Place the reviewed engineering
+selection and its inputs under the chosen profile and start with the
+approved SHA-256. See docs/implementation/milestone-v09.md in the matching
+source revision for the selection format. A dedicated named deterministic
+rehearsal uses prepare --rehearsal with the existing PostgreSQL 17 toolchain.
+It uses separate test roles and verified PostgreSQL TLS.
+
+Do not run Confluxor or an engineering agent as root. If a particular
+system-level installation action requires elevation, approve only that
+action through macOS Installer. If safe delegation is unavailable, stop
+and have the operator perform the exact documented system action. Do not
+enter administrator credentials into Confluxor or pass them to agents.
 
 An operator can choose Start with an operator-prepared identity profile to
 use an enrolled issuer and client instead. An optional local CLI registration

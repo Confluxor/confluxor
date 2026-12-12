@@ -11,7 +11,7 @@ return await MainAsync(args);
 
 static async Task<int> MainAsync(string[] args)
 {
-    const string usage = "confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
+    const string usage = "confluxor local [--profile NAME] [--owner bootstrap] [--json] [command] | confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
     if (args is ["--version"])
     {
         var version = typeof(EngineerClient).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -26,6 +26,7 @@ static async Task<int> MainAsync(string[] args)
     }
     try
     {
+        if (args is ["local", .. var local]) return await RunLocalAccountAsync(local);
         string? loopbackCa = null;
         if (args is ["--loopback-ca", var ca, "--origin" or "login" or "local-login", ..])
         {
@@ -102,9 +103,65 @@ static async Task<int> MainAsync(string[] args)
     { return Failure("Client operation failed. No credential or protocol details were logged.", args.Contains("--json", StringComparer.Ordinal)); }
 }
 
-static async Task<int> RunSessionAsync(EngineerClient client)
+static async Task<int> RunLocalAccountAsync(string[] args)
 {
-    Console.Error.WriteLine("Signed in for this process only. Select a workspace. logout clears the session; exit closes it.");
+    string? name = null;
+    if (args is ["--profile", var selected, .. var remaining])
+    {
+        name = selected;
+        args = remaining;
+    }
+    var purpose = "session";
+    if (args is ["--owner", "bootstrap", .. var ownerCommand])
+    {
+        purpose = "bootstrap";
+        args = ownerCommand;
+    }
+    var json = args is ["--json", ..];
+    if (json) args = args[1..];
+    if (args is ["--profile" or "--owner", ..] || (json && args.Length == 0))
+        return Failure("Choose the local profile and command explicitly.", json);
+
+    var profile = LocalAccountProfile.Read(name);
+    using var anchor = X509Certificate2.CreateFromPem(profile.Anchor);
+    using var proofHttp = CreateLoopbackClient(anchor, TimeSpan.FromSeconds(10));
+    using var apiHttp = CreateLoopbackClient(anchor, EngineerClient.ExtendedOperationDeadline);
+    var endpoint = new Uri(profile.Origin, "/api/v1/local-identity");
+    var bearer = await LocalSignInAsync(proofHttp, endpoint, purpose, profile.Proof);
+    var client = new EngineerClient(apiHttp, profile.Origin, Console.Out, privateLoopback: true);
+    try
+    {
+        client.SignIn(bearer);
+        if (purpose == "session")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(profile.Origin, "/api/v1/session/workspaces?limit=1"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            using var reply = await proofHttp.SendAsync(request);
+            reply.EnsureSuccessStatusCode();
+            using var page = JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync());
+            if (page.RootElement.TryGetProperty("defaultPersonalWorkspace", out var personal) && personal.ValueKind == JsonValueKind.String &&
+                Guid.TryParseExact(personal.GetString(), "D", out var workspace) &&
+                !await client.SelectWorkspaceAsync(workspace))
+                return Failure("The personal workspace is no longer authorized.", json);
+        }
+
+        if (args.Length == 0)
+            return Console.IsInputRedirected ? Failure("Supply a local command or use a terminal for the command shell.") :
+                await RunSessionAsync(client, localAccount: true);
+        return await client.ExecuteAsync(args, machine: true, json: json);
+    }
+    finally
+    {
+        client.Logout();
+        await EndLocalSessionAsync(apiHttp, endpoint, bearer);
+    }
+}
+
+static async Task<int> RunSessionAsync(EngineerClient client, bool localAccount = false)
+{
+    Console.Error.WriteLine(localAccount
+        ? "Connected to the personal installation. Exit closes this session."
+        : "Signed in for this process only. Select a workspace. logout clears the session; exit closes it.");
     while (true)
     {
         Console.Error.Write("confluxor> ");
@@ -118,19 +175,25 @@ static async Task<int> RunSessionAsync(EngineerClient client)
     }
 }
 
-static async Task<string> LocalSignInAsync(HttpClient client, Uri endpoint, string purpose)
+static async Task<string> LocalSignInAsync(HttpClient client, Uri endpoint, string purpose, string? proof = null)
 {
     using (var profile = await client.GetAsync(endpoint))
     {
         profile.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await profile.Content.ReadAsByteArrayAsync());
-        if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.EnumerateObject().Count() != 1 ||
-            json.RootElement.GetProperty("available").ValueKind != JsonValueKind.True)
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            json.RootElement.EnumerateObject().Count() != (proof is null ? 1 : 2) ||
+            json.RootElement.GetProperty("available").ValueKind != JsonValueKind.True ||
+            proof is not null && json.RootElement.GetProperty("account").ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("Native identity profile unavailable.");
     }
     // The parsed command selects this value from a closed set.
-    using var content = new StringContent($"{{\"purpose\":\"{purpose}\"}}", Encoding.UTF8, "application/json");
-    using var response = await client.PostAsync(endpoint, content);
+    using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+    {
+        Content = new StringContent($"{{\"purpose\":\"{purpose}\"}}", Encoding.UTF8, "application/json"),
+    };
+    if (proof is not null) request.Headers.Add("X-Confluxor-Account-Proof", proof);
+    using var response = await client.SendAsync(request);
     response.EnsureSuccessStatusCode();
     using var result = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
     var payload = result.RootElement;

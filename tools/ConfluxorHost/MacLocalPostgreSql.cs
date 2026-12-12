@@ -14,11 +14,10 @@ internal static class MacLocalPostgreSql
 {
     private const string Loopback = "127.0.0.1";
     private const string Admin = "confluxor_cluster_admin";
-    private const string RuntimeCredential = "production-runtime";
-    private const string MigrationCredential = "production-migration";
     private const UnixFileMode DirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private static readonly PostgreSqlDeploymentIdentity Identity = PostgreSqlDeploymentIdentity.Orchestrix;
-    private static readonly PostgreSqlRoleSet Roles = Identity.Production;
+    private static string RuntimeCredential(bool rehearsal) => rehearsal ? "test-runtime" : "production-runtime";
+    private static string MigrationCredential(bool rehearsal) => rehearsal ? "test-migration" : "production-migration";
 
     internal static bool HasPostmasterFile(string directory)
     {
@@ -68,7 +67,7 @@ internal static class MacLocalPostgreSql
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new LocalSetupException("The private PostgreSQL postmaster did not report ready. Inspect org.confluxor.local.postgres.log before retrying.");
+            throw new LocalSetupException("The private PostgreSQL postmaster did not report ready. Inspect the PostgreSQL service log in the selected local profile before retrying.");
         }
     }
 
@@ -109,8 +108,10 @@ internal static class MacLocalPostgreSql
     }
 
     [SupportedOSPlatform("macos")]
-    internal static async Task Prepare(string root, string bin, int port, CancellationToken token)
+    internal static async Task Prepare(string root, string bin, int port, CancellationToken token, bool rehearsal = false)
     {
+        var roles = rehearsal ? Identity.Test : Identity.Production;
+        var connectionLimit = rehearsal ? 10 : 20;
         var directory = Path.Combine(root, "postgres");
         var runtime = Path.Combine(root, "runtime");
         var migration = Path.Combine(root, "migration");
@@ -118,8 +119,8 @@ internal static class MacLocalPostgreSql
         Directory.CreateDirectory(migration, DirectoryMode);
         var runtimePassword = RandomSecret();
         var migrationPassword = RandomSecret();
-        WritePrivate(Path.Combine(runtime, RuntimeCredential), runtimePassword);
-        WritePrivate(Path.Combine(migration, MigrationCredential), migrationPassword);
+        WritePrivate(Path.Combine(runtime, RuntimeCredential(rehearsal)), runtimePassword);
+        WritePrivate(Path.Combine(migration, MigrationCredential(rehearsal)), migrationPassword);
         var adminPassword = RandomSecret();
         var bootstrapPassword = Path.Combine(root, "bootstrap-password");
         var bootstrapPassfile = Path.Combine(root, "bootstrap-passfile");
@@ -155,26 +156,26 @@ internal static class MacLocalPostgreSql
                 "The new private PostgreSQL cluster could not start. Inspect postgres-setup.log.");
             await Sql("postgres", $"""
                 BEGIN;
-                CREATE ROLE {Roles.Owner} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-                CREATE ROLE {Roles.Migrator} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 3 PASSWORD '{migrationPassword}';
-                CREATE ROLE {Roles.Runtime} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 20 PASSWORD '{runtimePassword}';
-                GRANT {Roles.Owner} TO {Roles.Migrator} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+                CREATE ROLE {roles.Owner} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+                CREATE ROLE {roles.Migrator} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 3 PASSWORD '{migrationPassword}';
+                CREATE ROLE {roles.Runtime} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT {connectionLimit} PASSWORD '{runtimePassword}';
+                GRANT {roles.Owner} TO {roles.Migrator} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
                 COMMIT;
-                CREATE DATABASE {Roles.Database} OWNER {Roles.Owner} TEMPLATE template0 ALLOW_CONNECTIONS false;
-                SET ROLE {Roles.Owner};
-                REVOKE ALL ON DATABASE {Roles.Database} FROM PUBLIC;
-                GRANT CONNECT ON DATABASE {Roles.Database} TO {Roles.Migrator}, {Roles.Runtime};
-                ALTER DATABASE {Roles.Database} ALLOW_CONNECTIONS true;
+                CREATE DATABASE {roles.Database} OWNER {roles.Owner} TEMPLATE template0 ALLOW_CONNECTIONS false;
+                SET ROLE {roles.Owner};
+                REVOKE ALL ON DATABASE {roles.Database} FROM PUBLIC;
+                GRANT CONNECT ON DATABASE {roles.Database} TO {roles.Migrator}, {roles.Runtime};
+                ALTER DATABASE {roles.Database} ALLOW_CONNECTIONS true;
                 """);
-            await Sql(Roles.Database, $"""
-                SET ROLE {Roles.Owner};
+            await Sql(roles.Database, $"""
+                SET ROLE {roles.Owner};
                 REVOKE ALL ON SCHEMA public FROM PUBLIC;
                 """);
             // Keep a separately authenticated migration login and remove the setup administrator from runtime ingress.
             File.WriteAllText(hba, RuntimeHba());
             await Command("pg_ctl", ["-D", directory, "reload"], "PostgreSQL could not remove setup-only ingress.");
-            await Migrate(root, port, token);
-            await VerifyRuntime(root, port, token, wait: false);
+            await Migrate(root, port, token, rehearsal);
+            await VerifyRuntime(root, port, token, wait: false, rehearsal: rehearsal);
         }
         finally
         {
@@ -196,8 +197,8 @@ internal static class MacLocalPostgreSql
             }
         }
 
-        static string RuntimeHba() =>
-            $"hostssl {Roles.Database} {Roles.Migrator},{Roles.Runtime} {Loopback}/32 scram-sha-256\n" +
+        string RuntimeHba() =>
+            $"hostssl {roles.Database} {roles.Migrator},{roles.Runtime} {Loopback}/32 scram-sha-256\n" +
             "local all all reject\nhost all all 0.0.0.0/0 reject\nhost all all ::/0 reject\n";
 
         async Task Command(string tool, string[] arguments, string failure)
@@ -223,14 +224,14 @@ internal static class MacLocalPostgreSql
         }
     }
 
-    private static async Task Migrate(string root, int port, CancellationToken token)
+    private static async Task Migrate(string root, int port, CancellationToken token, bool rehearsal)
     {
         AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-        var purpose = PostgreSqlConnectionPurpose.ProductionMigration;
-        var password = PostgreSqlMountedCredential.Read(Path.Combine(root, "migration"), MigrationCredential, token);
+        var purpose = rehearsal ? PostgreSqlConnectionPurpose.TestMigration : PostgreSqlConnectionPurpose.ProductionMigration;
+        var password = PostgreSqlMountedCredential.Read(Path.Combine(root, "migration"), MigrationCredential(rehearsal), token);
         await using var source = new PostgreSqlConnectionSource(Options(root, port, purpose), password);
         var migrations = new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1));
-        var result = await migrations.RunAsync(source, new(MigrationAction.Apply, AllowMigration: true, AllowProduction: true), token);
+        var result = await migrations.RunAsync(source, new(MigrationAction.Apply, AllowMigration: true, AllowProduction: !rehearsal), token);
         if (result.Error != MigrationError.None)
             throw new LocalSetupException($"The isolated database migration stopped at {result.Error}. Preserve the private cluster before retrying.");
         result = await migrations.RunAsync(source, new(MigrationAction.Validate), token);
@@ -240,14 +241,14 @@ internal static class MacLocalPostgreSql
             throw new LocalSetupException("The isolated PostgreSQL migration plan is incomplete. Preserve the private cluster.");
     }
 
-    internal static async Task VerifyRuntime(string root, int port, CancellationToken token, bool wait)
+    internal static async Task VerifyRuntime(string root, int port, CancellationToken token, bool wait, bool rehearsal = false)
     {
         AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-        var purpose = PostgreSqlConnectionPurpose.ProductionRuntime;
+        var purpose = rehearsal ? PostgreSqlConnectionPurpose.TestRuntime : PostgreSqlConnectionPurpose.ProductionRuntime;
         string password;
         try
         {
-            password = PostgreSqlMountedCredential.Read(Path.Combine(root, "runtime"), RuntimeCredential, token);
+            password = PostgreSqlMountedCredential.Read(Path.Combine(root, "runtime"), RuntimeCredential(rehearsal), token);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -304,7 +305,7 @@ internal static class MacLocalPostgreSql
                 };
         }
         return ListenerUnavailable(error)
-            ? "PostgreSQL did not accept a loopback connection. Inspect org.confluxor.local.postgres.log for a launch or startup failure."
+            ? "PostgreSQL did not accept a loopback connection. Inspect the PostgreSQL service log in the selected local profile for a launch or startup failure."
             : "PostgreSQL connection configuration or verification failed. Inspect the private PostgreSQL log and runtime profile.";
     }
 
@@ -315,8 +316,8 @@ internal static class MacLocalPostgreSql
         {
             Host = Loopback, Port = port, Database = database, Username = user,
             RootCertificateFile = Path.Combine(root, "postgres-ca.pem"), ConnectionTimeoutSeconds = 2,
-            RequireDecisionRetention = purpose == PostgreSqlConnectionPurpose.ProductionRuntime,
-            RequireGovernanceArchive = purpose == PostgreSqlConnectionPurpose.ProductionRuntime,
+            RequireDecisionRetention = purpose is PostgreSqlConnectionPurpose.ProductionRuntime or PostgreSqlConnectionPurpose.TestRuntime,
+            RequireGovernanceArchive = purpose is PostgreSqlConnectionPurpose.ProductionRuntime or PostgreSqlConnectionPurpose.TestRuntime,
         };
     }
 }

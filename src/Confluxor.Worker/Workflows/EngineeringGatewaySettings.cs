@@ -115,12 +115,14 @@ internal sealed class EngineeringGatewayRoutes
     private readonly Dictionary<string, QualifiedGateway> services;
     private readonly Dictionary<string, string> evidenceFiles = new(StringComparer.Ordinal);
     private readonly string trustKey;
+    private readonly string? trustKeyDigest;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
-        Func<bool>? credentialEpoch = null)
+        Func<bool>? credentialEpoch = null, string? trustKeyDigest = null)
     {
         if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: > 0 and <= 128 })
             throw new InvalidDataException("Bounded gateway qualifications and run grants are required.");
         this.trustKey = trustKey;
+        this.trustKeyDigest = trustKeyDigest;
         preferences = settings.Routing?.ToPreferences();
         if (preferences is { } p && (string.IsNullOrWhiteSpace(p.Version) || !Enum.IsDefined(p.Priority) ||
             p.Priority == RoutePriority.Provider && string.IsNullOrWhiteSpace(p.PreferredProvider) ||
@@ -133,7 +135,7 @@ internal sealed class EngineeringGatewayRoutes
         services = new(StringComparer.Ordinal);
         foreach (var path in settings.EvidenceFiles)
         {
-            var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch);
+            var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch, trustKeyDigest);
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
             evidenceFiles.Add(service.Route.ProviderId, path);
@@ -211,7 +213,7 @@ internal sealed class EngineeringGatewayRoutes
             !grants.Values.SelectMany(choices => choices).Any(choice => choice.Service == service)) return false;
         try
         {
-            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock);
+            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock, null, trustKeyDigest);
             return evidence.Current && evidence.EvidenceDigest == service.EvidenceDigest;
         }
         catch (InvalidDataException)

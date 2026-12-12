@@ -26,3 +26,19 @@ No protected edits or registration changes are authorized by the ADR. Prefer add
 ## Wording and evidence audit
 
 Current canonical guidance points to ADR 0049. The packaged guide explicitly labels the prompt procedure as historical/current-old-package behavior until corrected commands are verified. V07 implementation, V07 receipts, V06 managed owner-authentication and exception evidence, and V08 deterministic evidence retain their original wording and scope. Provider, SCM and remote/managed sign-in remain distinct authorities. The baseline source and existing sealed binaries still embody the superseded default and require product correction. Frozen README paths retain their historical wording until V10.
+
+## Corrective candidate focused checks
+
+The implementation uses a per-installation credential in descriptor-checked private account storage over verified loopback HTTPS. Native portal code keeps the proof outside JavaScript and restricts the exchange to the intended first-party main frame. The account proof is reusable within the trusted account. Bearer sessions expire and can be withdrawn. Worker restart discards existing bearer sessions and retains the durable owner principal. The restricted fixture invokes the production proof and request predicates with synthetic connection facts. It is not evidence of real TLS or installed WebKit wiring.
+
+| Check | Focused result |
+|---|---|
+| Portal typecheck, lint and unit suite | Exit 0. 863 tests across 55 files, including two additive transparent session cases. |
+| `MacLocalEngineering` account and composition fixture | Exit 0. 35 checks, including transport predicate, raw loopback, wrong proof, foreign origin or peer, scope, restart and revocation. |
+| `MacLocalNamedProfiles` and retained V07 setup and identity | Exit 0. 10 named-profile checks and 15 retained observation groups. |
+| Converted Host build and help, CLI build, native Swift typecheck | Exits 0. No installer or final bundle was built. |
+| Registered Core, immutable migrations and V08 registration contract | Exit 0. Three suites, including one registration test body. |
+| Actual named PostgreSQL rehearsal | Exit 134 at initdb in the restricted native sandbox. Independent disposable initdb probe exited 1 at the denied System V shared-memory allocation. |
+| Production Worker listener keypair import | Exit 134 at temporary Apple Keychain creation in the restricted native sandbox. |
+
+Retain the failed native receipts. In the authorized reference-Mac desktop context, repeat only the disposable PostgreSQL rehearsal bootstrap and production listener import first. Then run the exact corrected package and installed acceptance after the focused prerequisites pass. Observe actual personal CLI and portal login-free use, PostgreSQL TLS, tested workload containment, ordinary UID, and exact guarded engineering through L09-01–08. Keep the managed multi-user qualification separate. No protected oracle or registration changed.

@@ -57,7 +57,7 @@ without making inference, funding, publication or remote access implicit.
 Use ordinary OS privileges for the runtime. If installation genuinely requires
 administrative authorization, the owner approves that exact operation through
 the OS. Shared and remote deployments still authenticate explicitly.
-Implementation and installed verification of the corrected target remain open.
+The corrective candidate implements this path. Independent installed verification remains open. See the candidate selection and continuation procedure. [V09 implementation](../implementation/milestone-v09.md)
 [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
 
 Hosted and enterprise runtime accounts keep their prepared prerequisites.

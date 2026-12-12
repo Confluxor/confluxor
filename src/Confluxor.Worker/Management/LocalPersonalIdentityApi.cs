@@ -13,7 +13,9 @@ namespace Confluxor.Worker.Management;
 internal static partial class LocalPersonalIdentityApi
 {
     private const string Route = "/api/v1/local-identity";
-    private sealed record Profile(bool Available);
+    private const string AccountProof = "X-Confluxor-Account-Proof";
+    private sealed record Profile(bool Available,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Account = false);
     private sealed record Request([property: JsonRequired] string Purpose);
 
     [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, AllowDuplicateProperties = false,
@@ -24,17 +26,25 @@ internal static partial class LocalPersonalIdentityApi
     private sealed partial class NativePersonalIdentityJson : JsonSerializerContext;
 
     internal static void Map(WebApplication app, LocalPersonalIdentity identity, IOwnerBootstrapFenceStore fence,
-        IGovernanceDecisionJournal journal, int port)
+        IGovernanceDecisionJournal journal, int port, bool engineeringEnabled = false)
     {
         // One native authentication panel at a time. Limit failed or dismissed prompt retries.
         var prompt = new SemaphoreSlim(1, 1);
         var last = 0L;
         var origin = FormattableString.Invariant($"https://127.0.0.1:{port}");
         app.MapGet(Route, (HttpContext context) =>
-            Allowed(context) ? Results.Json(new Profile(true), NativePersonalIdentityJson.Default.Profile) : Results.NotFound());
+            Allowed(context) ? Results.Json(new Profile(true, identity.AccountBacked), NativePersonalIdentityJson.Default.Profile) : Results.NotFound());
+        if (engineeringEnabled)
+            app.MapGet(Route + "/engineering", (HttpContext context) => Allowed(context) &&
+                identity.Identity.Authorize(context.Request.Headers.Authorization, "workflow:run",
+                    ApiIdentityKind.User, ManagementHost.Transport(context)) is not null
+                ? Results.Json(new Profile(true), NativePersonalIdentityJson.Default.Profile) : Results.NotFound());
         app.MapPost(Route, async (HttpContext context) =>
         {
             if (!Allowed(context) || !identity.Current()) return Results.NotFound();
+            string? proof = null;
+            if (identity.AccountBacked && !ReadAccountProof(context.Request, out proof))
+                return Results.Unauthorized();
             if (!context.Request.HasJsonContentType() || context.Request.ContentLength is not (> 0 and <= 128) ||
                 context.Request.Headers.ContainsKey("Transfer-Encoding"))
                 return Results.BadRequest();
@@ -49,10 +59,12 @@ internal static partial class LocalPersonalIdentityApi
             if (!prompt.Wait(0)) return Results.StatusCode(429);
             try
             {
-                if (last != 0 && TimeProvider.System.GetElapsedTime(last) < TimeSpan.FromSeconds(2))
+                if (!identity.AccountBacked && last != 0 && TimeProvider.System.GetElapsedTime(last) < TimeSpan.FromSeconds(2))
                     return Results.StatusCode(429);
                 last = TimeProvider.System.GetTimestamp();
-                var grant = await identity.AuthorizeAsync(input!.Purpose, fence, journal, deadline.Token);
+                var grant = identity.AccountBacked
+                    ? await identity.AuthorizeAccountAsync(input!.Purpose, proof, fence, journal, deadline.Token, engineeringEnabled)
+                    : await identity.AuthorizeAsync(input!.Purpose, fence, journal, deadline.Token, engineeringEnabled);
                 ManagementGovernanceHttp.AlreadyRecorded(context);
                 if (grant is null) return Results.Unauthorized();
                 if (input.Purpose == "withdraw") return Results.NoContent();
@@ -84,12 +96,24 @@ internal static partial class LocalPersonalIdentityApi
         bool Allowed(HttpContext context)
         {
             context.Response.Headers.CacheControl = "no-store";
-            var origins = context.Request.Headers.Origin;
-            return context.Request.IsHttps && context.Request.Host.Host == "127.0.0.1" && context.Request.Host.Port == port &&
-                context.Connection.LocalPort == port && IPAddress.Loopback.Equals(context.Connection.RemoteIpAddress) &&
-                ManagementHost.Transport(context) == CryptoEvidence.VerifiedClassical &&
-                context.Request.Query.Count == 0 &&
-                (origins.Count == 0 || origins.Count == 1 && origins[0] == origin);
+            return IsPrivateRequest(context, port, origin);
         }
+    }
+
+    internal static bool ReadAccountProof(HttpRequest request, out string? proof)
+    {
+        var values = request.Headers[AccountProof];
+        proof = values.Count == 1 ? values[0] : null;
+        return proof is not null && !request.Headers.ContainsKey("Origin") && !request.Headers.ContainsKey("Sec-Fetch-Site");
+    }
+
+    internal static bool IsPrivateRequest(HttpContext context, int port, string origin)
+    {
+        var origins = context.Request.Headers.Origin;
+        return context.Request.IsHttps && context.Request.Host.Host == "127.0.0.1" && context.Request.Host.Port == port &&
+            context.Connection.LocalPort == port && IPAddress.Loopback.Equals(context.Connection.RemoteIpAddress) &&
+            ManagementHost.Transport(context) == CryptoEvidence.VerifiedClassical &&
+            context.Request.Query.Count == 0 &&
+            (origins.Count == 0 || origins.Count == 1 && origins[0] == origin);
     }
 }

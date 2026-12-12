@@ -14,7 +14,7 @@ internal static partial class EngineeringWorkflowApi
         LocalEngineeringDelivery delivery, EngineeringOperationalControls controls, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, Func<EngineeringRunIntent, CancellationToken, Task<ReviewedBuild?>> readCandidate,
         CancellationToken effectDrain = default, Func<EngineeringRunIntent, bool>? currentBuildPolicy = null,
-        bool allowLocalDelivery = true, bool allowRemoteReview = false)
+        bool allowLocalDelivery = true, bool allowRemoteReview = false, Func<bool>? localApplyEnabled = null)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/candidate";
         app.MapGet(route, (HttpContext context, Guid workspace, Guid operation) => Handle(context, workspace, operation, null));
@@ -27,13 +27,14 @@ internal static partial class EngineeringWorkflowApi
             if ((!Loopback() && (approval is not null || !allowRemoteReview)) ||
                 approval is not null && !allowLocalDelivery) return Results.NotFound();
             if (Actor() is not { } actor) return Results.Unauthorized();
-            if (approval is not null && (!controls.PublicationEnabled || effectDrain.IsCancellationRequested)) return Results.StatusCode(503);
+            if (approval is not null && (!LocalApplyOpen())) return Results.StatusCode(503);
             if (workspace == Guid.Empty || operation == Guid.Empty || HasBody(context) || context.Request.Query.Count != 0 ||
                 approval is not null && (approval.Length != 64 || !approval.All(char.IsAsciiHexDigitUpper)))
                 return Results.BadRequest();
 
+            bool LocalApplyOpen() => (localApplyEnabled?.Invoke() ?? controls.PublicationEnabled) && !effectDrain.IsCancellationRequested;
             bool CanDisclose() => (Loopback() || approval is null && allowRemoteReview) && Actor() == actor;
-            bool Current() => CanDisclose() && (approval is null || controls.PublicationEnabled && !effectDrain.IsCancellationRequested);
+            bool Current() => CanDisclose() && (approval is null || LocalApplyOpen());
             EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
                 policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
                 policy.Binding == binding ? policy : null;

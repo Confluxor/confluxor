@@ -1,5 +1,10 @@
 # Changelog
 
+## V09 personal implementation candidate
+
+- Establish transparent account-backed CLI and native portal sessions with protected per-installation proof and durable owner attribution. Add scoped personal engineering startup, distinct local guarded apply and verified TLS for the isolated deterministic database purpose.
+- Keep managed issuer composition and historical native authentication fixtures. Reference-Mac graphical, TLS and integrated installed acceptance remain open.
+
 ## V09 architecture decision
 
 - Adopt OS-account-backed personal identity with protected transparent sessions, default-private service and ordinary-user engineering. Reserve native elevation for a separately approved exact OS operation. Preserve historical V07 prompt evidence and V08 deterministic acceptance. This entry records the approved target. The installed correction remains open. [ADR 0049](docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
