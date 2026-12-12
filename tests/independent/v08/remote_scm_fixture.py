@@ -287,6 +287,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
+        if self.headers.get("Authorization") == f"Bearer {WORK_SOURCE}" and json.loads(STATE.read_text()).get("delayWorkSource") is True:
+            time.sleep(0.05)
         if drop_body:
             self.wfile.flush()
             self.close_connection = True
@@ -312,6 +314,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             root = f"/repos/{NAME}"
             with LOCK:
                 state = json.loads(STATE.read_text())
+                if state.get("delayWorkSource") is True:
+                    time.sleep(0.05)
                 if self.command == "GET" and path == root and not query:
                     self.json_response(200, {"id": state["id"], "full_name": NAME})
                 elif self.command == "GET" and path == root + "/issues/7" and not query:

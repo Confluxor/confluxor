@@ -8,7 +8,10 @@ native cases at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e`. AT11 passed
 its complete restore and operations case at `9ab7b8b7375cc9626d06c3b89be6c131e8b022d5`.
 Only AT05 remains open; focused
 correction checks do not
-replace their installed journey gates. AT12, live providers, EC2 deployment,
+replace their installed journey gates. The latest AT05 retry at `2d9c129b`
+failed on source transport after the repository read. A scoped socket-state
+correction and repeated local TLS probe await AT05-only native acceptance.
+AT12, live providers, EC2 deployment,
 V10 documentation cleanup and release authority remain later stages.
 [V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)
 

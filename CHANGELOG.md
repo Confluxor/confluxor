@@ -2,6 +2,10 @@
 
 ## V08 interrupted native batch correction candidate
 
+- Scope compatible work-source socket nonblocking mode to each fenced TLS
+  record send, leaving response reads in blocking mode. Add a repeatable
+  pinned Network.framework TLS source/observation probe and bounded transport
+  error subclasses. AT05 native acceptance remains open.
 - Retain the individual AT04 portal and AT07 two-repository native case passes
   at their exact tested revisions. The AT07 continuation passed an explicit
   foreign receipt-read denial and its full deterministic predicate. Record

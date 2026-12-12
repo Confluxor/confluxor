@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Confluxor.Core.Scheduling;
@@ -62,7 +63,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
         OperationCanceledException => "deadline",
         WorkSourceInvocationDenied => "authority",
         WorkSourceInvocationUnconfirmed => "uncertain",
-        HttpRequestException => "transport",
+        HttpRequestException request => ClassifyTransportFailure(request),
         JsonException => "json",
         FormatException => "format",
         KeyNotFoundException => "missing-field",
@@ -70,6 +71,32 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
         IOException => "io",
         _ => "other"
     };
+
+    private static string ClassifyTransportFailure(HttpRequestException error)
+    {
+        var socket = error.InnerException switch
+        {
+            SocketException direct => direct,
+            IOException { InnerException: SocketException nested } => nested,
+            _ => null
+        };
+        if (socket is not null)
+            return socket.SocketErrorCode switch
+            {
+                SocketError.WouldBlock => "transport-would-block",
+                SocketError.ConnectionReset => "transport-reset",
+                SocketError.TimedOut => "transport-timeout",
+                _ => "transport-socket"
+            };
+        return error.HttpRequestError switch
+        {
+            HttpRequestError.ConnectionError => "transport-connection",
+            HttpRequestError.SecureConnectionError => "transport-tls",
+            HttpRequestError.ResponseEnded => "transport-response-ended",
+            HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse => "transport-response",
+            _ => "transport-other"
+        };
+    }
 
     protected void ReportFixtureFailure(string category)
     {

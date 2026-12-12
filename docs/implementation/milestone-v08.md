@@ -618,6 +618,15 @@ case passes. AT04 satisfies its approved deterministic predicate. The
 closing its deterministic predicate. AT08–AT10 then passed their complete
 deterministic native cases at `4c2c9645`; AT11 then passed complete restore
 and operations at `9ab7b8b7`. Only AT05 remains open. The
+`2d9c129b` AT05 retry failed during initial source sync after one
+repository read, before issue listing. The compatible source adapter had
+left its socket nonblocking through response reads after arming a guarded
+write; the scoped correction restores blocking mode after each authorized
+send. A 100-round, 600-request pinned TLS sync and signed read-only
+observation probe passed with macOS Network.framework enabled and delayed
+fixture responses. The same repeated probe also passed on the previous
+transport, so exact native causality remains unproven until AT05-only
+continuation. Existing withdrawal, partial-send and authority checks pass.
 continuation candidate repairs
 the shared AT08/AT10 timestamp query, the pre-arm source stream write path
 and exact accepted-candidate presentation for AT11. AT09's original sanitized

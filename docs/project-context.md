@@ -149,6 +149,12 @@ AT08–AT10 passed their complete deterministic native cases at `4c2c9645`.
 AT11 passed its complete deterministic restore and operations case at
 `9ab7b8b7`. Only AT05 remains open. The retained native receipts preserve
 all ten individual journey successes despite AT05's later failure.
+At `2d9c129b`, AT05 failed during sync after its first repository read;
+the exact socket exception was not retained. The subsequent private
+correction scopes nonblocking socket mode to authorized physical writes
+and passes repeated pinned Network.framework TLS sequences. AT05-only
+installed native acceptance remains required; the repeated probe does not
+prove the exact native failure mechanism.
 The continuation corrects the focused transport, timestamp and scoped
 accepted-candidate paths and adds bounded AT09 diagnostics; those changes
 still need a clean exact-candidate native run. Historical AT01–AT03 and AT06

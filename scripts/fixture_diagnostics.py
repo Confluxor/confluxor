@@ -376,6 +376,9 @@ def safe_events(line, name):
     if name == "worker.log":
         if line in {f"V08 source read failure [{kind}]." for kind in
                     ("upstream-status", "deadline", "authority", "uncertain", "transport",
+                     "transport-would-block", "transport-reset", "transport-timeout", "transport-socket",
+                     "transport-connection", "transport-tls", "transport-response-ended",
+                     "transport-response", "transport-other",
                      "json", "format", "missing-field", "invalid-operation", "io", "other")}:
             return [line]
         for category in WORKER_CATEGORIES:

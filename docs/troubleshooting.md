@@ -753,3 +753,10 @@ The latest AT05 native case passed initial sync and reached signed event
 admission. For a failed event status, inspect the bounded fixture stage,
 expected/actual HTTP status, fixed upstream request counts and source-failure
 class; the prior line-1163 receipt omitted the actual HTTP status.
+The subsequent `2d9c129b` AT05 retry failed earlier, after one repository
+read and before issue-list retrieval, with `unavailable=true` and the bounded
+`transport` class. The WorkSource compatible adapter now keeps nonblocking
+socket mode within each guarded physical send. A later failure's bounded
+transport subcategory distinguishes connection, TLS, response, reset and
+would-block classes without copying endpoint or credential data. Preserve
+the prior receipt and verify the exact corrected candidate with AT05 alone.

@@ -1,12 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Confluxor.Core.Observability;
 using Confluxor.Core.Scheduling;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
 using Confluxor.Worker.WorkSources;
 
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(args is ["v08-stress", ..] ? 180 : 60));
 var ct = timeout.Token;
 PostgreSqlConnectionSource? runtime = null;
 PostgreSqlOrchestrationPersistence? raw = null;
@@ -52,6 +53,44 @@ if (args is ["legacy-hybrid-curl"])
     if (client is not WorkSourceTransport.UnsupportedHybridClient)
         throw new InvalidOperationException("A gateway-only artifact unexpectedly provided a typed source transport.");
     Console.WriteLine("PASS gateway-only bridge keeps the strict source refusal");
+    return;
+}
+if (args is ["v08-stress", var selectionPath, var selectionPin, var credentialPath, var issuePath, var roundsText] &&
+    int.TryParse(roundsText, out var rounds) && rounds is > 0 and <= 200)
+{
+    if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Pinned loopback TLS fixture requires POSIX.");
+    using var fixture = new WorkSourceLoopbackFixture(selectionPath, selectionPin);
+    using var client = WorkSourceConfiguration.CreateFixtureClient(fixture);
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    var reader = Guid.NewGuid();
+    var key = new WorkSourceKey(workspace, Guid.NewGuid(), "9281");
+    var registration = new WorkSourceRegistration(key, "v08-loopback-binding", TimeSpan.FromMinutes(5), [reader]);
+    var storage = new Boundary(null);
+    await storage.TransactAsync(tx => {
+        tx.BootstrapWorkspace(workspace, admin);
+        tx.ChangeMembership(workspace, admin, reader, 0, MembershipChange.Invite);
+        tx.ChangeMembership(workspace, reader, reader, 1, MembershipChange.Accept);
+        return true;
+    }, ct);
+    var source = new GitHubIssueSource(client, new AuthenticationHeaderValue("Bearer", File.ReadAllText(credentialPath).Trim()),
+        TimeProvider.System, "team", "source", "9281");
+    var backlog = new WorkSourceBacklog(storage, [new(registration, source)], TimeProvider.System)
+        { RequireInvocationAuthority = true };
+    await backlog.InitializeAsync(ct);
+    await storage.TransactAsync(tx => tx.SetSourceMapping(key, admin, "42", reader, 0), ct);
+    using var document = JsonDocument.Parse(File.ReadAllBytes(issuePath));
+    var label = new GitHubLabelIssue("team/source", 9281, 7, 3107, "fixture-owner", 42, 5302,
+        "confluxor-run", document.RootElement);
+    for (var index = 0; index < rounds; index++)
+    {
+        var result = await backlog.SyncAsync(key, admin, ct);
+        if (result is not { Status: SchedulingStatus.Applied, More: false, Unavailable: false })
+            throw new InvalidOperationException($"Source page unavailable at round {index}.");
+        if (await backlog.ObserveGitHubLabelAsync(key, admin, label, () => true, ct) is not null)
+            throw new InvalidOperationException($"Read-only permission produced trigger authority at round {index}.");
+    }
+    Console.WriteLine($"V08 complete TLS source/observe rounds: {rounds} passed");
     return;
 }
 if (args.Length != 0 && args is not (["loopback-tls", _, _, _] or ["coordinated-epoch"]))

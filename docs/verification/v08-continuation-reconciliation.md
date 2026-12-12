@@ -17,7 +17,7 @@ The batch exited 1; individual case success is retained independently.
 | AT02 | Accepted at `58f4a141e35ea11d019e9def3441c3be2a8bfe02`, including the separately accepted controlled manifest exercise; no repeat. |
 | AT03 | Accepted at `5c1b53fb` for deterministic remote SCM, CLI disconnect, exact draft and replay; no repeat. |
 | AT04 | **Accepted at `3baa73ce` for the deterministic installed portal case.** One pass marker, zero case fixture startup failures, and pinned Worker/CLI artifacts. The actual Chromium driver uses Worker served `/console`, PKCE and signed fixture identity; it proves fresh server intent, stale revision and foreign intent denial before effects, protected Build, exact approval and one reconciled draft. Real provider and deployment gates remain V09. |
-| AT05 | Open. At `9ab7b8b7`, initial mapped sync passed. The case reached the first valid signed event after reducing the actor's issue permission to `read`, then failed its expected HTTP 409 assertion at line 1163. The receipt omitted actual HTTP status and upstream request counts. Five disposable pinned-loopback read-only observations denied correctly; native PostgreSQL authority or timing remains to be diagnosed. Bounded status, request-count and source-failure classifications now cover this and all later event stages without relaxing any assertion. |
+| AT05 | Open. The latest native retry at `2d9c129b` returned `unavailable=true` during initial sync after one repository read and before the issue-list read. Its sanitized Worker marker is `transport`; the earlier `9ab7b8b7` retry passed sync and reached signed read-only event denial. The exact underlying socket error is absent from both receipts. A scoped transport correction and repeated pinned-TLS regression are ready for an AT05-only continuation; native acceptance is still required. |
 | AT06 | Accepted at `57382645` for concurrent same-repository work and stale base denial; no repeat. |
 | AT07 | **Accepted at `27aff207629c18961d04848fe336cbae8361ac2b` for deterministic one-host two-repository isolation.** The individually selected native case exited 0 with one pass marker and zero failures, errors or skips. Its isolated fixture had three ready Worker launches and no startup failure. After two protected candidates existed, the case denied foreign source, execution, review, candidate, candidate-review and publication-manifest reads, as well as foreign publication approval; no foreign SCM write occurred. The earlier independent `v08-cross-workspace-builds/run.log` adds cross-profile selection/source denial, separate member reservations and settlements, and cross-workspace graph/run denial. Actual EC2 tenant isolation remains V09.2. |
 | AT08 | **Accepted at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e` for the full deterministic parallel-author and protected-regression case.** One pass marker, exit 0, zero failures/errors/skips and no fixture startup failure. Disjoint authors, integration, protected verification, accounting, failed-regression hold release and candidate identity predicates all completed. |
@@ -52,6 +52,20 @@ its four Worker launches were ready and its fixture had no failure, startup
 failure or uncommitted input. AT05's log SHA-256 is
 `17a26d3b8d9b665404b264bb23b0d72c01665807a60ae6c983d63b4d887fec7f`.
 All ten successful journey results remain bound to their original revisions.
+The AT05-only `receipt-z2k9jry4` is bound to tree
+`08ced0ce444261a35d82ef49f1d2cb77b16fc4b2`; its log SHA-256 is
+`4613411689f03e6182bc4e149e39b1e0c50cf42165947e4d4929b5158cf971e1`.
+That receipt proves a transport-classified failure after the first repository
+read, but does not identify the socket exception. The classical source adapter
+had left its socket nonblocking for subsequent TLS and HTTP reads after arming
+physical writes. Its correction scopes nonblocking mode to each fenced send;
+read behavior uses the blocking socket state. The registered physical-write,
+withdrawal and partial-send contracts still pass. A repeated complete
+source-sync and signed read-only observation exercised 100 rounds and 600 GETs
+under macOS Network.framework TLS, with delayed fixture headers and bodies;
+all passed. The same repeated probe also passed before the correction, so it
+does not by itself prove this defect caused the native intermittence. The
+next receipt records a bounded transport subcategory if AT05 fails again.
 
 ## Requirement and contract reconciliation
 

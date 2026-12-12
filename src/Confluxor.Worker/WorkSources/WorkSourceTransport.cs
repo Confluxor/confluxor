@@ -67,9 +67,8 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
         token.ThrowIfCancellationRequested();
         var request = context.InitialRequestMessage;
         if (!request.Options.TryGetValue(Connection, out var attempt) || !ReferenceEquals(attempt.request, request) ||
-            context.NegotiatedHttpVersion != HttpVersion.Version11 || attempt.socketStream is not { } stream)
+            context.NegotiatedHttpVersion != HttpVersion.Version11 || attempt.socketStream is null)
             throw new WorkSourceInvocationDenied();
-        stream.SetWritesNonblocking();
         attempt.Arm();
         return ValueTask.FromResult(context.PlaintextStream);
     }
@@ -119,8 +118,6 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
 
     private sealed class GuardedSocketStream(Socket socket, WorkSourceTransport transport) : NetworkStream(socket, ownsSocket: true)
     {
-        internal void SetWritesNonblocking() => Socket.Blocking = false;
-
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             transport.Armed ? transport.WriteRecordAsync(buffer, Send, Dispose, cancellationToken) :
                 base.WriteAsync(buffer, cancellationToken);
@@ -149,6 +146,14 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
             finally { CryptographicOperations.ZeroMemory(copy); }
         }
 
-        private int Send(ReadOnlyMemory<byte> buffer) => Socket.Send(buffer.Span, SocketFlags.None);
+        private int Send(ReadOnlyMemory<byte> buffer)
+        {
+            // The source write must not wait inside the authority writer fence.
+            // Keep the socket blocking for TLS and HTTP reads; changing it for the
+            // entire connection also changes the behavior of NetworkStream.Read.
+            Socket.Blocking = false;
+            try { return Socket.Send(buffer.Span, SocketFlags.None); }
+            finally { Socket.Blocking = true; }
+        }
     }
 }
