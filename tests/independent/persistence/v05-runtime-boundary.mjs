@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
+const sqlDirectory = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql';
 const directory = 'src/Confluxor.Persistence.PostgreSql/Migrations/';
 function literal(file, label) {
     const source = readFileSync(directory + file + '.cs', 'utf8');
@@ -23,8 +24,10 @@ const bootstrap = literal('MigrationHistorySql', 'const string BootstrapSchema')
     + literal('MigrationHistorySql', 'const string BootstrapTable') + tableMarker + "';";
 const owner = 'fixture_owner', runtime = 'fixture_runtime', migrator = 'fixture_migrator';
 const identity = ['template1', owner, migrator, runtime, 'other_database', 'postgres', 10];
-const stages = readdirSync(directory + 'Sql').filter(n => n.startsWith('portable.')).sort();
-assert.equal(stages.length, 35);
+const stages = readdirSync(sqlDirectory).filter(n => n.startsWith('portable.')).sort();
+assert.equal(stages.length, 40);
+assert.deepEqual(stages.slice(-5), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql']);
+const historicalStages = stages.slice(0, -5);
 
 await test('portable runtime catalog compatibility and isolation', async t => {
     const db = new PGlite();
@@ -48,9 +51,9 @@ await test('portable runtime catalog compatibility and isolation', async t => {
         const bounds = [1,2,3,3,3,6,6,8,9,10,11,12];
         const runtimeArgs = stage => [owner,runtime,true,true,true,...bounds.slice(2).map(i => stage >= i),
             null,null,stage >= 15 ? true : null,stage >= 16,stage >= 17,stage >= 18,stage >= 19];
-        for (const [index,file] of stages.entries()) {
+        for (const [index,file] of historicalStages.entries()) {
             await db.exec('SET ROLE fixture_owner');
-            await db.exec(readFileSync(directory + 'Sql/' + file, 'utf8'));
+            await db.exec(readFileSync(sqlDirectory + '/' + file, 'utf8'));
             // Standalone PGlite restricts pg_subscription to its fixture login. The SQL tests
             // ownership and effective grants for the independently bound runtime role.
             await db.exec('RESET ROLE');

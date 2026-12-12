@@ -16,6 +16,29 @@ An integration marked **L** inherits the limits of its evidence. PostgreSQL acce
 
 ## Current implementation
 
+### V08 source-bound Build and observation
+
+The V08 remote-git candidate composes this path under the existing Worker and Core
+boundaries. Source and verification receipts bind to the exact run, task
+revision, project, profile and current authority. The AT11 observation
+correction is implemented but its full native journey remains open.
+[Evidence](../verification/v08-continuation-reconciliation.md)
+
+```mermaid
+flowchart LR
+    CLI["CLI or portal"] --> API["Worker management API"]
+    API --> INTENT["Exact project and profile intent"]
+    INTENT --> SOURCE["Sealed source custody"]
+    SOURCE --> QUEUE["Durable scheduler and accounting"]
+    QUEUE --> EXEC["Selected isolated executor"]
+    EXEC --> VERIFY["Protected verification"]
+    VERIFY --> RECEIPT["Exact accepted candidate receipt"]
+    RECEIPT --> OBS["Scoped trace and review"]
+    RECEIPT --> APPROVAL["Separate exact approval"]
+    APPROVAL --> DELIVERY["Guarded local apply or draft publication"]
+```
+
+
 The static probe composes registrations. The C host draft adds a separate explicit inference command.
 Solid arrows below describe implemented paths, with live scope confined to the
 linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.
@@ -1298,7 +1321,7 @@ flowchart TB
         mac[Management and workers] --- localdb[(Existing PostgreSQL)]
         mac --- state[Private bounded history]
     end
-    subgraph hosted[Hosted design subject to V08.2]
+    subgraph hosted[Hosted design subject to V09.2]
         cli[Remote engineer] --> ingress[Qualified authenticated ingress]
         ingress --> service[Management instances with private local state]
         service ---|verified TLS| shareddb[(Shared PostgreSQL)]
@@ -1482,7 +1505,9 @@ flowchart LR
     Runtime --> Mac["macOS client Network.framework"]
     Runtime --> Other["Linux and Windows native backends"]
     Mac --> Gateway["Qualified HTTPS · pending records stay available to TLS"]
+    Mac --> SourceTls["Guarded work-source HTTPS · pinned TLS and fenced writes"]
     Gateway --> Validate["Complete HTTP framing or authenticated TLS close within request deadline"]
+    SourceTls --> Validate
     Validate --> Peers["Configured HTTPS and PostgreSQL peer policies"]
     Mac --> Peers
     Other --> Peers
@@ -1612,3 +1637,45 @@ TLS and user LaunchAgent files. It uses the existing migration and readiness
 boundary. The exact-grant governance path requires both fresh owner authority
 and current membership, and emits a bounded redacted view from the existing
 durable tables.
+
+## V08 project metadata authority
+
+```mermaid
+flowchart LR
+    Client[Engineer CLI or portal] --> Identity[Stock workspace identity]
+    Identity --> Project[Opt-in project metadata API]
+    Project --> Fence[PostgreSQL scheduler fence]
+    Fence --> Membership[Current workspace and project visibility]
+    Membership --> Write[Atomic project identity and audit for creation]
+    Membership --> Read[Scoped page or creation receipt]
+    Write --> Read
+    Read --> Deliver[Revalidation under existing response-delivery fence]
+    Deliver --> Client
+```
+
+The source and execution flow below has its own milestone gates.
+
+## V08 source and execution target
+
+This is the planned V1 composition. Live and installed acceptance have
+separate gates. [V08 execution specification](../../milestones/milestone-v08-execution.md)
+
+```mermaid
+flowchart TD
+    Client[Authenticated CLI or portal] --> Admission[Project, profile and exact run authority]
+    Trigger[Configured signed GitHub label event] --> Issue[Current issue, actor and work-source sync]
+    Issue --> Admission
+    Admission --> Source{Deployment and source policy}
+    Source -->|Local deployment| Snapshot[Authorized directory or Git snapshot]
+    Source -->|Remote SCM| Remote[Independent repository acquisition]
+    Snapshot --> Workspace[Sealed baseline and isolated task workspace]
+    Remote --> Workspace
+    Workspace --> Queue[Durable scheduling and financial controls]
+    Queue --> Execution[Scoped operations and integration]
+    Execution --> Verify[Independent protected checks on exact candidate]
+    Execution -->|Remote author settles| Pending[Durable verification continuation]
+    Pending -->|Existing pump on restart| Verify
+    Verify --> Approval[Current authority and exact approval]
+    Approval --> Export[Local reviewable delivery or guarded apply]
+    Approval --> Draft[Remote draft publication and reconciliation]
+```

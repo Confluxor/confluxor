@@ -51,6 +51,9 @@ FOCUSED_RECEIPT = re.compile(
 )
 FOCUSED_OBSERVATION = re.compile(
     r"installed-artifact (?:worker|cli) sha256=[0-9a-f]{64}"
+    r"|v08-admission-case-passed (?:test_at04_portal_exact_intent|test_at05_github_trigger_replay|test_at07_cross_project_repository_isolation)"
+    r"|v08-execution-boundary-case-passed (?:test_at08_parallel_authors_and_protected_regression|test_at10_unauthorized_effect_denials)"
+    r"|v08-recovery-case-passed (?:test_at09_interruption_matrix|test_at11_restore_and_operations)"
     r"|clarification-http invariant=installed-answer expected=204 observed=[1-5][0-9]{2}"
     r"|publication-fault case=(?:claim|receipt) phase=(?:startup|awaiting-response|response-received|assertions-passed)"
     r" status=(?:none|[1-5][0-9]{2}) begins=[0-9]{1,4} binds=[0-9]{1,4} inserts=[0-9]{1,4}"

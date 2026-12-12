@@ -40,6 +40,9 @@ public sealed class ScheduledExecution(
     private readonly ProviderRegistry registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly IScheduledExecutionResolver resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
 
+    internal EngineeringIntentExecution? EngineeringIntent { get; init; }
+    internal Func<CancellationToken, Task<bool>>? CheckSourceAuthority { get; init; }
+
     public async Task<ScheduledExecutionResult> RunNextAsync(string worker, TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
     {
@@ -60,7 +63,7 @@ public sealed class ScheduledExecution(
             if (!controls.DispatchEnabled || pending is not null && !controls.MayDispatch(pending.Work.ProviderId))
                 return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred));
         }
-        var acquired = await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, cancellationToken).ConfigureAwait(false);
+        var acquired = await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, EngineeringIntent, cancellationToken).ConfigureAwait(false);
         if (acquired.Status != SchedulingStatus.Applied) return new(acquired);
         var job = acquired.Job!;
         // A failed resolver leaves an undispatched lease recoverable after its deadline.
@@ -74,7 +77,8 @@ public sealed class ScheduledExecution(
             if (resolver is not IGovernedScheduledExecutionResolver governed)
                 return await RefusePreparationAsync(SchedulingReason.None, CoordinationReason.PolicyBindingUnsupported,
                     checkpoint?.Inputs).ConfigureAwait(false);
-            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: WorkflowMode.Build })
+            if (checkpoint?.Inputs is { EngineeringPolicyDigest: not null, Definition.Mode: WorkflowMode.Build } &&
+                (EngineeringIntent is null || checkpoint.Inputs.EngineeringIntent != EngineeringIntent))
                 return await RefusePreparationAsync(SchedulingReason.None, CoordinationReason.ExecutionModeUnsupported,
                     checkpoint.Inputs).ConfigureAwait(false);
             inputs = await governed.ResolveInputsAsync(job.Work, checkpoint, cancellationToken).ConfigureAwait(false);
@@ -179,7 +183,8 @@ public sealed class ScheduledExecution(
                     request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope },
                         StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit,
                         ObserveLateResponse = committedBinding is null ? null : ObserveLateResponseAsync },
-                    inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
+                    inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null && CheckSourceAuthority is null
+                        ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
                     controls is null && hasCurrentIdentity is null ? null : () => MayInvoke(starting: true),
                     inputs?.MembershipRevision is null ? null : new(scheduling, job.Lease!, dispatchId,
                         () => MayInvoke(starting: true))).ConfigureAwait(false);
@@ -266,7 +271,8 @@ public sealed class ScheduledExecution(
 
         async Task<bool> CheckDisclosureAndDispatchAsync(CancellationToken token)
         {
-            var allowed = await CheckCurrentDispatchAsync(token).ConfigureAwait(false);
+            var allowed = await CheckCurrentDispatchAsync(token).ConfigureAwait(false) &&
+                (CheckSourceAuthority is null || await CheckSourceAuthority(token).ConfigureAwait(false));
             if (allowed && request.Execution.ContextReceipt is { } receipt &&
                 receipt.Sources.Any(source => source.Origin == nameof(Context.ContextOrigin.ReviewedExecution)))
             {
@@ -278,7 +284,9 @@ public sealed class ScheduledExecution(
             }
             await scheduling.RecordInvocationEvaluationAsync(job, dispatchId, inputs, allowed, clock.GetUtcNow(), token)
                 .ConfigureAwait(false);
-            if (allowed && scheduling.HasDurableDispatchJournal && !await CheckCurrentDispatchAsync(token).ConfigureAwait(false))
+            if (allowed && scheduling.HasDurableDispatchJournal &&
+                (!await CheckCurrentDispatchAsync(token).ConfigureAwait(false) ||
+                 CheckSourceAuthority is not null && !await CheckSourceAuthority(token).ConfigureAwait(false)))
             {
                 await scheduling.RecordInvocationEvaluationAsync(job, dispatchId, inputs, false, clock.GetUtcNow(), token)
                     .ConfigureAwait(false);

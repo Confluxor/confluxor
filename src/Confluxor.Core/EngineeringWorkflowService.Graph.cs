@@ -62,6 +62,11 @@ public sealed partial class EngineeringWorkflowService
             var direct = Describe(bound.Definition.Mode.ToString(), [], parent, null, bound, state, bound.ContextReceipt?.PromptSha256);
             return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, [direct]);
         }
+        if (bound.Definition.Mode == WorkflowMode.Build && bound.EngineeringIntent is not null && bound.StageGraph is null)
+        {
+            var author = Describe("author", [], parent, null, bound, state, bound.ContextReceipt?.PromptSha256);
+            return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, [author]);
+        }
         if (bound.Definition.Mode != WorkflowMode.Build || plans is not IGeneratedEngineeringCatalog) return null;
 
         var graph = bound.StageGraph;

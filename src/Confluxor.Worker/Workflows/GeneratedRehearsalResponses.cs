@@ -1,24 +1,30 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Worker.Workflows;
 
-/// <summary>The configured offline transport handles a ticket describing one JSON string-property edit.
+/// <summary>The configured offline transport handles the supported deterministic task directives.
 /// Uses only the task and its pinned readable files. Check policy and expected values are not inputs.</summary>
 internal static class GeneratedRehearsalResponses
 {
-    internal static bool TryRespond(string prompt, out string response)
+    internal static bool TryRespond(string prompt, out string response) =>
+        TryRespond(prompt, out response, out _);
+
+    internal static bool TryRespond(string prompt, out string response, out bool partitionedAuthor)
     {
-        try { return Respond(prompt, out response); }
+        try { return Respond(prompt, out response, out partitionedAuthor); }
         catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or ArgumentException)
         {
             throw new JsonException("Invalid offline engineering request.");
         }
     }
 
-    private static bool Respond(string prompt, out string response)
+    private static bool Respond(string prompt, out string response, out bool partitionedAuthor)
     {
         response = "";
+        partitionedAuthor = false;
         using var document = JsonDocument.Parse(prompt);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("stage", out var stage))
@@ -31,6 +37,15 @@ internal static class GeneratedRehearsalResponses
         if (stage.ValueKind == JsonValueKind.String && stage.GetString() == "author-v2")
         {
             response = RehearseSourceEdit(root);
+            return true;
+        }
+        if (stage.ValueKind == JsonValueKind.String && stage.GetString() is ("author-v3" or "review-v3"))
+        {
+            using var strict = JsonDocument.Parse(prompt, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 8 });
+            var author = stage.GetString() == "author-v3";
+            partitionedAuthor = author && strict.RootElement.TryGetProperty("allWritable", out _);
+            response = author ? RehearseWorkspaceEdits(strict.RootElement).ToJsonString()
+                : ReviewWorkspaceEdits(strict.RootElement);
             return true;
         }
         if (stage.ValueKind != JsonValueKind.String || stage.GetString() is not ("author-v1" or "review-v1") ||
@@ -105,6 +120,97 @@ internal static class GeneratedRehearsalResponses
             ["edits"] = new JsonArray(new JsonObject { ["path"] = path, ["beforeSha256"] = grant.GetProperty("beforeSha256").GetString(),
                 ["utf8"] = replacement })
         }.ToJsonString();
+    }
+
+    private static JsonObject RehearseWorkspaceEdits(JsonElement request)
+    {
+        var description = request.GetProperty("task").GetProperty("description").GetString();
+        if (description is not { Length: > 0 and <= 8192 } || Encoding.UTF8.GetByteCount(description) > 8192)
+            throw new JsonException();
+        using var ticket = JsonDocument.Parse(description,
+            new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 4 });
+        if (!Exact(ticket.RootElement, "operations")) throw new JsonException();
+        var operations = ticket.RootElement.GetProperty("operations");
+        var writable = request.TryGetProperty("allWritable", out var allWritable) ? allWritable : request.GetProperty("writable");
+        var partition = allWritable.ValueKind == JsonValueKind.Undefined ? null :
+            request.GetProperty("writable").EnumerateArray()
+                .Select(grant => grant.GetProperty("path").GetString()).ToHashSet(StringComparer.Ordinal);
+        if (operations.GetArrayLength() is 0 or > 32 || writable.GetArrayLength() is 0 or > 32)
+            throw new JsonException();
+
+        var grants = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var grant in writable.EnumerateArray())
+        {
+            if (!Exact(grant, "path", "beforeSha256") || grant.GetProperty("path").GetString() is not { } path ||
+                !GeneratedBuildPolicy.IsWorkspacePath(path))
+                throw new JsonException();
+            var before = grant.GetProperty("beforeSha256").GetString();
+            if (before is not null && (before.Length != 64 || !before.All(char.IsAsciiHexDigitUpper)) || !grants.TryAdd(path, before))
+                throw new JsonException();
+        }
+
+        var edits = new JsonArray();
+        foreach (var operation in operations.EnumerateArray())
+        {
+            var rename = Exact(operation, "path", "renameTo");
+            if (!rename && !Exact(operation, "path", "utf8")) throw new JsonException();
+            if (operation.GetProperty("path").GetString() is not { } path || !grants.Remove(path, out var before))
+                throw new JsonException();
+            var edit = new JsonObject { ["path"] = path, ["beforeSha256"] = before };
+            var ownsPath = partition?.Contains(path) ?? true;
+            if (rename)
+            {
+                var destination = operation.GetProperty("renameTo").GetString();
+                if (before is null || destination is null || !grants.Remove(destination, out var existing) || existing is not null)
+                    throw new JsonException();
+                if (partition is not null && partition.Contains(destination) != ownsPath) throw new JsonException();
+                edit["renameTo"] = destination;
+            }
+            else
+            {
+                var utf8 = operation.GetProperty("utf8").GetString();
+                if (utf8 is null ? before is null : utf8.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+                    throw new JsonException();
+                edit["utf8"] = utf8;
+            }
+            if (ownsPath) edits.Add(edit);
+        }
+        if (edits.Count == 0) throw new JsonException();
+        return new JsonObject
+        {
+            ["version"] = 3, ["baseRevision"] = request.GetProperty("baseRevision").GetString(),
+            ["policy"] = request.GetProperty("policy").GetString(), ["edits"] = edits
+        };
+
+        static bool Exact(JsonElement obj, params string[] keys) =>
+            obj.ValueKind == JsonValueKind.Object && obj.EnumerateObject().Count() == keys.Length &&
+            keys.All(key => obj.TryGetProperty(key, out _));
+    }
+
+    private static string ReviewWorkspaceEdits(JsonElement request)
+    {
+        var expected = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var edit in RehearseWorkspaceEdits(request)["edits"]!.AsArray())
+        {
+            var path = edit!["path"]!.GetValue<string>();
+            if (edit["renameTo"] is { } destination)
+            {
+                var before = request.GetProperty("task").GetProperty("files").EnumerateArray()
+                    .Single(file => file.GetProperty("path").GetString() == path);
+                expected.Add(destination.GetValue<string>(), before.GetProperty("text").GetString());
+            }
+            expected.Add(path, edit["utf8"]?.GetValue<string>());
+        }
+
+        var accepted = true;
+        foreach (var edit in request.GetProperty("edits").EnumerateArray())
+        {
+            var path = edit.GetProperty("path").GetString();
+            if (path is null || !expected.Remove(path, out var bytes) || bytes != edit.GetProperty("utf8").GetString())
+                accepted = false;
+        }
+        return new JsonObject { ["policy"] = request.GetProperty("policy").GetString(),
+            ["diff"] = request.GetProperty("diff").GetString(), ["accepted"] = accepted && expected.Count == 0 }.ToJsonString();
     }
 
 }

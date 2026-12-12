@@ -13,7 +13,7 @@ using Confluxor.Worker.Inference;
 
 namespace Confluxor.Worker.Workflows;
 
-// Operator deployment settings. There is deliberately no configurable URL, command, capability or price.
+// Operator deployment settings. Supplemental checks are fixed by the protected catalog.
 public sealed record StockDraftTarget(string RepositoryId, string Repository, string TargetBranch, Guid[] Reviewers);
 public sealed record StockEngineeringSettings(int Version, string Profile, Guid Workspace, Guid Connection,
     string Container, string Repository, string BareRepository, string GitExecutable, string BaseRevision,
@@ -25,6 +25,8 @@ public sealed record StockEngineeringSettings(int Version, string Profile, Guid 
     public NativeInferenceRoute[]? NativeRoutes { get; init; }
     public EngineeringContextSettings? Context { get; init; }
     public WindowsIsolatedBuildSettings? WindowsExecutableBuild { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildBackendConfiguration? DockerExecutableBuild { get; init; }
 }
 
 internal sealed record EngineeringSourceText(string Path, string Revision, string Text);
@@ -65,7 +67,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     };
 
     internal string RunningFileDigest => revision.ToLowerInvariant();
-    internal string BuildMechanism => settings.WindowsExecutableBuild is null ? "declarative" : "windows-isolated";
+    internal string BuildMechanism => settings.DockerExecutableBuild is not null ? "docker-isolated" :
+        settings.WindowsExecutableBuild is not null ? "windows-isolated" : "declarative";
     internal bool ParallelAuthorEnabled => settings.ParallelAuthorPaths != null;
 
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
@@ -233,6 +236,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
                 throw new InvalidOperationException("The configured Windows check requires Windows and a declarative check.");
             ExecutableCheck = new WindowsIsolatedBuildVerifier(isolated);
         }
+        if (settings.DockerExecutableBuild is { } docker)
+            ExecutableCheck = new DockerSupplementalCheck(docker);
     }
 
     public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null,
@@ -251,7 +256,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             if (stream.ReadByte() != -1) throw new InvalidDataException("Engineering catalog changed during read.");
         }
         else bytes = File.ReadAllBytes(path);
-        if (expectedRevision != null && Convert.ToHexStringLower(SHA256.HashData(bytes)) != expectedRevision)
+        var digest = SHA256.HashData(bytes);
+        if (expectedRevision != null && Convert.ToHexStringLower(digest) != expectedRevision)
             throw new InvalidDataException("Engineering catalog differs from the approved generation.");
         var settings = JsonSerializer.Deserialize(bytes, StockEngineeringJson.Default.StockEngineeringSettings)
             ?? throw new InvalidDataException("Missing engineering catalog.");
@@ -272,6 +278,19 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             settings.Checks is null || settings.Checks.Length > 16 || !settings.Checks.All(Segment) ||
             !ValidChecks(settings) || !ValidContextSettings(settings))
             throw new InvalidDataException("Invalid engineering catalog configuration.");
+        if (settings.DockerExecutableBuild is { } docker)
+        {
+            if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) || settings.WindowsExecutableBuild is not null ||
+                settings.Checks.Length == 0 || docker is not { Backend: "docker", Checks.Count: 1 } ||
+                !docker.Checks.All(check => Segment(check.Key) && IsProtectedPythonCheck(check.Value)))
+                throw new InvalidDataException("An isolated Docker check requires one protected command, a declarative check and no other executable backend.");
+            if (expectedRevision is null)
+            {
+                using var trusted = Management.PosixPrivateStorage.OpenDeploymentFile(path);
+                if (trusted.Length != bytes.Length || !SHA256.HashData(trusted).AsSpan().SequenceEqual(digest))
+                    throw new InvalidDataException("The trusted engineering catalog changed during read.");
+            }
+        }
         if (OperatingSystem.IsWindows())
         {
             using var source = Management.WindowsManagementStorage.HoldPrivateDirectory(settings.BareRepository);
@@ -304,7 +323,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             gatewayTrustKey ?? throw new InvalidDataException("An independently provisioned gateway trust key is required."),
             clock, settings.ParallelAuthorPaths is not null, credentialEpoch);
         ValidateReviewedAuthorFixtures(settings, gateways);
-        return new(settings, Convert.ToHexString(SHA256.HashData(bytes)), storage, clock, gateways)
+        return new(settings, Convert.ToHexString(digest), storage, clock, gateways)
             { executionHistory = executionHistory ?? storage as Confluxor.Core.Persistence.IOrchestrationPersistence };
 
         static bool FullPath(string? path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) &&
@@ -348,6 +367,35 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         char.IsAsciiLetterOrDigit(value[0]) && value[^1] != '.' &&
         value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
+    private static bool IsProtectedPythonCheck(ImmutableArray<string> command) =>
+        !command.IsDefault && command is ["/usr/bin/python3", "-I", "-B", "-c", { Length: > 0 }, ..];
+
+    private sealed class DockerSupplementalCheck : IEngineeringExecutableCheck
+    {
+        private readonly DockerBuildBackend backend;
+        private readonly string name;
+
+        internal DockerSupplementalCheck(BuildBackendConfiguration configuration)
+        {
+            backend = configuration.CreateBackend() is DockerBuildBackend { ContainmentApproved: true } approved
+                ? approved : throw new InvalidDataException("The supplemental Docker backend must have approved containment.");
+            name = configuration.Checks.Keys.Single();
+            PolicyDigest = Convert.ToHexString(SHA256.HashData(
+                JsonSerializer.SerializeToUtf8Bytes(configuration, StockEngineeringJson.Default.BuildBackendConfiguration)));
+        }
+
+        public string PolicyDigest { get; }
+
+        public Task<bool> ReadyAsync(CancellationToken token) => backend.ReconcileExecutionAsync(token);
+
+        public async Task<int?> ExecuteAsync(EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint,
+            CancellationToken token)
+        {
+            var results = await backend.ExecuteAsync(job with { Checks = [name] }, checkpoint, token);
+            return results is [{ } check] && check.Name == name ? check.ExitCode : null;
+        }
+    }
+
     private static bool TrustedParents(string path)
     {
         for (var dir = new DirectoryInfo(path); dir is not null; dir = dir.Parent)
@@ -369,6 +417,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     }
 
     public MemberUsageQuote? Find(ScheduledWork work) =>
+        work.ProviderId == RehearsalProvider && work.Funding == ExecutionFunding.Local &&
+        work.WorkReference.StartsWith(LocalBuildReference, StringComparison.Ordinal) &&
+        local.TryGetValue(work.WorkReference[LocalBuildReference.Length..], out var current) && LocalPolicyFilesCurrent(current)
+            ? new(current.Pin, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(500), 0, true) :
         gateways is not null ? (work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal) ? gateways.Quote(work, clock.GetUtcNow()) : null) :
         IsOfflineRehearsal && work.ProviderId == ProviderId && work.Funding == ExecutionFunding.Local &&
         work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal)
@@ -701,21 +753,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             var total = 0;
             foreach (var path in (paths ?? settings.ReadPaths).Order(StringComparer.Ordinal))
             {
-                var entry = await git.RunAsync(ct, "ls-tree", "-z", settings.BaseRevision, "--", path);
-                var prefix = "100644 blob ";
-                if (entry is null || !entry.StartsWith(prefix, StringComparison.Ordinal) ||
-                    entry.Length != prefix.Length + settings.BaseRevision.Length + path.Length + 2 ||
-                    !entry.EndsWith("\t" + path + "\0", StringComparison.Ordinal)) return Refused(GovernanceAdapter.Git);
-                var oid = entry.Substring(prefix.Length, settings.BaseRevision.Length);
-                if (!oid.All(char.IsAsciiHexDigit) || !int.TryParse(await git.RunAsync(ct, "cat-file", "-s", oid), out var size) ||
-                    size is <= 0 or > 32768 || (total += size) > 65536) return Refused(GovernanceAdapter.Git);
-                var text = await git.RunAsync(ct, "cat-file", "blob", oid);
-                if (text is null || text.Contains('\uFFFD') || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-                    Encoding.UTF8.GetByteCount(text) != size) return Refused(GovernanceAdapter.Git);
-                var blob = Encoding.UTF8.GetBytes("blob " + size.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0" + text);
-                var computed = Convert.ToHexString(oid.Length == 64 ? SHA256.HashData(blob) : SHA1.HashData(blob));
-                if (!string.Equals(computed, oid, StringComparison.OrdinalIgnoreCase)) return Refused(GovernanceAdapter.Git);
-                result.Add(new(path, oid, text));
+                if (await git.ReadOrdinaryTextBlobAsync(settings.BaseRevision, path, 1, Math.Min(32768, 65536 - total), ct)
+                    is not { } blob) return Refused(GovernanceAdapter.Git);
+                total += Encoding.UTF8.GetByteCount(blob.Text);
+                result.Add(new(path, blob.ObjectId, blob.Text));
             }
             return (result.ToImmutable(), null, GovernanceOutcome.Allowed);
         }

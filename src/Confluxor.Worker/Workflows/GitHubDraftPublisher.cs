@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Workflows;
 
@@ -14,7 +15,20 @@ public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func
     // A deployment must control who can mutate the approved branch and draft namespace.
     internal Func<bool>? Current { get; init; }
     internal Func<CancellationToken, Task<string?>>? HttpsBranchCredential { get; init; }
+    internal GitHubDraftBranchSource? BranchSource { get; init; }
     public bool BranchContinuationApproved { get; init; }
+}
+
+/// <summary>Hold one verified bare source until the supplied branch operation returns.</summary>
+internal delegate Task<bool> GitHubDraftBranchSource(DraftPublicationIntent intent,
+    Func<CancellationToken, Task<bool>> stillAuthorized, Func<string, CancellationToken, Task<bool>> use,
+    CancellationToken token);
+
+/// <summary>Trusted transport seam for a writer that checks authorization at launch.</summary>
+internal interface IEffectCheckedDraftBranchWriter : ICreateDraftBranch
+{
+    Task CreateAuthorizedAsync(LocalGitReviewTarget target, DraftPublicationIntent intent, string branch,
+        string credential, Func<CancellationToken, Task<bool>> authorizeLaunch, CancellationToken token);
 }
 
 public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftPublicationLookup, IEngineeringExecutionRecovery, IDisposable
@@ -29,10 +43,14 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
 
     // Transport injection for trusted host composition and offline conformance fixtures.
     public GitHubDraftPublisher(IEnumerable<GitHubPublishTarget> targets, HttpMessageHandler transport, ICreateDraftBranch branches)
+        : this(targets, transport, branches, new("https://api.github.com/")) { }
+
+    internal GitHubDraftPublisher(IEnumerable<GitHubPublishTarget> targets, HttpMessageHandler transport,
+        ICreateDraftBranch branches, Uri apiOrigin)
     {
         this.targets = targets.ToDictionary(t => (t.ReviewTarget.Workspace, t.ReviewTarget.RepositoryKey));
         this.branches = branches;
-        http = new(transport) { BaseAddress = new("https://api.github.com/"), Timeout = TimeSpan.FromSeconds(30),
+        http = new(transport) { BaseAddress = apiOrigin, Timeout = TimeSpan.FromSeconds(30),
             MaxResponseContentBufferSize = 1024 * 1024 };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Confluxor/1.0");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
@@ -83,7 +101,12 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         if (!target.Reviewers.Contains(m.Reviewer) || target.Repository != git.Repository ||
             target.RepositoryId != git.RepositoryId || target.TargetBranch != git.TargetBranch ||
             !GitCreateDraftBranch.ValidRepository(git.Repository)) return new(DraftPublishState.Conflict);
-        if (!reconcileOnly && branches is GitCreateDraftBranch && !GitCreateDraftBranch.Supports(target))
+        if (!reconcileOnly && (branches is GitCreateDraftBranch && !GitCreateDraftBranch.Supports(target) ||
+            configured.BranchSource is not null &&
+            (verifyEffect is null || advance is null || !GitCreateDraftBranch.Supports(target) ||
+             branches is not (GitCreateDraftBranch or IEffectCheckedDraftBranchWriter) ||
+             target.Transport == GitBranchTransport.Https &&
+                (configured.HttpsBranchCredential is null || target.HttpsPublicKeyPin is null))))
             return new(DraftPublishState.Unavailable);
 
         var branch = "orchestrix/draft/" + intent.Digest.ToLowerInvariant();
@@ -97,7 +120,9 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             if (!await stillApproved(token) || configured.Current?.Invoke() == false) return new(DraftPublishState.Conflict);
             var credential = await configured.Credential(token);
             if (string.IsNullOrWhiteSpace(credential)) return new(DraftPublishState.Unavailable);
-            if (!await stillApproved(token) || !await CurrentTarget()) return new(DraftPublishState.Conflict);
+            if (!await stillApproved(token) ||
+                !(reconcileOnly && configured.BranchSource is not null ? await CurrentRepository() : await CurrentTarget()))
+                return new(DraftPublishState.Conflict);
             var prior = await FindPull();
             if (prior is not null) return prior;
 
@@ -123,18 +148,25 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             {
                 if (hasClaim) return new(DraftPublishState.Retry);
                 if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
-                var branchCredential = target.Transport == GitBranchTransport.Ssh ? string.Empty :
-                    configured.HttpsBranchCredential is { } select ? await select(token) : credential;
-                if (target.Transport != GitBranchTransport.Ssh && string.IsNullOrWhiteSpace(branchCredential) ||
-                    configured.Current?.Invoke() == false || !await stillApproved(token)) return new(DraftPublishState.Retry);
-                if (branches is GitCreateDraftBranch gitBranch)
-                    await gitBranch.CreateAuthorizedAsync(target, intent, branch, branchCredential!,
-                        async ct => await (verifyEffect ?? stillApproved)(ct) && (configured.Current?.Invoke() ?? true), token);
+                if (configured.BranchSource is { } lease)
+                {
+                    if (!await PushLeasedBranch(lease)) return new(DraftPublishState.Retry);
+                }
                 else
                 {
-                    if (verifyEffect is not null && (!await verifyEffect(token) || configured.Current?.Invoke() == false))
-                        return new(DraftPublishState.Retry);
-                    await branches.CreateAsync(target, intent, branch, branchCredential!, token);
+                    var branchCredential = target.Transport == GitBranchTransport.Ssh ? string.Empty :
+                        configured.HttpsBranchCredential is { } select ? await select(token) : credential;
+                    if (target.Transport != GitBranchTransport.Ssh && string.IsNullOrWhiteSpace(branchCredential) ||
+                        configured.Current?.Invoke() == false || !await stillApproved(token)) return new(DraftPublishState.Retry);
+                    if (branches is GitCreateDraftBranch or IEffectCheckedDraftBranchWriter)
+                        await PushAuthorizedAsync(target, branchCredential!,
+                            async ct => await (verifyEffect ?? stillApproved)(ct) && (configured.Current?.Invoke() ?? true), token);
+                    else
+                    {
+                        if (verifyEffect is not null && (!await verifyEffect(token) || configured.Current?.Invoke() == false))
+                            return new(DraftPublishState.Retry);
+                        await branches.CreateAsync(target, intent, branch, branchCredential!, token);
+                    }
                 }
                 if (advance is not null && !await advance(DraftContinuationStage.BranchAcknowledged, token))
                     return new(DraftPublishState.Retry);
@@ -165,22 +197,82 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             return observed ?? new(response.StatusCode == HttpStatusCode.UnprocessableEntity
                 ? DraftPublishState.Conflict : DraftPublishState.Retry);
 
-            async Task<bool> CurrentTarget()
+            async Task<bool> PushLeasedBranch(GitHubDraftBranchSource lease)
             {
-                using var response = await Send(HttpMethod.Get, root);
-                response.EnsureSuccessStatusCode();
-                var repo = await Parse(response);
-                return Id(repo) == git.RepositoryId && repo.GetProperty("full_name").GetString() == git.Repository &&
-                    await Ref(git.TargetBranch) == git.BaseCommit;
+                var active = 1;
+                var invoked = 0;
+                var acknowledged = 0;
+                try
+                {
+                    return await LeaseCurrent(token) && await lease(intent, LeaseCurrent, Use, token) &&
+                        Volatile.Read(ref acknowledged) == 1;
+                }
+                finally { Volatile.Write(ref active, 0); }
+
+                async Task<bool> LeaseCurrent(CancellationToken ct) =>
+                    Volatile.Read(ref active) == 1 && !token.IsCancellationRequested && !ct.IsCancellationRequested &&
+                    configured.Current?.Invoke() != false && await stillApproved(ct) &&
+                    !token.IsCancellationRequested && !ct.IsCancellationRequested && configured.Current?.Invoke() != false;
+
+                async Task<bool> Use(string source, CancellationToken leaseToken)
+                {
+                    if (Interlocked.CompareExchange(ref invoked, 1, 0) != 0 || !Path.IsPathFullyQualified(source) ||
+                        source.Any(char.IsControl) || Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)) != source)
+                        return false;
+                    using var boundary = OperatingSystem.IsWindows() ? (IDisposable)WindowsManagementStorage.HoldPrivateDirectory(source) :
+                        PosixPrivateStorage.OpenDirectory(source);
+                    using var effect = CancellationTokenSource.CreateLinkedTokenSource(token, leaseToken);
+                    var ct = effect.Token;
+                    if (!await LeaseCurrent(ct) || !await CurrentTarget(ct)) return false;
+                    var branchCredential = target.Transport == GitBranchTransport.Ssh ? string.Empty :
+                        await configured.HttpsBranchCredential!(ct);
+                    if (target.Transport != GitBranchTransport.Ssh && string.IsNullOrWhiteSpace(branchCredential) || !await LeaseCurrent(ct))
+                        return false;
+                    var leasedTarget = target with { Directory = source, ReviewedObjectDirectory = null };
+                    var launchAttempted = 0;
+                    var launchAuthorized = false;
+                    await PushAuthorizedAsync(leasedTarget, branchCredential!, AtLaunch, ct);
+                    if (!launchAuthorized) return false;
+                    Volatile.Write(ref acknowledged, 1);
+                    return true;
+
+                    async Task<bool> AtLaunch(CancellationToken launchToken)
+                    {
+                        if (Interlocked.CompareExchange(ref launchAttempted, 1, 0) != 0) return false;
+                        launchAuthorized = await LeaseCurrent(launchToken) && await verifyEffect!(launchToken) &&
+                            await CurrentTarget(launchToken) && await LeaseCurrent(launchToken);
+                        return launchAuthorized;
+                    }
+                }
             }
 
-            async Task<string?> Ref(string name)
+            Task PushAuthorizedAsync(LocalGitReviewTarget source, string branchCredential,
+                Func<CancellationToken, Task<bool>> authorizeLaunch, CancellationToken ct) => branches switch
+            {
+                GitCreateDraftBranch gitBranch => gitBranch.CreateAuthorizedAsync(source, intent, branch, branchCredential, authorizeLaunch, ct),
+                IEffectCheckedDraftBranchWriter effectChecked =>
+                    effectChecked.CreateAuthorizedAsync(source, intent, branch, branchCredential, authorizeLaunch, ct),
+                _ => throw new InvalidOperationException("The Git writer cannot verify current launch authority.")
+            };
+
+            async Task<bool> CurrentTarget(CancellationToken? effectToken = null) =>
+                await CurrentRepository(effectToken) && await Ref(git.TargetBranch, effectToken) == git.BaseCommit;
+
+            async Task<bool> CurrentRepository(CancellationToken? effectToken = null)
+            {
+                using var response = await Send(HttpMethod.Get, root, effectToken: effectToken);
+                response.EnsureSuccessStatusCode();
+                var repo = await Parse(response, effectToken);
+                return Id(repo) == git.RepositoryId && repo.GetProperty("full_name").GetString() == git.Repository;
+            }
+
+            async Task<string?> Ref(string name, CancellationToken? effectToken = null)
             {
                 var path = string.Join("/", name.Split('/').Select(Uri.EscapeDataString));
-                using var response = await Send(HttpMethod.Get, root + "/git/ref/heads/" + path);
+                using var response = await Send(HttpMethod.Get, root + "/git/ref/heads/" + path, effectToken: effectToken);
                 if (response.StatusCode == HttpStatusCode.NotFound) return null;
                 response.EnsureSuccessStatusCode();
-                var reference = await Parse(response);
+                var reference = await Parse(response, effectToken);
                 var obj = reference.GetProperty("object");
                 if (reference.GetProperty("ref").GetString() != "refs/heads/" + name ||
                     obj.GetProperty("type").GetString() != "commit") throw new JsonException();
@@ -220,18 +312,24 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 return new(DraftPublishState.Published, new(id, number, $"https://github.com/{git.Repository}/pull/{number}", status));
             }
 
-            async Task<HttpResponseMessage> Send(HttpMethod method, string path, GitHubDraftRequest? body = null)
+            async Task<HttpResponseMessage> Send(HttpMethod method, string path, GitHubDraftRequest? body = null,
+                CancellationToken? effectToken = null)
             {
+                var ct = effectToken ?? token;
                 var authorize = method == HttpMethod.Post ? verifyEffect ?? stillApproved : stillApproved;
-                if (configured.Current?.Invoke() == false || !await authorize(token) || configured.Current?.Invoke() == false)
+                if (configured.Current?.Invoke() == false || !await authorize(ct) || configured.Current?.Invoke() == false)
                     throw new IOException("Publication authority changed before the repository operation.");
                 using var request = new HttpRequestMessage(method, path);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-                if (body is not null) request.Content = JsonContent.Create(body, GitHubDraftJsonContext.Default.GitHubDraftRequest);
-                return await http.SendAsync(request, token);
+                if (body is not null)
+                {
+                    request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, GitHubDraftJsonContext.Default.GitHubDraftRequest));
+                    request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                }
+                return await http.SendAsync(request, ct);
             }
-            async Task<JsonElement> Parse(HttpResponseMessage response) =>
-                await response.Content.ReadFromJsonAsync(GitHubDraftJsonContext.Default.JsonElement, cancellationToken: token);
+            async Task<JsonElement> Parse(HttpResponseMessage response, CancellationToken? effectToken = null) =>
+                await response.Content.ReadFromJsonAsync(GitHubDraftJsonContext.Default.JsonElement, cancellationToken: effectToken ?? token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(DraftPublishState.Retry); }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or KeyNotFoundException

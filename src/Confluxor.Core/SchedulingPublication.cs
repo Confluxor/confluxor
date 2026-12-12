@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
 
 public sealed partial class SchedulingTransaction
 {
+    private readonly ImmutableDictionary<Guid, string> currentRemoteDraftEvidence;
     private readonly Dictionary<string, DraftPublicationIntent> draftIntents;
 
     private readonly List<DraftPublicationEvent> draftEvents;
@@ -14,11 +16,14 @@ public sealed partial class SchedulingTransaction
     {
         if (!draftIntents.TryGetValue(digest, out var intent) || intent.Manifest.Workspace != workspace ||
             intent.Manifest.Task != task || intent.Manifest.Run != run || intent.Manifest.Reviewer != reviewer ||
-            ResolveBacklogAuthority(workspace, task, reviewer) is null ||
             !draftEvents.Any(e => e.Digest == digest && e.Receipt is null)) return null;
         var checkpoint = clarifications.LastOrDefault(item => item.JobId == run);
         if (checkpoint?.Kind != ClarificationEventKind.Dispatched || checkpoint.Inputs.Authority.Requester != reviewer ||
-            !MembershipAllows(checkpoint.Inputs)) return null;
+            !MembershipAllows(checkpoint.Inputs) ||
+            (checkpoint.Inputs.EngineeringIntent is not null
+                ? PublicationEvidence(workspace, task, reviewer, run, intent.Manifest.TaskRevision, intent.Manifest.PolicyDigest)
+                    != intent.Manifest.AcceptedEvidence
+                : ResolveBacklogAuthority(workspace, task, reviewer) is null)) return null;
         var observed = draftEvents.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
         return (intent, observed?.Receipt);
     }
@@ -79,8 +84,14 @@ public sealed partial class SchedulingTransaction
             job.Work.WorkVersion != revision || checkpoint?.Kind != ClarificationEventKind.Dispatched ||
             checkpoint.Inputs.Definition?.Mode != WorkflowMode.Build || checkpoint.Inputs.EngineeringPolicyDigest != policyDigest ||
             checkpoint.Inputs.Authority.Requester != principal || !MembershipAllows(checkpoint.Inputs) ||
-            ResolveBacklogAuthority(workspace, task, principal)?.Scope != checkpoint.Inputs.Authority.Scope ||
             !checkpoint.Inputs.Evaluate(WorkflowBoundary.PreparePublication, now).Covered) return null;
+        if (checkpoint.Inputs.EngineeringIntent is { Intent: var intent })
+            return intent is { Imported: false, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
+                intent.Workspace == workspace && intent.Task == task && intent.Principal == principal && intent.Run == run &&
+                intent.TaskRevision == revision && checkpoint.Inputs.Authority.Scope == intent.DirectAuthority().Scope
+                ? currentRemoteDraftEvidence.GetValueOrDefault(run) : null;
+        if (ResolveBacklogAuthority(workspace, task, principal)?.Scope != checkpoint.Inputs.Authority.Scope)
+            return null;
         return settlements.Values.SingleOrDefault(s => s.Evidence.JobId == run && s.Evidence.TerminalConfirmed &&
             s.Evidence.EvidenceReference.StartsWith("t04-candidate:", StringComparison.Ordinal))?.Evidence.EvidenceReference;
     }

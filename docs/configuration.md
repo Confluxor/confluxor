@@ -416,6 +416,35 @@ reconciling the affected container. Apply one authoritative profile across
 management instances sharing the scheduler store. Allocate a new connection
 ID if the configured binding changes.
 
+For an opted-in GitHub issue-label trigger, set
+`CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE` to an absolute protected policy
+file and `CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_SHA256` to its exact digest.
+Version 1 binds one trigger UUID, workspace, connection, numeric
+`repositoryId`, canonical `repository` name, execution `principal`,
+`syncPrincipal`, numeric `actorId` and GitHub login `actor`, numeric
+`labelId` and `label` name, `project`, `profile`, `profileRevision` and
+absolute `webhookSecret` path. The deployed secret file contains the
+exact HMAC input bytes and requires private custody. The configured
+sync principal needs existing work-source authority. The mapped
+execution principal needs current task and project access, the exact
+remote profile and its SCM grant, and the applicable inference and
+funding authority. Use the existing HTTPS ingress for
+`POST /api/v1/github/issues/{trigger}`. The worker accepts the signed
+`issues` label event and verifies the current issue, label and
+collaborator before scheduling. Ordinary GitHub and Jira sync and
+manual admission remain available without an inbound trigger.
+
+For disposable offline rehearsal, a pinned GitHub WorkSources fixture
+may select one literal loopback HTTPS origin with
+`CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_FILE` and
+`CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_SHA256`. Its version 1 policy
+provides the `origin`, `certificatePath` and exact
+`certificateSha256`. The fixture requires compatible HTTPS and the
+disposable test database. The certificate must authenticate the
+logical GitHub endpoint. WorkSources retains the existing per-write
+authority fence and sends traffic only to the selected loopback socket
+in this profile.
+
 Backlog reads use `workspace:read` and the routes
 `GET /api/v1/workspaces/{workspace}/backlog` and
 `GET /api/v1/workspaces/{workspace}/backlog/{task}`. List accepts `limit` and
@@ -499,11 +528,66 @@ Use `CONFLUXOR_MANAGEMENT_ENGINEERING_FILE` with workspace management and the ex
 
 The management workflow catalog binds run and stage grants to route qualifications. It can compare exact deployments and limit the worker polling pool with `CONFLUXOR_MANAGEMENT_ENGINEERING_WORKERS`. Model and shared runtime ceilings apply at atomic lease acquisition. Context sources require separate document and recipient grants. [Configuration examples and route bounds](../deploy/engineering/README.md#v03-engineering-profiles)
 
+### V08 local engineering source and Build
+
+Private loopback can enable the local source policy and artifact
+directories through `CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR` and
+`CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR`. The enrolled code
+profile binds the exact source policy and the exact execution policy.
+A local Git policy declares its authorized tracked paths separately
+from explicitly selected untracked paths. Creations and rename
+destinations require verified absence in the sealed source.
+
+The pinned local Build file can hold one policy or an inventory of
+exact per-workspace policy files. Policies for the same Docker engine
+share its ownership directory. Choose an existing pinned image and
+protected check bodies for controlled multi-file work. This path uses
+the offline rehearsal recipient and zero-dollar local funding.
+[Local source and Build settings](implementation/milestone-v08.md#stock-local-build-path)
+
+Set `CONFLUXOR_MANAGEMENT_REMOTE_SOURCE_POLICY_DIR` to opt in to
+authorized remote GitHub source. The Worker uses the configured
+`CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR` for shared protected
+baseline custody. When local and remote capture are enabled together,
+the two policy settings must point to the same protected policy
+directory and the host remains private loopback. A remote-only
+host can use its existing authorized management ingress. Bind distinct
+read credentials, their expiry, the enrolled Confluxor principal and
+GitHub actor, the numeric repository identity, and an exact branch and
+commit before acquisition.
+Remote Build requires the current verification recovery schema.
+For draft delivery, set `remoteBuildsOnly` in the independently pinned
+publication selection and configure its Git HTTPS transport. The
+selected reviewer and numeric repository target must also match the
+authorized remote source policy. Git and API publication credentials
+are separate from the acquisition configuration. The existing
+publication toggle and explicit manifest approval still apply.
+
+The stock offline rehearsal fixture can exercise the same pinned
+publication selection on disposable loopback test storage. Its
+optional `fixture` selects one literal loopback HTTPS origin, an exact
+certificate file and its SHA-256 digest. Git also requires the
+certified peer key pin. Only the offline test catalog accepts this
+selection. Publication credentials retain their own custody.
+
+[Remote source policy and verification](implementation/milestone-v08.md#managed-remote-source-acquisition)
+
 ## V04 management observability
 
 Set `CONFLUXOR_MANAGEMENT_OBSERVABILITY_FILE` to a private absolute JSON profile. Both reference profiles ship with export disabled. [Settings, retention and destination grants](../deploy/observability/README.md)
 
 Deployments can optionally enroll immutable sampling variants with an exact profile inventory digest. The default file remains deployment-owned. Managed selection takes effect on Worker restart. [Telemetry profile enrollment](frontend/v06.1/telemetry-profiles.md)
+
+### Protected Docker check for generated Build
+
+A generated Build catalog may select an optional `dockerExecutableBuild`
+configuration. It uses the existing Docker backend with a digest-pinned
+image, one protected Python command, configured engine and socket, and
+a private ownership directory. The declarative check and independent
+review still apply. When the same engine also serves source-bound
+Build, both configurations must share its verified custody scope.
+Choose one supplemental executable backend per catalog. The default
+catalog leaves this option absent.
 
 ### Windows executable Build policy
 

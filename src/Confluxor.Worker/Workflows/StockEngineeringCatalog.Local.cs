@@ -1,0 +1,421 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
+
+namespace Confluxor.Worker.Workflows;
+
+public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPlans, IEngineeringExecutionRecovery
+{
+    private const string LocalBuildReference = "v08-local:";
+    private const int LocalOutputLimit = 8192;
+    private static readonly UTF8Encoding LocalUtf8 = new(false, true);
+    private (string File, string Pin)? localInventory;
+    private bool allowLocalSources = true;
+    private bool allowRemoteSources;
+    private ImmutableDictionary<string, LocalExecution> local = ImmutableDictionary<string, LocalExecution>.Empty;
+
+    private sealed record LocalBuildPolicyFile(string File, string Sha256, Guid? Workspace = null);
+    private sealed record LocalBuildInventory(int Version, LocalBuildPolicyFile[] Policies);
+
+    private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
+        string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
+        string[]? WritablePaths = null, string[]? ParallelAuthorPaths = null)
+    {
+        internal int ProposalVersion => Version == 1 ? 2 : 3;
+
+        // Checks start deployment-pinned entrypoints from the image, including their pinned script bodies.
+        private bool HasProtectedChecks() => Verification.Checks is { Count: > 0 } checks &&
+            checks.Values.All(command => IsProtectedPythonCheck(command) ||
+                command is ["/bin/sh", "-eu", "-c", { Length: > 0 }, ..]);
+
+        internal bool ValidPaths() => Version switch
+        {
+            1 => WritablePaths is null && ParallelAuthorPaths is null && GeneratedBuildPolicy.IsSourcePath(WritablePath),
+            2 => WritablePath is null && WritablePaths is { Length: > 0 and <= 32 } paths &&
+                paths.All(GeneratedBuildPolicy.IsWorkspacePath) &&
+                paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length &&
+                (ParallelAuthorPaths is null || ParallelAuthorPaths is { Length: > 0 } partition &&
+                    partition.Length < paths.Length && partition.Distinct(StringComparer.Ordinal).Count() == partition.Length &&
+                    partition.All(path => paths.Contains(path, StringComparer.Ordinal))),
+            _ => false
+        };
+
+        internal bool ValidVerification() => Verification is not null && (Version == 1 || HasProtectedChecks());
+    }
+    private sealed record LocalExecution(string ConfigurationPath, string Pin, Guid Workspace, LocalBuildConfiguration Configuration,
+        IEngineeringBuildBackend Backend, LocalDirectorySourceCapture Capture, IEngineeringRunSourceStore Sources,
+        IEngineeringSchedulingReads Runs, EngineeringProfilePolicies Policies, ProviderRegistry Registry,
+        FileEngineeringCandidateStore Artifacts);
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    [JsonSerializable(typeof(LocalBuildConfiguration))]
+    [JsonSerializable(typeof(LocalBuildInventory))]
+    private sealed partial class LocalBuildWire : JsonSerializerContext;
+
+    internal IEngineeringExecutionRecovery ConfigureLocalBuild(string path, string pin, LocalDirectorySourceCapture capture,
+        IEngineeringRunSourceStore sources, IEngineeringSchedulingReads runs, EngineeringProfilePolicies policies,
+        ProviderRegistry registry, bool allowLocal = true, bool allowRemote = false)
+    {
+        if (!IsOfflineRehearsal || gateways is not null || !Path.IsPathFullyQualified(path) ||
+            !EngineeringGenerationInventory.Digest(pin) || OperatingSystem.IsWindows())
+            throw new InvalidOperationException("Local Build requires an explicitly pinned offline rehearsal deployment.");
+        var bytes = ReadLocalPolicy(path, pin);
+        using var root = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var executions = ImmutableDictionary.CreateBuilder<string, LocalExecution>(StringComparer.Ordinal);
+        (string File, string Pin)? verifiedInventory = null;
+        if (root.RootElement.ValueKind == JsonValueKind.Object && root.RootElement.TryGetProperty("policies", out _))
+        {
+            var inventory = root.RootElement.Deserialize(LocalBuildWire.Default.LocalBuildInventory);
+            if (inventory is not { Version: 1, Policies.Length: > 0 and <= 32 })
+                throw new InvalidDataException("Invalid local Build policy inventory.");
+            foreach (var entry in inventory.Policies)
+            {
+                if (entry is not { File.Length: > 0 } || !Path.IsPathFullyQualified(entry.File) || !EngineeringGenerationInventory.Digest(entry.Sha256) ||
+                    entry.Workspace == Guid.Empty || executions.ContainsKey(entry.Sha256))
+                    throw new InvalidDataException("Invalid or duplicate local Build policy pin.");
+                Add(entry.File, entry.Sha256, entry.Workspace ?? Workspace, ReadLocalPolicy(entry.File, entry.Sha256));
+            }
+            verifiedInventory = (path, pin);
+        }
+        else Add(path, pin, Workspace, bytes);
+        var verification = executions.Values.Select(selected => selected.Configuration.Verification);
+        if (settings.DockerExecutableBuild is { } supplemental)
+            verification = verification.Append(supplemental);
+        if (verification.GroupBy(backend => backend.EngineId, StringComparer.Ordinal).Any(group =>
+                group.Select(backend => (backend.DockerExecutable, backend.DockerSocket, Custody(backend))).Distinct().Count() != 1) ||
+            verification.GroupBy(Custody, StringComparer.Ordinal).Any(group =>
+                group.Select(backend => backend.EngineId).Distinct(StringComparer.Ordinal).Count() != 1))
+            throw new InvalidDataException("Local Build policies on one Docker engine need one dedicated ownership scope.");
+        local = executions.ToImmutable();
+        localInventory = verifiedInventory;
+        allowLocalSources = allowLocal;
+        allowRemoteSources = allowRemote;
+        return this;
+
+        static string Custody(BuildBackendConfiguration backend) =>
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(backend.OwnershipDirectory!));
+
+        void Add(string file, string digest, Guid workspace, byte[] content)
+        {
+            var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
+            if (config is not { Recipient: RehearsalProvider, Model: OfflineEngineeringProvider.Model,
+                    Funding: "local", MaximumUsd: 0 } || config.Catalog != RunningFileDigest ||
+                !config.ValidPaths() || !config.ValidVerification() ||
+                config.Verification.CreateBackend() is not IEngineeringBuildBackend
+                    { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery)
+                throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
+            executions.Add(digest, new(file, digest, workspace, config, backend, capture, sources, runs, policies, registry,
+                new FileEngineeringCandidateStore(OutputDirectory, workspace)));
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static byte[] ReadLocalPolicy(string path, string pin)
+    {
+        using var input = PosixPrivateStorage.OpenDeploymentFile(path);
+        if (input.Length is < 1 or > 65536) throw new InvalidDataException("Invalid local Build policy length.");
+        var bytes = new byte[(int)input.Length];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1 || Convert.ToHexStringLower(SHA256.HashData(bytes)) != pin)
+            throw new InvalidDataException("Local Build policy differs from its approved pin.");
+        return bytes;
+    }
+
+    public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
+    {
+        foreach (var selected in local.Values.DistinctBy(entry => entry.Configuration.Verification.EngineId, StringComparer.Ordinal))
+            if (selected.Backend is not IEngineeringExecutionRecovery recovery ||
+                !await recovery.ReconcileExecutionAsync(token)) return false;
+        return true;
+    }
+
+    public IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent) => SelectLocal(intent)?.Backend;
+
+    private LocalExecution? SelectLocal(EngineeringRunIntent intent) =>
+        local.TryGetValue(intent.Policy.ExecutionPolicy, out var configured) && Current(configured, intent) ? configured : null;
+
+    public bool IsIntentCurrent(EngineeringIntentExecution admission) =>
+        SelectLocal(admission.Intent) is { } configured && ExactLocalGrant(configured, admission);
+
+    public async Task<bool> CheckIntentSourceAuthorityAsync(EngineeringIntentExecution admission, CancellationToken token)
+    {
+        if (SelectLocal(admission.Intent) is not { } configured || !ExactLocalGrant(configured, admission)) return false;
+        if (admission.Intent.Policy.SourceKind != "remote-git") return true;
+        return !OperatingSystem.IsWindows() &&
+            await configured.Capture.ReadAsync(admission.Source, token) is { } snapshot &&
+            await configured.Capture.RemoteSourceCurrentAsync(admission.Intent, snapshot, IsOfflineRehearsal, token) &&
+            SelectLocal(admission.Intent) == configured;
+    }
+
+    private static bool ExactLocalGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
+        admission.GrantRevision == configured.Pin && admission.MaximumAllowanceUsd == 0 &&
+        admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
+        admission.RouteVersion == configured.Pin && admission.Source.Repository == admission.Intent.Policy.Repository;
+
+    internal bool LocalBuildPolicyCurrent(EngineeringRunIntent intent) => SelectLocal(intent) is not null;
+
+    private bool Current(LocalExecution configured, EngineeringRunIntent intent)
+    {
+        if (intent.Mode != WorkflowMode.Build || intent.Imported && intent.Policy.SourceKind != "remote-git" ||
+            !SupportsEngineeringSource(configured, intent) ||
+            intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
+            configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
+            return false;
+        return LocalPolicyFilesCurrent(configured);
+    }
+
+    private bool SupportsEngineeringSource(LocalExecution configured, EngineeringRunIntent intent) =>
+        intent.Policy.SourceKind == "remote-git"
+            ? allowRemoteSources && !OperatingSystem.IsWindows() && configured.Capture.RemotePolicyCurrent(intent, allowLoopbackFixture: IsOfflineRehearsal)
+            : allowLocalSources && LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind);
+
+    private bool LocalPolicyFilesCurrent(LocalExecution configured)
+    {
+        try
+        {
+            return (localInventory is not { } inventory || EngineeringGenerations.FileMatches(inventory.File, inventory.Pin, 65536)) &&
+                EngineeringGenerations.FileMatches(configured.ConfigurationPath, configured.Pin, 65536);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public async Task<EngineeringIntentPlan?> PrepareIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        StepInputAuthority authority, CancellationToken token)
+    {
+        var scope = intent.DirectAuthority().Scope;
+        if (SelectLocal(intent) is not { } selected || authority.Scope != scope || authority.Requester != intent.Principal ||
+            (intent.Imported ? !authority.MayAnswer(scope, intent.Principal)
+                : authority.Owner != intent.Principal || !authority.Delegates.IsEmpty) ||
+            intent.Imported && await ReadIntentInstructionAsync(selected, intent, source, token) is null ||
+            await PlanLocalAsync(selected, intent, source, token) is not { } build) return null;
+        var work = new ScheduledWork(intent.Run, RehearsalProvider, authority.Scope.Task, intent.Project.ToString("D"),
+            LocalBuildReference + selected.Pin, intent.TaskRevision, ExecutionFunding.Local,
+            [new(new(ResourceKind.OutputTokens), LocalOutputLimit)],
+            new DateTimeOffset(build.CapturedAt.Ticks - build.CapturedAt.Ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero));
+        var route = RouteLocal(selected, work, clock.GetUtcNow());
+        var decision = EvidenceRouter.Evaluate(selected.Registry, route.Routing);
+        if (decision.ProposedRoute is null) return null;
+
+        var sourceId = intent.Policy.Repository.ToString("D");
+        var requirement = new StepInputRequirement("source-baseline", "Authorized source baseline", TimeSpan.FromDays(30),
+            [new(ContextOrigin.Repository, sourceId)], [source.Digest]);
+        ImmutableArray<WorkflowBoundary> boundaries =
+            [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry, WorkflowBoundary.Resume];
+        if (!intent.Imported && intent.Policy.SourceKind == "remote-git" && RemoteDraftsEnabled && DraftTarget!.Reviewers.Contains(intent.Principal))
+            boundaries = boundaries.Add(WorkflowBoundary.PreparePublication);
+        var definition = new StepInputDefinition(1, selected.Pin, "local-author", WorkflowMode.Build, boundaries, [requirement]);
+        var checks = build.Policy.Baseline.Checks;
+        var step = new EngineeringWorkflowStep(definition, [sourceId], [], [RehearsalProvider],
+            [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
+                ToolIsolationGuarantee.BlocksExternalSideEffects], LocalOutputLimit, 0, checks)
+            {
+                RoutingEvidence = decision,
+                StageGraph = build.Policy.ParallelAuthorPaths.IsEmpty ? null : new(1, true,
+                    [.. EngineeringStageGraph.Roles(true).Select(role => new EngineeringStageGrant(role, RehearsalProvider,
+                        OfflineEngineeringProvider.Model, ExecutionFunding.Local, 0, LocalOutputLimit))])
+            };
+        var action = new EngineeringWorkflowAction(WorkflowMode.Build, RehearsalProvider, ExecutionMode.PureInference,
+            [sourceId], [], checks, LocalOutputLimit, true, false) { BuildInputDigest = build.Policy.Digest() };
+        var evidence = new StepInputEvidence(authority.Scope, requirement.Key, source.Digest,
+            new(ContextOrigin.Repository, sourceId, build.CapturedAt, source.Digest));
+        return new(new(work, step, action, [evidence]), selected.Pin, 0);
+    }
+
+    public async Task<EngineeringInferencePlan?> ResolveIntentAsync(EngineeringIntentExecution admission,
+        ScheduledWork work, ScheduledStepInputs inputs, CancellationToken token)
+    {
+        if (SelectLocal(admission.Intent) is not { } selected || !ExactLocalGrant(selected, admission) ||
+            await PrepareIntentAsync(admission.Intent, admission.Source, inputs.Authority, token) is not { Plan: var plan } ||
+            plan.Work.Id != work.Id || plan.Work.WorkReference != work.WorkReference ||
+            await PlanLocalAsync(selected, admission.Intent, admission.Source, token) is not { } build ||
+            await ReadIntentInstructionAsync(selected, admission.Intent, admission.Source, token) is not { } instruction)
+            return null;
+
+        var files = new JsonArray();
+        foreach (var entry in build.Policy.Baseline.BaseFiles.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            string text;
+            try { text = LocalUtf8.GetString(entry.Value.AsSpan()); }
+            catch (DecoderFallbackException) { return null; }
+            files.Add(new JsonObject { ["path"] = entry.Key, ["text"] = text });
+        }
+
+        var writable = new JsonArray();
+        foreach (var path in build.Policy.WritablePaths.Order(StringComparer.Ordinal))
+        {
+            var digest = build.Policy.Baseline.BaseFiles.TryGetValue(path, out var before)
+                ? Convert.ToHexString(SHA256.HashData(before.AsSpan())) : null;
+            writable.Add(new JsonObject { ["path"] = path, ["beforeSha256"] = digest });
+        }
+        var prompt = new JsonObject
+        {
+            ["stage"] = build.Policy.ProposalVersion == 2 ? "author-v2" : "author-v3",
+            ["policy"] = build.Policy.Digest(), ["baseRevision"] = admission.Source.Digest,
+            ["writable"] = writable,
+            ["task"] = new JsonObject { ["description"] = instruction, ["files"] = files }
+        }.ToJsonString();
+        var budget = new ExecutionContextBudget(65536, 65536, LocalOutputLimit, 0);
+        if (Encoding.UTF8.GetByteCount(prompt) > 65536) return null;
+        var route = RouteLocal(selected, work, clock.GetUtcNow());
+        var receipt = new ExecutionContextReceipt(1, admission.Source.Digest, plan.ComputePolicyDigest(),
+            OfflineEngineeringProvider.Model, RehearsalProvider, "local-author", budget,
+            [new(nameof(ContextOrigin.Repository), admission.Source.Repository.ToString("D"), admission.Source.Digest)],
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(prompt))));
+        return new(plan.Step, plan.Action, route.Routing, route.Execution with
+        {
+            Execution = ExecutionRequest.ForPureInference(prompt, OfflineEngineeringProvider.Model, TimeSpan.FromSeconds(25))
+                with { ContextBudget = budget, ContextReceipt = receipt }
+        });
+    }
+
+    private static async Task<string?> ReadIntentInstructionAsync(LocalExecution selected, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, CancellationToken token)
+    {
+        var instruction = await selected.Sources.ReadEngineeringIntentPromptAsync(intent, source, token);
+        return intent.Imported && ContextDisclosure.ContainsCredential(instruction) ? null : instruction;
+    }
+
+    private static (RoutingRequest Routing, CoordinatedExecutionRequest Execution) RouteLocal(LocalExecution configured,
+        ScheduledWork work, DateTimeOffset now)
+    {
+        var route = new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model);
+        var requirements = new TaskExecutionRequirements(ExecutionMode.PureInference);
+        var authorize = new ExecutionAuthorisation { AllowedModes = [ExecutionMode.PureInference] };
+        var spending = new SpendingAuthorisation { RequireNoUsageCreditConsumption = true };
+        var budget = new BudgetPolicy { MaximumOutputTokens = LocalOutputLimit };
+        var estimate = new EstimatedExecutionResources { LocalComputeSlots = 1, OutputTokens = LocalOutputLimit };
+        var routing = new RoutingRequest(work.TaskId, "engineering-rehearsal", now, requirements, authorize, budget,
+            spending, new("offline-v1"), [new(route, configured.Pin, now, true, true, true, true, estimate)
+                { LocalComputeSlotsAvailable = 1 }], OfflineEngineeringProvider.ObserveComparison(route, now))
+            { ProjectId = work.ProjectId };
+        return (routing, new(RehearsalProvider, work.TaskId, ExecutionRequest.ForPureInference("", route.Model,
+            TimeSpan.FromSeconds(25)), requirements, authorize, budget, spending, estimate, TimeSpan.FromSeconds(30))
+            { ProjectId = work.ProjectId, LocalComputeSlotsAvailable = 1, Acceptance = new() { RequireTokenUsage = true } });
+    }
+
+    private async Task<(GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt)?> PlanLocalAsync(LocalExecution local,
+        EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token)
+    {
+        var snapshot = await local.Capture.ReadAsync(source, token);
+        var configuration = local.Configuration;
+        if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
+            (snapshot.Remote is not null) != (intent.Policy.SourceKind == "remote-git") ||
+            snapshot.Remote is not null && (OperatingSystem.IsWindows() ||
+                !await local.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token)) ||
+            snapshot.Files.Any(file => file.Executable || !(configuration.Version == 1
+                ? GeneratedBuildPolicy.IsSourcePath(file.Path) : GeneratedBuildPolicy.IsWorkspacePath(file.Path))))
+            return null;
+        var files = snapshot.Files.ToImmutableDictionary(file => file.Path, file => (ImmutableArray<byte>)[..file.Content],
+            StringComparer.Ordinal);
+        var checks = local.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal);
+        var baseline = new EngineeringBuildJob(intent.Run, intent.TaskRevision,
+            ImmutableDictionary<string,string>.Empty.Add(source.Repository.ToString("D"), source.Digest), files, files,
+            checks, TimeSpan.FromMinutes(2)) { Workspace = intent.Workspace, VerificationPolicyDigest = local.Pin };
+        var paths = configuration.Version == 1
+            ? ImmutableHashSet.Create(StringComparer.Ordinal, configuration.WritablePath!)
+            : configuration.WritablePaths!.ToImmutableHashSet(StringComparer.Ordinal);
+        if (configuration.Version == 2 &&
+            paths.Any(path => !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
+            return null;
+        var policy = new GeneratedBuildPolicy(baseline, paths)
+            {
+                ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin,
+                ParallelAuthorPaths = (configuration.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal)
+            };
+        return policy.Valid ? (policy, snapshot.CapturedAt) : null;
+    }
+
+    public Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        SelectLocal(intent)?.Backend is DockerBuildBackend docker ? docker.ReadyForBuildAsync(token) : Task.FromResult(false);
+
+    public async Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token) =>
+        SelectLocal(binding.Intent) is { } selected && ExactLocalGrant(selected, binding)
+            ? (await PlanLocalAsync(selected, binding.Intent, binding.Source, token))?.Policy : null;
+
+    public async Task<string?> StageIntentBuildReviewAsync(EngineeringIntentExecution binding, ReviewedBuild review, CancellationToken token) =>
+        SelectLocal(binding.Intent) is { } selected && ExactLocalGrant(selected, binding) &&
+            review.Candidate.Run == binding.Intent.Run && review.Candidate.TaskRevision == binding.Intent.TaskRevision &&
+            review.Candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
+            review.Candidate.CoauthorDispatch is not null
+            ? await selected.Artifacts.StageReviewAsync(review, token) : null;
+
+    public async Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
+        Func<Task<bool>> currentAuthority, CancellationToken token)
+    {
+        var remote = binding.Intent.Policy.SourceKind == "remote-git";
+        var unavailable = remote ? new SchedulingResult(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred)
+            : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+        if (SelectLocal(binding.Intent) is not { } selected || !ExactLocalGrant(selected, binding) ||
+            await PlanLocalAsync(selected, binding.Intent, binding.Source, token) is not { } plan ||
+            !await currentAuthority()) return new(unavailable);
+        var denied = new EngineeringIntentVerification(new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable));
+        if (plan.Policy.Apply(response) is not { } candidate) return denied;
+        using var verificationLease = selected.Artifacts.TryHoldLocalVerification(binding.Intent.Run);
+        if (verificationLease is null) return new(new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred));
+        if (await selected.Artifacts.ReadLocalReviewReceiptAsync(binding.Intent.Run, dispatch, remote, token) is { } existing)
+        {
+            if (existing.Review.Candidate.RequiredChecksPassed(candidate.Checks))
+                return new(new(SchedulingStatus.AlreadyApplied), existing.Reference);
+            if (!remote || !existing.Review.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
+                return denied;
+        }
+        var reviewed = await EngineeringBuild.RunVerifiedReviewAsync(selected.Backend, candidate,
+            _ => currentAuthority(), token);
+        if (reviewed is null || !await currentAuthority() ||
+            remote && reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
+            return new(unavailable);
+        var reference = await selected.Artifacts.StageLocalReviewAsync(reviewed, dispatch, remote, token);
+        return reviewed.Candidate.RequiredChecksPassed(candidate.Checks)
+            ? new(new(SchedulingStatus.Applied), reference) : denied;
+    }
+
+    internal Task<ReviewedBuild?> ReadLocalVerifiedBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: true, token);
+
+    public async Task<EngineeringCandidate?> ReadAcceptedIntentCandidateAsync(EngineeringRunIntent intent, string reference,
+        CancellationToken token) => (await ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: false,
+            token, expectedReference: reference))?.Candidate;
+
+    private async Task<ReviewedBuild?> ReadIntentVerifiedBuildAsync(EngineeringRunIntent intent,
+        bool verifyCurrentRemoteSource, CancellationToken token, string? expectedReference = null)
+    {
+        if (SelectLocal(intent) is not { } selected) return null;
+        var remote = intent.Policy.SourceKind == "remote-git";
+        var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
+        if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
+            !ExactLocalGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
+            state.HasConflictingReceipt) return null;
+
+        ReviewedBuild? review;
+        if (state.Current.Inputs.StageGraph is not null)
+        {
+            if (state.AcceptedIntegratedCandidate is not { } reference ||
+                expectedReference is not null && reference != expectedReference ||
+                await selected.Artifacts.ReadCandidateAsync(intent.Run, reference, token) is not { CoauthorDispatch: not null } candidate)
+                return null;
+            review = await selected.Artifacts.ReadReviewAsync(candidate, token);
+        }
+        else
+        {
+            if (!state.HasExactReceipt ||
+                await selected.Artifacts.ReadLocalReviewReceiptAsync(intent.Run, dispatch, remote, token) is not { } receipt ||
+                expectedReference is not null && receipt.Reference != expectedReference ||
+                remote && (selected.Runs is not IRemoteBuildVerification verification ||
+                    await verification.ReadRemoteBuildVerificationAsync(intent.Run, dispatch, token) != receipt.Reference)) return null;
+            review = receipt.Review;
+        }
+        if (review is null || !LocalEngineeringDelivery.MatchesBuild(intent, binding.Source, review) ||
+            !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)) ||
+            remote && verifyCurrentRemoteSource && !await CheckIntentSourceAuthorityAsync(binding, token)) return null;
+        return review;
+    }
+}

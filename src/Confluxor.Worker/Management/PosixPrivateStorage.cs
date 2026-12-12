@@ -57,6 +57,18 @@ internal static class PosixPrivateStorage
         catch { current.Dispose(); throw; }
     }
 
+    internal static SafeFileHandle OpenChildDirectory(SafeFileHandle parent, string name, bool requirePrivate)
+    {
+        if (name is "" or "." or ".." || name.Contains('/') || name.Contains('\0')) throw Refused();
+        var handle = OpenAt(Fd(parent), name, Flags | DirectoryFlag);
+        try
+        {
+            VerifyDirectory(handle, requirePrivate, toolPath: false);
+            return handle;
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
     internal static SafeFileHandle? OpenReceipt(SafeFileHandle directory, string name)
     {
         if (name is "." or ".." || name.Contains('/')) throw Refused();
@@ -95,6 +107,61 @@ internal static class PosixPrivateStorage
             return new FileStream(handle, FileAccess.Read);
         }
         catch { handle.Dispose(); throw; }
+    }
+
+    internal static FileStream OpenSourceFile(SafeFileHandle root, string relative)
+    {
+        var parts = relative.Split('/');
+        if (parts.Any(part => part is "" or "." or ".." || part.Contains('\0'))) throw Refused();
+        SafeFileHandle current = root;
+        try
+        {
+            foreach (var component in parts[..^1])
+            {
+                var next = OpenAt(Fd(current), component, Flags | DirectoryFlag);
+                if (current != root) current.Dispose();
+                current = next;
+                VerifyDirectory(current, onlyOwner: false, toolPath: false);
+            }
+            var file = OpenAt(Fd(current), parts[^1], Flags);
+            try
+            {
+                var entry = Read(file);
+                if ((entry.Mode & 0xF000) != 0x8000 || entry.Links != 1 ||
+                    (entry.Owner != 0 && entry.Owner != User) || (entry.Mode & 0x12) != 0)
+                    throw Refused();
+                return new FileStream(file, FileAccess.Read);
+            }
+            catch { file.Dispose(); throw; }
+        }
+        finally { if (current != root) current.Dispose(); }
+    }
+
+    // A missing component is evidence of absence only under already verified parents.
+    internal static bool IsSourcePathAbsent(SafeFileHandle root, string relative)
+    {
+        var parts = relative.Split('/');
+        if (parts.Any(part => part is "" or "." or ".." || part.Contains('\0'))) throw Refused();
+        var current = root;
+        try
+        {
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var final = i == parts.Length - 1;
+                var descriptor = NativeMetadata.OpenAt(Fd(current), parts[i], Flags | (final ? 0 : DirectoryFlag), 0);
+                if (descriptor < 0)
+                {
+                    if (Marshal.GetLastPInvokeError() == 2) return true; // ENOENT
+                    throw Refused();
+                }
+                if (current != root) current.Dispose();
+                current = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+                if (final) return false;
+                VerifyDirectory(current, onlyOwner: false, toolPath: false);
+            }
+            return false;
+        }
+        finally { if (current != root) current.Dispose(); }
     }
 
     internal static string VerifyTool(string path)

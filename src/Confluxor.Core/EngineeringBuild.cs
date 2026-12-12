@@ -93,6 +93,10 @@ public static class EngineeringBuild
         EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token) =>
         (await RunWithDiffAsync(backend, job, checkpoint, token))?.Candidate;
 
+    public static Task<ReviewedBuild?> RunVerifiedReviewAsync(IEngineeringBuildBackend? backend,
+        EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token) =>
+        RunWithDiffAsync(backend, job, checkpoint, token);
+
     internal static async Task<ReviewedBuild?> RunWithDiffAsync(IEngineeringBuildBackend? backend,
         EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token)
     {

@@ -1,0 +1,132 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+
+namespace Confluxor.Worker.Workflows;
+
+public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
+{
+    private string? remoteDraftRepositoryKey;
+
+    internal void ConfigureRemoteDrafts(string repositoryKey) => remoteDraftRepositoryKey = repositoryKey;
+
+    internal bool RemoteDraftsEnabled => remoteDraftRepositoryKey is not null && DraftTarget is not null;
+
+    private async Task<(EngineeringIntentExecution Binding, ClarificationEvent Checkpoint, string Reference)?> ReadRemoteDraftAsync(
+        Guid workspace, Guid task, Guid run, Guid actor, CancellationToken token)
+    {
+        if (workspace != Workspace || !RemoteDraftsEnabled || DraftTarget is not { } draftTarget ||
+            !draftTarget.Reviewers.Contains(actor) || storage is not IEngineeringSchedulingReads reads ||
+            storage is not IEngineeringIntentScheduling intents || storage is not IRemoteBuildVerification verification) return null;
+        var state = await reads.ReadEngineeringRunAsync(run, token);
+        if (state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
+            state.Current is not { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent: { } binding } checkpoint ||
+            state.HasConflictingReceipt ||
+            checkpoint.Inputs.Definition?.Boundaries.Contains(WorkflowBoundary.PreparePublication) != true ||
+            binding.Intent is not { Imported: false, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent ||
+            intent.Workspace != workspace || intent.Task != task || intent.Run != run || intent.Principal != actor ||
+            !IsIntentCurrent(binding) || !await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token)) return null;
+        var reference = checkpoint.Inputs.StageGraph is not null ? state.AcceptedIntegratedCandidate
+            : state.HasExactReceipt ? await verification.ReadRemoteBuildVerificationAsync(run, dispatch, token) : null;
+        return reference is null ? null : (binding, checkpoint, reference);
+    }
+
+    public async Task<(ReviewedBuild Review, RemoteDraftSource Source)?> ReadIntentDraftReviewAsync(
+        EngineeringPresentationBinding presentation, CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows() || presentation.Kind != EngineeringPresentationKind.Review ||
+            await ReadRemoteDraftAsync(presentation.Workspace, presentation.TaskId, presentation.Run, presentation.Actor, token)
+                is not { } admission ||
+            admission.Reference != presentation.CandidateReference ||
+            admission.Checkpoint.Inputs.EngineeringPolicyDigest != presentation.Policy ||
+            admission.Binding.Intent.TaskRevision != presentation.Revision ||
+            SelectLocal(admission.Binding.Intent) is not { } selected ||
+            remoteDraftRepositoryKey is not { } key || DraftTarget is not { } target ||
+            await ReadLocalVerifiedBuildAsync(admission.Binding.Intent, token) is not { } review ||
+            await selected.Capture.ReadAsync(admission.Binding.Source, token) is not { Remote: { } source } ||
+            source.RepositoryId.ToString(CultureInfo.InvariantCulture) != target.RepositoryId ||
+            source.RepositoryName != target.Repository || source.Branch != target.TargetBranch)
+            return null;
+        return (review, new(admission.Binding.Source.Repository, admission.Binding.Source.Digest, key, target.RepositoryId,
+            source.Commit, admission.Reference));
+    }
+
+    public async Task<DraftReviewManifest?> PrepareIntentDraftAsync(Guid workspace, Guid task, Guid run, Guid actor,
+        DraftReviewManifest? prior, CancellationToken token)
+    {
+        var accepted = await ReadRemoteDraftAsync(workspace, task, run, actor, token);
+        if (accepted is not { } admission || admission.Checkpoint.Inputs.EngineeringPolicyDigest is not { } policy ||
+            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token) is not { } review) return null;
+        var checks = review.Candidate.Checks.Select(check => check.Name).Order(StringComparer.Ordinal).ToImmutableArray();
+        var report = DraftReviewManifest.Report(review.Candidate);
+        DraftReviewManifest Manifest(GitReviewBinding git) => new(workspace, task, run, actor,
+            admission.Binding.Intent.TaskRevision, git, review.Candidate.DiffDigest, report, policy, admission.Reference, checks);
+
+        if (prior is not null)
+        {
+            // The publication gateway separately rechecks live SCM authority at the effect.
+            // Here the prepared Git digest must still bind the same artifact and local grant.
+            return await Current(token) && Manifest(prior.Git).Seal() == prior.Seal() ? prior : null;
+        }
+
+        return await WithRemoteDraftAsync(admission.Binding, review, Current,
+            (git, _, _) => Task.FromResult<DraftReviewManifest?>(Manifest(git)), token);
+        async Task<bool> Current(CancellationToken ct) =>
+            await ReadRemoteDraftAsync(workspace, task, run, actor, ct) is { } fresh &&
+            fresh.Checkpoint.Id == admission.Checkpoint.Id && fresh.Reference == admission.Reference && fresh.Binding == admission.Binding;
+    }
+
+    public async Task<bool> CheckIntentDraftAuthorityAsync(DraftReviewManifest manifest, bool requireCurrentBase,
+        CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows() ||
+            await ReadRemoteDraftAsync(manifest.Workspace, manifest.Task, manifest.Run, manifest.Reviewer, token) is not { } admission ||
+            admission.Reference != manifest.AcceptedEvidence || SelectLocal(admission.Binding.Intent) is not { } selected)
+            return false;
+        return requireCurrentBase
+            ? await CheckIntentSourceAuthorityAsync(admission.Binding, token)
+            : await selected.Capture.RemoteRepositoryCurrentAsync(admission.Binding, IsOfflineRehearsal, token);
+    }
+
+    internal async Task<bool> UseRemoteDraftObjectsAsync(DraftPublicationIntent intent,
+        Func<CancellationToken, Task<bool>> stillAuthorized, Func<string, CancellationToken, Task<bool>> use,
+        CancellationToken token)
+    {
+        var m = intent.Manifest;
+        var accepted = await ReadRemoteDraftAsync(m.Workspace, m.Task, m.Run, m.Reviewer, token);
+        if (accepted is not { } admission || admission.Reference != m.AcceptedEvidence || m.Seal() != intent.Digest ||
+            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token) is not { } review ||
+            review.Candidate.DiffDigest != m.DiffDigest || DraftReviewManifest.Report(review.Candidate) != m.ReportDigest)
+            return false;
+        return await WithRemoteDraftAsync(admission.Binding, review, Current, async (git, directory, ct) =>
+        {
+            if (git != m.Git || !await Current(ct)) return null;
+            return await use(directory, ct) ? git : null;
+        }, token) is not null;
+
+        async Task<bool> Current(CancellationToken ct) => await stillAuthorized(ct) &&
+            await ReadRemoteDraftAsync(m.Workspace, m.Task, m.Run, m.Reviewer, ct) is { } fresh &&
+            fresh.Checkpoint.Id == admission.Checkpoint.Id && fresh.Reference == admission.Reference && fresh.Binding == admission.Binding;
+    }
+
+    private async Task<T?> WithRemoteDraftAsync<T>(EngineeringIntentExecution binding, ReviewedBuild review,
+        Func<CancellationToken, Task<bool>> current,
+        Func<GitReviewBinding, string, CancellationToken, Task<T?>> consume, CancellationToken token) where T : class
+    {
+        if (OperatingSystem.IsWindows() || SelectLocal(binding.Intent) is not { } selected ||
+            DraftTarget is not { } target || remoteDraftRepositoryKey is not { } key) return null;
+        return await selected.Capture.WithReviewedRemoteSourceAsync(binding, IsOfflineRehearsal, current,
+            async (acquired, source, ct) =>
+            {
+                if (source.RepositoryId.ToString(CultureInfo.InvariantCulture) != target.RepositoryId ||
+                    source.RepositoryName != target.Repository || source.Branch != target.TargetBranch) return null;
+                var repository = binding.Source.Repository.ToString("D");
+                var materialized = await StockDraftArtifacts.MaterializeRemoteAsync(acquired, review, repository,
+                    binding.Source.Digest, current, ct);
+                if (materialized is null || !await current(ct)) return null;
+                return await consume(new(key, target.RepositoryId, target.Repository, target.TargetBranch,
+                    source.Commit, materialized.Commit), materialized.BareRepository, ct);
+            }, token);
+    }
+}

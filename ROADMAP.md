@@ -1,6 +1,15 @@
 # Confluxor roadmap
 
-The owner accepted the provider-free and unfunded V07 Apple Silicon installation and lifecycle. Exact private integration awaits separate authorization. Actual provider authentication and explicit funding selection remain open in V08.1. [Native acceptance](docs/verification/v07-owner-native.md#final-owner-native-acceptance)
+All eleven V08 deterministic native acceptance journeys passed at their
+individually tested revisions. The final AT05 GitHub trigger and replay case
+passed at clean candidate `b047322c8602daa7e82d306f49c7b03f3eae72a4`.
+The separate controlled six-file guarded delivery also retains acceptance.
+Private integration awaits owner authorization and reconciliation with the
+newer network upstream main. AT12, live providers, EC2 deployment, V10
+documentation cleanup and release authority remain later stages.
+[V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)
+
+V07 is formally accepted, integrated and closed on main at `d92fba253d40f572b744f7c01939f014d105e733`. The provider-free and unfunded Apple Silicon installation and lifecycle retain their tested revision. Actual provider authentication and explicit funding selection remain open in V09.1. [Native acceptance](docs/verification/v07-owner-native.md#final-owner-native-acceptance)
 
 V06 and V06.1 are accepted. V06.2 is the Confluxor technical rename and the owner-controlled private repository and website trust cutover. [V06.2 status](docs/implementation/milestone-v06-2.md)
 
@@ -78,23 +87,48 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | V06 / V06.1 | Mandatory backend and portal functionality, reference-Mac functional acceptance, security and correctness |
 | V06.2 | Mechanical technical rename and affected regression |
 | V07 | Private installation, packaging and distribution candidate. [Evidence and native acceptance](docs/verification/v07-distribution.md) |
-| V08 | Integrated local verification |
-| V08.1 | Authorised native ChatGPT subscription and Bedrock verification |
-| V08.2 | Hosted EC2 portal and engineer CLI verification |
-| V08.3 | Integrated remediation and retest |
-| V09 | Subtractive engineering, documentation, SBOM and CBOM |
-| V10 | Final candidate freeze and consolidated release acceptance using applicable existing evidence |
-| V11 | Mandatory independent cybersecurity assurance of the complete release candidate |
-| Public V1 | Successful V11 acceptance and explicit owner authorisation for the exact candidate |
+| [V08](milestones/milestone-v08-execution.md) | End-to-end architecture reconciliation and multi-project execution |
+| [V09](milestones/milestone-v09-execution.md) | Integrated installed reference-Mac acceptance |
+| [V09.1](milestones/milestone-v09.1-execution.md) | Authorised native ChatGPT subscription and Bedrock verification |
+| [V09.2](milestones/milestone-v09.2-execution.md) | Hosted EC2 portal and engineer CLI verification |
+| [V09.3](milestones/milestone-v09.3-execution.md) | Targeted real-world remediation and affected requalification |
+| [V10](milestones/milestone-v10-execution.md) | Documentation and README reconciliation, public readiness, cleanup, SBOM and CBOM |
+| [V11](milestones/milestone-v11-execution.md) | Strict governance restoration and exact private release-candidate freeze |
+| [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and reverification |
+| Public V1 | Successful V12 acceptance and explicit owner authorisation for the exact candidate |
+
+V08 uses versioned project and profile bindings, sealed local and
+remote source, the existing scheduler, and independent protected
+verification. AT01 directory delivery and AT02 dirty Git capture and
+stale apply refusal passed on their exact native candidates. The
+separate native six-file case passed guarded apply and replay after an
+orderly Worker restart. AT03 remote draft delivery and AT06
+same-repository concurrency passed at their separately tested revisions.
+Managed verification covers project-bound parallel authors, a protected
+.NET build and a rejected regression. AT04, AT05 and AT07–AT11 still
+require joined acceptance.
+[V08 status](docs/implementation/milestone-v08.md)
+
+The [execution pack](milestones/00-index.md) maps previous internal numbers
+to the active sequence. Historical receipts and suite IDs retain their original
+identifiers. V08 starts from the retained [architecture audit](milestones/references/v08-read-only-audit.md)
+at `61e6339b80c46d79b5d0c2368694a5868172d6ae` and revalidates the affected
+paths against the closure revision.
+
+Public roadmap versions describe capability horizons. V1 combines governed
+task admission with local or remote execution next to the selected source.
+V2 adds distributed and hybrid execution through scoped developer clients.
+V3 retains the earlier AI change governance horizon. V4 retains AI
+augmentation and continuous improvement. [Website roadmap source](web/src/pages/roadmap.astro)
 
 The owner has obtained Daybreak access. Validate capabilities and permitted
-scope before any assessment. Apply the [owner-approved V1 qualification scope](docs/audit/v1-qualification-contracts.md#binding-v1-qualification-scope) through public release. [V11 specification](docs/implementation/milestone-v11.md)
+scope before any assessment. Apply the [owner-approved V1 qualification scope](docs/audit/v1-qualification-contracts.md#binding-v1-qualification-scope) through public release. [V12 specification](milestones/milestone-v12-execution.md)
 
 The owner adopted the Batch 1 remediation and three exact fixture changes. The joined restore passed. Batch 2 repairs the Build activity projection and adds private NTFS Git storage, service stop fencing and native CMS archive protection/recovery. Installed reporting parity, pre-login launchd, Windows preventive execution, recovery and native lifecycle acceptance remain open. [Exact evidence and native procedures](docs/verification/v06-product-batch2.md)
 
 The overnight checkpoint recorded 1 verified, 33 implemented with verification outstanding and 5 partial. The earlier reconciliation recorded 1 verified, 27 implemented with verification outstanding and 11 partial. Windows SCM credential opens now pin verified NTFS handles. The diagnostic exception has an early owner restoration path, and the additive prepaid and joined-pilot fixtures have scoped native Mac passes. The first V06 product batch adds macOS client TLS startup, before-access revocation checks for restored identity, and workspace session invalidation. Intel macOS remains unrun, and cumulative exact-candidate acceptance remains pending. [Batch evidence](docs/verification/v06-implementation-closure.md#product-completion-batch-1) [Requirement dispositions](docs/audit/v06-requirement-dispositions.md#disposition-counts-and-integration-authority) · [Intel package](docs/verification/v06-native-platforms.md#intel-macos-one-host-execution-package)
 
-The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V08 closes local integrated verification, V08.1 and V08.2 qualify the separately authorized native and hosted systems, and V08.3 repairs and retests live defects. V09 audits the complete tree, documentation and supply chain. V10 owns independent deterministic governance and the exact private candidate freeze. V11 owns independent cybersecurity assurance before public release. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
+The V05 baseline contains 227 requirements. The current matrix adds 21 and retains all 227 IDs, for 248 total. V06 preserves deployment and installation architecture and delivers preventive governance and cryptographic prerequisites. V07 delivers graphical installation, distribution and nontechnical onboarding. V09 closes local integrated verification, V09.1 and V09.2 qualify the separately authorized native and hosted systems, and V09.3 repairs and retests live defects. V10 audits the complete tree, documentation and supply chain. V11 owns independent deterministic governance and the exact private candidate freeze. V12 owns independent cybersecurity assurance before public release. [Versioned qualification contracts](docs/audit/v1-qualification-contracts.md) · [Requirement inventory](docs/audit/v1-requirements-matrix.csv) · [V06 governance qualification](docs/audit/v06-governance-event-coverage.md)
 
 V05 covers 37 original security, accounting and recovery requirements. [Per-requirement gates](docs/audit/v05-requirement-dispositions.md)
 
@@ -102,7 +136,7 @@ V04.1 and V05 are integrated for private development. Their historical verificat
 
 V04 passed all 59 mandatory native suites on `c80903ea4e4c30c9cb37896f344d09450667bdac` and integrated into private main at `008cf2482a19a285f591667ead21a1d1c29afc4f`. Six separately gated categories remain excluded. Both ordered benchmarks passed all eight original thresholds with 100 measured workflows per arm and 60-second idle windows. V04.1 adds nine scheduling and persistence requirements before V05. [V04 acceptance](docs/verification/v04-runtime-acceptance.md) · [V04.1 scope](docs/implementation/milestone-v04-1.md)
 
-V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by integrated local V08, native Mac mini V08.1, EC2 V08.2, final remediation V08.3 and the private candidate freeze (V10) and mandatory pre-publication assurance (V11). [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)
+V02.8 integrated after independent native verification of all 54 applicable suites. V03 extends engineering execution with qualified routing, context and coordination. V04–V07 follow the V03 gate, followed by multi-project execution V08, installed local V09, native Mac mini V09.1, EC2 V09.2, final remediation V09.3 and the private candidate freeze (V11) and mandatory pre-publication assurance (V12). [V03 status](docs/implementation/milestone-v03.md) · [V02.8 ledger](docs/implementation/milestone-v02-8.md)
 
 V02 progresses the [V01 completion plan](docs/audit/v1-completion-plan.md). See [implementation and current evidence](docs/implementation/milestone-v02.md) for the verified scope and remaining live gate.
 
@@ -289,7 +323,7 @@ and [durable context](docs/project-context.md).
 ## Mandatory public release governance gate
 
 The earlier private hosting plan deferred repository-level enforcement.
-The V10 pre-release boundary now requires independent verification of strict
+The V11 pre-release boundary now requires independent verification of strict
 remote enforcement in a suitable authorised private environment. If enforcement
 is unavailable, the release candidate remains private and release eligibility
 stays open.
@@ -313,10 +347,10 @@ Public release is not complete until:
       existing behavioural contracts.
 - [ ] Governance self-modification and bypass attempts are tested.
 - [ ] Third-party licensing and security audits are complete.
-- [ ] V10 freezes the approved private candidate and distribution identities.
-- [ ] V11 acceptance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
+- [ ] V11 freezes the approved private candidate and distribution identities.
+- [ ] V12 acceptance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
 - [ ] Both custody exceptions are resolved and remediation has independently re-qualified affected evidence.
-- [ ] The owner authorises public release of the exact V11-accepted candidate.
+- [ ] The owner authorises public release of the exact V12-accepted candidate.
 
 These are mandatory Milestone H acceptance criteria.
 

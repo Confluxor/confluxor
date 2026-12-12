@@ -31,6 +31,9 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
 
     public string? EngineeringPolicyDigest { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EngineeringIntentExecution? EngineeringIntent { get; init; }
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
@@ -64,14 +67,19 @@ public sealed partial class SchedulingTransaction
             }, []);
 
     internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs,
-        ProviderDispatchBinding? provider = null)
+        ProviderDispatchBinding? provider = null, bool integratedVerification = false)
     {
         if (leased.Lease is not { } lease)
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        if (!integratedVerification && inputs.EngineeringIntent is { } intent && !intent.MatchesReceipt(inputs.ContextReceipt))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (jobs.TryGetValue(lease.JobId, out var existing) && existing.Governed &&
             existing.Lease == lease && existing.DispatchId == dispatchId)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
         if (CheckLease(lease, out _) is { } failure) return failure;
+        if (GeneratedStageIntent(leased.Work.WorkReference) is { } parentIntent &&
+            !parentIntent.MatchesReceipt(inputs.ContextReceipt))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (!GeneratedParentAllows(leased))
             return Defer(lease, null) with { Status = SchedulingStatus.Denied, Reason = SchedulingReason.PolicyDenied };
         if (leased.Claims > 1)
@@ -121,7 +129,8 @@ public sealed partial class SchedulingTransaction
         if (registered is null || registered.Inputs.Authority.Scope != inputs.Authority.Scope ||
             !SameDefinition(registered.Inputs.Definition, inputs.Definition) ||
             registered.Inputs.Checkpoint != inputs.Checkpoint ||
-            registered.Inputs.EngineeringPolicyDigest != inputs.EngineeringPolicyDigest)
+            registered.Inputs.EngineeringPolicyDigest != inputs.EngineeringPolicyDigest ||
+            registered.Inputs.EngineeringIntent != inputs.EngineeringIntent)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
         var current = CurrentInputs(registered, inputs);
         if (!MembershipAllows(current) || !ProviderPolicyAllows(job.Work, current))
@@ -155,7 +164,8 @@ public sealed partial class SchedulingTransaction
         if (!MayRunBuildChecks(job))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var inputs = clarifications.Last(item => item.JobId == job.Work.Id).Inputs;
-        var dispatch = DispatchGoverned(job, Guid.NewGuid(), inputs);
+        var dispatch = DispatchGoverned(job, Guid.NewGuid(), inputs,
+            integratedVerification: inputs.EngineeringIntent is not null && inputs.StageGraph?.ParallelAuthors == true);
         if (dispatch.Status != SchedulingStatus.Applied) return dispatch;
 
         // This attempt ran local checks only. It did not acquire an inference provider.
@@ -171,7 +181,8 @@ public sealed partial class SchedulingTransaction
         var checkpoint = clarifications.LastOrDefault(item => item.JobId == run);
         if (checkpoint?.Inputs is not { EngineeringPolicyDigest: not null } inputs ||
             inputs.Authority.Requester != principal ||
-            ResolveBacklogAuthority(workspace, task, principal)?.Scope != inputs.Authority.Scope)
+            inputs.EngineeringIntent is not null && !MembershipAllows(inputs) ||
+            !MatchesEngineeringTask(workspace, task, principal, run, inputs))
             return new(SchedulingStatus.NotFound);
         if (jobs.TryGetValue(run, out var requested) && requested.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal))
             return new(SchedulingStatus.NotFound);
@@ -305,6 +316,7 @@ public sealed partial class SchedulingTransaction
     internal bool MatchesEngineeringCheckpoint(Guid jobId, ScheduledStepInputs inputs) =>
         !jobs.ContainsKey(jobId) ||
         clarifications.LastOrDefault(item => item.JobId == jobId) is { Inputs: var existing } &&
+        existing.EngineeringIntent == inputs.EngineeringIntent &&
         existing.Checkpoint == inputs.Checkpoint && existing.FallbackFrom == inputs.FallbackFrom && existing.Capacity == inputs.Capacity && existing.EngineeringPolicyDigest == inputs.EngineeringPolicyDigest &&
         SameDefinition(existing.Definition, inputs.Definition);
 
@@ -334,6 +346,7 @@ public sealed partial class SchedulingTransaction
             RequireWorkspaceFundingAllowance = checkpoint.Inputs.RequireWorkspaceFundingAllowance,
             UsageQuote = checkpoint.Inputs.UsageQuote,
             EngineeringPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest,
+            EngineeringIntent = checkpoint.Inputs.EngineeringIntent,
             StageGraph = checkpoint.Inputs.StageGraph,
             Capacity = checkpoint.Inputs.Capacity,
             FallbackFrom = checkpoint.Inputs.FallbackFrom,

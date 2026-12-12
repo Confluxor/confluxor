@@ -15,6 +15,8 @@ import { Investigation, StageGraph } from './execution';
 import { CandidateReview } from './engineering-review';
 import { Finance, Usage } from './financial';
 import { OutcomeEditor, WeeklyReports } from './reports';
+import { Projects } from './projects';
+import { EngineeringIntent } from './engineering-intent';
 
 const link = (workspace: string, page: string, ...args: string[]) => href('user', workspace, page, ...args);
 export const taskColumns = [
@@ -28,7 +30,7 @@ function Overview({ workspace }: { workspace: string }) {
   const questions = useRead(base + '/questions?limit=50', rows);
   const runs = useRead(base + '/runs?limit=50', rows);
   const balance = useRead(base + '/balance', record);
-  return <><Heading title="Engineering overview" description="Your assigned work, execution activity and outstanding clarification." />
+  return <><Heading title="Engineering overview" description="Your assigned work, execution activity and outstanding clarification."/>
     <MetricCards entries={[
       { name: 'Assigned and delegated', value: tasks.error ? null : tasks.data?.length, unit: 'records on first page' },
       { name: 'Recent runs', value: runs.error ? null : runs.data?.length, unit: 'records on first page' },
@@ -48,7 +50,7 @@ function Overview({ workspace }: { workspace: string }) {
     <ExceptionHistory key={workspace} workspace={workspace}/>
   </>;
 }
-function Task({ workspace, task }: { workspace: string; task: string }) {
+function Task({ workspace, task, principal }: { workspace: string; task: string; principal: string }) {
   const base = useWorkspace();
   const result = useRead(base + '/backlog/' + task, value => {
     const row = record(value);
@@ -56,6 +58,8 @@ function Task({ workspace, task }: { workspace: string; task: string }) {
     return row;
   });
   const row = result.error ? undefined : result.data;
+  const remoteBuildEligible = !!(row && object(row.issue) && sameId(object(row.source)?.workspace, workspace) &&
+    uuid(row.owner) && (sameId(row.owner, principal) || sameId(row.delegate, principal)));
   return <><Heading title={row ? taskName(row) : 'Task detail'} description={row ? taskKey(row) + ' · Source revision ' + text(row.revision) : undefined}
     actions={<Link to={link(workspace,'tasks')}>Back to my work</Link>}/>
     <Feedback error={result.error} pending={result.isPending}/>
@@ -65,6 +69,8 @@ function Task({ workspace, task }: { workspace: string; task: string }) {
         <details open><summary>Source description and provenance</summary><div><Value value={object(row.issue)?.description??null}/></div>
           <Facts data={object(row.issue) ?? {}} fields={['key','url','updatedAt']}/></details></Panel>
       <StartRun key={text(row.revision)} workspace={workspace} task={task} revision={text(row.revision)}/>
+      <EngineeringIntent key={'project-intent:' + text(row.revision)} principal={principal}
+        imported={{ task, revision: text(row.revision), remoteBuildEligible }}/>
       <RunList workspace={workspace} task={task}/>
       <OutcomeEditor task={task}/>
     </>}
@@ -200,7 +206,8 @@ export default function Engineer({ route, principal }: { route: Route; principal
   const { workspace, page, args } = route;
   const [task, run] = args;
   if (page === 'overview') return <Overview workspace={workspace}/>;
-  if (page === 'tasks') return uuid(task) ? <Task key={task} workspace={workspace} task={task}/> : <><Heading title="My work" description="Assigned and delegated tasks visible to your current membership."/>
+  if (page === 'projects') return <Projects key={workspace} workspace={workspace} principal={principal}/>;
+  if (page === 'tasks') return uuid(task) ? <Task key={task} workspace={workspace} task={task} principal={principal}/> : <><Heading title="My work" description="Assigned and delegated tasks visible to your current membership."/>
     <TaskList workspace={workspace}/></>;
   if (page === 'runs') return uuid(task) && uuid(run) ? <Run key={task + run} workspace={workspace} task={task} run={run}/> :
     <><Heading title="Runs" description="Inspect execution status and retained workflow evidence."/><RunList workspace={workspace}/><RunSearch workspace={workspace}/></>;

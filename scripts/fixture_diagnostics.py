@@ -44,7 +44,12 @@ GROWTH_INVARIANTS = frozenset(("settlement count", "active holds", "settlement r
     "job checkpoint or capacity mismatch", "empty worker iteration", "fresh portable migrations"))
 HTTP_CHECKS = frozenset(("source-sync", "source-reconcile", "provider-registry",
     "installation-queue", "workspace-financial", "clarification-answer", "worker-readiness",
-    "source-proposal-run-poll", "prepaid-run-poll"))
+    "source-proposal-run-poll", "prepaid-run-poll",
+    "v08-cli-candidate-approve", "v08-cli-candidate-manifest", "v08-cli-candidate-publish",
+    "v08-cli-candidate-reconcile", "v08-cli-candidate-show", "v08-cli-observe-run",
+    "v08-cli-project-create", "v08-cli-project-save-profile", "v08-cli-project-set-member",
+    "v08-cli-run-cancel", "v08-cli-run-capture-source", "v08-cli-run-execute-intent",
+    "v08-cli-run-intent", "v08-cli-run-review-intent"))
 GRAPH_FIELDS = ("version", "run", "revision", "state")
 GRAPH_STAGE_FIELDS = ("role", "prerequisites", "provider", "model", "state", "job", "dispatch", "reason",
     "inputDigest", "funding", "maximumUsd", "resources", "context", "plannedFunding", "routingEvidence",
@@ -108,7 +113,8 @@ def safe_detail(value, *, nested=False):
         if isinstance(check, str) and check in HTTP_CHECKS:
             clean["check"] = check
             for key in ("expectedStatus", "observedStatus"):
-                if type(value.get(key)) is int and 100 <= value[key] <= 599:
+                if type(value.get(key)) is int and (100 <= value[key] <= 599 or
+                        key == "observedStatus" and value[key] == 0 and check.startswith("v08-cli-")):
                     clean[key] = value[key]
             if check == "worker-readiness" and value.get("response") == "no-response":
                 clean["response"] = "no-response"
@@ -134,6 +140,56 @@ def safe_detail(value, *, nested=False):
                                  ("expectedOutcome", 8), ("observedOutcome", 8)):
                 if type(value.get(key)) is int and 1 <= value[key] <= maximum:
                     clean[key] = value[key]
+        elif check == "v08-source-sync":
+            clean["check"] = check
+            for key in ("expectedMore", "observedMore", "expectedUnavailable", "observedUnavailable"):
+                if type(value.get(key)) is bool:
+                    clean[key] = value[key]
+            for key in ("responseParsed", "exactShape"):
+                if type(value.get(key)) is bool:
+                    clean[key] = value[key]
+            for key in ("repositoryReads", "issueListReads"):
+                if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
+                    clean[key] = value[key]
+        elif check in ("v08-trigger-status", "v08-trigger-counts", "v08-trigger-statuses"):
+            clean["check"] = check
+            if value.get("stage") in ("bad-signature", "ignored-event", "wrong-sender", "wrong-repository",
+                    "read-only-permission", "changed-issue-revision", "authorized-event", "delivery-replay",
+                    "parallel-replay", "restart-replay", "restart-read-only", "tampered-policy"):
+                clean["stage"] = value["stage"]
+            for key in ("expectedStatus", "observedStatus"):
+                if type(value.get(key)) is int and 100 <= value[key] <= 599:
+                    clean[key] = value[key]
+            for key in ("repositoryReads", "issueReads", "permissionReads"):
+                if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
+                    clean[key] = value[key]
+            for key in ("expectedCounts", "observedCounts", "observedStatuses"):
+                values = value.get(key)
+                if isinstance(values, list) and len(values) <= 3 and all(
+                        type(item) is int and (0 <= item <= 1000000 if key != "observedStatuses"
+                                               else 100 <= item <= 599) for item in values):
+                    clean[key] = values
+        elif check == "v08-outstanding-holds":
+            clean["check"] = check
+            for key in ("expectedCount", "observedCount"):
+                if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
+                    clean[key] = value[key]
+            roles = value.get("heldRoles")
+            if isinstance(roles, list):
+                clean["heldRoles"] = [role for role in roles[:8] if role in
+                    ("parent", "author", "coauthor", "review", "author-revision", "review-revision", "other")]
+        elif check in ("v08-execute-intent", "v08-cli-envelope"):
+            clean["check"] = check
+            for key in ("cliExit", "expectedHttpStatus", "observedHttpStatus"):
+                if type(value.get(key)) is int and (key == "cliExit" and -255 <= value[key] <= 255 or
+                    key != "cliExit" and 0 <= value[key] <= 599):
+                    clean[key] = value[key]
+            for key in ("responseReceived", "responseParsed"):
+                if type(value.get(key)) is bool:
+                    clean[key] = value[key]
+            if value.get("status") in ("ok", "waiting", "conflict", "denied", "unavailable",
+                    "workspace-denied", "interactive-approval-required", "invalid-response"):
+                clean["status"] = value["status"]
     if isinstance(value.get("sqlState"), str) and value["sqlState"] in SQL_STATES:
         clean["sqlState"] = value["sqlState"]
     if isinstance(value.get("tool"), str) and value["tool"] in {"dotnet", "psql", "pg_dump", "pg_restore", "other"}:
@@ -318,6 +374,13 @@ def safe_events(line, name):
     # No exception messages, SQL statements, arbitrary class names, environment
     # variables or connection strings are copied, even if they contain no known secret.
     if name == "worker.log":
+        if line in {f"V08 source read failure [{kind}]." for kind in
+                    ("upstream-status", "deadline", "authority", "uncertain", "transport",
+                     "transport-would-block", "transport-reset", "transport-timeout", "transport-socket",
+                     "transport-connection", "transport-tls", "transport-response-ended",
+                     "transport-response", "transport-other",
+                     "json", "format", "missing-field", "invalid-operation", "io", "other")}:
+            return [line]
         for category in WORKER_CATEGORIES:
             if line == f"Management service startup or shutdown failed [{category}].":
                 return [f"Management failure: {category}"]

@@ -6,7 +6,7 @@ using Confluxor.Persistence.PostgreSql;
 
 namespace Confluxor.Worker.Management;
 
-internal static class EngineeringWorkflowApi
+internal static partial class EngineeringWorkflowApi
 {
     public static void Map(WebApplication app, EngineeringWorkflowService workflows, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain = default) =>
@@ -85,7 +85,7 @@ internal static class EngineeringWorkflowApi
             var review = await workflows.ReadReviewPresentationAsync(workspace,task,reviewer.PrincipalId,run,context.RequestAborted);
             if (!Current()) return Results.Unauthorized();
             return review == null ? Results.NotFound() : await SendPresentation(context,review.Binding,Current,
-                new EngineeringReviewResponse(review.Value.Candidate,review.Value.ReadChanges(),review.Value.ReportDigest),EngineeringOutputJson.Default.EngineeringReviewResponse);
+                new EngineeringReviewResponse(review.Value.Candidate,review.Value.ReadChanges(),review.Value.ReportDigest, review.RemoteSource),EngineeringOutputJson.Default.EngineeringReviewResponse);
         });
 
         app.MapGet(route + "/candidate/publication", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -239,7 +239,9 @@ internal static class EngineeringWorkflowApi
 }
 
 
-internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, IReadOnlyList<ReviewFileChange> Changes, string ReportDigest);
+internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, IReadOnlyList<ReviewFileChange> Changes, string ReportDigest,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    RemoteDraftSource? RemoteSource = null);
 internal sealed record EngineeringPublicationResponse(string State, PublishedDraft? PullRequest);
 internal sealed record EngineeringManifestResponse(DraftReviewManifest Manifest, string Digest);
 internal sealed record EngineeringResponse<T>(string Status, string Reason, string? State, T? Output) where T : class;

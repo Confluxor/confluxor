@@ -26,17 +26,17 @@ Open the URL printed by the preview server. Review the homepage in both themes, 
 
 The owner sets the UTC `target` and reference `timeZone` in [launch.json](../src/config/launch.json). Set `target` to JSON `null` when unconfirmed. Rebuilding updates the clock and human-readable target. Without scripting the page displays the exact target in London. With scripting it measures elapsed wall time, refreshes on resumption and stops at zero with a final-approval notice.
 
-[Resource availability](../src/config/availability.mjs) and the release registry determine product access at build time. The clock cannot grant any authority. The production deployment controller accepts public pre-launch envelopes only. A future public product release requires a separately reviewed process for V11 and the owner's exact publication decision.
+[Resource availability](../src/config/availability.mjs) and the release registry determine product access at build time. The clock cannot grant any authority. The production deployment controller accepts public pre-launch envelopes only. A future public product release requires a separately reviewed process for V12 and the owner's exact publication decision.
 
 For a separately authorised product-release build, provide all of the following:
 
-| Input                                                    | Verified value                                                                      |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `ORCHESTRIX_VERSION`, `ORCHESTRIX_DOCS_VERSION`          | Same approved stable V1 tag                                                         |
-| `ORCHESTRIX_RELEASE_REVISION`, `ORCHESTRIX_V11_REVISION` | Same full commit, after independent V11 assurance                                   |
-| `ORCHESTRIX_OWNER_APPROVAL`                              | `approved:<V1 tag>:<full product commit>`                                           |
-| `ORCHESTRIX_REPOSITORY_PUBLIC`                           | `confirmed` after separate owner-approved visibility change                         |
-| `ORCHESTRIX_CANONICAL_URL`                               | Approved HTTPS origin and exact base path. Use the apex root for this installation. |
+| Input                                                    | Verified value                                                                                                       |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `ORCHESTRIX_VERSION`, `ORCHESTRIX_DOCS_VERSION`          | Same approved stable V1 tag                                                                                          |
+| `ORCHESTRIX_RELEASE_REVISION`, `ORCHESTRIX_V11_REVISION` | Same full commit, after independent V12 assurance. The environment variable retains its original compatibility name. |
+| `ORCHESTRIX_OWNER_APPROVAL`                              | `approved:<V1 tag>:<full product commit>`                                                                            |
+| `ORCHESTRIX_REPOSITORY_PUBLIC`                           | `confirmed` after separate owner-approved visibility change                                                          |
+| `ORCHESTRIX_CANONICAL_URL`                               | Approved HTTPS origin and exact base path. Use the apex root for this installation.                                  |
 
 The build checks consistency of these operator attestations. Independent assurance records, actual repository visibility and owner authority must be checked at the release boundary. Approved channel files need an exact matching version, SHA-256 and verified installation details in [the artifact registry](../src/content/release-artifacts.json).
 

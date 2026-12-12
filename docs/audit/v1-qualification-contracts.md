@@ -14,19 +14,19 @@ On 9 December 2026 the owner withdrew the following dedicated qualification prog
 
 This scope controls earlier target lists, measurement protocols and acceptance wording throughout V1. Do not invest in additional environments, permutations or benchmarking for these categories. For mixed workloads retain independent functional and security predicates. Previously executed cases retain their original results even when their programme is withdrawn. A known security or correctness defect still requires remediation.
 
-V06 and V06.1 require mandatory production behavior, the applicable reference-Mac functional workload and essential security and correctness. V06.2 covers the technical rename and affected regression only. V07 covers practical installation and distribution. V08 covers integrated local operation, V08.1 the practical Mac subscription and Bedrock deployment, V08.2 actual EC2 portal, CLI and identity integration, and V08.3 correction and retest of demonstrated defects. V09 retains accurate documentation, SBOM and CBOM. V10 freezes the candidate and consolidates applicable evidence. V11 retains independent cybersecurity assurance, corrective verification and explicit release authority.
+V06 and V06.1 require mandatory production behavior, the applicable reference-Mac functional workload and essential security and correctness. V06.2 covers the technical rename and affected regression only. V07 covers practical installation and distribution. V08 covers production architecture reconciliation with deterministic verification, V09 covers installed integrated local operation, V09.1 the practical Mac subscription and Bedrock deployment, V09.2 actual EC2 portal, CLI and identity integration, and V09.3 correction and retest of demonstrated defects. V10 retains accurate documentation, SBOM and CBOM. V11 freezes the candidate and consolidates applicable evidence. V12 retains independent cybersecurity assurance, corrective verification and explicit release authority.
 
 **Portal browser qualification amendment, 10 December 2026.** The owner permanently withdrew dedicated Firefox qualification from all remaining V1 milestone and public release gates. Mandatory portal browser verification covers Chromium, desktop WebKit and the mobile WebKit profile. Firefox remains an optional compatibility target. Preserve historical Firefox receipts with their original outcomes and retain the same functional, security and content policy requirements.
 
 Record the workload, revision, actual outcome, failures, limitations and decisions once. Preserve trustworthy receipts, protected-test integrity, independent verification, essential tamper evidence and exact publication approval. Use existing evidence for unchanged behavior. Repeat a check for an affected behavior or an identified evidence gap. Additional qualification categories require explicit owner authorization.
 
-These planning contracts apply prospectively from the 227-requirement V05 stack at `0050e2cd5a3f61189488068c6f11128716dc6408`. The matrix retains the IDs, gap IDs and historical evidence for all 227. The original V09 release requirements R-SEC-035, R-SEC-041, R-SEC-042 and R-TST-005 now close at V10. No requirement is retired. The V09 milestone name and the earlier restricted list of V07 distribution channels are superseded. The matrix now contains 248 unique requirements (21 additions). Registration supplies no implementation or verification credit. [Requirements matrix](v1-requirements-matrix.csv) · [Milestone plan](v1-completion-plan.md)
+These planning contracts apply prospectively from the 227-requirement V05 stack at `0050e2cd5a3f61189488068c6f11128716dc6408`. The matrix retains the IDs, gap IDs and historical evidence for all 227. The four original release requirements R-SEC-035, R-SEC-041, R-SEC-042 and R-TST-005 now close at V11. No requirement is retired. The earlier restricted list of V07 distribution channels are superseded. The matrix now contains 248 unique requirements (21 additions). Registration supplies no implementation or verification credit. [Requirements matrix](v1-requirements-matrix.csv) · [Milestone plan](v1-completion-plan.md)
 
 ## V06 architecture and preventive prerequisites
 
-**Platform acceptance amendment, 9 December 2026.** For R-PLT-001–008 and platform portions of other V1 gates, the owner accepts the accumulated evidence and residual regression risk through public V1 acceptance. The historical target allocations below describe compatibility and earlier work. The reference-Mac cumulative run and practical V08 deployments retain their existing scope. Apply this amendment to later milestone gates that refer to the original target list. [Binding acceptance disposition](../verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
+**Platform acceptance amendment, 9 December 2026.** For R-PLT-001–008 and platform portions of other V1 gates, the owner accepts the accumulated evidence and residual regression risk through public V1 acceptance. The historical target allocations below describe compatibility and earlier work. The reference-Mac cumulative run and practical V09.1 and V09.2 deployments retain their existing scope. Apply this amendment to later milestone gates that refer to the original target list. [Binding acceptance disposition](../verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
 
-Preserve compatibility with historically supported native and container targets and the applicable functional recovery gates. Inspect the V05 implementation of identity, accounting, approval, crypto policy and recovery before selecting production adapters. Record platform-specific limits and deny a requested strict profile when the deployed capability is absent. The architecture owner implements every preventive dependency before the first effect it controls, including live acceptance. V10 independently verifies that implementation. Use maintained standards-compliant libraries throughout.
+Preserve compatibility with historically supported native and container targets and the applicable functional recovery gates. Inspect the V05 implementation of identity, accounting, approval, crypto policy and recovery before selecting production adapters. Record platform-specific limits and deny a requested strict profile when the deployed capability is absent. The architecture owner implements every preventive dependency before the first effect it controls, including live acceptance. V11 independently verifies that implementation. Use maintained standards-compliant libraries throughout.
 
 | New ID | Implement | Scope | Acceptance at the stated milestone |
 |---|---|---|---|
@@ -38,7 +38,7 @@ Preserve compatibility with historically supported native and container targets 
 
 R-SEC-035 retains the CBOM obligation. R-SEC-036 requires authenticating the peer certificate chain, hostname and endpoint on actual provider, PostgreSQL and management transports. R-SEC-037 covers maintained libraries, capability selection, crypto-agile interfaces and backward-readable versioned formats. R-SEC-038 requires strict rejection of disabled, unknown or downgraded mechanisms. R-SEC-039 covers negotiated standardized hybrid mechanisms and the harvest-now-decrypt-later exposure inventory keyed to data sensitivity, lifetime and external endpoints. R-SEC-040 covers key and credential rotation, migration and recovery. R-T01-003 retains identity-adapter rotation and strict mixed-evidence rejection.
 
-For those existing IDs, V05 records baseline behavior and uncovered paths. V06 requires a working allowed and denied profile at the actual .NET transport boundary, expired/untrusted certificate and wrong-host denial, authenticated hybrid negotiation where available, refusal of classical fallback under strict policy, rotation with old/new readers, and recovery from interrupted key migration. V07 inventories each shipped transport and library. V08.1 and V08.2 independently check runtime negotiation, recovery and limitations on their actual deployments. V09 reconciles the artifact CBOM and exposure assessment. V10 checks the final distribution, downgrade results and claims against these receipts. A scanner report, external executable version or installed OpenSSL package cannot establish product transport capability or post-quantum certification.
+For those existing IDs, V05 records baseline behavior and uncovered paths. V06 requires a working allowed and denied profile at the actual .NET transport boundary, expired/untrusted certificate and wrong-host denial, authenticated hybrid negotiation where available, refusal of classical fallback under strict policy, rotation with old/new readers, and recovery from interrupted key migration. V07 inventories each shipped transport and library. V09.1 and V09.2 independently check runtime negotiation, recovery and limitations on their actual deployments. V10 reconciles the artifact CBOM and exposure assessment. V11 checks the final distribution, downgrade results and claims against these receipts. A scanner report, external executable version or installed OpenSSL package cannot establish product transport capability or post-quantum certification.
 
 ### Pinned upstream review
 
@@ -59,7 +59,7 @@ The owner accepted the provider-free and unfunded native journey for V07,
 including personal authentication, a secure workspace and a nonbillable first
 task. Hosted and enterprise deployments can use operator-prepared
 infrastructure. Unset funding supplies no paid authority. Actual provider
-authentication and explicit funding selection transfer to V08.1 and remain
+authentication and explicit funding selection transfer to V09.1 and remain
 outstanding. [V07 requirement dispositions](v07-requirement-dispositions.md)
 
 Use explicit upgrades. Rehearse safe binary replacement, failure before a
@@ -68,7 +68,7 @@ or isolated restore, and removal preserving user data by default. Exercise
 only separately authorized, narrowly scoped data deletion where applicable.
 Verify exact artifact identity, integrity, privileges, notices, dependencies
 and standalone CLI behavior. Production signing, final dependency
-reconciliation and publication retain their V09–V11 gates.
+reconciliation and publication retain their V10–V12 gates.
 
 | ID | Acceptance at V07 |
 |---|---|
@@ -88,13 +88,28 @@ Chocolatey, Scoop, RPM/DNF, Arch/AUR, AppImage and duplicate installer formats
 without a concrete benefit are owner-approved deferrals. V07 grants no
 publication or signing authority.
 
-## V08 integrated implementation and live gates
+## V08 architecture reconciliation and multi-project execution
 
-V08 reconciles applicable earlier requirements using the retained evidence and representative deployment exercises. Apply the existing separate statuses for implementation, deterministic tests, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility. Register all deferred, excluded and failed items with an owner, target and evidence. A fixture cannot satisfy live model quality. Complete implementation, preventive controls and applicable local verification before the live gate.
+The [V08 execution specification](../../milestones/milestone-v08-execution.md)
+defines the prospective A01–A26 architecture requirements, AT01–AT12
+acceptance scenarios and A–I workstreams. V08 proves the supported production
+composition deterministically. A25 final public documentation and A26/AT12
+target qualification carry forward under the specification. The retained
+[audit](../../milestones/references/v08-read-only-audit.md) is scoped to its
+historical tree. Test registrations and detailed requirement dispositions are
+settled at the V08 contract gate.
 
-R-T07-001–004, R-TST-006, R-DEP-002/004/006/007 and the R-RUN provider contracts retain their existing IDs. V08.1 exercises a native 24 GB Apple Silicon Mac mini, PostgreSQL, authorized ChatGPT subscription and Bedrock. Capture real orchestration, authorization, routing, quotas, exact funding boundaries, recovery and operational visibility per route. V08.2 exercises the full EC2 backend and portal with authenticated remote API and engineer CLI, provider connectivity, tenant isolation, financial limits, remote containment, monitoring, backup, restore, restart and recovery. V08.3 remediates demonstrated defects and reruns the affected acceptance checks. Every mandatory live defect blocks progression to release readiness. Live inference, provisioning, credits and spending each need applicable separate authority. [Live gate register](../verification/v03-live-acceptance-register.md)
+## V09 integrated installed local acceptance and live gates
 
-### V08.1 provider and funding acceptance transferred from V07
+V09 reconciles applicable earlier requirements with retained evidence and
+independent installed reference-Mac checks using deterministic fixtures.
+Live provider and hosted deployment exercises remain V09.1 and V09.2. Apply the existing separate statuses for implementation, deterministic tests, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility. Register all deferred, excluded and failed items with an owner, target and evidence. A fixture cannot satisfy live model quality. Complete implementation, preventive controls and applicable local verification before the live gate.
+
+R-T07-001–004, R-TST-006, R-DEP-002/004/006/007 and the R-RUN provider contracts retain their existing IDs. V09.1 exercises a native 24 GB Apple Silicon Mac mini, PostgreSQL, authorized ChatGPT subscription and Bedrock. Capture real orchestration, authorization, routing, quotas, exact funding boundaries, recovery and operational visibility per route. V09.2 exercises the full EC2 backend and portal with authenticated remote API and engineer CLI, provider connectivity, tenant isolation, financial limits, remote containment, monitoring, backup, restore, restart and recovery. V09.3 remediates demonstrated defects and reruns the affected acceptance checks. Every mandatory live defect blocks progression to release readiness. Live inference, provisioning, credits and spending each need applicable separate authority. [Live gate register](../verification/v03-live-acceptance-register.md)
+
+<a id="v081-provider-and-funding-acceptance-transferred-from-v07"></a>
+
+### V09.1 provider and funding acceptance transferred from V07
 
 On the exact reference Mac candidate, exercise actual supported ChatGPT
 subscription authentication and actual Amazon Bedrock authentication. Explicitly
@@ -106,26 +121,28 @@ Continue rejecting unauthorized paid execution. Preserve applicable provider,
 security, financial and accounting controls. These checks remain open and
 require separate live authority.
 
-## V09 repository quality, documentation and redistribution
+<a id="v09-repository-quality-documentation-and-redistribution"></a>
+
+## V10 repository quality, documentation and redistribution
 
 | New ID | Implement | Scope | Acceptance at the stated milestone |
 |---|---|---|---|
-| R-QLT-001 | V09 | Complete tracked-file inventory | Reconcile a manifest to every path in the exact Git tree. Assign retain, correct, consolidate, replace, privately archive or remove to each file or nonoverlapping group, with rationale and accountable reviewer. Verify zero unclassified or multiply classified paths. |
-| R-QLT-002 | V09 | Subtractive engineering | Review dead/redundant code, duplication, unnecessary abstractions/dependencies, obsolete or weak tests, scripts, config, examples, generated and historical artifacts, naming, repository size, build/install complexity, sensitive metadata, secrets and low-value AI-generated content. Record before/after file counts, sizes, dependencies and affected entry points. Independently verify regression, clean installation and retained behavioral coverage on the cleaned candidate. Follow protected-test procedure and preserve immutable migrations, governance and authoritative evidence. Seek separate authority for history rewriting or private archive destruction. |
-| R-DOC-005 | V09 | Versioned contract source and parity | Map architecture, security, governance, installation, configuration, APIs, providers, scheduling, finance, recovery, observability, troubleshooting, deployment and operations to one authoritative versioned source per contract. Generate the machine and human views from that source where both apply. Rebuild offline twice, verify reproducible content and equal scope, predicates, precedence, authority, enforcement, exceptions and outcomes for every stable ID. |
-| R-DOC-006 | V09 | Independent documentation usability | Deliver compact token-efficient structured rules and a searchable, accessible human view with progressive disclosure, examples, diagrams and interactive scenarios where useful. For each subject explain meaning, reason, prevented failure, permitted/blocked actions, extra approval, exceptions and retained evidence. Independent readers must reach the same decision using either view on allowed, denied and exceptional examples. Verify local/offline navigation and technical completeness without duplicate hand-maintained trees or unnecessary services. |
-| R-DST-011 | V09 | Artifact supply chain and licensing | Reconcile every direct and transitive dependency and each installer, container and binary to locked source and binary provenance, SBOM, applicable CBOM, licence compatibility, copyright, redistribution obligations and shipped notices. Rebuild and compare manifests with shipped bytes, resolve discrepancies and preserve the Apache-2.0 root licence and upstream notices. |
+| R-QLT-001 | V10 | Complete tracked-file inventory | Reconcile a manifest to every path in the exact Git tree. Assign retain, correct, consolidate, replace, privately archive or remove to each file or nonoverlapping group, with rationale and accountable reviewer. Verify zero unclassified or multiply classified paths. |
+| R-QLT-002 | V10 | Subtractive engineering | Review dead/redundant code, duplication, unnecessary abstractions/dependencies, obsolete or weak tests, scripts, config, examples, generated and historical artifacts, naming, repository size, build/install complexity, sensitive metadata, secrets and low-value AI-generated content. Record before/after file counts, sizes, dependencies and affected entry points. Independently verify regression, clean installation and retained behavioral coverage on the cleaned candidate. Follow protected-test procedure and preserve immutable migrations, governance and authoritative evidence. Seek separate authority for history rewriting or private archive destruction. |
+| R-DOC-005 | V10 | Versioned contract source and parity | Map architecture, security, governance, installation, configuration, APIs, providers, scheduling, finance, recovery, observability, troubleshooting, deployment and operations to one authoritative versioned source per contract. Generate the machine and human views from that source where both apply. Rebuild offline twice, verify reproducible content and equal scope, predicates, precedence, authority, enforcement, exceptions and outcomes for every stable ID. |
+| R-DOC-006 | V10 | Independent documentation usability | Deliver compact token-efficient structured rules and a searchable, accessible human view with progressive disclosure, examples, diagrams and interactive scenarios where useful. For each subject explain meaning, reason, prevented failure, permitted/blocked actions, extra approval, exceptions and retained evidence. Independent readers must reach the same decision using either view on allowed, denied and exceptional examples. Verify local/offline navigation and technical completeness without duplicate hand-maintained trees or unnecessary services. |
+| R-DST-011 | V10 | Artifact supply chain and licensing | Reconcile every direct and transitive dependency and each installer, container and binary to locked source and binary provenance, SBOM, applicable CBOM, licence compatibility, copyright, redistribution obligations and shipped notices. Rebuild and compare manifests with shipped bytes, resolve discrepancies and preserve the Apache-2.0 root licence and upstream notices. |
 
 ### Repository-wide README reconciliation
 
-Owner decision for the remaining milestones before V09. Freeze every tracked
+Owner decision for the remaining milestones before V10. Freeze every tracked
 README unless the owner explicitly authorizes a specific correction. Keep
 development history, milestone reports, test evidence and implementation logs
 in the dedicated project records. Maintain authoritative specifications,
 configuration, architecture, verification and changelog documentation normally.
-This requirement takes effect now. The repository-wide audit runs in V09.
+This requirement takes effect now. The repository-wide audit runs in V10.
 
-V09 must reconcile the README inventory to the exact Git tree under R-QLT-001
+V10 must reconcile the README inventory to the exact Git tree under R-QLT-001
 and the applicable R-DOC contracts. For that inventory:
 
 1. Include every tracked README, including nested component, deployment,
@@ -148,10 +165,10 @@ and the applicable R-DOC contracts. For that inventory:
 
 Retain the owner-selected root README structure unless an owner explicitly
 approves a presentation change. Keep the root README a product entry point.
-V10 and V11 each compare their exact candidate with the V09 documentation
+V11 and V12 each compare their exact candidate with the V10 documentation
 receipt and verify drift caused by later release-candidate changes.
 
-## V10 deterministic governance and exact private candidate freeze
+## V11 deterministic governance and exact private candidate freeze
 
 The V06 architecture and preventive controls apply during normal operation. The implementation milestone below is the latest delivery point for release-only gates. If a control protects an earlier enabled action, implement and qualify it before that action is enabled. The release owner blocks public release on any missing mandatory preventive control or unresolved performance qualification.
 
@@ -162,10 +179,10 @@ The V06 architecture and preventive controls apply during normal operation. The 
 | R-GOV-005 | V06 | Mandatory governance journal | Record requests, policy evaluations, denials, approvals, rejections, cancellations, expiries, policy changes, guardrail disablement, exception creation/restoration, actual results, unknown outcomes and reconciliation independently of optional telemetry. Correlate actor, rule/version, before/after state, scope, warning/version, acknowledgement, time, reason, artifact digest, effect and outcome with stable IDs where applicable. Verify all lifecycle events with telemetry disabled. |
 | R-GOV-006 | V06 | Audit durability and protection | Persist authorized intent before external effects. Inject persistence failure and prove zero effects. Interrupt acknowledgement and retain uncertainty through reconciliation. Verify append-only access for product operators and agents, independent storage authority, tamper evidence, retention and redaction. Confirm unauthorized alteration and deletion cannot erase the evidence of an action. |
 | R-GOV-007 | V07 | Deterministic operator timeline | Reconstruct and export the same ordered, correlated, redacted governance history in portal and CLI for allowed, denied, expired, exceptional and reconciled actions. Compare records to the journal with the model and optional telemetry disabled. Deny cross-tenant access. |
-| R-GOV-008 | V10 | Independent adversarial acceptance | An independent verifier exercises ignored or compromised instructions, missing context, cross-model delegation, concurrent malicious agents, generated hostile code, direct and indirect tools, races, replay, stale/incorrect owner approval, test/policy/enforcement tampering, disabling protection and hiding evidence. Require denied unauthorized effects, intact evidence and exact-candidate enforcement receipts for every mapped mandatory control. |
-| R-GOV-009 | V10 | Operator comprehension | Independent nontechnical users distinguish ordinary approval, denial and privileged exception in seeded scenarios, identify affected resources, costs, risks, validity and restoration from the warning, and correctly reject an inappropriate request. Record observed errors, revise ambiguous warnings and retest before release. |
+| R-GOV-008 | V11 | Independent adversarial acceptance | An independent verifier exercises ignored or compromised instructions, missing context, cross-model delegation, concurrent malicious agents, generated hostile code, direct and indirect tools, races, replay, stale/incorrect owner approval, test/policy/enforcement tampering, disabling protection and hiding evidence. Require denied unauthorized effects, intact evidence and exact-candidate enforcement receipts for every mapped mandatory control. |
+| R-GOV-009 | V11 | Operator comprehension | Independent nontechnical users distinguish ordinary approval, denial and privileged exception in seeded scenarios, identify affected resources, costs, risks, validity and restoration from the warning, and correctly reject an inappropriate request. Record observed errors, revise ambiguous warnings and retest before release. |
 
-Restore strict development governance and remote enforcement at the private pre-release boundary and prove independently that implementation agents cannot bypass the controls on the exact release candidate. Verify all four transferred release rows and every other open gate. Freeze and record exact private source and artifact identities in V10. V11 independently assesses the complete candidate and its distribution. The release owner requires successful V11 acceptance, documented disposition of the historical custody limitations, resolution of known security defects and explicit exact-candidate publication authority. [V11 requirements](../implementation/milestone-v11.md)
+Restore strict development governance and remote enforcement at the private pre-release boundary and prove independently that implementation agents cannot bypass the controls on the exact release candidate. Verify all four transferred release rows and every other open gate. Freeze and record exact private source and artifact identities in V11. V12 independently assesses the complete candidate and its distribution. The release owner requires successful V12 acceptance, documented disposition of the historical custody limitations, resolution of known security defects and explicit exact-candidate publication authority. [V12 requirements](../../milestones/milestone-v12-execution.md)
 
 ## Historical controlled performance and persistence qualification
 

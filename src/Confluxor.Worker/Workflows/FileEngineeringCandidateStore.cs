@@ -28,28 +28,17 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     internal bool PrivateDirectory()
     {
-        if (OperatingSystem.IsWindows())
+        try
         {
-            try
-            {
-                using var ancestry = WindowsManagementStorage.HoldPrivateDirectory(directory);
-                return true;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                return false;
-            }
+            using IDisposable ancestry = OperatingSystem.IsWindows()
+                ? WindowsManagementStorage.HoldPrivateDirectory(directory)
+                : PosixPrivateStorage.OpenDirectory(directory);
+            return true;
         }
-        for (var ancestor = new DirectoryInfo(directory); ancestor is not null; ancestor = ancestor.Parent)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            if (!ancestor.Exists || ancestor.LinkTarget is not null ||
-                (ancestor.Attributes & FileAttributes.ReparsePoint) != 0) return false;
-            var mode = File.GetUnixFileMode(ancestor.FullName);
-            if ((mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 &&
-                (mode & UnixFileMode.StickyBit) == 0) return false;
-            if (ancestor.FullName == directory && mode != (PrivateFile | UnixFileMode.UserExecute)) return false;
+            return false;
         }
-        return true;
     }
 
     // All artifacts are direct children of the trusted directory. Read through one bounded
@@ -78,22 +67,18 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     private FileStream? OpenUnixArtifact(string path)
     {
-        if (!PrivateDirectory()) return null;
-        var info = new FileInfo(path);
-        if (!info.Exists || info.LinkTarget is not null ||
-            (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
-        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var parent = PosixPrivateStorage.OpenDirectory(directory);
+        var file = PosixPrivateStorage.OpenReceipt(parent, Path.GetFileName(path));
+        if (file is null) return null;
         try
         {
-            if (File.GetUnixFileMode(file.SafeFileHandle) == PrivateFile) return file;
+            return new FileStream(file, FileAccess.Read);
         }
         catch
         {
             file.Dispose();
             throw;
         }
-        file.Dispose();
-        return null;
     }
 
     public async Task<string> StageReviewAsync(ReviewedBuild build, CancellationToken token)
@@ -103,6 +88,57 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         await WriteImmutableAsync(DiffPath(build.Candidate), build.Diff, build.Candidate.Run, "stage-candidate-diff", token);
         return await StageAsync(build.Candidate, token);
     }
+
+    internal IDisposable? TryHoldLocalVerification(Guid run)
+    {
+        if (OperatingSystem.IsWindows() || run == Guid.Empty) return null;
+        var handle = PosixPrivateStorage.OpenLockFile(directory, $"local-verify-{run:N}.lock");
+        try
+        {
+            if (PosixPrivateStorage.TryLock(handle)) return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+        handle.Dispose();
+        return null;
+    }
+
+    internal async Task<string> StageLocalReviewAsync(ReviewedBuild review, Guid dispatch, bool remote, CancellationToken token)
+    {
+        var accepted = review with { Candidate = review.Candidate with { AuthorDispatch = dispatch } };
+        var reference = await StageReviewAsync(accepted, token);
+        await WriteImmutableAsync(LocalReviewPath(accepted.Candidate.Run, dispatch, remote),
+            System.Text.Encoding.ASCII.GetBytes(reference[Prefix.Length..]), dispatch, "stage-local-review", token);
+        return reference;
+    }
+
+    internal async Task<(ReviewedBuild Review, string Reference)?> ReadLocalReviewReceiptAsync(Guid run, Guid dispatch,
+        bool remote, CancellationToken token)
+    {
+        var reference = await ReadArtifactAsync(LocalReviewPath(run, dispatch, remote), 64, 64, token);
+        // Older private versions could retain an incomplete remote check under the local
+        // reference. Preserve it while allowing a later authoritative check to complete.
+        if (reference is null && remote)
+            reference = await ReadArtifactAsync(LocalReviewPath(run, dispatch, remote: false), 64, 64, token);
+        if (reference is null) return null;
+        var digest = System.Text.Encoding.ASCII.GetString(reference);
+        if (!digest.All(char.IsAsciiHexDigit)) return null;
+        var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".json"), 1, 1024 * 1024, token);
+        if (bytes is null || Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
+        try
+        {
+            var candidate = JsonSerializer.Deserialize(bytes, CandidateJsonContext.Default.EngineeringCandidate);
+            return candidate?.Run == run && candidate.AuthorDispatch == dispatch &&
+                await ReadReviewAsync(candidate, token) is { } review ? (review, Prefix + digest) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private string LocalReviewPath(Guid run, Guid dispatch, bool remote) =>
+        Path.Combine(directory, $"{run:N}-{dispatch:N}.{(remote ? "remote-review" : "local-review")}");
 
     public async Task<ReviewedBuild?> ReadReviewAsync(EngineeringCandidate accepted, CancellationToken token)
     {
@@ -203,7 +239,12 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         var reference = snapshot.Settlements.LastOrDefault(row => row.Evidence.JobId == run &&
             row.Evidence.TerminalConfirmed && row.Evidence.EvidenceReference.StartsWith(Prefix, StringComparison.Ordinal))
             ?.Evidence.EvidenceReference;
-        if (reference is null) return null;
+        return reference is null ? null : await ReadCandidateAsync(run, reference, token);
+    }
+
+    internal async Task<EngineeringCandidate?> ReadCandidateAsync(Guid run, string reference, CancellationToken token)
+    {
+        if (!reference.StartsWith(Prefix, StringComparison.Ordinal)) return null;
         var digest = reference[Prefix.Length..];
         if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
         try

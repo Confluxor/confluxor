@@ -23,6 +23,12 @@ public sealed partial class SchedulingTransaction
         clarifications.LastOrDefault(item => item.JobId == run) is { } current &&
         current.Id == checkpoint && current.Inputs.EngineeringPolicyDigest == policy &&
         current.Inputs.Authority.Requester == actor &&
-        ResolveBacklogAuthority(workspace, task, actor)?.Scope == current.Inputs.Authority.Scope &&
+        MatchesEngineeringTask(workspace, task, actor, run, current.Inputs) &&
         MembershipAllows(current.Inputs);
+
+    private bool MatchesEngineeringTask(Guid workspace, Guid task, Guid actor, Guid run, ScheduledStepInputs inputs) =>
+        inputs.EngineeringIntent?.Intent is { Imported: false } direct
+            ? direct.Workspace == workspace && direct.Task == task && direct.Principal == actor && direct.Run == run &&
+                direct.DirectAuthority().Scope == inputs.Authority.Scope
+            : ResolveBacklogAuthority(workspace, task, actor)?.Scope == inputs.Authority.Scope;
 }

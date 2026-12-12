@@ -91,6 +91,9 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
 
     public ImmutableArray<WorkSourceState> WorkSources { get; init; } = [];
 
+    public ImmutableDictionary<Guid, string> CurrentRemoteDraftEvidence { get; init; } =
+        ImmutableDictionary<Guid, string>.Empty;
+
     public ImmutableArray<Workflows.DraftPublicationEvent> DraftEvents { get; init; } = [];
     public ImmutableArray<Workflows.DraftContinuationEvent> DraftContinuations { get; init; } = [];
     public ImmutableArray<Workflows.DraftPublicationIntent> DraftIntents { get; init; } = [];
@@ -184,11 +187,15 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         storage.TransactAsync(tx => tx.Configure(capacity), token);
     public Task<SchedulingResult> EnqueueAsync(ScheduledWork work, CancellationToken token = default) =>
         ApplyAsync(new SchedulingMutation.RegisterPlain(work), token);
-    public async Task<SchedulingResult> AcquireAsync(Guid jobId, string worker, Guid leaseToken, TimeSpan leaseDuration,
-        CancellationToken token = default)
+    public Task<SchedulingResult> AcquireAsync(Guid jobId, string worker, Guid leaseToken, TimeSpan leaseDuration,
+        CancellationToken token = default) => AcquireAsync(jobId, worker, leaseToken, leaseDuration, null, token);
+
+    internal async Task<SchedulingResult> AcquireAsync(Guid jobId, string worker, Guid leaseToken, TimeSpan leaseDuration,
+        Workflows.EngineeringIntentExecution? engineeringIntent, CancellationToken token)
     {
         using var span = EngineTrace.Start(EngineOperation.WorkerAcquisition, jobId);
-        return await ApplyAsync(new SchedulingMutation.Acquire(jobId, worker, leaseToken, leaseDuration), token).ConfigureAwait(false);
+        return await ApplyAsync(new SchedulingMutation.Acquire(jobId, worker, leaseToken, leaseDuration)
+            { EngineeringIntent = engineeringIntent }, token).ConfigureAwait(false);
     }
     public Task<SchedulingResult> RenewAsync(LeaseIdentity lease, TimeSpan duration, CancellationToken token = default) =>
         storage is IJobSchedulingTransitions jobs ? jobs.RenewAsync(lease, duration, token) :

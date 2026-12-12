@@ -136,6 +136,22 @@ public static class ManagementHost
                 throw new InvalidOperationException("Workspace hosting requires authoritative membership and member-page reads and durable response delivery.");
             if (workflowComposition is not null && !workspaceEnabled)
                 throw new InvalidOperationException("Engineering workflows require workspace management.");
+            var projectsMode = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_PROJECTS");
+            if (projectsMode is not null && (projectsMode is not ("shared-only" or "personal-and-shared") ||
+                !workspaceEnabled || scheduling is not (IEngineeringProjectStore and IWorkspaceResponseDelivery)))
+                throw new InvalidOperationException("Engineering projects require a supported policy, workspace identity and durable storage.");
+            if (projectsMode is not null && scheduling is IEngineeringProjectStore configuredProjectStore)
+            {
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (!await configuredProjectStore.EngineeringProjectsAvailableAsync(probe.Token))
+                    throw new InvalidOperationException("Engineering projects require the project profile schema and append-only runtime privileges.");
+            }
+            var profilePolicyPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE");
+            var profilePolicyPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROFILE_POLICY_SHA256");
+            if ((profilePolicyPath is null) != (profilePolicyPin is null) ||
+                (profilePolicyPath is not null && projectsMode is null))
+                throw new InvalidOperationException("Engineering profile policies require project management and both inventory settings.");
+            var profilePolicies = profilePolicyPath is null ? null : EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!);
             startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
             var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
@@ -160,7 +176,7 @@ public static class ManagementHost
             var publicationFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_FILE");
             var publicationPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_PUBLICATION_SHA256");
             if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
-                (engineeringFile == null || rehearsalDatabase || rehearsalPublisher != null))
+                (engineeringFile == null || rehearsalPublisher != null))
                 throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
             var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
             var providerCustody = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
@@ -211,12 +227,64 @@ public static class ManagementHost
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
                 var publisher = publicationFile is null ? rehearsalPublisher?.Invoke() :
-                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current);
+                    StockDraftPublication.Create(publicationFile, publicationPin!, catalog, draftArtifacts, epoch is null ? null : epoch.Current, rehearsalDatabase);
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,
                     backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts,
                     generatedCandidates: draftArtifacts, executableCheck: catalog.ExecutableCheck);
+            }
+            if (workflow is not null && profilePolicies is not null)
+            {
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (scheduling is not IEngineeringRunIntentStore intents || !await intents.EngineeringRunIntentsAvailableAsync(probe.Token))
+                    throw new InvalidOperationException("Project run intents require their append-only runtime schema.");
+            }
+            var localSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR");
+            var localSourceArtifacts = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR");
+            var remoteSourcePolicies = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REMOTE_SOURCE_POLICY_DIR");
+            var custodyReserve = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_SOURCE_CUSTODY_MIN_FREE_BYTES");
+            var sourcePolicies = remoteSourcePolicies ?? localSourcePolicies;
+            LocalDirectorySourceCapture? localSource = null;
+            if (sourcePolicies is not null || localSourceArtifacts is not null || custodyReserve is not null)
+            {
+                if (sourcePolicies is null || localSourceArtifacts is null || workflow is null || profilePolicies is null ||
+                    localSourcePolicies is not null && localSourcePolicies != sourcePolicies ||
+                    scheduling is not IEngineeringRunSourceStore sources)
+                    throw new InvalidOperationException("Engineering source capture requires shared protected directories and project intent intake.");
+                long? minimumFreeBytes = null;
+                if (custodyReserve is not null)
+                {
+                    if (!long.TryParse(custodyReserve, NumberStyles.None, CultureInfo.InvariantCulture, out var bytes) || bytes <= 0)
+                        throw new InvalidOperationException("The source custody free-space reserve must be a positive byte count.");
+                    minimumFreeBytes = bytes;
+                }
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (!await sources.EngineeringSourceBaselinesAvailableAsync(probe.Token))
+                    throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
+                localSource = new(sourcePolicies, localSourceArtifacts, minimumFreeBytes);
+            }
+            var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
+            var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
+            if (catalog?.RemoteDraftsEnabled == true && (localBuildFile is null || remoteSourcePolicies is null))
+                throw new InvalidOperationException("Remote Build draft publication requires an approved remote Build configuration.");
+            IEngineeringExecutionRecovery? localBuildRecovery = null;
+            if (localBuildFile is not null || localBuildPin is not null)
+            {
+                if (localBuildFile is null || localBuildPin is null || catalog is null || localSource is null ||
+                    profilePolicies is null || engineeringProviders is null ||
+                    scheduling is not (IEngineeringRunSourceStore and IEngineeringSchedulingReads))
+                    throw new InvalidOperationException("A local Build requires approved stock source and execution settings.");
+                if (remoteSourcePolicies is not null)
+                {
+                    using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    if (scheduling is not IRemoteBuildVerification verification ||
+                        !await verification.RemoteBuildVerificationAvailableAsync(probe.Token))
+                        throw new InvalidOperationException("Remote Build requires durable verification recovery storage.");
+                }
+                localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
+                    (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
+                    engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null);
             }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
@@ -227,18 +295,45 @@ public static class ManagementHost
             if ((sourceProfile is not null || workSources is not null) && !workspaceEnabled ||
                 (sourceProfile is not null && workSources is not null))
                 throw new InvalidOperationException("Work sources require workspace management and one configuration source.");
-            using var sourceHttp = sourceProfile is null ? null : WorkSourceConfiguration.CreateClient();
+            var fixtureFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_FILE");
+            var fixturePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_SHA256");
+            WorkSourceLoopbackFixture? sourceFixture = null;
+            if (fixtureFile is not null || fixturePin is not null)
+            {
+                if (OperatingSystem.IsWindows() || fixtureFile is null || fixturePin is null || sourceProfile is null ||
+                    !rehearsalDatabase || catalog?.IsOfflineRehearsal != true)
+                    throw new InvalidOperationException("GitHub work-source fixture requires pinned disposable offline rehearsal.");
+                sourceFixture = new(fixtureFile, fixturePin);
+            }
+            using var fixtureLifetime = sourceFixture;
+            using var sourceHttp = sourceProfile is null ? null : sourceFixture is null
+                ? WorkSourceConfiguration.CreateClient() : WorkSourceConfiguration.CreateFixtureClient(sourceFixture);
             var clock = TimeProvider.System;
             if (sourceProfile is not null)
-                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock);
+                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock,
+                    githubFixture: sourceFixture is not null);
             if (workSources is not null && (scheduling is not IWorkSourceDecisionStore || scheduling is not IWorkSourceInvocationStorage))
                 throw new InvalidOperationException("Management work sources require durable invocation authority.");
+            Func<bool>? currentSourceAuthority = epoch is null && sourceFixture is null ? null :
+                () => epoch?.Current() != false && sourceFixture?.Current() != false;
             var backlog = workSources is null ? null : new WorkSourceBacklog(scheduling!, workSources, clock)
             {
-                CredentialEpoch = epoch is null ? null : epoch.Current,
+                CredentialEpoch = currentSourceAuthority,
                 HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
                 RequireInvocationAuthority = true
             };
+            var githubTriggerFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE");
+            var githubTriggerPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_SHA256");
+            GitHubIssueLabelTrigger? githubTrigger = null;
+            if (githubTriggerFile is not null || githubTriggerPin is not null)
+            {
+                if (OperatingSystem.IsWindows() || githubTriggerFile is null || githubTriggerPin is null ||
+                    identity is null || backlog is null || !workspaceEnabled || projectsMode is null || profilePolicies is null ||
+                    catalog is null || workflow is null || localSource is null || remoteSourcePolicies is null || localBuildFile is null ||
+                    scheduling is not IEngineeringRunSourceStore)
+                    throw new InvalidOperationException("GitHub issue triggers require pinned remote Build and durable work sources.");
+                githubTrigger = new(githubTriggerFile, githubTriggerPin);
+            }
             if (database!=null && scheduling is not IClarificationDecisionStore)
                 throw new InvalidOperationException("Installed clarification requires durable effect-time decisions.");
             var questions = scheduling is null ? null : new ClarificationApi(scheduling, workspaceEnabled,
@@ -279,6 +374,14 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
+            if (localSourcePolicies is not null && (!directListener || ingressPort != 0 || consolePublicOrigin is not null))
+                throw new InvalidOperationException("Local source capture requires private direct loopback management without forwarding.");
+            if (localBuildRecovery is not null)
+            {
+                using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                if (!await localBuildRecovery.ReconcileExecutionAsync(probe.Token))
+                    throw new InvalidOperationException("The isolated local Build backend could not reconcile.");
+            }
             startupStage = "listener-credential";
             using var listenerLease = epoch?.HoldManagementListener(port, minimumTls, directListener, ingressPort);
             using var certificate = LoadEpochListener(epoch);
@@ -513,6 +616,37 @@ public static class ManagementHost
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
                     WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
+                    if (projectsMode is not null && scheduling is IEngineeringProjectStore projectStore)
+                    {
+                        EngineeringProjectsApi.Map(app, projectStore, identity, Transport,
+                            allowPersonalProjects: projectsMode == "personal-and-shared");
+                        EngineeringProjectMembersApi.Map(app, projectStore, identity, Transport);
+                        if (profilePolicies is not null)
+                        {
+                            EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies,
+                                exposeRemoteSource: remoteSourcePolicies is not null && localBuildFile is not null);
+                            if (workflow is not null && projectStore is IEngineeringRunIntentStore intents)
+                                EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
+                            if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)
+                                EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport,
+                                    allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
+                                    allowLoopbackFixture: catalog?.IsOfflineRehearsal == true);
+                            if (localBuildFile is not null && workflow is not null && localSource is not null && catalog is not null &&
+                                projectStore is IEngineeringRunSourceStore localBuildStore)
+                            {
+                                EngineeringWorkflowApi.MapLocalExecution(app, localBuildStore, profilePolicies, workflow, identity, Transport,
+                                    app.Lifetime.ApplicationStopping, allowRemote: remoteSourcePolicies is not null);
+                                EngineeringWorkflowApi.MapLocalDelivery(app, localBuildStore, profilePolicies,
+                                    new LocalEngineeringDelivery(localSource), workflow.Controls, identity, Transport,
+                                    catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent,
+                                    allowLocalDelivery: localSourcePolicies is not null,
+                                    allowRemoteReview: remoteSourcePolicies is not null);
+                                if (!OperatingSystem.IsWindows())
+                                    githubTrigger?.Map(app, backlog!, localBuildStore, profilePolicies, workflow, localSource, Transport,
+                                        currentSourceAuthority, catalog.IsOfflineRehearsal);
+                            }
+                        }
+                    }
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)
                         GuardrailHistoryApi.Map(app, identity, exceptionHistory, Transport, epoch is null ? null : epoch.HoldActiveEpoch);
                     var providerGrants = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");

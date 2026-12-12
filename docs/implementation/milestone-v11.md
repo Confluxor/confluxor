@@ -1,4 +1,8 @@
-# V11 · Mandatory independent cybersecurity assurance
+# Historical V11 · Mandatory independent cybersecurity assurance
+
+The prospective sequence carries this assurance scope forward as
+[V12](../../milestones/milestone-v12-execution.md). This record uses its
+original milestone numbering. [Current sequence](../../ROADMAP.md#approved-v06-to-public-v1-sequence)
 
 The owner has obtained Daybreak access and made V11 the final mandatory
 milestone before public V1. This decision supersedes the earlier conditional,

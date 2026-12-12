@@ -87,19 +87,29 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
     {
         var request = Guid.NewGuid();
-        var authority = await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
-        if (authority is null || hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        if (hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
-        if (context.Job is not { Governed: true } job ||
+        var intent = checkpoint?.Inputs.EngineeringIntent;
+        var direct = intent?.Intent is { Imported: false };
+        var authority = direct
+            ? intent!.Intent.Workspace == workspace && intent.Intent.Task == task && intent.Intent.Principal == principal &&
+                intent.Intent.Run == run ? intent.Intent.DirectAuthority() : null
+            : await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
+        if (authority is null || context.Job is not { Governed: true } job ||
             job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        var scoped = plans as IEngineeringIntentWorkflowPlans;
+        if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
+            !scoped.IsIntentCurrent(intent) || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
+            return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false;
+        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false &&
+            (intent is null || scoped?.IsIntentCurrent(intent) == true);
         if (!CurrentIdentity())
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var continuation = storage as IEngineeringContinuationAuthority;
@@ -145,8 +155,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         return result;
 
         async Task<bool> MayDiscloseAsync() => hasCurrentIdentity?.Invoke() != false &&
-            (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope &&
-            hasCurrentIdentity?.Invoke() != false;
+            (intent is null || scoped?.IsIntentCurrent(intent) == true && storage is IEngineeringIntentScheduling intentStore &&
+                await intentStore.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)) &&
+            (direct || (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope) &&
+            (intent?.Intent.Policy.SourceKind != "remote-git" ||
+                scoped is not null && await scoped.CheckIntentSourceAuthorityAsync(intent, token)) &&
+            hasCurrentIdentity?.Invoke() != false && (intent is null || scoped?.IsIntentCurrent(intent) == true);
 
         Task RecordOutcomeAsync(GovernanceOutcome outcome, SchedulingReason? reason,
             GovernanceRule rule = GovernanceRule.EngineeringContinuation)
@@ -168,6 +182,54 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
         async Task<(SchedulingResult, EngineeringModeOutput?)> InvokeAsync()
         {
+            if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
+            {
+                if (checkpoint.Inputs.StageGraph is not null)
+                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, CurrentIdentity), null);
+                if (outputs is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                if (job.State != ScheduledState.Completed)
+                {
+                    var scheduled = new ScheduledExecution(scheduler, persistence, registry,
+                        new InferenceResolver(plans, registry, checkpoint.Inputs, clock), clock, Controls,
+                        (dispatch, result, ct) => outputs.StageAsync(dispatch, result.FinalResponse!, ct),
+                        result => result.Outcome == CoordinatedExecutionOutcome.Succeeded &&
+                            result.FinalResponse is { Length: > 0 and <= 32768 }, CurrentIdentity)
+                        {
+                            EngineeringIntent = intent,
+                            CheckSourceAuthority = intent.Intent.Policy.SourceKind == "remote-git"
+                                ? ct => scoped.CheckIntentSourceAuthorityAsync(intent, ct) : null
+                        };
+                    var authored = await scheduled.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
+                    if (authored.Scheduling.Job?.State != ScheduledState.Completed)
+                        return (authored.Scheduling, null);
+                }
+                var evidence = await scheduler.ReadEngineeringRunAsync(run, token);
+                if (evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatchId } ||
+                    evidence.Current is not { Kind: ClarificationEventKind.Dispatched } dispatched ||
+                    dispatched.Inputs.EngineeringIntent != intent || !evidence.HasExactReceipt || evidence.HasConflictingReceipt)
+                    return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                var verification = intent.Intent.Policy.SourceKind == "remote-git" ? storage as IRemoteBuildVerification : null;
+                if (verification is not null)
+                {
+                    var claim = await verification.ClaimRemoteBuildVerificationAsync(intent, dispatched.Id, dispatchId, token);
+                    if (claim != SchedulingStatus.Applied)
+                        return (new(claim, claim == SchedulingStatus.Deferred
+                            ? SchedulingReason.PolicyDeferred : SchedulingReason.None), null);
+                }
+                if (!await MayDiscloseAsync() || await outputs.ReadAsync(dispatchId, token) is not { } response)
+                    return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                var verified = await localBuild.VerifyIntentBuildAsync(intent, dispatchId, response, MayDiscloseAsync, token);
+                if (verification is not null &&
+                    (verified.Result.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Denied))
+                {
+                    var verificationPassed = verified.Result.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied;
+                    if (!await MayDiscloseAsync() || (verificationPassed && verified.CandidateReference is null) ||
+                        !await verification.CompleteRemoteBuildVerificationAsync(intent, dispatched.Id, dispatchId,
+                            verified.CandidateReference, token))
+                        return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred), null);
+                }
+                return (verified.Result, null);
+            }
             if (definition.Mode == WorkflowMode.Build)
             {
                 if (plans is IGeneratedEngineeringCatalog)
@@ -182,7 +244,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 outputs is null ? null : (dispatch, receipt, ct) =>
                     outputs.StageAsync(dispatch, receipt.FinalResponse!, ct),
                 outputs is null ? null : receipt => receipt.Outcome == CoordinatedExecutionOutcome.Succeeded &&
-                    EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null, hasCurrentIdentity);
+                    EngineeringModeOutput.Parse(definition.Mode, receipt.FinalResponse) is not null,
+                intent is null ? hasCurrentIdentity : CurrentIdentity) { EngineeringIntent = intent };
             var inference = await execution.RunAsync(run, Worker, TimeSpan.FromMinutes(6), token);
             var output = inference.Execution is { Outcome: CoordinatedExecutionOutcome.Succeeded } accepted
                 ? EngineeringModeOutput.Parse(definition.Mode, accepted.FinalResponse) : null;
@@ -253,9 +316,21 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
     private async Task<EngineeringCandidate?> ReadAcceptedCandidateAsync(EngineeringPresentationRows rows, CancellationToken token)
     {
-        var candidate = generatedCandidates != null && plans is IGeneratedEngineeringCatalog
-            ? await generatedCandidates.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token)
-            : build == null ? null : await build.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token);
+        var intent = rows.Snapshot.Clarifications.LastOrDefault(entry => entry.JobId == rows.Binding.Run)
+            ?.Inputs.EngineeringIntent?.Intent;
+        EngineeringCandidate? candidate;
+        if (rows.Binding.Kind == EngineeringPresentationKind.Candidate && intent is not null)
+        {
+            if (plans is not IEngineeringIntentBuildPlans intentPlans || rows.Binding.CandidateReference is not { } reference)
+                return null;
+            candidate = await intentPlans.ReadAcceptedIntentCandidateAsync(intent, reference, token);
+        }
+        else
+        {
+            candidate = generatedCandidates != null && plans is IGeneratedEngineeringCatalog
+                ? await generatedCandidates.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token)
+                : build == null ? null : await build.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token);
+        }
         return candidate?.Run==rows.Binding.Run && candidate.TaskRevision==rows.Binding.Revision ? candidate : null;
     }
 
@@ -263,6 +338,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     {
         var rows=await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.Review,token);
         if (rows==null) return null;
+        if (plans is IIntentDraftPublication intentDrafts &&
+            await intentDrafts.ReadIntentDraftReviewAsync(rows.Binding, token) is { } remote)
+            return new(rows.Binding, remote.Review) { RemoteSource = remote.Source };
         var candidate = await ReadAcceptedCandidateAsync(rows,token);
         if (candidate == null) return null;
         var inspected = await InspectReviewAsync(rows.Binding.Workspace,rows.Binding.TaskId,rows.Binding.Actor,rows.Binding.Run,token,candidate);
@@ -306,13 +384,21 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Guid run, CancellationToken token, EngineeringPresentationRows? presentation) =>
         (await PrepareDraftDetailsAsync(workspace, task, principal, run, token, presentation))?.Manifest;
 
-    private sealed record PreparedDraft(DraftReviewManifest Manifest, DraftPublicationPlan? Publication);
+    private sealed record PreparedDraft(DraftReviewManifest Manifest, DraftPublicationPlan? Publication, bool RemoteIntent = false);
 
     private async Task<PreparedDraft?> PrepareDraftDetailsAsync(Guid workspace, Guid task, Guid principal,
         Guid run, CancellationToken token, EngineeringPresentationRows? presentation = null,
         bool preparePublication = false, PreparedDraft? prior = null)
     {
         if (gitReviews is null) return null;
+        if (plans is IIntentDraftPublication intentDrafts &&
+            await intentDrafts.PrepareIntentDraftAsync(workspace, task, run, principal, prior?.Manifest, token) is { } remote)
+        {
+            var remoteReference = presentation?.Binding.CandidateReference ??
+                (storage is IDraftPublicationEvidenceReader evidence ? await evidence.ReadPublicationEvidenceAsync(
+                    workspace, task, principal, run, remote.TaskRevision, remote.PolicyDigest, token) : null);
+            return remoteReference == remote.AcceptedEvidence ? new(remote, null, RemoteIntent: true) : null;
+        }
         var candidate = presentation == null ? null : await ReadAcceptedCandidateAsync(presentation,token);
         if (presentation != null && candidate == null) return null;
         if (await InspectReviewAsync(workspace, task, principal, run, token, candidate, preparePublication,
@@ -425,7 +511,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
         var result = useScopedChecks
-            ? await checkedPublisher!.ContinueWithEffectChecksAsync(intent, claimed, stages, StillCurrent, StillApproved, ClaimBranch, Advance, token)
+            ? await checkedPublisher!.ContinueWithEffectChecksAsync(intent, claimed, stages, StillCurrent,
+                StillApproved, ClaimBranch, Advance, token)
             : continuation is null ? await publisher.PublishAsync(intent, StillApproved, ClaimBranch, token, claimed) :
                 await continuation.ContinueAsync(intent, claimed, stages, StillApproved, ClaimBranch, Advance, token);
 
@@ -469,7 +556,13 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             JournalDraftAsync(stage, manifest, state, GovernanceRule.DraftPublication, outcome, principal, request, token);
 
         Task<bool> StillCurrent(CancellationToken ct) => CheckApproval(ct, useScopedChecks ? prepared : null);
-        Task<bool> StillApproved(CancellationToken ct) => CheckApproval(ct, null);
+        Task<bool> StillApproved(CancellationToken ct) => prepared?.RemoteIntent == true
+            ? CheckRemoteApprovalAsync(ct) : CheckApproval(ct, null);
+
+        async Task<bool> CheckRemoteApprovalAsync(CancellationToken ct) =>
+            await StillCurrent(ct) && plans is IIntentDraftPublication remote &&
+            await remote.CheckIntentDraftAuthorityAsync(intent.Manifest, requireCurrentBase: true, ct) &&
+            Controls.PublicationEnabled && hasCurrentIdentity();
 
         async Task<bool> CheckApproval(CancellationToken ct, PreparedDraft? prior) =>
             Controls.PublicationEnabled && hasCurrentIdentity() &&
@@ -526,6 +619,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
         async Task<bool> StillAuthorized(CancellationToken ct) => Controls.PublicationEnabled && hasCurrentIdentity() &&
             await storage.TransactAsync(tx => tx.FindClaimForReconciliation(workspace, task, principal, run, digest).HasValue, ct) &&
+            ((await scheduler.ReadEngineeringRunAsync(run, ct)).Current?.Inputs.EngineeringIntent is null ||
+                plans is IIntentDraftPublication remote && await remote.CheckIntentDraftAuthorityAsync(claim.Value.Intent.Manifest, requireCurrentBase: false, ct)) &&
             Controls.PublicationEnabled && hasCurrentIdentity();
     }
 
@@ -556,11 +651,17 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             CancellationToken cancellationToken)
         {
             using var routingSpan = EngineTrace.Start(EngineOperation.Routing, work.Id);
-            var proposal = parentRun is { } parent && plans is IEngineeringStagePlans stages
-                ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
-                : await plans.ResolveAsync(work, inputs, cancellationToken);
+            var intent = registered.EngineeringIntent;
+            if (inputs.EngineeringIntent != intent) return null;
+            var proposal = intent is not null
+                ? plans is IEngineeringIntentWorkflowPlans scoped && scoped.IsIntentCurrent(intent)
+                    ? await scoped.ResolveIntentAsync(intent, work, inputs, cancellationToken) : null
+                : parentRun is { } parent && plans is IEngineeringStagePlans stages
+                    ? await stages.ResolveStageAsync(work, inputs, parent, cancellationToken, role)
+                    : await plans.ResolveAsync(work, inputs, cancellationToken);
             if (proposal is null || inputs.Definition is not { } definition ||
-                definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) ||
+                (definition.Mode is not (WorkflowMode.Analyze or WorkflowMode.Assist) &&
+                    !(definition.Mode == WorkflowMode.Build && intent is not null && plans is IEngineeringIntentBuildPlans)) ||
                 proposal.Step.Bind(proposal.Action) != inputs.EngineeringPolicyDigest ||
                 proposal.Step.Inputs.DefinitionRevision != definition.DefinitionRevision ||
                 proposal.Step.Inputs.Step != definition.Step || proposal.Action.Mode != definition.Mode ||
@@ -598,6 +699,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 { } route || route.Estimate != execution.Estimate ||
                 route.LocalComputeSlotsAvailable != execution.LocalComputeSlotsAvailable || route.PrepaidBalance != execution.PrepaidBalance ||
                 proposal.Routing.AttemptsAlreadyUsed != execution.AttemptsAlreadyUsed)
+                return null;
+            if (intent is not null && (exact != intent.Route || route.Version != intent.RouteVersion ||
+                !intent.MatchesReceipt(execution.Execution.ContextReceipt) || proposal.Routing.IsFallback))
                 return null;
             return execution;
         }

@@ -30,7 +30,61 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         // The engineering cancellation visits all child stages and requester authority.
         mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
         TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
-            MutationDependencies.For(mutation), token, mutation);
+            MutationDependencies.For(mutation), token, mutation,
+            mayApply: mutation switch
+            {
+                { Registration: { } registration } => async (db, ct) =>
+                    await MayUseLegacyRunIdAsync(db, registration.Work.Id, ct) &&
+                    await GeneratedStageAuthorityCurrentAsync(db, registration.Work.WorkReference, ct),
+                SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
+                    (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } =>
+                    (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                SchedulingMutation.Acquire acquire => async (db, ct) =>
+                    await ReadAuthorityJobAsync(db, acquire.Job, ct) is not { } job ||
+                    await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct),
+                SchedulingMutation.GovernedDispatch stage =>
+                    (db, ct) => GeneratedStageAuthorityCurrentAsync(db, stage.Job.Work.WorkReference, ct),
+                SchedulingMutation.CompleteIntentBuild complete => async (db, ct) =>
+                    await ReadCheckpointEventAsync(db, complete.Job.Work.Id, false, ct) is { } latest &&
+                    latest.Id == complete.Checkpoint && latest.Inputs.EngineeringIntent == complete.Binding &&
+                    await IntentBindingIsCurrentAsync(db, complete.Binding.Intent, complete.Binding.Source, ct),
+                SchedulingMutation.CancelEngineering cancellation =>
+                    (db, ct) => MayCancelEngineeringIntentAsync(db, cancellation, ct),
+                _ => null
+            },
+            deny: () => mutation is SchedulingMutation.CancelEngineering
+                ? new SchedulingResult(SchedulingStatus.NotFound)
+                : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+
+    private static async Task<bool> GeneratedStageAuthorityCurrentAsync(Session db, string reference, CancellationToken token)
+    {
+        if (!SchedulingTransaction.TryGeneratedStage(reference, out var parent, out var checkpoint, out _)) return true;
+        var current = await ReadCheckpointEventAsync(db, parent, false, token);
+        return current?.Id == checkpoint && (current.Inputs.EngineeringIntent is not { } binding ||
+            await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token));
+    }
+
+    private static async Task<bool> MayCancelEngineeringIntentAsync(Session db,
+        SchedulingMutation.CancelEngineering cancellation, CancellationToken token)
+    {
+        var checkpoint = await ReadCheckpointEventAsync(db, cancellation.Run, false, token);
+        if (checkpoint?.Inputs.EngineeringIntent is not { } binding) return true;
+        var intent = binding.Intent;
+        return intent.Workspace == cancellation.Workspace && intent.Task == cancellation.Task &&
+            intent.Run == cancellation.Run && intent.Principal == cancellation.Principal &&
+            await IntentBindingIsCurrentAsync(db, intent, binding.Source, token);
+    }
+
+    private static async Task<bool> MayUseLegacyRunIdAsync(Session db, Guid run, CancellationToken ct)
+    {
+        // Legacy registration cannot consume a provisional server-issued run identifier.
+        // Both intake and scheduling hold the same scheduler writer fence.
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.engineering_run_intents') IS NOT NULL", ct) is not true)
+            return true;
+        return await db.ScalarAsync(
+            "SELECT NOT EXISTS (SELECT FROM orchestration.engineering_run_intents WHERE run_id=$1)", ct, Uuid(run)) is true;
+    }
 
     private async Task<SchedulingResult> ApplyWorkspaceFundingAsync(SchedulingMutation.ConfigureWorkspaceFunding funding,
         CancellationToken token)
@@ -59,7 +113,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
 
     private sealed record MutationDependencies(Guid? Target = null, Guid? Lease = null, Guid? Dispatch = null,
         Guid? Settlement = null, bool Acquire = false, bool Expired = false, bool WakeWaiters = false, string? Digest = null,
-        SchedulingMutation.RegistrationScope? Registration = null)
+        SchedulingMutation.RegistrationScope? Registration = null, Guid? StageParent = null)
     {
         internal static MutationDependencies For(SchedulingMutation command) => command switch
         {
@@ -72,6 +126,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
             SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true),
             SchedulingMutation.ResumeGeneratedBuild r => new(r.Job.Work.Id),
+            SchedulingMutation.CompleteIntentBuild c => new(c.Job.Work.Id, WakeWaiters: true, StageParent: c.Job.Work.Id),
             SchedulingMutation.Prerequisites p => new(p.Job.Work.Id, WakeWaiters: true),
             SchedulingMutation.Defer d => new(d.Lease.JobId, WakeWaiters: true),
             SchedulingMutation.Cancel c => new(c.Job, WakeWaiters: true),
@@ -90,6 +145,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 WITH relevant AS (
                     SELECT job_id FROM orchestration.scheduled_jobs WHERE job_id=$1 OR lease_token=$2 OR dispatch_id=$3
                     UNION SELECT job_id FROM accounting.settlement_events WHERE event_id=$4
+                    UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $10 AND work_reference < $11
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $5 AND state IN (2,3,4)
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $6 AND state IN (2,3) AND lease_expires_at <= $8
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $7 AND state=1 AND reason=$9
@@ -102,7 +158,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                             AND registration.payload->'Inputs'->'Capacity'->>'StartsPerMinute' IS NOT NULL)
                 )
                 SELECT j.job_id,j.work_reference FROM relevant r JOIN orchestration.scheduled_jobs j USING(job_id)
-                """, Uuid(Target), Uuid(Lease), Uuid(Dispatch), Uuid(Settlement), Bool(Acquire), Bool(Expired), Bool(WakeWaiters), Time(now), Small((short)SchedulingReason.CapacityExhausted));
+                """, Uuid(Target), Uuid(Lease), Uuid(Dispatch), Uuid(Settlement), Bool(Acquire), Bool(Expired), Bool(WakeWaiters), Time(now), Small((short)SchedulingReason.CapacityExhausted),
+                Text(StageBoundary(StageParent, ':')), Text(StageBoundary(StageParent, ';')));
             return await ReadJobIdsWithParentsAsync(command, ct);
         }
     }
@@ -151,9 +208,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             Text(scope.FallbackFrom?.ToString("D")));
         return await ReadJobIdsWithParentsAsync(query, token);
 
-        // work_reference uses C collation. The successor of the final ASCII colon is a semicolon.
-        static string? StageBoundary(Guid? id, char last) => id.HasValue ? $"v02-stage:{id.Value:N}{last}" : null;
     }
+
+    // work_reference uses C collation. The successor of the final ASCII colon is a semicolon.
+    private static string? StageBoundary(Guid? id, char last) => id.HasValue ? $"v02-stage:{id.Value:N}{last}" : null;
 
     // Include every held account, even if it no longer applies to a new admission. For each
     // in-scope policy series, preserve every current definition or one inactive witness, so

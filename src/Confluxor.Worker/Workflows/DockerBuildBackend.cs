@@ -108,6 +108,20 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         }
     }
 
+    internal async Task<bool> ReadyForBuildAsync(CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows() || !ContainmentApproved) return false;
+        try
+        {
+            using var owner = await OpenOwnershipAsync(token);
+            return owner is not null && await ImageHasNoVolumesAsync(token);
+        }
+        catch (Exception error) when (IsUnavailable(error))
+        {
+            return false;
+        }
+    }
+
     public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
     {
         if (OperatingSystem.IsWindows() || !ContainmentApproved) return false;

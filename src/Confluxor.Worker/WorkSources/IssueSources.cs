@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Confluxor.Core.Scheduling;
@@ -36,7 +37,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
     internal Task<WorkSourcePage> ReadPageAsync(string? cursor, DateTimeOffset? since, WorkSourceInvocation invocation, CancellationToken token) =>
         ReadPageCoreAsync(() => ReadAuthorizedAsync(cursor, since, invocation, token), token);
 
-    private static async Task<WorkSourcePage> ReadPageCoreAsync(Func<Task<WorkSourcePage>> read, CancellationToken token)
+    private async Task<WorkSourcePage> ReadPageCoreAsync(Func<Task<WorkSourcePage>> read, CancellationToken token)
     {
         try
         {
@@ -44,6 +45,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
         }
         catch (SourceUnavailable failure)
         {
+            ReportFixtureFailure("upstream-status");
             return new([], RetryAt: failure.RetryAt, Availability: IssueAvailability.Inaccessible,
                 Restart: failure.Restart);
         }
@@ -51,7 +53,61 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             KeyNotFoundException or InvalidOperationException or IOException ||
             error is OperationCanceledException && !token.IsCancellationRequested)
         {
+            ReportFixtureFailure(ClassifyFixtureFailure(error));
             return new([], Availability: IssueAvailability.Inaccessible);
+        }
+    }
+
+    protected static string ClassifyFixtureFailure(Exception error) => error switch
+    {
+        OperationCanceledException => "deadline",
+        WorkSourceInvocationDenied => "authority",
+        WorkSourceInvocationUnconfirmed => "uncertain",
+        HttpRequestException request => ClassifyTransportFailure(request),
+        JsonException => "json",
+        FormatException => "format",
+        KeyNotFoundException => "missing-field",
+        InvalidOperationException => "invalid-operation",
+        IOException => "io",
+        _ => "other"
+    };
+
+    private static string ClassifyTransportFailure(HttpRequestException error)
+    {
+        var socket = error.InnerException switch
+        {
+            SocketException direct => direct,
+            IOException { InnerException: SocketException nested } => nested,
+            _ => null
+        };
+        if (socket is not null)
+            return socket.SocketErrorCode switch
+            {
+                SocketError.WouldBlock => "transport-would-block",
+                SocketError.ConnectionReset => "transport-reset",
+                SocketError.TimedOut => "transport-timeout",
+                _ => "transport-socket"
+            };
+        return error.HttpRequestError switch
+        {
+            HttpRequestError.ConnectionError => "transport-connection",
+            HttpRequestError.SecureConnectionError => "transport-tls",
+            HttpRequestError.ResponseEnded => "transport-response-ended",
+            HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse => "transport-response",
+            _ => "transport-other"
+        };
+    }
+
+    protected void ReportFixtureFailure(string category)
+    {
+        // The selected loopback fixture records a fixed class only. No upstream body,
+        // exception message, request target or credential enters retained diagnostics.
+        if (http is WorkSourceTransport.CompatibleClient &&
+            Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_FILE") is not null)
+        {
+            try { Console.Error.WriteLine($"V08 source read failure [{category}]."); }
+            catch (Exception error) when (error is IOException or ObjectDisposedException)
+            { /* Fixture diagnostics cannot alter source availability. */ }
         }
     }
 
@@ -154,7 +210,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             JsonSerializer.SerializeToUtf8Bytes(issue, IssueSourceJsonContext.Default.SourceIssue)))
     };
 
-    private sealed class SourceUnavailable(DateTimeOffset? retryAt, bool restart) : Exception
+    private protected sealed class SourceUnavailable(DateTimeOffset? retryAt, bool restart) : Exception
     {
         public DateTimeOffset? RetryAt { get; } = retryAt;
         public bool Restart { get; } = restart;
@@ -220,6 +276,9 @@ public sealed class JiraIssueSource(HttpClient http, AuthenticationHeaderValue c
     }
 }
 
+internal sealed record GitHubLabelIssue(string Repository, long RepositoryId, long Number, long IssueId,
+    string Actor, long ActorId, long LabelId, string Label, JsonElement Issue);
+
 public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue credential, TimeProvider clock,
     string owner, string repository, string repositoryId) : HttpIssueSource(http, credential, clock)
 {
@@ -250,16 +309,74 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
             if (!string.Equals(Required(issue.GetProperty("repository_url")), endpoint, StringComparison.OrdinalIgnoreCase))
                 throw new FormatException("Unexpected issue repository.");
             if (issue.TryGetProperty("pull_request", out _)) continue;
-            var number = NumericId(issue.GetProperty("number"));
-            issues.Add(Version(new(NumericId(issue.GetProperty("id")), number, $"https://github.com/{path}/issues/{number}",
-                issue.GetProperty("created_at").GetDateTimeOffset(), issue.GetProperty("updated_at").GetDateTimeOffset(),
-                "", Required(issue.GetProperty("title")), issue.GetProperty("body").GetString(),
-                Required(issue.GetProperty("state")), issue.GetProperty("assignees").EnumerateArray()
-                    .Select(account => NumericId(account.GetProperty("id"))).Distinct().Order(StringComparer.Ordinal).ToImmutableArray())));
+            issues.Add(ReadIssue(issue));
         }
         var (confirmed, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
         if (NumericId(confirmed.GetProperty("id")) != repositoryIdentity)
             throw new FormatException("GitHub repository changed during import.");
         return new(issues.ToImmutable(), more ? checked(page + 1).ToString(CultureInfo.InvariantCulture) : null);
     }
+    internal async Task<SourceIssue?> ReadCurrentLabeledIssueAsync(GitHubLabelIssue trigger,
+        WorkSourceInvocation invocation, CancellationToken token)
+    {
+        try { return await ObserveAsync(trigger, invocation, token); }
+        catch (SourceUnavailable)
+        {
+            ReportFixtureFailure("upstream-status");
+            return null;
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or FormatException or
+            KeyNotFoundException or InvalidOperationException or IOException or WorkSourceInvocationDenied or
+            WorkSourceInvocationUnconfirmed or OperationCanceledException)
+        {
+            ReportFixtureFailure(ClassifyFixtureFailure(error));
+            throw;
+        }
+    }
+
+    private async Task<SourceIssue?> ObserveAsync(GitHubLabelIssue trigger, WorkSourceInvocation invocation, CancellationToken token)
+    {
+        if (trigger.Repository != path || trigger.RepositoryId.ToString(CultureInfo.InvariantCulture) != repositoryIdentity)
+            return null;
+
+        var endpoint = "https://api.github.com/repos/" + path;
+        var (repository, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
+        if (NumericId(repository.GetProperty("id")) != repositoryIdentity ||
+            Required(repository.GetProperty("full_name")) != path)
+            return null;
+
+        var (issue, _) = await GetAsync(endpoint + "/issues/" + trigger.Number.ToString(CultureInfo.InvariantCulture),
+            false, token, ApiVersion, invocation);
+        if (issue.TryGetProperty("pull_request", out _) || trigger.Issue.TryGetProperty("pull_request", out _) ||
+            Required(issue.GetProperty("repository_url")) != endpoint ||
+            Required(trigger.Issue.GetProperty("repository_url")) != endpoint ||
+            NumericId(issue.GetProperty("id")) != trigger.IssueId.ToString(CultureInfo.InvariantCulture) ||
+            NumericId(issue.GetProperty("number")) != trigger.Number.ToString(CultureInfo.InvariantCulture) ||
+            Required(issue.GetProperty("state")) != "open" ||
+            !issue.GetProperty("labels").EnumerateArray().Any(label =>
+                NumericId(label.GetProperty("id")) == trigger.LabelId.ToString(CultureInfo.InvariantCulture) &&
+                Required(label.GetProperty("name")) == trigger.Label))
+            return null;
+        var observed = ReadIssue(issue);
+        if (observed.Revision != ReadIssue(trigger.Issue).Revision) return null;
+
+        var (permission, _) = await GetAsync(endpoint + "/collaborators/" + Segment(trigger.Actor) + "/permission",
+            false, token, ApiVersion, invocation);
+        var account = permission.GetProperty("user");
+        return Required(permission.GetProperty("permission")) is "write" or "maintain" or "admin" &&
+            NumericId(account.GetProperty("id")) == trigger.ActorId.ToString(CultureInfo.InvariantCulture) &&
+            string.Equals(Required(account.GetProperty("login")), trigger.Actor, StringComparison.OrdinalIgnoreCase)
+            ? observed : null;
+    }
+
+    private SourceIssue ReadIssue(JsonElement issue)
+    {
+        var number = NumericId(issue.GetProperty("number"));
+        return Version(new(NumericId(issue.GetProperty("id")), number, $"https://github.com/{path}/issues/{number}",
+            issue.GetProperty("created_at").GetDateTimeOffset(), issue.GetProperty("updated_at").GetDateTimeOffset(),
+            "", Required(issue.GetProperty("title")), issue.GetProperty("body").GetString(),
+            Required(issue.GetProperty("state")), issue.GetProperty("assignees").EnumerateArray()
+                .Select(account => NumericId(account.GetProperty("id"))).Distinct().Order(StringComparer.Ordinal).ToImmutableArray()));
+    }
+
 }

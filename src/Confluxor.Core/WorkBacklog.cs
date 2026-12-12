@@ -256,6 +256,18 @@ public sealed partial class SchedulingTransaction
         FindTask(workspace, taskId) is { } match && Project(match.Source, match.Task) is { } item &&
         CanRead(match.Source, item, actor) ? item : null;
 
+    public BacklogItem? ResolveTriggeredBacklogItem(WorkSourceKey key, Guid principal, string account, SourceIssue exact)
+    {
+        if (!workSources.TryGetValue(key, out var source) || !IsSourceReader(source, principal) ||
+            !source.Mappings.Any(mapping => mapping.Account == account && mapping.Principal == principal) ||
+            source.Tasks.SingleOrDefault(task => task.Issue.Id == exact.Id) is not { } imported ||
+            !SameIssue(imported.Issue, exact))
+            return null;
+        var item = Project(source, imported);
+        return item.Issue is not null && ResolveBacklogAuthority(key.Workspace, item.Id, principal)?.Scope.Revision == item.Revision
+            ? item : null;
+    }
+
     private (WorkSourceState Source, ImportedTask Task)? FindTask(Guid workspace, Guid taskId) =>
         importedTaskSources.TryGetValue(taskId, out var key) && key.Workspace == workspace &&
         workSources[key] is { } source && source.Tasks.FirstOrDefault(task => task.Id == taskId) is { } task

@@ -15,6 +15,13 @@ invalid file modes/symlinks, modifications/deletions of previously embedded SQL
 migrations and changes to LICENSE. Regression, semantic review and honest evidence
 remain mandatory; authorization is not proof of correctness.
 
+The owner's [mechanical migration inventory authorization](../operating-rules.md#mechanical-migration-inventory)
+applies across the remaining private V1 milestones. Exact approved additive
+migration identities, counts, ranges and receipt events can be appended
+without another approval. Record each delta and independently verify the
+inventory and affected behavior. Immutable migrations, historical cutoffs,
+existing behavioral predicates and V11 strict restoration retain their scope.
+
 The original `integrity.py`, `github_gate.py`, strict ruleset, both checked-in CI
 workflows and release receipt validator remain byte-identical. Their SHA-256 identities
 and the baseline commit are preserved in `governance/strict-v1/baseline.json`.
@@ -82,11 +89,11 @@ V02.8 focused verification on the native macOS development host used Git 2.56.1.
 
 ## Mandatory restoration before public release
 
-V10 restores the strict profile and freezes the private candidate after
-independent enforcement verification. V11 then assesses the complete
+V11 restores the strict profile and freezes the private candidate after
+independent enforcement verification. V12 then assesses the complete
 candidate and re-verifies affected evidence after remediation. Public
-release requires V11 acceptance and explicit exact-candidate owner
-authorisation. [V11 specification](../implementation/milestone-v11.md)
+release requires V12 acceptance and explicit exact-candidate owner
+authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)
 
 1. Stop autonomous milestone progression at V1 pre-release. Select `strict` in the
    profile and reconcile all instruction summaries to strict operation; retain this

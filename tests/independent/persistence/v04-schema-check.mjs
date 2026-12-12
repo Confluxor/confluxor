@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 if (process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide the local PGlite ESM entry path and optional built persistence test DLL');
 const { PGlite } = await import(pathToFileURL(resolve(process.argv[2])));
+const sqlDirectory = 'src/Orchestrix.Persistence.PostgreSql/Migrations/Sql';
 const directory = 'src/Confluxor.Persistence.PostgreSql/Migrations';
 const history = readFileSync(directory + '/MigrationHistorySql.cs', 'utf8');
 const boundary = readFileSync(directory + '/PortableBoundarySql.cs', 'utf8');
@@ -241,8 +242,10 @@ async function healthAndReviewSql(db) {
     assert.equal((await runQuery(3, q(job) + ',ARRAY[' + q(run) + ']::uuid[]')).rows.length, 0);
 }
 
-const stages = readdirSync(directory + '/Sql').filter(f => f.startsWith('portable.')).sort();
-assert.equal(stages.length, 35);
+const stages = readdirSync(sqlDirectory).filter(f => f.startsWith('portable.')).sort();
+assert.equal(stages.length, 40);
+assert.deepEqual(stages.slice(-5), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql']);
+const historicalStages = stages.slice(0, -5);
 const db = new PGlite();
 try {
     const version = (await db.query('SHOW server_version')).rows[0].server_version;
@@ -281,8 +284,8 @@ try {
         (workspace_id,sequence,schema_version,kind,state,source_id,observed_at)
         VALUES($1,$2,1,'security-decision',$3,$4,now())`;
     const historicalAccount = 'fefaffd2-e55d-4bc5-916e-f272aa1dccdb';
-    for (let i = 0; i <= stages.length; i++) {
-        if (i > 0) await db.exec(readFileSync(directory + '/Sql/' + stages[i - 1], 'utf8'));
+    for (let i = 0; i <= historicalStages.length; i++) {
+        if (i > 0) await db.exec(readFileSync(sqlDirectory + '/' + historicalStages[i - 1], 'utf8'));
         assert.equal(await inspectStage(i), true, 'Portable boundary rejected stage ' + i);
         if (i === 19 || i === 34) {
             // Retain the V05 rejection and verify it still holds immediately before 1035.

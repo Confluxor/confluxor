@@ -89,7 +89,12 @@ public sealed partial class MigrationCatalog
         [1032] = ("telemetry_profiles", "512df023a6aa26ffc29deaca61eab7a48b22bb8289485901bc429d8575526b28"),
         [1033] = ("workspace_delegated_policies", "7a349f0f62a3b37b3cc649be4001b28aac804abd2bc296380eeefc9fe1a2ebb2"),
         [1034] = ("funding_allocations", "e5162f6dc278251fd4047391c6da2febe29bfe64b4dc0a70ea918db558f6bd56"),
-        [1035] = ("authority_allowed_evidence", "4313ffeefb7d3eda4d4b27d06617f366280f5dbb122aa11a78d9226e0db07f18")
+        [1035] = ("authority_allowed_evidence", "4313ffeefb7d3eda4d4b27d06617f366280f5dbb122aa11a78d9226e0db07f18"),
+        [1036] = ("project_execution", "00d9c788146fd4c1707ac5c200141b11e8203ac645991475906d41265e3f136a"),
+        [1037] = ("project_profiles", "c35f066e290af6d111fa76ca4c4818be81d54cd783e0091c0fa073ff54f6e922"),
+        [1038] = ("engineering_run_intents", "9acb814a141bf5e0c632f5338e9598f00168f884a58a7e0e839eb7516ed11b07"),
+        [1039] = ("engineering_source_baselines", "3e66ba3d58ea69034ff642565a4d824fa2858f09e35f49b00d480154bb306767"),
+        [1040] = ("remote_build_verification", "b592c63dc48174a88fc99c098a6356f0915765ba569fc85405d3c1db4a791d5b")
     };
     public ImmutableArray<MigrationDefinition> Migrations { get; }
     public PostgreSqlMigrationLineage Lineage { get; }
@@ -128,6 +133,12 @@ public sealed partial class MigrationCatalog
             !catalog.Migrations.Any(m => m.Id == 4 && m.Name == "clarification" &&
                 m.Checksum == "c7d9dbd45aaafbc46c65bf40dafbc3586008cbbac1b39a2f6719f52b2a29107e"))
             throw new MigrationValidationException(MigrationError.InvalidCatalog, "The embedded clarification migration is invalid.");
+        if (lineage == PostgreSqlMigrationLineage.Legacy &&
+            (!catalog.Migrations.Select(m => m.Id).SequenceEqual(Enumerable.Range(1, PortableBaseline.Count).Select(id => (long)id)) ||
+                catalog.Migrations.Where(m => m.Id >= 36).Any(m =>
+                    !PortableBaseline.TryGetValue(m.Id + 1000, out var expected) ||
+                    (m.Name, m.Checksum) != expected)))
+            throw new MigrationValidationException(MigrationError.InvalidCatalog, "The embedded project migration lineage is invalid.");
         return catalog;
     }
 

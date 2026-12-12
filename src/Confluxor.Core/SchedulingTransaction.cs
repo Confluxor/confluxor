@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
 
@@ -42,6 +43,7 @@ public sealed partial class SchedulingTransaction
         workSources = snapshot.WorkSources.ToDictionary(source => source.Registration.Key);
         importedTaskSources = snapshot.WorkSources.SelectMany(source => source.Tasks)
             .ToDictionary(task => task.Id, task => task.Source);
+        currentRemoteDraftEvidence = snapshot.CurrentRemoteDraftEvidence;
         draftEvents = snapshot.DraftEvents.ToList();
         draftContinuations = snapshot.DraftContinuations.ToList();
         draftIntents = snapshot.DraftIntents.ToDictionary(intent => intent.Digest, StringComparer.Ordinal);
@@ -63,6 +65,7 @@ public sealed partial class SchedulingTransaction
             Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray(),
             MembershipEvents = membershipEvents.ToImmutableArray(),
             WorkSources = workSources.Values.ToImmutableArray(),
+            CurrentRemoteDraftEvidence = currentRemoteDraftEvidence,
             DraftEvents = draftEvents.ToImmutableArray(),
             DraftContinuations = draftContinuations.ToImmutableArray(),
             DraftIntents = draftIntents.Values.ToImmutableArray(),
@@ -125,7 +128,10 @@ public sealed partial class SchedulingTransaction
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 200);
-        return jobs.Values.Where(j => j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j) && ProviderPolicyAllows(j))
+        var bound = clarifications.Where(e => e.Kind == ClarificationEventKind.Registered && e.Inputs.EngineeringIntent is not null)
+            .Select(e => e.JobId).ToHashSet();
+        return jobs.Values.Where(j => !bound.Contains(j.Work.Id) &&
+                j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j) && ProviderPolicyAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id)
             .Take(limit).ToImmutableArray();
     }
@@ -140,11 +146,16 @@ public sealed partial class SchedulingTransaction
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id);
     }
 
-    public SchedulingResult Acquire(Guid id, string worker, Guid leaseToken, TimeSpan duration)
+    public SchedulingResult Acquire(Guid id, string worker, Guid leaseToken, TimeSpan duration) =>
+        Acquire(id, worker, leaseToken, duration, null);
+
+    internal SchedulingResult Acquire(Guid id, string worker, Guid leaseToken, TimeSpan duration,
+        EngineeringIntentExecution? engineeringIntent)
     {
         Identifier(worker); Nonempty(leaseToken); LeaseDuration(duration);
         if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
-        if (!MembershipAllows(job) || !ProviderPolicyAllows(job))
+        var registered = clarifications.FirstOrDefault(e => e.JobId == id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
+        if (engineeringIntent != registered?.EngineeringIntent || !MembershipAllows(job) || !ProviderPolicyAllows(job))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Lease is { } previous && previous.WorkerId == worker && previous.Token == leaseToken)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
@@ -155,7 +166,6 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Rejected, Reason = SchedulingReason.AttemptLimit,
                 Version = job.Version + 1 }, SchedulingStatus.Denied);
 
-        var registered = clarifications.FirstOrDefault(e => e.JobId == id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
         if (RateReconsideration(job.Work.ProviderId, registered?.Capacity) is { } retryAt)
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = retryAt,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)

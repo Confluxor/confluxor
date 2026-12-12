@@ -8,9 +8,10 @@ using Confluxor.Clients;
 namespace Confluxor.Cli;
 
 /// <summary>Optional API client. Policy, authority and persistence remain on the server.</summary>
-public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter output)
+public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter output, bool privateLoopback = false)
 {
     public const int MaximumBytes = 1024 * 1024;
+    internal static readonly TimeSpan ExtendedOperationDeadline = TimeSpan.FromSeconds(150);
     private string? bearer;
     private Guid workspace;
     private long generation;
@@ -91,11 +92,12 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 return Emit(selection.Status, selection.Code, selection.Data, json);
             }
             var commandGeneration = Volatile.Read(ref generation);
-            var root = $"api/v1/workspaces/{workspace:D}";
+            var commandWorkspace = workspace;
+            var root = $"api/v1/workspaces/{commandWorkspace:D}";
             string path;
             Guid? teamWorkspaceOperation = null;
             WorkspaceDelegationCommand.Receipt? expectedDelegation = null;
-            Func<JsonElement?, bool>? expectedWorkspacePolicy = null;
+            Func<JsonElement?, bool>? expectedWorkspaceResponse = null;
             var method = HttpMethod.Get;
             byte[]? body = null;
             var poll = 1;
@@ -103,7 +105,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             { poll = count; args = args[..^2]; }
             var paging = new List<string>();
             string? beforeGovernance = null;
-            while (HasPaginationSuffix(args))
+            int? requestedPageSize = null;
+            while (args is not ["project", "create" or "set-member" or "save-profile", ..] &&
+                args is not ["run", "intent", ..] && HasPaginationSuffix(args))
             {
                 var name = args[^2]; var value = args[^1];
                 if (name == "--before")
@@ -121,16 +125,17 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     (!int.TryParse(value, out var pageSize) || pageSize is < 1 or > 100 || args is ["observe", "run-governance", ..] && pageSize > 25) ||
                     paging.Any(item => item.StartsWith(field + "=", StringComparison.Ordinal)))
                     return Emit("invalid-pagination", 400, null, json);
+                if (name == "--limit") requestedPageSize = int.Parse(value, CultureInfo.InvariantCulture);
                 paging.Add(field + "=" + Uri.EscapeDataString(value)); args = args[..^2];
             }
-            if (workspace == Guid.Empty && !AllowsWorkspaceFreeCommand(args))
+            if (commandWorkspace == Guid.Empty && !AllowsWorkspaceFreeCommand(args))
                 return Emit("workspace-required", 400, null, json);
             if (beforeGovernance != null && args is not ["platform", "governance" or "governance-decisions"])
                 return Emit("invalid-pagination", 400, null, json);
             var runEvents=args is ["run","history",_,_];
             if (paging.Any(item=>item.StartsWith("afterVersion=",StringComparison.Ordinal) && !runEvents ||
                 item.StartsWith("after=",StringComparison.Ordinal) && runEvents)) return Emit("invalid-pagination",400,null,json);
-            if (paging.Count > 0 && !runEvents && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["task", "list"] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
+            if (paging.Count > 0 && !runEvents && args is not ["observe","run-governance",_,_] and not ["platform", "finance"] and not ["workspace", "list"] and not ["project" or "task", "list"] and not ["project", "members" or "profiles", _] and not ["run", "history", _] and not ["questions", "list"] and not ["recovery", "list"])
                 return Emit("invalid-pagination", 400, null, json);
             switch (args)
             {
@@ -355,7 +360,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                          (continuation.Length == 0 || continuation.Length == 1 && ExceptionHistoryCursor(continuation[0])):
                     path = $"api/v1/workspaces/{historyWorkspace:D}/governance/exception-history/{historyGrant:D}";
                     if (continuation.Length == 1) path += "?after=" + Uri.EscapeDataString(continuation[0]);
-                    expectedWorkspacePolicy = data =>
+                    expectedWorkspaceResponse = data =>
                     {
                         try { return ValidExceptionHistory(data, historyWorkspace, historyGrant); }
                         catch (Exception error) when (error is InvalidOperationException or KeyNotFoundException or FormatException)
@@ -384,7 +389,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 case ["workspace", "restrict-routing", var routeOperation, var routeRevision, var routeInstallation,
                     var maximumFallbacks, var routeProviders, var routeFunding, .. var modelRefs]:
                     body = WorkspacePolicyCommand.Routing(workspace, routeOperation, routeRevision, routeInstallation,
-                        maximumFallbacks, routeProviders, routeFunding, modelRefs, out expectedWorkspacePolicy);
+                        maximumFallbacks, routeProviders, routeFunding, modelRefs, out expectedWorkspaceResponse);
                     method = HttpMethod.Post;
                     path = $"api/v1/configuration/workspaces/{workspace:D}/providers/routing";
                     break;
@@ -397,7 +402,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     when Id(policyPrincipal, out var targetMember) && Id(policyRule, out var incidentRule):
                     path = root + $"/governance/delegations/{targetMember:D}/{incidentRule:D}";
                     body = WorkspacePolicyCommand.Governance(workspace, targetMember, incidentRule, governanceOperation,
-                        governanceRevision, outerRevision, policyVersion, policyDigest, governanceState, governanceExpiry, out expectedWorkspacePolicy);
+                        governanceRevision, outerRevision, policyVersion, policyDigest, governanceState, governanceExpiry, out expectedWorkspaceResponse);
                     method = HttpMethod.Post;
                     break;
                 case ["workspace", "governance-evidence", var evidenceRule, var evidenceVersion]
@@ -416,6 +421,74 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = root + "/settings"; break;
                 case ["workspace", "list"]:
                     path = "api/v1/session/workspaces"; break;
+                case ["project", "list"]:
+                    path = root + "/projects";
+                    expectedWorkspaceResponse = data => ValidProjectPage(data, commandWorkspace);
+                    break;
+                case ["project", "create", ("personal" or "shared") and var visibility, var projectName, var operationArg]
+                    when ValidProjectName(projectName) && Id(operationArg, out var projectOperation):
+                {
+                    method = HttpMethod.Post;
+                    path = root + "/projects";
+                    using var payload = new MemoryStream();
+                    using (var writer = new Utf8JsonWriter(payload))
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("operation", projectOperation);
+                        writer.WriteString("name", projectName);
+                        writer.WriteString("visibility", visibility);
+                        writer.WriteEndObject();
+                    }
+                    body = payload.ToArray();
+                    expectedWorkspaceResponse = data => data is { } project &&
+                        ValidProject(project, commandWorkspace, projectName, visibility);
+                    break;
+                }
+                case ["project", ("members" or "profiles") and var collection, var projectArg]
+                    when Id(projectArg, out var projectId):
+                    path = root + $"/projects/{projectId:D}/{collection}";
+                    expectedWorkspaceResponse = data => ValidProjectSettingsPage(data, collection, requestedPageSize ?? 50);
+                    break;
+                case ["project", "set-member", var targetProject, var targetPrincipal, ("grant" or "revoke") and var action,
+                    var memberRevisionArg, var memberOperationArg]
+                    when Id(targetProject, out var membershipProject) && Id(targetPrincipal, out var membershipPrincipal) &&
+                         Id(memberOperationArg, out var membershipOperation) && ProjectRevision(memberRevisionArg, out var memberRevision):
+                {
+                    method = HttpMethod.Post;
+                    path = root + $"/projects/{membershipProject:D}/members";
+                    var active = action == "grant";
+                    body = EncodeCommandBody(writer =>
+                    {
+                        writer.WriteString("principal", membershipPrincipal);
+                        writer.WriteString("operation", membershipOperation);
+                        writer.WriteNumber("expectedRevision", memberRevision);
+                        writer.WriteBoolean("active", active);
+                    });
+                    expectedWorkspaceResponse = data => data is { } row &&
+                        ValidProjectSetting(row, "members", membershipPrincipal, memberRevision + 1, active);
+                    break;
+                }
+                case ["project", "save-profile", var targetProject, var profileArg, var profileRevisionArg, var profileName,
+                    var policyArg, var profileOperationArg]
+                    when Id(targetProject, out var profileProject) && Id(policyArg, out var policy) &&
+                         Id(profileOperationArg, out var profileOperation) && ProjectRevision(profileRevisionArg, out var profileRevision) &&
+                         ValidProjectName(profileName) && (profileRevision == 0 ? profileArg == "new" : Id(profileArg, out _)):
+                {
+                    var profile = profileRevision == 0 ? (Guid?)null : Guid.Parse(profileArg);
+                    method = HttpMethod.Post;
+                    path = root + $"/projects/{profileProject:D}/profiles";
+                    body = EncodeCommandBody(writer =>
+                    {
+                        if (profile.HasValue) writer.WriteString("profile", profile.Value);
+                        writer.WriteString("operation", profileOperation);
+                        writer.WriteNumber("expectedRevision", profileRevision);
+                        writer.WriteString("name", profileName);
+                        writer.WriteString("policy", policy);
+                    });
+                    expectedWorkspaceResponse = data => data is { } row &&
+                        ValidProjectSetting(row, "profiles", profile, profileRevision + 1, expectedName: profileName);
+                    break;
+                }
                 case ["recovery", "list"]:
                     path = root + "/reconciliation"; break;
                 case ["recovery", "resolve", var job, var dispatch, var revision] when Id(job, out _) && Id(dispatch, out _) &&
@@ -451,10 +524,79 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = Run(root, task, run) + "/output"; break;
                 case ["run", "show", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run); break;
+                case ["run", "review-intent", var reviewedOperationArg] when Id(reviewedOperationArg, out var reviewedOperation):
+                    path = root + $"/engineering/intents/{reviewedOperation:D}/candidate";
+                    break;
+                case ["run", "apply-intent", var applyOperationArg, var approvedDigest]
+                    when Id(applyOperationArg, out var applyOperation) && approvedDigest is { Length: 64 } &&
+                         approvedDigest.All(char.IsAsciiHexDigitUpper):
+                {
+                    if (machine || confirm is null) return Emit("interactive-approval-required", 403, null, json);
+                    var answer = await confirm("Confirm this exact local delivery by typing the complete candidate digest:");
+                    if (!string.Equals(answer, approvedDigest, StringComparison.Ordinal))
+                        return Emit("approval-cancelled", 409, null, json);
+                    method = HttpMethod.Post;
+                    path = root + $"/engineering/intents/{applyOperation:D}/candidate/{approvedDigest}/apply";
+                    break;
+                }
+                case ["run", "execute-intent", var executionOperationArg]
+                    when Id(executionOperationArg, out var executionOperation):
+                    method = HttpMethod.Post;
+                    path = root + $"/engineering/intents/{executionOperation:D}/execute";
+                    break;
+                case ["run", "capture-source", var sourceOperationArg, var expectedRunArg]
+                    when Id(sourceOperationArg, out var sourceOperation) && Id(expectedRunArg, out var expectedRun):
+                    method = HttpMethod.Post;
+                    path = root + $"/engineering/intents/{sourceOperation:D}/source";
+                    expectedWorkspaceResponse = data => MatchesSourceBaseline(data, expectedRun);
+                    break;
+                case ["run", "intent", var intentProjectArg, var intentProfileArg, var profileVersionArg,
+                    ("Analyze" or "Assist" or "Build") and var intentMode, var intentOperationArg, .. var intentInput]
+                    when Id(intentProjectArg, out var intentProject) && Id(intentProfileArg, out var intentProfile) &&
+                         ProjectRevision(profileVersionArg, out var profileVersion) && profileVersion > 0 &&
+                         Id(intentOperationArg, out var intentOperation):
+                {
+                    Guid? importedTask = null;
+                    string? taskRevision = null;
+                    string? prompt = null;
+                    if (intentInput is ["prompt", var promptPath])
+                        prompt = await ReadIntentPromptAsync(promptPath, cancellationToken);
+                    else if (intentInput is ["task", var importedArg, var expectedRevision] &&
+                             Id(importedArg, out var imported) && expectedRevision.Length is > 0 and <= 256 &&
+                             !expectedRevision.Any(char.IsControl))
+                    {
+                        importedTask = imported;
+                        taskRevision = expectedRevision;
+                    }
+                    else return Emit("invalid-command", 400, null, json);
+                    if (prompt is null && importedTask is null) return Emit("invalid-prompt", 400, null, json);
+
+                    method = HttpMethod.Post;
+                    path = root + "/engineering/intents";
+                    body = EncodeCommandBody(writer =>
+                    {
+                        writer.WriteString("operation", intentOperation);
+                        writer.WriteString("project", intentProject);
+                        writer.WriteString("profile", intentProfile);
+                        writer.WriteNumber("profileRevision", profileVersion);
+                        writer.WriteString("mode", intentMode);
+                        if (importedTask is { } taskId)
+                        {
+                            writer.WriteString("importedTask", taskId);
+                            writer.WriteString("expectedTaskRevision", taskRevision);
+                        }
+                        else writer.WriteString("prompt", prompt);
+                    });
+                    expectedWorkspaceResponse = data => MatchesIntent(data, intentProject, intentProfile, profileVersion,
+                        intentMode, importedTask, taskRevision);
+                    break;
+                }
                 case ["run", "start", var task, var run, var mode] when Id(task, out _) && Id(run, out _) && mode is "Analyze" or "Assist" or "Build":
                     path = Run(root, task, run) + "?mode=" + mode; method = HttpMethod.Post; break;
                 case ["assist" or "run", "continue", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run) + "/continue"; method = HttpMethod.Post; break;
+                case ["run", "cancel", var task, var run] when Id(task, out _) && Id(run, out _):
+                    path = Run(root, task, run) + "/cancel"; method = HttpMethod.Post; break;
                 case ["questions", "list"]: path = root + "/questions"; break;
                 case ["questions", "answer", var run, var file] when Id(run, out _):
                     path = $"api/v1/runs/{run}/clarification/answer";
@@ -523,13 +665,17 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             // Poll only read operations; never repeat a mutation after uncertainty.
             if (beforeGovernance != null) path += "?before=" + beforeGovernance;
             if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
+            var privateBuild = privateLoopback && origin.IsLoopback && args is ["run", "execute-intent", _];
+            var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _];
+            var extended = privateBuild || publicationCommand;
+            var guardedApply = privateLoopback && origin.IsLoopback && args is ["run", "apply-intent", _, _];
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(TimeSpan.FromSeconds(60));
+            deadline.CancelAfter(extended ? ExtendedOperationDeadline : TimeSpan.FromSeconds(60));
             Response response = new("unavailable", 503, null);
             for (var attempt = 0; attempt < poll; attempt++)
             {
                 if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
-                response = await Send(method, path, body, deadline.Token);
+                response = await Send(method, path, body, deadline.Token, extended, guardedApply);
                 if (response.Code != 401 && commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
                 if (response.Status != "waiting" || attempt + 1 == poll) break;
                 await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
@@ -540,8 +686,21 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (expectedDelegation is not null && response.Code is 200 or 201 &&
                 !WorkspaceDelegationCommand.MatchesReceipt(response.Data, expectedDelegation))
                 return Emit("invalid-response", 502, null, json);
-            if (expectedWorkspacePolicy is not null && response.Code is 200 or 201 && !expectedWorkspacePolicy(response.Data))
+            if (expectedWorkspaceResponse is not null && response.Code is >= 200 and < 300 &&
+                (args is ["project", ..] or ["run", "intent" or "capture-source", ..] || response.Code is 200 or 201) && !expectedWorkspaceResponse(response.Data))
                 return Emit("invalid-response", 502, null, json);
+            if (args is ["run", "cancel", _, _] && response.Code == 202 &&
+                response.Data is { ValueKind: JsonValueKind.Object } cancelled &&
+                cancelled.TryGetProperty("state", out var cancelState) && cancelState.ValueKind == JsonValueKind.String &&
+                cancelState.ValueEquals("Cancelled") && cancelled.TryGetProperty("status", out var cancelDisposition) &&
+                cancelDisposition.ValueKind == JsonValueKind.String && cancelDisposition.GetString() is "Applied" or "AlreadyApplied")
+                return Emit("ok", response.Code, response.Data, json);
+            if (privateBuild && response.Code == 202 && response.Data is { ValueKind: JsonValueKind.Object } build &&
+                build.TryGetProperty("status", out var buildDisposition) && buildDisposition.ValueKind == JsonValueKind.String &&
+                buildDisposition.GetString() is "Applied" or "AlreadyApplied" &&
+                build.TryGetProperty("state", out var buildState) &&
+                (buildState.ValueKind == JsonValueKind.Null || buildState.ValueEquals("Completed")))
+                return Emit("ok", response.Code, response.Data, json);
             return Emit(response.Status, response.Code, response.Data, json);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or
@@ -551,6 +710,130 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             return Emit("unavailable-or-invalid-input", 503, null, json);
         }
     }
+
+    private static async Task<string?> ReadIntentPromptAsync(string path, CancellationToken token)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: true);
+        var length = file.Length;
+        if (length is <= 0 or > 8192) return null;
+        var bytes = new byte[(int)length];
+        await file.ReadExactlyAsync(bytes, token);
+        if (file.ReadByte() != -1) return null;
+        try
+        {
+            var prompt = new System.Text.UTF8Encoding(false, true).GetString(bytes);
+            return string.IsNullOrWhiteSpace(prompt) || prompt.Contains('\0') ? null : prompt;
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return null;
+        }
+    }
+
+    private static bool MatchesSourceBaseline(JsonElement? payload, Guid run) =>
+        payload is { ValueKind: JsonValueKind.Object } row && row.EnumerateObject().Count() == 4 &&
+        row.TryGetProperty("run", out var runValue) && runValue.ValueKind == JsonValueKind.String &&
+        runValue.TryGetGuid(out var actualRun) && actualRun == run &&
+        row.TryGetProperty("repository", out var repository) && repository.ValueKind == JsonValueKind.String &&
+        repository.TryGetGuid(out var repo) && repo != Guid.Empty &&
+        row.TryGetProperty("digest", out var digest) && digest.ValueKind == JsonValueKind.String &&
+        digest.GetString() is { } text && Digest(text) &&
+        row.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String &&
+        state.ValueEquals("AwaitingExecutionAuthority");
+
+    private static bool MatchesIntent(JsonElement? payload, Guid project, Guid profile, long revision, string mode,
+        Guid? importedTask, string? expectedTaskRevision) =>
+        payload is { ValueKind: JsonValueKind.Object } row && row.EnumerateObject().Count() == 8 &&
+        row.TryGetProperty("project", out var projectValue) && projectValue.ValueKind == JsonValueKind.String &&
+        projectValue.TryGetGuid(out var projectId) && projectId == project &&
+        row.TryGetProperty("profile", out var profileValue) && profileValue.ValueKind == JsonValueKind.String &&
+        profileValue.TryGetGuid(out var profileId) && profileId == profile &&
+        row.TryGetProperty("profileRevision", out var profileRevision) && profileRevision.ValueKind == JsonValueKind.Number &&
+        profileRevision.TryGetInt64(out var version) && version == revision &&
+        row.TryGetProperty("task", out var task) && task.ValueKind == JsonValueKind.String &&
+        task.TryGetGuid(out var taskId) && taskId != Guid.Empty && (!importedTask.HasValue || taskId == importedTask) &&
+        row.TryGetProperty("taskRevision", out var taskRevision) && taskRevision.ValueKind == JsonValueKind.String &&
+        taskRevision.GetString() is { Length: > 0 and <= 256 } value &&
+        (expectedTaskRevision is null ? Digest(value) : value == expectedTaskRevision) &&
+        row.TryGetProperty("run", out var run) && run.ValueKind == JsonValueKind.String &&
+        run.TryGetGuid(out var runId) && runId != Guid.Empty && runId != taskId &&
+        row.TryGetProperty("mode", out var modeValue) && modeValue.ValueKind == JsonValueKind.String && modeValue.ValueEquals(mode) &&
+        row.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String && state.ValueEquals("AwaitingSourceAndAuthority");
+
+    private static byte[] EncodeCommandBody(Action<Utf8JsonWriter> encode)
+    {
+        using var payload = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(payload))
+        {
+            writer.WriteStartObject();
+            encode(writer);
+            writer.WriteEndObject();
+        }
+        return payload.ToArray();
+    }
+
+    private static bool ProjectRevision(string value, out long revision) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out revision) && revision is >= 0 and < long.MaxValue;
+
+    private static bool ValidProjectSettingsPage(JsonElement? payload, string collection, int limit)
+    {
+        if (payload is not { ValueKind: JsonValueKind.Object } page || page.EnumerateObject().Count() != 2 ||
+            !page.TryGetProperty(collection, out var rows) || rows.ValueKind != JsonValueKind.Array ||
+            rows.GetArrayLength() > limit || !page.TryGetProperty("after", out var after)) return false;
+        var identities = new HashSet<Guid>();
+        var last = Guid.Empty;
+        foreach (var row in rows.EnumerateArray())
+        {
+            if (!ValidProjectSetting(row, collection, allowSourceKind: collection == "profiles")) return false;
+            last = row.GetProperty(collection == "members" ? "principal" : "id").GetGuid();
+            if (!identities.Add(last)) return false;
+        }
+        return after.ValueKind == JsonValueKind.Null || rows.GetArrayLength() == limit &&
+            after.ValueKind == JsonValueKind.String && after.TryGetGuid(out var cursor) && cursor == last;
+    }
+
+    private static bool ValidProjectSetting(JsonElement row, string collection, Guid? expectedId = null,
+        long? expectedRevision = null, bool? expectedActive = null, string? expectedName = null, bool allowSourceKind = false)
+    {
+        var member = collection == "members";
+        if (row.ValueKind != JsonValueKind.Object) return false;
+        var fields = row.EnumerateObject().Count();
+        if ((fields != 3 && !(fields == 4 && allowSourceKind &&
+                 row.TryGetProperty("sourceKind", out var sourceKind) && sourceKind.ValueEquals("remote-git"))) ||
+            !row.TryGetProperty(member ? "principal" : "id", out var identity) || identity.ValueKind != JsonValueKind.String ||
+            !identity.TryGetGuid(out var id) || id == Guid.Empty || (expectedId.HasValue && id != expectedId) ||
+            !row.TryGetProperty("revision", out var value) || value.ValueKind != JsonValueKind.Number ||
+            !value.TryGetInt64(out var revision) || revision < 1 || (expectedRevision.HasValue && revision != expectedRevision)) return false;
+        return member
+            ? row.TryGetProperty("active", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+                (!expectedActive.HasValue || active.GetBoolean() == expectedActive)
+            : row.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+                name.GetString() is { } text && ValidProjectName(text) && (expectedName is null || text == expectedName);
+    }
+
+    private static bool ValidProjectPage(JsonElement? payload, Guid workspace) =>
+        payload is { ValueKind: JsonValueKind.Object } page && page.EnumerateObject().Count() == 3 &&
+        page.TryGetProperty("personalCreationAllowed", out var personal) && personal.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+        page.TryGetProperty("after", out var after) && (after.ValueKind == JsonValueKind.Null ||
+            after.ValueKind == JsonValueKind.String && after.TryGetGuid(out var cursor) && cursor != Guid.Empty) &&
+        page.TryGetProperty("projects", out var projects) && projects.ValueKind == JsonValueKind.Array &&
+        projects.GetArrayLength() <= 100 && projects.EnumerateArray().All(project => ValidProject(project, workspace));
+
+    private static bool ValidProject(JsonElement project, Guid workspace, string? expectedName = null, string? expectedVisibility = null) =>
+        project.ValueKind == JsonValueKind.Object && project.EnumerateObject().Count() == 5 &&
+        project.TryGetProperty("workspace", out var workspaceId) && workspaceId.ValueKind == JsonValueKind.String &&
+        workspaceId.TryGetGuid(out var returnedWorkspace) && returnedWorkspace == workspace &&
+        project.TryGetProperty("id", out var projectId) && projectId.ValueKind == JsonValueKind.String &&
+        projectId.TryGetGuid(out var id) && id != Guid.Empty &&
+        project.TryGetProperty("owner", out var ownerId) && ownerId.ValueKind == JsonValueKind.String &&
+        ownerId.TryGetGuid(out var owner) && owner != Guid.Empty &&
+        project.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+        name.GetString() is { } projectName && ValidProjectName(projectName) && (expectedName is null || projectName == expectedName) &&
+        project.TryGetProperty("visibility", out var visibility) && visibility.ValueKind == JsonValueKind.String &&
+        visibility.GetString() is "personal" or "shared" && (expectedVisibility is null || visibility.ValueEquals(expectedVisibility));
+
+    private static bool ValidProjectName(string value) =>
+        value.Length is > 0 and <= 120 && value == value.Trim() && !value.Any(char.IsControl);
 
     private static bool ExceptionHistoryCursor(string value) => value.Length is > 0 and <= 80 &&
         value.Split('.') is [var ticks, "0" or "1", var key, var ordinal] &&
@@ -596,8 +879,24 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 manifest.GetProperty("run").GetGuid() == run && evidence.GetProperty("run").GetGuid() == run &&
                 evidence.GetProperty("taskRevision").GetString() is { Length: > 0 } revision && revision == manifest.GetProperty("taskRevision").GetString() &&
                 diff == manifest.GetProperty("diffDigest").GetString() && report == manifest.GetProperty("reportDigest").GetString() &&
-                evidence.GetProperty("baseRevisions").GetProperty(repositoryKey).GetString() is { Length: > 0 } basis &&
-                basis == git.GetProperty("baseCommit").GetString();
+                ExactReviewSource();
+
+            bool ExactReviewSource()
+            {
+                var revisions = evidence.GetProperty("baseRevisions");
+                if (!review.TryGetProperty("remoteSource", out var source))
+                    return revisions.GetProperty(repositoryKey!).GetString() is { Length: > 0 } basis &&
+                        basis == git.GetProperty("baseCommit").GetString();
+                var entries = revisions.EnumerateObject().ToArray();
+                return entries.Length == 1 && source.GetProperty("repository").TryGetGuid(out var repository) &&
+                    repository != Guid.Empty && entries[0].Name == repository.ToString("D") &&
+                    source.GetProperty("sourceDigest").GetString() is { } digest && Digest(digest) &&
+                    entries[0].Value.GetString() == digest &&
+                    source.GetProperty("repositoryKey").GetString() == repositoryKey &&
+                    source.GetProperty("repositoryId").GetString() == git.GetProperty("repositoryId").GetString() &&
+                    source.GetProperty("commit").GetString() == git.GetProperty("baseCommit").GetString() &&
+                    source.GetProperty("candidateReference").GetString() == manifest.GetProperty("acceptedEvidence").GetString();
+            }
         }
         catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
         { return false; }
@@ -646,21 +945,28 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         return bytes;
     }
 
-    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token)
+    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token, bool extended = false, bool guardedApply = false)
     {
         var requestGeneration = Volatile.Read(ref generation);
         var requestBearer = bearer;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        deadline.CancelAfter(extended ? ExtendedOperationDeadline : TimeSpan.FromSeconds(15));
+        using var headerDeadline = privateLoopback && !extended
+            ? CancellationTokenSource.CreateLinkedTokenSource(deadline.Token) : null;
+        headerDeadline?.CancelAfter(TimeSpan.FromSeconds(10));
         using var request = new HttpRequestMessage(method, new Uri(origin, path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestBearer);
         request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
         if (body is not null)
         { request.Content = new ByteArrayContent(body); request.Content.Headers.ContentType = new("application/json"); }
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerDeadline?.Token ?? deadline.Token);
         if (requestGeneration != Volatile.Read(ref generation)) throw new InvalidOperationException("Session changed.");
         var code = (int)response.StatusCode;
         if (code == 401) Logout();
+        if (guardedApply && code == 503 &&
+            response.Headers.TryGetValues("X-Confluxor-Delivery", out var reconciliation) &&
+            reconciliation.SequenceEqual(["reconciliation-required"], StringComparer.Ordinal))
+            return new("reconciliation-required", code, null);
         if (code is < 200 or >= 300) return new(code switch
         { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
         if (response.Content.Headers.ContentLength > MaximumBytes) throw new IOException("Response size.");
@@ -713,7 +1019,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             output.WriteLine($"STATUS\t{status}\nHTTP\t{httpStatus}");
             if (data is { } value) Render(value, "", output);
         }
-        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" => 4,
+        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" or "reconciliation-required" => 4,
             "sign-in-required" or "denied" or "interactive-approval-required" or "interactive-outcome-confirmation-required" => 5, _ => 2 };
     }
     private static bool ContainsSecret(JsonElement value, string secret) => value.ValueKind switch

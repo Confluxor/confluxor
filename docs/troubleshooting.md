@@ -673,3 +673,101 @@ inspect its private diagnostics. A failed native TLS import due to Apple
 temporary Keychain restrictions needs a real owner-native session. The CLI
 loopback anchor cannot supply issuer trust or owner reauthentication.
 [Mac rehearsal and stop conditions](verification/v07-owner-native.md)
+
+## Local engineering capture and delivery
+
+A guarded Git apply can return conflict after the checkout's HEAD,
+index or selected working files move, even if the candidate still
+matches its sealed snapshot. Preserve the intervening edits. To
+continue from the current checkout, create a new intent, seal its source
+and independently review the resulting candidate. A lost
+acknowledgement for an already committed apply can be replayed with
+the same operation and exact candidate digest.
+
+For a multi-file apply, HTTP 409 reports a conflict detected before the
+operation started writing source paths. HTTP 503 with status
+`reconciliation-required` means delivery may be partial or its custody
+needs review. Reconfirm the same operation and candidate digest to
+resume from an exact prefix. Preserve the checkout, hidden delivery
+stages and protected source-artifact receipts when a subsequent edit
+or missing receipt prevents safe replay.
+
+If the managed macOS session fails before stock Worker readiness,
+check the recorded startup stage. The V08 native receipt verified
+that the same runtime could attach its disposable TLS key in the
+regular graphical session. Docker containment must be checked
+separately. [Native receipt disposition and Git behavior](implementation/milestone-v08.md#owner-native-at01-checkpoint)
+
+## Engineering project routes
+
+If an explicitly enabled project mode refuses startup, check the configured
+workspace identity and the runtime database's exact migration and privileges.
+A deployment at legacy 35 or portable 1035 can still run its prior endpoints
+with project mode unset. For project mode, use the paired 36/1036 migration
+for the configured lineage and the existing verified migration procedure.
+[Project policy and commands](implementation/milestone-v08.md#project-metadata-checkpoint)
+
+If the CLI loses the response to a project creation request, repeat the command
+with the same operation UUID, name and visibility. The existing project receipt
+is returned only under current workspace authority.
+
+
+## V08 protected Build and source custody
+
+The pinned executor image must be present on the selected Docker engine.
+For project-bound parallel Build the Worker checks executor readiness
+before author admission. The reference .NET 10.0.100 fixture keeps its
+SDK first-use state in the private candidate workspace because the
+container root is read-only.
+
+If fresh source capture is refused under an explicitly set
+`CONFLUXOR_MANAGEMENT_SOURCE_CUSTODY_MIN_FREE_BYTES` reserve, verify the
+available bytes on the configured custody filesystem. A sealed source can
+still be inspected or reconciled under the existing authority checks.
+
+The combined native V08 checks use a regular macOS terminal session for
+disposable PostgreSQL IPC and TLS key loading. The managed environment
+can validate dependency versions, cached images and browser inventory.
+A native fixture must still run before recording joined acceptance.
+
+The interrupted V08 native batch preserves individual AT04 and AT07 case
+passes. AT07's later foreign receipt-read predicate passed at `27aff207`.
+AT08–AT10 later passed at `4c2c9645`, and AT11 passed at `9ab7b8b7`.
+AT05 passed its complete installed case at `b047322c`. All eleven V08
+journeys now retain acceptance at their individually tested revisions.
+AT08/AT10 originally failed with SQLSTATE
+`42703` because a clarification timestamp was read from a nonexistent column.
+The corrected query reads the timestamp from the recorded payload. For AT09
+and AT11 outsider CLI calls, exit 5 with `workspace-denied` and HTTP status 0
+means workspace selection stopped the call before a request; direct server
+calls must still return 404. AT05 and AT08 continuation diagnostics report
+bounded sync booleans and held reservation roles, respectively. AT10 reports
+the CLI exit and HTTP envelope if execution is refused. The pinned no-network
+container may expose inactive kernel interface names; use the active egress
+probe rather than interface names to assess containment. Do not treat a
+PostgreSQL IPC sandbox prerequisite refusal as an entered journey.
+AT11's restore-ledger snapshot must read `accounting.settlement_events.observations`;
+that table has no `payload` column. For AT05, inspect the fixed-class source
+failure marker in the sanitized fixture worker log alongside the bounded sync
+response; it contains no upstream body, target or credential.
+The latest AT05 native case passed initial sync and reached signed event
+admission. For a failed event status, inspect the bounded fixture stage,
+expected/actual HTTP status, fixed upstream request counts and source-failure
+class; the prior line-1163 receipt omitted the actual HTTP status.
+The subsequent `2d9c129b` AT05 retry failed earlier, after one repository
+read and before issue-list retrieval, with `unavailable=true` and the bounded
+`transport` class. The WorkSource compatible adapter now keeps nonblocking
+socket mode within each guarded physical send. A later failure's bounded
+transport subcategory distinguishes connection, TLS, response, reset and
+would-block classes without copying endpoint or credential data. Preserve
+the prior receipt; the next exact candidate failed AT05 again.
+At `22481b88`, the same request position failed with `io`, showing the
+socket-mode change did not settle AT05. The pinned TLS fixture reproduced
+`io-body-read` and `io-http-response-ended` when it replied immediately
+under macOS Network.framework; the earlier delayed-response probe missed
+this. The guarded source stream now retains pending TLS records at raw TCP
+EOF under the existing request deadline. The fast-response sequence and a
+truncated-response denial pass offline. Preserve all three native failure
+receipts. The subsequent AT05-only native case passed at `b047322c`,
+confirming the complete deterministic request sequence and acceptance
+predicates under the corrected exact candidate.

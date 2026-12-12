@@ -34,7 +34,13 @@ if (args is ["--docker-containment", var executable, var socket, var config, var
     await DockerContainment.RunAsync(executable, socket, config, image);
     return;
 }
+if (args is ["--local-manifest-delivery"] && OperatingSystem.IsMacOS())
+{
+    await LocalManifestDeliveryChecks.RunAsync();
+    return;
+}
 Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
+if (OperatingSystem.IsMacOS()) await LocalManifestDeliveryChecks.RunAsync();
 await DockerContainment.SyntheticLauncherAsync();
 GeneratedBuildChecks.Run();
 OperationalDriftChecks.Run();

@@ -43,9 +43,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                         allowed = await MatchesRegistrationsAsync(db, input, ct);
                     if (allowed)
                     {
-                        foreach (var target in input.Runs.DistinctBy(target => (target.Task, target.Revision)))
+                        var targets = input.View == "run"
+                            ? input.Runs
+                            : input.Runs.DistinctBy(target => (target.Task, target.Revision));
+                        foreach (var target in targets)
                         {
-                            var window = await ReadBacklogWindowAsync(db, input.Workspace, target.Task, input.Actor, ct);
+                            var window = input.View == "run"
+                                ? await ReadEngineeringPresentationWindowAsync(db, input.Workspace, target.Task, input.Actor,
+                                    target.Run, ct, allowLocalBuild: true)
+                                : await ReadBacklogWindowAsync(db, input.Workspace, target.Task, input.Actor, ct);
                             if (window is { } authorized && authorized.Authority.Scope.Revision == target.Revision &&
                                 authorized.Authority.Requester == input.Actor)
                             {

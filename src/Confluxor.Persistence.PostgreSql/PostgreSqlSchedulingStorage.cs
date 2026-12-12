@@ -57,7 +57,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
         CancellationToken cancellationToken, SchedulingMutation? operation = null,
         Func<T, DateTimeOffset, OperationalEvent>? acknowledged = null, Action<T>? beforeCommit = null,
-        Func<Session,T,CancellationToken,Task>? checkBeforeCommit = null)
+        Func<Session,T,CancellationToken,Task>? checkBeforeCommit = null,
+        Func<Session,CancellationToken,Task<bool>>? mayApply = null, Func<T>? deny = null)
     {
         ArgumentNullException.ThrowIfNull(transition);
         return UseAsync(async (connection, markCommitting, token) =>
@@ -72,11 +73,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var outside = selected is null || before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
-            var result = transition(changes);
+            var result = mayApply is null || await mayApply(db, token)
+                ? transition(changes) : (deny ?? throw new InvalidOperationException("A scheduling authority gate requires a denial outcome."))();
             var after = changes.Snapshot;
             // Recheck published rows and account conservation including independently summed omitted reservations.
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
-            var changed = await SaveSchedulingAsync(db, before, after, token);
+            var changed = await SaveSchedulingAsync(db, before, after, token,
+                (operation as SchedulingMutation.RegisterEngineeringIntent)?.Binding);
             var audit = acknowledged?.Invoke(result, new DateTimeOffset(now)) ??
                 (result is SchedulingResult status ? AuditSchedulingDecision(operation, status, before, new DateTimeOffset(now)) : null);
             if (!changed && audit is null)
@@ -322,10 +325,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         }
         var drafts = selected is null || digest is not null ? await ReadDraftRowsAsync(db, digest, token) :
             new DraftSchedulingHistory([], []);
+        var remoteDraftEvidence = ImmutableDictionary.CreateBuilder<Guid, string>();
+        var remoteDraftRuns = clarifications.Where(c => c.Inputs.EngineeringIntent?.Intent.Policy.SourceKind == "remote-git")
+            .Select(c => c.JobId).Distinct();
+        if ((digest is not null || selected is null) && remoteDraftRuns.Any() &&
+            await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", token) is true)
+            foreach (var run in remoteDraftRuns)
+                if (await ReadCurrentRemoteDraftEvidenceAsync(db, run, token) is { } reference)
+                    remoteDraftEvidence.Add(run, reference);
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
         {
             Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable(),
             WorkSources = sources.ToImmutable(),
+            CurrentRemoteDraftEvidence = remoteDraftEvidence.ToImmutable(),
             DraftEvents = drafts.Events,
             DraftIntents = drafts.Intents,
             DraftContinuations = drafts.Continuations,
@@ -335,7 +347,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         };
     }
 
-    private static async Task<bool> SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after, CancellationToken token)
+    private static async Task<bool> SaveSchedulingAsync(Session db, SchedulingSnapshot before, SchedulingSnapshot after,
+        CancellationToken token, EngineeringIntentExecution? verifiedIntent = null)
     {
         var changed = false;
         async Task SaveOneAsync(string sql, CancellationToken ct, params NpgsqlParameter[] args)
@@ -408,8 +421,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var w = job.Work;
             if (!oldJobs.TryGetValue(w.Id, out var old))
             {
-                if (after.Clarifications.Any(item => item.JobId == w.Id &&
-                    item.Kind == ClarificationEventKind.Registered && item.Inputs.EngineeringPolicyDigest is not null))
+                var registration = after.Clarifications.FirstOrDefault(item => item.JobId == w.Id &&
+                    item.Kind == ClarificationEventKind.Registered);
+                if (registration?.Inputs.EngineeringIntent is { } intent
+                    ? intent != verifiedIntent || intent.Intent.Run != w.Id
+                    : !await MayUseLegacyRunIdAsync(db, w.Id, token))
+                    throw new InvalidOperationException("A server-issued run requires verified intent registration.");
+                if (registration?.Inputs.EngineeringPolicyDigest is not null)
                     await db.ExecuteAsync("""
                         INSERT INTO orchestration.tasks (task_key, task_id, project_id, registered_at)
                         SELECT $1, $2, $3, $4
@@ -469,6 +487,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 VALUES ($1, $2, $3, $4, $5, $6, $7)
                 """, token, Uuid(e.Id), Uuid(e.JobId), Small((short)e.FormatVersion), Bool(e.TerminalConfirmed),
                 Json(JsonSerializer.Serialize(e.Observations, SchedulingTypes.ImmutableArrayResourceObservation)), Text(e.EvidenceReference), Time(item.RecordedAt));
+            if (after.Jobs.Any(job => job.Work.Id == e.JobId && job.State == ScheduledState.Completed && job.Governed) &&
+                await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", token) is true)
+                await QueueRemoteBuildVerificationAsync(db, e.JobId, token);
         }
         return changed;
     }

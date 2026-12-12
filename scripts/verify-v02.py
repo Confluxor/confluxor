@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local V1 regression inventory. Detailed child-process output stays under diagnostics."""
 import argparse
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -25,6 +26,13 @@ import postgres_fixture
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
+MACOS_PRIVATE_GIT_SCRATCH = {
+    "portable-T05DraftPublisher",
+    "portable-T05ExactApproval",
+    "tests-independent-clients-test_t06_journey",
+    "tests-independent-pilot-test_operational_controls",
+    "sdk-Workflows",
+}
 PROJECTS = ("Context ManagedTools Management MemberCredits Observability Persistence "
             "Providers.Codex Routing RuntimeTelemetry WorkSources Workflows").split()
 PORTABLE = ("CoreApiIdentity CoreClarification CoreScheduledExecution CoreStepInput MilestoneB "
@@ -124,6 +132,14 @@ V06_FOCUSED_PYTHON = {
     "tests/independent/persistence/v06_guardrail_authority_postgresql.py": (2, ("dotnet",), True),
     "tests/independent/pilot/archive_key_links.py": (1, ("openssl",), False),
 }
+# Retain the V07 fixtures for explicit selection without reopening V07 or
+# changing historical and cumulative witness membership.
+V07_INSTALLERS = "tests/independent/distribution/test_installers.py"
+V07_GUARDRAIL_HISTORY = "tests/independent/persistence/test_v07_guardrail_history_postgresql.py"
+V07_PYTHON = (V07_INSTALLERS, V07_GUARDRAIL_HISTORY)
+V08_JOURNEYS = "tests/independent/v08/test_execution_journeys.py"
+V08_REGISTRATION = "tests/independent/v08/test_registration.py"
+V07_PACKAGE_TOOLS = ("pkgbuild", "productbuild", "pkgutil", "dpkg-deb")
 V06_CLARIFICATION = "tests/independent/engineering-clarification/V06ClarificationCapacity.csproj"
 BROWSERS = ["tests/independent/clients/PortalBrowserChecks.mjs",
             "tests/independent/reporting/clients/ReportingPortalBrowserChecks.mjs"]
@@ -146,7 +162,7 @@ class Suite:
 
 
 def uses_browser(suite):
-    return suite.name.startswith("browser-") or suite.name in {"tests-independent-engineering-test_v06_clients_postgresql",
+    return suite.name.startswith("browser-") or suite.name in {"v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
         "tests-independent-engineering-test_v06_pilot_postgresql",
         "tests-independent-engineering-v06_joined_pilot_refusals_postgresql"}
 
@@ -163,7 +179,8 @@ def inventory():
     check_registration("tools/ConfluxorHost/tests/*Checks.cs",
                        [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in PORTABLE])
     for root in ("governance/tests", "tests/independent"):
-        check_registration(root + "/**/test_*.py", [p for p in PY_SOURCES if p.startswith(root)])
+        check_registration(root + "/**/test_*.py",
+                           [p for p in (*PY_SOURCES, *V07_PYTHON, V08_JOURNEYS, V08_REGISTRATION) if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
     for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
         if not (ROOT / file).is_file():
@@ -851,6 +868,44 @@ def reference_inventory():
                         {"structure": r"PostgreSQL scheduling structure, scoped members and mutation projection passed\."},
                         "local integration", ("dotnet", "git"), postgres=True, unit="functional scenario")
 
+    path = Path(V08_JOURNEYS)
+    yield Suite("v08-local-source-delivery", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "LocalSourceDelivery"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker"), "test bodies",
+                postgres=True, expected_test_bodies=2)
+    yield Suite("v08-remote-source-delivery", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "RemoteSourceDelivery"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker"), "test bodies",
+                postgres=True, expected_test_bodies=2)
+
+    yield Suite("v08-admission", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "Admission"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker", "node", "npm"), "test bodies",
+                postgres=True, expected_test_bodies=3)
+    yield Suite("v08-execution-boundary", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "ExecutionBoundary"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker"), "test bodies",
+                postgres=True, expected_test_bodies=2)
+    yield Suite("v08-recovery", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "Recovery"], {}, "local integration",
+                ("dotnet", "git", "openssl", "docker"), "test bodies",
+                postgres=True, expected_test_bodies=2)
+    yield Suite("v08-registration-contract", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), Path(V08_REGISTRATION).name, "RegistrationContract"], {},
+                tools=("git",), unit="test bodies", expected_test_bodies=1)
+
+
+def retained_v07_inventory():
+    for fixture, count, tools, database in (
+        (V07_INSTALLERS, 7, V07_PACKAGE_TOOLS, False),
+        (V07_GUARDRAIL_HISTORY, 2, ("dotnet",), True),
+    ):
+        path = Path(fixture)
+        yield Suite(fixture.removesuffix(".py").replace("/", "-"),
+                    PYTHON + ["scripts/platform/v06-focused-suite.py", path.parent.as_posix(), path.name],
+                    {}, "local integration" if database else "offline", tools, "test bodies",
+                    postgres=database, expected_test_bodies=count)
+
 
 def corroborate(suite, output):
     counts={}
@@ -977,6 +1032,9 @@ def main():
         return verification_receipts.native_main(ROOT, list(inventory() if args.historical_native else reference_inventory()),
                                                  input_digest, corroborate, args.resume_native)
     suites=list(reference_inventory())
+    if args.list or args.only:
+        suites.extend(suite for suite in retained_v07_inventory()
+                      if args.list or suite.name in args.only)
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
     mandatory_inventory = sum(not s.prerequisite and not s.withdrawal for s in suites)
     if args.only: suites=[s for s in suites if s.name in args.only]
@@ -1026,7 +1084,14 @@ def main():
             path=out/(s.name+".log")
             announce("executing", time.time())
             env = browser_tools.environment() if uses_browser(s) else None
-            result["exit"] = observed_command(s, path, env, announce)
+            with ExitStack() as stack:
+                if sys.platform == "darwin" and s.name in MACOS_PRIVATE_GIT_SCRATCH:
+                    # These fixtures use Git's implicit scratch root. Give each suite its own
+                    # physical temp directory so shared owner-lock state cannot affect the run.
+                    scratch = stack.enter_context(tempfile.TemporaryDirectory(
+                        prefix="confluxor-verify-", dir="/private/tmp"))
+                    env = {**(os.environ if env is None else env), "TMPDIR": scratch}
+                result["exit"] = observed_command(s, path, env, announce)
             output=path.read_text(errors="replace")
             try:
                 if result["exit"]: raise ValueError(f"process exit {result['exit']}")

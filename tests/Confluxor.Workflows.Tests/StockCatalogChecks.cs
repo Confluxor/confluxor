@@ -68,6 +68,7 @@ internal static class StockCatalogChecks
                     throw new InvalidOperationException("Subscription admission must deny all effects.");
             File.WriteAllText(path, settings.ToJsonString());
             var catalog = StockEngineeringCatalog.Load(path, store, TimeProvider.System);
+            CheckSupplementalDocker(Path.Combine(scratch, "supplemental.json"), settings, store, catalog);
             await using var registry = new ProviderRegistry();
             catalog.Register(registry);
             if (registry.ListRegistered().Single().Capabilities.Funding != ExecutionFunding.Local)
@@ -86,6 +87,74 @@ internal static class StockCatalogChecks
         }
         finally { Directory.Delete(scratch, recursive: true); }
     }
+
+    private static void CheckSupplementalDocker(string path, JsonObject settings, FixtureStore store, StockEngineeringCatalog baseline)
+    {
+        StockEngineeringCatalog Load(JsonObject config)
+        {
+            File.WriteAllText(path, config.ToJsonString());
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            return StockEngineeringCatalog.Load(path, store, TimeProvider.System);
+        }
+
+        var config = (JsonObject)settings.DeepClone();
+        config["dockerExecutableBuild"] = null;
+        var explicitNull = Load(config);
+        if (explicitNull.ExecutableCheck is not null || explicitNull.BuildMechanism != baseline.BuildMechanism ||
+            explicitNull.ManagedScope != baseline.ManagedScope || explicitNull.RoutingScope() != baseline.RoutingScope() ||
+            explicitNull.RegistrationScope(baseline.ProviderId) != baseline.RegistrationScope(baseline.ProviderId))
+            throw new InvalidOperationException("The absent supplemental Docker configuration changed the legacy catalog.");
+
+        var docker = new JsonObject
+        {
+            ["backend"] = "docker", ["dockerExecutable"] = Environment.ProcessPath,
+            ["dockerSocket"] = path + ".sock", ["dockerConfigDirectory"] = Path.GetDirectoryName(path),
+            ["ownershipDirectory"] = Path.GetDirectoryName(path), ["engineId"] = "fixture-engine",
+            ["image"] = "fixture/image@sha256:" + new string('a', 64), ["containmentApproved"] = true,
+            ["checks"] = new JsonObject { ["fixture"] = new JsonArray("/usr/bin/python3", "-I", "-B", "-c", "assert True") }
+        };
+        config["dockerExecutableBuild"] = docker;
+        Reject(config);
+        config["writablePaths"] = new JsonArray("src/fixture.json");
+        config["checks"] = new JsonArray("json-property");
+        config["jsonCheckPath"] = "src/fixture.json";
+        config["jsonCheckProperty"] = "test";
+        config["jsonCheckExpected"] = "pass";
+        if (OperatingSystem.IsWindows()) { Reject(config); return; }
+        var approved = Load(config);
+        var approvedPolicy = approved.ExecutableCheck?.PolicyDigest;
+        if (approvedPolicy is not { Length: 64 } || approved.BuildMechanism != "docker-isolated")
+            throw new InvalidOperationException("The approved isolated Docker check did not enter the stock catalog.");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupWrite);
+        RejectUntrustedCatalog();
+        docker["checks"]!["fixture"]![4] = "assert False";
+        if (Load(config).ExecutableCheck?.PolicyDigest == approvedPolicy)
+            throw new InvalidOperationException("Changing the protected command reused its previous check digest.");
+        docker["checks"]!["fixture"]![0] = "/workspace/check.py";
+        Reject(config);
+        docker["checks"]!["fixture"]![0] = "/usr/bin/python3";
+        docker["containmentApproved"] = false;
+        Reject(config);
+        docker["containmentApproved"] = true;
+        config["windowsExecutableBuild"] = new JsonObject();
+        Reject(config);
+
+        void RejectUntrustedCatalog()
+        {
+            try { _ = StockEngineeringCatalog.Load(path, store, TimeProvider.System); }
+            catch (IOException) { return; }
+            throw new InvalidOperationException("An untrusted catalog was allowed to choose a protected command.");
+        }
+
+        void Reject(JsonObject invalid)
+        {
+            try { _ = Load(invalid); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("The stock catalog accepted an unauthorized isolated Docker configuration.");
+        }
+    }
+
     // Resolve through the stock catalog against real Git objects and a synthetic authoritative workspace.
     private static async Task CheckReviewHistory(string scratch, string path, JsonObject settings, FixtureStore store)
     {

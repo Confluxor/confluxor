@@ -25,10 +25,36 @@ if (args[0] == "initial")
     await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 35).Select(id => (long)id))) throw new Exception("Migration failed");
+    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 40).Select(id => (long)id))) throw new Exception("Migration failed");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
+if (args[0] == "v08-workspace" && args.Length == 6)
+{
+    Applied(await store.BootstrapDeclaredWorkspaceAsync(workspace, admin, CancellationToken.None));
+    await store.TransactAsync(tx =>
+    {
+        Applied(tx.ChangeMembership(workspace, admin, owner, 0, MembershipChange.Invite));
+        Applied(tx.ChangeMembership(workspace, owner, owner, 1, MembershipChange.Accept));
+        Applied(tx.ChangeMemberCredit(workspace, admin, owner,
+            new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 0, "Disposable isolated Build acceptance")));
+        return true;
+    });
+    return;
+}
+if (args[0] == "v08-developer" && args.Length == 7)
+{
+    var developer = Guid.Parse(args[6]);
+    await store.TransactAsync(tx =>
+    {
+        Applied(tx.ChangeMembership(workspace, admin, developer, 0, MembershipChange.Invite));
+        Applied(tx.ChangeMembership(workspace, developer, developer, 1, MembershipChange.Accept));
+        Applied(tx.ChangeMemberCredit(workspace, admin, developer,
+            new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 0, "Disposable remote Build acceptance")));
+        return true;
+    });
+    return;
+}
 if (args[0] == "allocation-prepare")
 {
     await FundingAllocationFixture.PrepareAsync(store, owner, Guid.Parse(args[6]), Guid.Parse(args[7]), Guid.Parse(args[8]));

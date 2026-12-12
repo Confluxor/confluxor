@@ -91,6 +91,13 @@ Bind environment configuration (OS/architecture/toolchain and dependency policy,
 
 ### C5. Persistence and external effects
 
+The owner grants [standing authority for mechanical migration inventory reconciliation](../docs/operating-rules.md#mechanical-migration-inventory)
+throughout private V1. Apply it to legitimate additive migrations under this
+execution contract. Preserve historical boundaries and all existing
+behavioral assertions. Independently verify exact inventories, immutable
+prior migrations and applicable current-schema behavior. Registration and
+behavioral oracle changes retain their existing approval requirements.
+
 Use existing transactions, claim fences, durable effect intents and receipt-based reconciliation. Define database/artifact consistency, ownership, retry/cancel behavior and cleanup reachability across process failure. Schema migration IDs/lineages and upgrade paths must be coordinated and verified under existing rules; no destructive reset, skipped lineage or opportunistic migration rewrites. Keep one authoritative scheduler/ledger and effect journal. Distinguish authoritative no-effect/terminal evidence from uncertain effect; hold uncertain exposure and prevent duplicate dispatch/publication. Define visibility across CLI/portal, correlation IDs, least-privilege observability and sanitized failure classes.
 
 ## 6. Workstream execution packets (dependency-ordered)

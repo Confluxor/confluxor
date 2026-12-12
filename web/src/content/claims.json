@@ -152,7 +152,7 @@
   "distribution": {
     "status": "target",
     "sources": ["snapshot:docs/installation.md", "snapshot:ROADMAP.md"],
-    "scope": "V07 channels, V08 qualification, V09 review, V10 freeze and V11 assurance. No promised date or public artifacts."
+    "scope": "V07 channels, V08 architecture reconciliation, V09 qualification, V10 review, V11 freeze and V12 assurance. No promised date or public artifacts."
   },
   "license": {
     "status": "implemented",

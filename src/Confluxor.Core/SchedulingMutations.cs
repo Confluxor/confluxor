@@ -21,6 +21,7 @@ public abstract record SchedulingMutation
         RegisterGoverned g => new(g.Work, Guid.TryParse(g.Inputs.Authority.Scope.Workspace, out var workspace)
             ? workspace : null, null, null, null, true),
         RegisterEngineering e => new(e.Work, e.Workspace, e.Task, e.FallbackFrom, e.Requester, true),
+        RegisterEngineeringIntent i => i.Engineering.Registration,
         _ => null
     };
 
@@ -32,16 +33,23 @@ public abstract record SchedulingMutation
         EngineeringConcurrency? Capacity, Guid? FallbackFrom, RoutingDecision? RoutingEvidence,
         Func<bool>? HasCurrentIdentity) : SchedulingMutation
     {
-        internal SchedulingResult Register(SchedulingTransaction tx)
+        internal SchedulingResult Register(SchedulingTransaction tx, EngineeringIntentExecution? intent = null)
         {
             if (Capacity is { Valid: false }) return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
             if (Controls is not null && (!Controls.AdmissionEnabled || !Controls.MayDispatch(Work.ProviderId)))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
             if (HasCurrentIdentity?.Invoke() == false)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            var authority = tx.ResolveBacklogAuthority(Workspace, Task, Requester);
+            var binding = intent ?? tx.GeneratedStageIntent(Work.WorkReference);
+            var authority = binding?.Intent is { Imported: false } direct && direct.Workspace == Workspace &&
+                direct.Task == Task && direct.Principal == Requester
+                ? direct.DirectAuthority() : tx.ResolveBacklogAuthority(Workspace, Task, Requester);
             if (authority is null || tx.GetMemberCredit(Workspace, Requester) is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
+            if (binding is { Intent: var exact } &&
+                (authority.Scope.Revision != exact.TaskRevision || !authority.MayAnswer(authority.Scope, Requester) ||
+                 !Quote.Enforceable || Quote.MaximumUsd > binding.MaximumAllowanceUsd || Quote.ValidFrom > tx.TransactionTime || Quote.ExpiresAt <= tx.TransactionTime))
+                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             // A caller can only target the current imported task revision. Owner answers enter
             // exclusively through the scheduler's question operation.
             var inputs = new ScheduledStepInputs(Definition, authority, Work.Id.ToString("N"),
@@ -49,7 +57,7 @@ public abstract record SchedulingMutation
                     Context.ContextOrigin.OwnerDecision).ToImmutableArray())
             {
                 UsageQuote = Quote, EngineeringPolicyDigest = PolicyDigest, StageGraph = StageGraph,
-                Capacity = Capacity, FallbackFrom = FallbackFrom, RoutingEvidence = RoutingEvidence
+                Capacity = Capacity, FallbackFrom = FallbackFrom, RoutingEvidence = RoutingEvidence, EngineeringIntent = intent
             };
             if (FallbackFrom is { } predecessor && !tx.MayScheduleFallback(predecessor, Work, inputs))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
@@ -59,6 +67,31 @@ public abstract record SchedulingMutation
             return DurableScheduling.Enqueue(tx, Work, inputs, true);
         }
     }
+
+    public sealed record RegisterEngineeringIntent : SchedulingMutation
+    {
+        internal RegisterEngineeringIntent(RegisterEngineering engineering, EngineeringIntentExecution binding,
+            Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy)
+        {
+            Engineering = engineering;
+            Binding = binding;
+            this.resolvePolicy = resolvePolicy;
+        }
+
+        internal RegisterEngineering Engineering { get; }
+        public EngineeringIntentExecution Binding { get; }
+        private readonly Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy;
+
+        public bool AuthorityIsCurrent() => Engineering.HasCurrentIdentity?.Invoke() == true &&
+            resolvePolicy(Binding.Intent.Policy.Binding) == Binding.Intent.Policy;
+
+        // Only a dedicated store may run this transition after checking persisted intake and source authority.
+        public SchedulingResult ApplyVerified(SchedulingTransaction tx) => AuthorityIsCurrent()
+            ? Engineering.Register(tx, Binding) : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+    }
+
+    public sealed record CompleteIntentBuild(ScheduledJob Job, Guid Checkpoint, string Artifact, Guid Author, Guid Reviewer,
+        Guid Coauthor, bool Passed, EngineeringIntentExecution Binding, Func<bool> HasCurrentIdentity) : SchedulingMutation;
 
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
     public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation
@@ -71,7 +104,10 @@ public abstract record SchedulingMutation
     {
         public bool IsReconciliation { get; init; }
     }
-    public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation;
+    public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation
+    {
+        public EngineeringIntentExecution? EngineeringIntent { get; internal init; }
+    }
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation
     {
@@ -105,12 +141,16 @@ public abstract record SchedulingMutation
             ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)
             : DurableScheduling.Enqueue(tx, g.Work, g.Inputs, g.RequireWorkspace),
         RegisterEngineering e => e.Register(tx),
+        CompleteIntentBuild c => c.HasCurrentIdentity()
+            ? tx.CompleteGeneratedVerification(c.Job, c.Checkpoint, c.Artifact, c.Author, c.Reviewer, c.Passed, coauthor: c.Coauthor)
+            : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
+        RegisterEngineeringIntent => new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
         ClaimDraft c => new(c.HasCurrentIdentity() && tx.ClaimDraftCreate(c.Digest, c.Continuable) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         AdvanceDraft a => new(a.Stage != DraftContinuationStage.DraftIntent || a.HasCurrentIdentity()
             ? tx.AdvanceDraft(a.Run, a.Digest, a.Stage) : SchedulingStatus.Conflict),
         DraftReceipt r => new(tx.RecordDraftReceipt(r.Run, r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
-        Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration),
+        Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration, a.EngineeringIntent),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
         GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs, g.Provider),
         RecordProviderOutcome p => tx.RecordProviderOutcome(p.Observation),
@@ -136,6 +176,29 @@ public interface ISchedulingMutations
     Task<int> RecoverExpiredAsync(CancellationToken token);
 }
 
+/// <summary>Durable verification after the remote author has settled.</summary>
+public interface IRemoteBuildVerification
+{
+    Task<bool> RemoteBuildVerificationAvailableAsync(CancellationToken token);
+
+    Task<SchedulingStatus> ClaimRemoteBuildVerificationAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        Guid dispatch, CancellationToken token);
+
+    Task<bool> CompleteRemoteBuildVerificationAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        Guid dispatch, string? candidateReference, CancellationToken token);
+
+    Task<string?> ReadRemoteBuildVerificationAsync(Guid run, Guid dispatch, CancellationToken token);
+}
+
+public interface IEngineeringIntentScheduling
+{
+    Task<SchedulingResult> RegisterEngineeringIntentAsync(SchedulingMutation.RegisterEngineeringIntent mutation,
+        CancellationToken token);
+
+    Task<bool> IsEngineeringIntentCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token);
+}
+
 public sealed partial class DurableScheduling
 {
     public Task<SchedulingResult> ConfigureWorkspaceFundingAsync(Guid workspace, Guid actor, CapacityDefinition definition,
@@ -145,6 +208,11 @@ public sealed partial class DurableScheduling
         Func<bool> hasCurrentIdentity, CancellationToken token) =>
         ApplyAsync(new SchedulingMutation.ConfigureWorkspaceFunding(workspace, actor, definition)
             { HasCurrentIdentity = hasCurrentIdentity }, token);
+
+    internal Task<SchedulingResult> EnqueueEngineeringIntentAsync(SchedulingMutation.RegisterEngineeringIntent mutation,
+        CancellationToken token) => storage is IEngineeringIntentScheduling intents
+            ? intents.RegisterEngineeringIntentAsync(mutation, token)
+            : Task.FromResult(new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
 
     internal Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
         storage is ISchedulingMutations operations ? operations.ApplyAsync(mutation, token) :

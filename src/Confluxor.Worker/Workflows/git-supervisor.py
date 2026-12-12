@@ -2,6 +2,7 @@
 import fcntl
 import json
 import os
+import resource
 import signal
 import stat
 import subprocess
@@ -46,6 +47,14 @@ def execute():
     current = os.stat(path, follow_symlinks=False)
     if (current.st_dev, current.st_ino) != (owner.st_dev, owner.st_ino):
         return 125
+    pack_limit = os.environ.pop("CONFLUXOR_GIT_ACQUISITION_PACK_LIMIT", None)
+    if pack_limit is not None:
+        if not pack_limit.isascii() or not pack_limit.isdecimal() or not 0 < int(pack_limit) <= 128 * 1024 * 1024:
+            return 125
+        limit = int(pack_limit)
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        available = min(value for value in (limit, soft, hard) if value != resource.RLIM_INFINITY)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (available, available))
     with subprocess.Popen(command, cwd=os.path.join(path, "metadata"), start_new_session=True,
                           pass_fds=(directory,)) as git:
         try:

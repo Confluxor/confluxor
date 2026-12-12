@@ -1,5 +1,135 @@
 # Changelog
 
+## V08 interrupted native batch correction candidate
+
+- Accept the complete AT05 native GitHub sync, signed trigger, refusal,
+  replay, protected Build and no-publication journey at `b047322c`.
+  Reconcile all eleven V08 journeys and the independent network-main changes;
+  keep private integration subject to exact-tip owner authorization.
+- Reproduce AT05's immediate-response macOS Network.framework body-read
+  failure under the pinned GitHub TLS fixture. Apply the existing bounded
+  pending-TLS-record receive rule to guarded work-source sockets. Verify
+  100 complete fast-response rounds and denial of a truncated reply.
+- Scope compatible work-source socket nonblocking mode to each fenced TLS
+  record send, leaving response reads in blocking mode. Add a repeatable
+  pinned Network.framework TLS source/observation probe and bounded transport
+  error subclasses. AT05 native acceptance was open at that checkpoint.
+- Retain the individual AT04 portal and AT07 two-repository native case passes
+  at their exact tested revisions. The AT07 continuation passed an explicit
+  foreign receipt-read denial and its full deterministic predicate. Record
+  the other five unresolved native cases separately.
+- Correct the AT08/AT10 verification query's clarification timestamp lookup,
+  protect the pre-arm work-source stream write path, and read an accepted
+  source-bound Build candidate from exact local verified custody for scoped
+  observation. AT08–AT10 subsequently passed; AT05 and AT11 remain open.
+- Reconcile the AT09/AT11 outsider CLI preflight denial with direct server
+  resource denial. Replace AT10's interface-name oracle with an active
+  no-egress probe in the pinned container. Add bounded AT05/AT08/AT10 failure
+  classifications without exposing command arguments or response payloads.
+- Correct AT11's restore-ledger query to select the immutable settlement
+  `observations` column. Retain a fixed-class, fixture-only diagnostic for
+  AT05's still unexplained source-unavailable result.
+- Accept AT11's complete native restore and operations case at `9ab7b8b7`.
+  The AT05 initial sync subsequently passed, reaching signed read-only actor
+  denial. Add bounded status and source-read diagnostics for the remaining
+  trigger stages while preserving the required HTTP and no-effect assertions.
+
+## V08 private parallel execution and recovery
+
+- Run disjoint project-bound authors through the existing stage scheduler.
+  Bind each dispatch to the selected source, requester and recipient.
+  Verify the integrated candidate in the pinned Docker executor.
+- Protect POSIX artifact reads from linked and special files. Allow a
+  configured free-space reserve for new source snapshots while retaining
+  prior snapshots for delivery and reconciliation.
+- Add the execution boundary, recovery and registration contract suites.
+  Preserve the existing cumulative inventory and exact historical receipts.
+
+## V08 private admission and operational verification
+
+- Register the two accepted remote-source cases with independent custody
+  evidence at their original tested revisions.
+- Keep the portal's exact draft operations within the extended deadline
+  and exercise signed GitHub admission through pinned WorkSources fixtures.
+- Revalidate direct Build cancellation and operational disclosures under
+  existing source-bound authority. Allow the existing parallel generated
+  Build to select a protected Docker check.
+
+## V08 private remote delivery and admission
+
+- Bind shipped CLI draft review to the exact sealed remote source, Git
+  commit and independently verified candidate. Exercise the pinned stock
+  publisher on an isolated HTTPS fixture with the usual exact approval
+  and reconciliation controls.
+- Preserve complete bounded SCM responses on macOS when TCP closes
+  with TLS records pending. Remote acquisition and classical draft
+  publication reuse the gateway's existing receive handling.
+- Route direct and imported remote Builds through the same project
+  profile and stock admission. The portal can review the exact direct
+  candidate. A configured signed GitHub label trigger verifies the
+  current issue and actor before using existing synchronization and
+  admission.
+
+## V08 private remote Build recovery
+
+- Resume protected verification through the existing engineering pump after a
+  detached author has settled, using the exact dispatch and stored output.
+  Bind a passing review to its immutable candidate reference.
+- Materialize a verified manifest on its authorized Git commit in private Git
+  custody. Reuse the exact draft approval and reconciliation journal with
+  separately configured publication authority.
+
+## V08 private multi-file Build checkpoint
+
+- Add an opt-in protected local Build policy for create, replace, delete,
+  rename and selected C#, Python and JavaScript manifest changes.
+  Review exposes the verified before and after data. Exact guarded
+  apply preflights and journals the whole manifest for file-level
+  recovery and preserves subsequent edits.
+
+## V08 private Git source checkpoint
+
+- Seal authorized tracked and explicitly selected untracked local Git
+  inputs with HEAD, index and working-tree provenance. The existing stock
+  Build can verify that snapshot and refuses stale guarded apply. The
+  joined AT02 acceptance remains open.
+
+## V08 private local Build checkpoint
+
+- Route direct local Build through the existing scheduler and offline rehearsal
+  provider, independently verify the result, and seal the candidate for guarded
+  delivery. The portal can execute, review and approve an exact loopback
+  candidate. AT01 passed at the exact owner-native runtime revision.
+
+## V08 private source capture checkpoint
+
+- Capture explicitly listed files from an authorized local directory on private
+  loopback installations. Seal exact file bytes and provenance in an immutable
+  artifact, keep the original untouched and record an append-only reference.
+- Give the affected ordinary macOS regression suites private scratch directories.
+
+## V08 private run intake checkpoint
+
+- Issue server-side task and run IDs for direct prompts and authorized imported
+  work items. Bind provisional receipts to an exact project, profile revision
+  and requester. Protect concurrent retries and deny legacy registration under
+  the reserved run ID. Intake creates no jobs, reservations or provider calls.
+
+## V08 private project administration checkpoint
+
+- Add shared project membership administration with exact revision and replay checks. Withdraw prior project grants after workspace membership changes.
+- Configure immutable code-profile revisions from a pinned deployment policy inventory. Profile setup requires explicit policy authorization. Stock-run admission and source acquisition remain open.
+
+## V08 private project metadata checkpoint
+
+- Add opt-in workspace project creation and visibility for the Worker, engineer CLI and signed-in portal. Project creation reuses the scheduler fence and requires current authority for both persistence and receipt delivery. Code-profile routing and direct task admission remain open.
+- Expose the existing engineering cancellation endpoint through the CLI and preserve the reconciliation disposition for uncertain effects.
+
+## V08 roadmap reconciliation
+
+- Schedule architecture reconciliation and multi-project execution before installed acceptance. Renumber later milestones, including V10 README reconciliation, while retaining historical evidence and V1 qualification scope.
+- Extend the planned public roadmap with V1 local and remote execution and V2 distributed orchestration. Retain the previous change governance and continuous improvement horizons as V3 and V4.
+
 ## V07 private packaging candidate
 
 - Record owner acceptance of the provider-free native installation and transfer the outstanding actual provider authentication and explicit funding selection acceptance to V08.1.

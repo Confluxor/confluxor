@@ -1,0 +1,142 @@
+using System.Data;
+using Confluxor.Core.Observability;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+
+namespace Confluxor.Persistence.PostgreSql;
+
+public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRunIntentStore
+{
+    public Task<bool> EngineeringRunIntentsAvailableAsync(CancellationToken token) =>
+        ReadAsync(async (db, ct) => await db.ScalarAsync("""
+            SELECT has_table_privilege(intents, 'SELECT') AND has_table_privilege(intents, 'INSERT')
+               AND NOT has_table_privilege(intents, 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+               AND NOT has_any_column_privilege(intents, 'UPDATE,REFERENCES')
+            FROM (SELECT to_regclass('orchestration.engineering_run_intents') AS intents) AS schema
+            """, ct) is true, token);
+
+    public Task<EngineeringRunIntentResult> CreateEngineeringRunIntentAsync(Guid workspace, Guid principal,
+        EngineeringRunIntentRequest request, Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy,
+        Func<bool> currentAuthority, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(resolvePolicy);
+        ArgumentNullException.ThrowIfNull(currentAuthority);
+        if (workspace == Guid.Empty || principal == Guid.Empty || request is not { Valid: true })
+            return Task.FromResult(new EngineeringRunIntentResult(SchedulingStatus.Denied));
+
+        var digest = HashPersonal(FormattableString.Invariant(
+            $"engineering-intent/v1/{workspace:N}/{principal:N}/{request.Operation:N}/{request.Project:N}/{request.Profile:N}/{request.ProfileRevision}/{(int)request.Mode}/{request.ImportedTask:N}/{request.ExpectedTaskRevision?.Length}:{request.ExpectedTaskRevision}/{request.Prompt?.Length}:{request.Prompt}"));
+        return UseAsync<EngineeringRunIntentResult>(async (connection, committing, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, ct);
+            var now = await DirectoryClockAsync(db, ct);
+            var result = new EngineeringRunIntentResult(SchedulingStatus.Denied);
+            if (currentAuthority() && await ReadEngineeringProjectAsync(db, workspace, principal, request.Project, ct) is not null)
+            {
+                var profile = await ReadLatestCodeProfileAsync(db, workspace, request.Project, request.Profile, ct);
+                if (profile?.Revision == request.ProfileRevision && resolvePolicy(profile.Binding) is { } policy &&
+                    policy.Binding == profile.Binding)
+                    result = await ReserveRunIntentAsync(db, workspace, principal, request, policy, digest, now, ct);
+            }
+
+            await RecordRunIntentAsync(db, workspace, principal, request.Operation, result.Status, now, ct);
+            if (result.Intent is { } intent &&
+                (intent.Imported && !await AuthorizesImportedIntentAsync(db, workspace, principal, intent.Task,
+                    intent.TaskRevision, intent.Policy.WorkSource, ct) ||
+                 !currentAuthority() || resolvePolicy(intent.Policy.Binding) != intent.Policy))
+            {
+                await transaction.RollbackAsync(ct);
+                await using var denial = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                await RecordRunIntentAsync(new(connection, denial), workspace, principal, request.Operation,
+                    SchedulingStatus.Denied, now, ct);
+                committing();
+                await denial.CommitAsync(ct);
+                return new(SchedulingStatus.Denied);
+            }
+            committing();
+            await transaction.CommitAsync(ct);
+            return result;
+        }, token);
+    }
+
+    private static async Task<EngineeringRunIntentResult> ReserveRunIntentAsync(Session db, Guid workspace, Guid principal,
+        EngineeringRunIntentRequest request, EngineeringProfilePolicy policy, string digest, DateTimeOffset now, CancellationToken ct)
+    {
+        if (request.ImportedTask is { } imported &&
+            !await AuthorizesImportedIntentAsync(db, workspace, principal, imported, request.ExpectedTaskRevision!, policy.WorkSource, ct))
+            return new(SchedulingStatus.Denied);
+
+        var saved = await ReadRunIntentAsync(db, workspace, principal, request.Operation, policy, ct);
+        if (saved is not null)
+            return saved.RequestDigest == digest && saved.Project == request.Project && saved.Profile == request.Profile &&
+                saved.ProfileRevision == request.ProfileRevision && saved.Policy == policy
+                ? new(SchedulingStatus.AlreadyApplied, saved) : new(SchedulingStatus.Conflict);
+
+        var intent = new EngineeringRunIntent(workspace, principal, request.Operation, request.Project, request.Profile,
+            request.ProfileRevision, request.ImportedTask ?? Guid.NewGuid(), request.ExpectedTaskRevision ?? digest,
+            request.ImportedTask.HasValue, Guid.NewGuid(), request.Mode, policy, digest);
+        if (await db.ScalarAsync("SELECT EXISTS(SELECT FROM orchestration.scheduled_jobs WHERE job_id=$1)", ct,
+                Uuid(intent.Run)) is true)
+            return new(SchedulingStatus.Conflict);
+        await RequireOneAsync(db, """
+            INSERT INTO orchestration.engineering_run_intents
+                (workspace_id, principal_id, operation_id, project_id, profile_id, profile_revision, task_id,
+                 task_revision, run_id, mode, repository_id, source_kind, source_policy, execution_policy,
+                 request_digest, prompt, created_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+            """, ct, Uuid(workspace), Uuid(principal), Uuid(request.Operation), Uuid(intent.Project), Uuid(intent.Profile),
+            Big(intent.ProfileRevision), Uuid(intent.Task), Text(intent.TaskRevision), Uuid(intent.Run),
+            Small((short)intent.Mode), Uuid(policy.Repository), Text(policy.SourceKind), Text(policy.SourcePolicy),
+            Text(policy.ExecutionPolicy), Text(digest), Text(request.Prompt), Time(now));
+        return new(SchedulingStatus.Applied, intent);
+    }
+
+    private static async Task<bool> AuthorizesImportedIntentAsync(Session db, Guid workspace, Guid principal, Guid task,
+        string expectedRevision, WorkSourceKey? source, CancellationToken ct)
+    {
+        if (source is null || (await ReadAuthoritySourceAsync(db, task, ct))?.Registration.Key != source)
+            return false;
+        var authority = await ReadBacklogAuthorityAsync(db, workspace, task, principal, ct);
+        return authority?.Scope.Revision == expectedRevision && authority.MayAnswer(authority.Scope, principal);
+    }
+
+    private static async Task<EngineeringRunIntent?> ReadRunIntentAsync(Session db, Guid workspace, Guid principal,
+        Guid operation, EngineeringProfilePolicy policy, CancellationToken ct)
+    {
+        using var command = db.Command("""
+            SELECT project_id, profile_id, profile_revision, task_id, task_revision, run_id, mode,
+                   repository_id, source_kind, source_policy, execution_policy, request_digest, prompt IS NULL
+            FROM orchestration.engineering_run_intents
+            WHERE workspace_id=$1 AND principal_id=$2 AND operation_id=$3
+            """, Uuid(workspace), Uuid(principal), Uuid(operation));
+        await using var row = await command.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return null;
+        return new(workspace, principal, operation, row.GetGuid(0), row.GetGuid(1), row.GetInt64(2), row.GetGuid(3),
+            row.GetString(4), row.GetBoolean(12), row.GetGuid(5), (WorkflowMode)row.GetInt16(6), policy with
+            {
+                Repository = row.GetGuid(7), SourceKind = row.GetString(8), SourcePolicy = row.GetString(9),
+                ExecutionPolicy = row.GetString(10)
+            }, row.GetString(11));
+    }
+
+    private static Task RecordRunIntentAsync(Session db, Guid workspace, Guid principal, Guid operation,
+        SchedulingStatus status, DateTimeOffset now, CancellationToken ct)
+    {
+        var outcome = status switch
+        {
+            SchedulingStatus.Applied => GovernanceOutcome.Changed,
+            SchedulingStatus.AlreadyApplied => GovernanceOutcome.Replayed,
+            SchedulingStatus.Conflict => GovernanceOutcome.Conflict,
+            _ => GovernanceOutcome.Denied
+        };
+        // Record the operation and outcome without retaining the prompt or a guessable prompt hash in audit.
+        var allowed = status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied;
+        var attribution = new GovernanceAttribution(GovernanceRule.EngineeringAdmission, outcome, operation, principal)
+            { Workspace = allowed ? workspace : null };
+        return AppendOperationalEventsAsync(db, [SecurityEvent(allowed
+            ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorizationDenied, null, null, null, null, null, now)
+            with { Governance = attribution }], ct);
+    }
+}

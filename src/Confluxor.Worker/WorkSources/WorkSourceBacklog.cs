@@ -153,6 +153,50 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             inFlight.TryRemove(key, out _);
         }
     }
+
+    internal async Task<SourceIssue?> ObserveGitHubLabelAsync(WorkSourceKey key, Guid reader,
+        GitHubLabelIssue label, Func<bool> current, CancellationToken token)
+    {
+        bool Authorized() => CredentialEpoch?.Invoke() != false && current();
+        if (!Authorized() || !sources.TryGetValue(key, out var adapter) || adapter.Source is not GitHubIssueSource github ||
+            storage is not IWorkSourceDecisionStore decisions || storage is not IWorkSourceInvocationStorage invocationStorage)
+            return null;
+        var checkpoint = await decisions.ReadWorkSourceCheckpointAsync(key, reader, adapter.Registration.Binding, token);
+        if (checkpoint is null || checkpoint.RetryAt > clock.GetUtcNow() || !Authorized()) return null;
+        var request = new WorkSourceDecision(key, reader, checkpoint.Version, Guid.NewGuid(),
+            adapter.Registration.Binding, false, clock.GetUtcNow(), checkpoint.ScanSince);
+        if (await decisions.DecideWorkSourceAsync(request, null, Authorized, token) != SchedulingStatus.Applied)
+            return null;
+        var invocation = new WorkSourceInvocation(invocationStorage, request, checkpoint, Authorized, HoldCredentialEpoch);
+        SourceIssue? observed = null;
+        var finished = false;
+        try
+        {
+            observed = await github.ReadCurrentLabeledIssueAsync(label, invocation, token);
+            finished = true;
+            return Authorized() ? observed : null;
+        }
+        finally
+        {
+            if (storage is IScopedGovernanceJournal journal)
+            {
+                using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var allowed = observed is not null && Authorized();
+                await journal.AppendGovernanceAsync(request.Evidence(
+                    allowed ? GovernanceOutcome.Resolved : !finished && invocation.HasStarted
+                        ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied,
+                    allowed ? SchedulingStatus.Applied : SchedulingStatus.Denied, clock.GetUtcNow()), recording.Token);
+            }
+        }
+    }
+
+    internal async Task<BacklogItem?> ResolveGitHubLabelAsync(WorkSourceKey key, Guid principal,
+        string sender, SourceIssue exact, CancellationToken token)
+    {
+        var state = SchedulingTransaction.ReadAtCurrentTime(await storage.ReadAsync(token), clock);
+        return state.ResolveTriggeredBacklogItem(key, principal, sender, exact);
+    }
+
 }
 
 internal static class WorkSourceConfiguration
@@ -164,6 +208,13 @@ internal static class WorkSourceConfiguration
         _ => throw new InvalidOperationException("Unsupported work source HTTPS policy.")
     };
 
+    internal static HttpClient CreateFixtureClient(WorkSourceLoopbackFixture fixture)
+    {
+        if (Environment.GetEnvironmentVariable("CONFLUXOR_WORK_SOURCE_HTTPS_POLICY") is not (null or "compatible"))
+            throw new InvalidOperationException("The authorized GitHub fixture requires the compatible WorkSources HTTPS policy.");
+        return new WorkSourceTransport.CompatibleClient(CreateClassicalHandler(fixture.ConnectAsync, fixture.Tls()));
+    }
+
     private static HttpClient CreateGuardedHybridClient()
     {
         var source = HybridCurlTransport.RequireConfigured().Source;
@@ -171,7 +222,9 @@ internal static class WorkSourceConfiguration
             new WorkSourceTransport.HybridClient(new WorkSourceHybridHandler(source.ConnectAsync));
     }
 
-    private static SocketsHttpHandler CreateClassicalHandler() => new()
+    private static SocketsHttpHandler CreateClassicalHandler(
+        Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null,
+        System.Net.Security.SslClientAuthenticationOptions? tls = null) => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
@@ -179,13 +232,13 @@ internal static class WorkSourceConfiguration
         AutomaticDecompression = DecompressionMethods.None,
         PooledConnectionLifetime = TimeSpan.Zero,
         ActivityHeadersPropagator = null,
-        SslOptions = new() { AllowTlsResume = false },
-        ConnectCallback = WorkSourceTransport.ConnectAsync,
+        SslOptions = tls ?? new() { AllowTlsResume = false },
+        ConnectCallback = connect ?? WorkSourceTransport.ConnectAsync,
         PlaintextStreamFilter = WorkSourceTransport.AuthorizePlaintextAsync
     };
 
     internal static IEnumerable<WorkSourceAdapter> Load(string json, HttpClient http, Func<string, string?> credential,
-        TimeProvider clock)
+        TimeProvider clock, bool githubFixture = false)
     {
         var entries = JsonSerializer.Deserialize<Connection[]>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
@@ -197,7 +250,8 @@ internal static class WorkSourceConfiguration
         var bindings = new Dictionary<string, (Guid Workspace, Guid Connection, string Kind, Guid? Cloud, string? Owner)>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
-            if (entry is null) throw new InvalidOperationException("Missing work source configuration.");
+            if (entry is null || githubFixture && entry.Kind is not ("github" or "synthetic"))
+                throw new InvalidOperationException("Invalid work source configuration.");
             if (entry.Credential is not { } name) continue;
             var binding = (entry.Workspace, entry.ConnectionId, entry.Kind, entry.Cloud, entry.Owner?.ToUpperInvariant());
             if (!bindings.TryAdd(name, binding) && bindings[name] != binding)

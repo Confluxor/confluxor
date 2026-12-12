@@ -2,11 +2,11 @@
 
 ## Implementation and real-world acceptance
 
-Complete implementation and local verification through V08 before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V08.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V08.2 exercises the full EC2 system including remote engineer CLI access. V08.3 remediates real-world defects before V09 repository and supply-chain cleanup. V10 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](verification/v03-live-acceptance-register.md)
+Complete V08 implementation and deterministic verification, then V09 installed local acceptance before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V09.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V09.2 exercises the full EC2 system including remote engineer CLI access. V09.3 remediates real-world defects before V10 repository and supply-chain cleanup. V11 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](verification/v03-live-acceptance-register.md)
 
 ## V1 feature scope and engineering cost
 
-The owner adopted this policy on 9 December 2026 for the remainder of V1, including the V06.2 through V11 milestones. Include a capability when it is fundamental to engineering orchestration, valuable to a reasonable share of intended users, required for security, correctness, reliability or financial integrity, needed by an explicitly agreed deployment, or necessary for practical adoption. Record other useful proposals in the [post-V1 backlog](../ROADMAP.md#post-v1-backlog).
+The owner adopted this policy on 9 December 2026 for the remainder of V1, including the V06.2 through V12 milestones. Include a capability when it is fundamental to engineering orchestration, valuable to a reasonable share of intended users, required for security, correctness, reliability or financial integrity, needed by an explicitly agreed deployment, or necessary for practical adoption. Record other useful proposals in the [post-V1 backlog](../ROADMAP.md#post-v1-backlog).
 
 Choose the simplest implementation that satisfies the binding acceptance contract. Reuse existing adapters, custody, transactions and management interfaces. A second implementation or new abstraction needs a concrete requirement. Qualify agreed provider, platform and authentication configurations. Refuse unsupported configurations securely. Supported clients share authority, effective configuration and observable outcomes. Privileged operations may stay under host, declarative or CLI control.
 
@@ -16,7 +16,7 @@ Budget engineering time and model credits. Use deterministic tools for mechanica
 
 Apply the owner's [binding V1 qualification scope](audit/v1-qualification-contracts.md#binding-v1-qualification-scope) to all remaining milestones. Report withdrawn qualification separately from passes, skips and failures. Keep trustworthy historical evidence at its tested revision. For routine checks record the revision, work exercised, outcome, relevant limitations and approvals. Preserve independent verification and exact publication evidence. A single owner can operate secure credential custody. Additional custodians, duplicate manifests and supersession packages for routine results are unnecessary.
 
-For the remainder of V1, reuse historical platform qualification under the owner's 9 December 2026 acceptance of residual platform regression risk. Preserve the tested revision and scope. Keep compatibility and remediate demonstrated defects. Do not launch further cross-platform or additional container qualification, provision environments for it, or introduce another platform matrix. This rule governs platform-dependent verification through V11 and public V1 acceptance. Continue the approved reference-Mac cumulative qualification and the practical V08 deployment exercises. [Owner disposition and retained evidence](verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
+For the remainder of V1, reuse historical platform qualification under the owner's 9 December 2026 acceptance of residual platform regression risk. Preserve the tested revision and scope. Keep compatibility and remediate demonstrated defects. Do not launch further cross-platform or additional container qualification, provision environments for it, or introduce another platform matrix. This rule governs platform-dependent verification through V12 and public V1 acceptance. Continue the approved reference-Mac cumulative qualification and the practical V09.1–V09.3 deployment exercises. [Owner disposition and retained evidence](verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
 
 During ordinary development use incremental builds, focused regression, additive tests where needed, targeted diagnostics, lightweight evidence and small reviewable commits. Resolve routine decisions autonomously. The owner has withdrawn the controlled performance programme for V1. Reuse existing verification tooling and still-valid exact-input evidence. Scope investigation to the defect and risk.
 
@@ -71,6 +71,23 @@ candidate. `python3 -I -B governance/development.py release` must reject the pri
 profile. A successful local receipt check alone is not independent verification
 or release authority. Explicit operator public-release approval remains necessary.
 See `docs/development/private-v1.md` for the restoration checklist and current evidence.
+
+### Mechanical migration inventory
+
+During private V1, the owner grants standing authorization to reconcile
+exact migration inventories for legitimate additive migrations within an
+authorized implementation. Append exact IDs and filenames, extend exact
+counts and ordered ranges, and add corresponding application and transaction
+receipt events. Update diagnostics consistently and add focused coverage
+under the private development profile. Record the files and exact changes,
+prove all prior SQL bytes, checksums, identities and ordering are unchanged,
+and independently verify the inventory and applicable behavior.
+
+Preserve historical verification cutoffs and current-schema security,
+financial, authority, recovery, isolation and correctness coverage.
+Existing behavioral assertions and mandatory acceptance requirements remain
+binding. Destructive schema or data transformations require specific
+authority. V11 still restores strict governance.
 
 
 These are product rules for the intended end state, including the Builvero pilot. For what has actually been demonstrated, use the milestone evidence in the repository. A configured feature is not proof that it works.
@@ -287,9 +304,9 @@ unverified and planned capabilities.
 
 Document limitations rather than hiding them.
 
-#### README freeze through the start of V09
+#### README freeze through the start of V10
 
-The owner freezes every tracked README across all remaining pre-V09
+The owner freezes every tracked README across all remaining pre-V10
 implementation milestones. A particular README correction requires explicit
 owner authorization for that correction. README files are not development
 journals, milestone reports, test evidence ledgers or incremental logs.
@@ -298,12 +315,12 @@ architecture and diagrams, milestone reports, verification evidence and the
 changelog in their dedicated locations. Verify their commands, paths and
 claims against the implementation.
 
-V09 must audit and reconcile every tracked README and record a disposition
+V10 must audit and reconcile every tracked README and record a disposition
 for each file with zero unreviewed files. This audit includes nested
 component, deployment, tooling and integration READMEs. Preserve the
 owner-selected clean root structure unless the owner approves a presentation
-change. V10 and V11 must verify documentation drift introduced after the V09
-reconciliation on their respective candidates. [V09 README acceptance](audit/v1-qualification-contracts.md#repository-wide-readme-reconciliation)
+change. V11 and V12 must verify documentation drift introduced after the V10
+reconciliation on their respective candidates. [V10 README acceptance](audit/v1-qualification-contracts.md#repository-wide-readme-reconciliation)
 
 ### Context management
 
@@ -526,7 +543,7 @@ bash scripts/verify-milestone-offline.sh
 
 The test project runs an executable harness. Look for the named passes, a nonzero test count and the command exit status. Add synthetic fixtures and fake subprocesses where needed. Keep live inference and account responses out of default tests.
 
-Follow the [README freeze](#readme-freeze-through-the-start-of-v09) and keep the diagrams current. Update the implementation record, architecture, ADRs where decisions change, changelog, roadmap, troubleshooting and verification evidence for each implementation phase. Record the commands used and distinguish offline checks from live observations. Review every Git candidate for private data before staging and follow the [security guidance](../SECURITY.md).
+Follow the [README freeze](#readme-freeze-through-the-start-of-v10) and keep the diagrams current. Update the implementation record, architecture, ADRs where decisions change, changelog, roadmap, troubleshooting and verification evidence for each implementation phase. Record the commands used and distinguish offline checks from live observations. Review every Git candidate for private data before staging and follow the [security guidance](../SECURITY.md).
 
 Source: [SECURITY.md](../SECURITY.md).
 
@@ -1014,8 +1031,8 @@ operator authority.
 
 ## Public release gates
 
-V10 verifies deterministic governance and freezes the exact private
-candidate and artifacts. Mandatory V11 independently assesses that complete
+V11 verifies deterministic governance and freezes the exact private
+candidate and artifacts. Mandatory V12 independently assesses that complete
 candidate before an explicit owner decision authorises public release.
 [Acceptance criteria](implementation/milestone-v11.md)
 

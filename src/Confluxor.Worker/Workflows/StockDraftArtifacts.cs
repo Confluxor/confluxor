@@ -6,7 +6,7 @@ using Confluxor.Worker.Management;
 namespace Confluxor.Worker.Workflows;
 
 /// <summary>Builds and revalidates a local candidate commit. No source ref or hosted credential is writable.</summary>
-internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDraftReview
+internal sealed partial class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDraftReview
 {
     private readonly StockEngineeringCatalog catalog;
     private readonly FileEngineeringCandidateStore store;
@@ -55,7 +55,7 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDra
     public async Task<bool> IsCurrentAsync(DraftReviewManifest manifest, CancellationToken token)
     {
         var git = manifest.Git;
-        if (manifest.Workspace != catalog.Workspace || catalog.DraftTarget is not { } target ||
+        if (catalog.RemoteDraftsEnabled || manifest.Workspace != catalog.Workspace || catalog.DraftTarget is not { } target ||
             !target.Reviewers.Contains(manifest.Reviewer) || git.RepositoryKey != catalog.RepositoryKey ||
             git.Repository != target.Repository || git.RepositoryId != target.RepositoryId ||
             git.TargetBranch != target.TargetBranch || manifest.DiffDigest is not { Length: 64 } diff ||
@@ -71,7 +71,7 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDra
 
     public async Task<GitReviewBinding?> VerifyAsync(Guid workspace, Guid reviewer, ReviewedBuild build, CancellationToken token)
     {
-        if (workspace != catalog.Workspace || catalog.DraftTarget is not { } target ||
+        if (catalog.RemoteDraftsEnabled || workspace != catalog.Workspace || catalog.DraftTarget is not { } target ||
             !target.Reviewers.Contains(reviewer) || !build.Candidate.BaseRevisions.TryGetValue(catalog.RepositoryKey, out var revision))
             return null;
         if (!ValidBuild(build, revision) || !PrivateObjects()) return null;
@@ -88,16 +88,11 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDra
             catalog.OutputDirectory);
         if (await git.ReadConfiguredSourceRefAsync("refs/heads/" + target.TargetBranch, time.Token) != revision)
             return null;
-        var result = await git.RunWithInputAsync(default, objects, time.Token, "diff-tree", "--always",
-            "--format=format:%H%x20%P", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv",
-            "--ignore-submodules=none", "-r", "-t", "-z", head, "--");
-        if (result is null) return null;
-        var newline = result.IndexOf('\n');
-        var endOfParents = newline < 0 ? result.Length : newline;
-        if (result[..endOfParents] != head + " " + revision) return null;
-        var raw = newline < 0 ? "" : result[(newline + 1)..];
-        return LocalGitReviewBindings.Matches(raw, changes, revision.Length)
+        return await MatchesReviewedCommitAsync(head, revision, changes, RunAsync)
             ? new(catalog.RepositoryKey, target.RepositoryId, target.Repository, target.TargetBranch, revision, head) : null;
+
+        Task<string?> RunAsync(ReadOnlyMemory<byte> input, params string[] arguments) =>
+            git.RunWithInputAsync(input, objects, time.Token, arguments);
     }
 
     private static bool ValidBuild(ReviewedBuild build, string revision) =>
@@ -144,11 +139,7 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDra
                 await git.RunWithInputAsync(default, objects, time.Token, "update-index", "--cacheinfo",
                     "100644", oid, change.Path) is null) return null;
         }
-        var tree = (await git.RunWithInputAsync(default, objects, time.Token, "write-tree"))?.TrimEnd();
-        if (tree?.Length != revision.Length || !tree.All(char.IsAsciiHexDigit)) return null;
-        var head = (await git.RunWithInputAsync(default, objects, time.Token, "commit-tree", tree,
-            "-p", revision, "-m", $"Reviewed candidate {build.Candidate.Run:N}"))?.TrimEnd();
-        if (head?.Length != revision.Length || !head.All(char.IsAsciiHexDigit)) return null;
+        if (await WriteReviewedCommitAsync(build.Candidate.Run, revision, RunAsync) is not { } commit) return null;
         if (!OperatingSystem.IsWindows())
         {
             // Object files are flushed by Git. Commit their fan-out directory entries
@@ -164,6 +155,32 @@ internal sealed class StockDraftArtifacts : IEngineeringReviewStore, ICurrentDra
             using var root = PosixPrivateStorage.OpenDirectory(objects);
             PosixPrivateStorage.Sync(root);
         }
-        return head;
+        return commit.Head;
+
+        Task<string?> RunAsync(ReadOnlyMemory<byte> input, params string[] arguments) =>
+            git.RunWithInputAsync(input, objects, time.Token, arguments);
+    }
+
+    private delegate Task<string?> GitCommand(ReadOnlyMemory<byte> input, params string[] arguments);
+
+    private static async Task<(string Tree, string Head)?> WriteReviewedCommitAsync(Guid run, string revision, GitCommand git)
+    {
+        var tree = (await git(default, "write-tree"))?.TrimEnd();
+        if (tree?.Length != revision.Length || !tree.All(char.IsAsciiHexDigit)) return null;
+        var head = (await git(default, "commit-tree", tree, "-p", revision, "-m", $"Reviewed candidate {run:N}"))?.TrimEnd();
+        return head?.Length == revision.Length && head.All(char.IsAsciiHexDigit) ? (tree, head) : null;
+    }
+
+    private static async Task<bool> MatchesReviewedCommitAsync(string head, string revision,
+        IReadOnlyList<ReviewFileChange> changes, GitCommand git)
+    {
+        var result = await git(default, "diff-tree", "--always", "--format=format:%H%x20%P",
+            "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv",
+            "--ignore-submodules=none", "-r", "-t", "-z", head, "--");
+        if (result is null) return false;
+        var newline = result.IndexOf('\n');
+        var endOfParents = newline < 0 ? result.Length : newline;
+        return result[..endOfParents] == head + " " + revision &&
+            LocalGitReviewBindings.Matches(newline < 0 ? "" : result[(newline + 1)..], changes, revision.Length);
     }
 }

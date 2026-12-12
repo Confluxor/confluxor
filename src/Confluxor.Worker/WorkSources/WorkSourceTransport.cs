@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.WorkSources;
 
@@ -67,9 +68,8 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
         token.ThrowIfCancellationRequested();
         var request = context.InitialRequestMessage;
         if (!request.Options.TryGetValue(Connection, out var attempt) || !ReferenceEquals(attempt.request, request) ||
-            context.NegotiatedHttpVersion != HttpVersion.Version11 || attempt.socketStream is not { } stream)
+            context.NegotiatedHttpVersion != HttpVersion.Version11 || attempt.socketStream is null)
             throw new WorkSourceInvocationDenied();
-        stream.SetWritesNonblocking();
         attempt.Arm();
         return ValueTask.FromResult(context.PlaintextStream);
     }
@@ -119,7 +119,13 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
 
     private sealed class GuardedSocketStream(Socket socket, WorkSourceTransport transport) : NetworkStream(socket, ownsSocket: true)
     {
-        internal void SetWritesNonblocking() => Socket.Blocking = false;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (count == 0 && !buffer.IsEmpty && PendingTlsRecordsStream.UsesMacNetworkFramework())
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return count;
+        }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             transport.Armed ? transport.WriteRecordAsync(buffer, Send, Dispose, cancellationToken) :
@@ -128,12 +134,19 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
             WriteAsync(buffer.AsMemory(offset, count), token).AsTask();
 
-        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (transport.Armed)
+                Write(buffer.AsSpan(offset, count));
+            else
+                base.Write(buffer, offset, count);
+        }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             if (!transport.Armed)
             {
+                // NetworkStream's span overload delegates to the array overload for derived streams.
                 base.Write(buffer);
                 return;
             }
@@ -142,6 +155,14 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
             finally { CryptographicOperations.ZeroMemory(copy); }
         }
 
-        private int Send(ReadOnlyMemory<byte> buffer) => Socket.Send(buffer.Span, SocketFlags.None);
+        private int Send(ReadOnlyMemory<byte> buffer)
+        {
+            // The source write must not wait inside the authority writer fence.
+            // Keep the socket blocking for TLS and HTTP reads; changing it for the
+            // entire connection also changes the behavior of NetworkStream.Read.
+            Socket.Blocking = false;
+            try { return Socket.Send(buffer.Span, SocketFlags.None); }
+            finally { Socket.Blocking = true; }
+        }
     }
 }

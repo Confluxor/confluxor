@@ -14,7 +14,7 @@ internal sealed partial class StockDraftPublication
 {
     internal sealed record Selection(int Version, Guid Workspace, string RepositoryKey, string RepositoryId,
         string Repository, string TargetBranch, string ApiTransport, string ApiCredentialFile, string GitTransport,
-        string? GitHttpsCredentialFile, string? GitHttpsPublicKeyPin, GitOpenSshProfile? Ssh, bool BranchContinuationApproved);
+        string? GitHttpsCredentialFile, string? GitHttpsPublicKeyPin, GitOpenSshProfile? Ssh, bool BranchContinuationApproved, bool RemoteBuildsOnly = false, GitAcquisitionLoopback? Fixture = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
@@ -23,23 +23,47 @@ internal sealed partial class StockDraftPublication
     internal sealed partial class PublicationSelectionJson : JsonSerializerContext;
 
     internal static GitHubDraftPublisher Create(string file, string pin, StockEngineeringCatalog catalog,
-        StockDraftArtifacts artifacts, Func<bool>? epochCurrent)
+        StockDraftArtifacts artifacts, Func<bool>? epochCurrent, bool rehearsalDatabase = false)
     {
         var binding = Bind(file, pin, catalog.Workspace, catalog.RepositoryKey, catalog.BareRepository, catalog.OutputDirectory,
             artifacts.ObjectDirectory, catalog.DraftTarget ?? throw new InvalidDataException("The catalog has no draft publication target."),
-            epochCurrent);
+            epochCurrent, allowFixture: rehearsalDatabase && catalog.IsOfflineRehearsal);
+        var fixture = binding.Target.ReviewTarget.Fixture;
+        if (rehearsalDatabase != (fixture is not null))
+            throw new InvalidDataException("Stock publication on test storage requires a pinned loopback fixture.");
         HttpMessageHandler http = binding.ApiTransport == "hybrid-required" ? HybridCurlTransport.RequireConfigured().Handler(
             uri => uri.Scheme == Uri.UriSchemeHttps && uri.Host == "api.github.com" && uri.IsDefaultPort && uri.UserInfo.Length == 0,
             maximumResponse: 1024 * 1024) : new SocketsHttpHandler
             {
                 AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+                ConnectCallback = PendingTlsRecordsStream.ConnectAsync,
                 SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }
             };
-        return new GitHubDraftPublisher([binding.Target], http, new GitCreateDraftBranch(catalog.GitExecutable));
+        var target = binding.Target;
+        if (binding.RemoteBuildsOnly)
+        {
+            if (!catalog.IsOfflineRehearsal || target.HttpsBranchCredential is null)
+                throw new InvalidDataException("Remote Build drafts require the approved profile-bound execution and HTTPS publication policies.");
+            catalog.ConfigureRemoteDrafts(target.ReviewTarget.RepositoryKey);
+            target = target with { BranchSource = catalog.UseRemoteDraftObjectsAsync };
+        }
+        if (fixture is not null && !OperatingSystem.IsWindows())
+        {
+            using var leaf = GitFetchAuthorizedCommit.ReadFixtureCertificate(fixture);
+            var leafPin = Convert.ToHexStringLower(leaf.GetCertHash(HashAlgorithmName.SHA256));
+            var gitPin = "sha256//" + Convert.ToBase64String(SHA256.HashData(leaf.PublicKey.ExportSubjectPublicKeyInfo()));
+            if (target.ReviewTarget.HttpsPublicKeyPin != gitPin)
+                throw new InvalidDataException("The fixture's Git peer key differs from the pinned TLS leaf.");
+            ((SocketsHttpHandler)http).SslOptions.RemoteCertificateValidationCallback = (_, presented, _, errors) =>
+                presented is not null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None &&
+                Convert.ToHexStringLower(presented.GetCertHash(HashAlgorithmName.SHA256)) == leafPin;
+        }
+        return new GitHubDraftPublisher([target], http, new GitCreateDraftBranch(catalog.GitExecutable),
+            fixture?.Origin ?? new("https://api.github.com/"));
     }
 
-    internal static (string ApiTransport, GitHubPublishTarget Target) Bind(string file, string pin, Guid workspace,
-        string repositoryKey, string mirror, string output, string objects, StockDraftTarget catalog, Func<bool>? epochCurrent)
+    internal static (string ApiTransport, GitHubPublishTarget Target, bool RemoteBuildsOnly) Bind(string file, string pin, Guid workspace,
+        string repositoryKey, string mirror, string output, string objects, StockDraftTarget catalog, Func<bool>? epochCurrent, bool allowFixture = false)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         void OutsideArtifacts(string path)
@@ -75,6 +99,15 @@ internal sealed partial class StockDraftPublication
             throw new InvalidDataException("Publication selection and active catalog must match.");
         OutsideArtifacts(selection.ApiCredentialFile);
         var https = selection.GitTransport == "https-classical";
+        var fixture = selection.Fixture;
+        if (fixture is not null)
+        {
+            if (!allowFixture || OperatingSystem.IsWindows() || !selection.RemoteBuildsOnly ||
+                selection.ApiTransport != "classical" || !https ||
+                GitFetchAuthorizedCommit.LoopbackAddress(fixture.Origin) is null)
+                throw new InvalidDataException("Remote draft fixtures require a private test catalog and loopback HTTPS.");
+            OutsideArtifacts(fixture.CertificatePath);
+        }
         if (https)
         {
             if (selection.Ssh != null || selection.GitHttpsPublicKeyPin == null || selection.GitHttpsCredentialFile == null)
@@ -97,7 +130,8 @@ internal sealed partial class StockDraftPublication
             catalog.TargetBranch, mirror, catalog.Reviewers.ToImmutableHashSet())
         {
             ScratchDirectory = output, ReviewedObjectDirectory = objects, Transport = https ? GitBranchTransport.Https : GitBranchTransport.Ssh,
-            RequireHybridTransport = !https, HttpsPublicKeyPin = selection.GitHttpsPublicKeyPin, SshProfile = selection.Ssh
+            RequireHybridTransport = !https, HttpsPublicKeyPin = selection.GitHttpsPublicKeyPin, SshProfile = selection.Ssh,
+            Fixture = fixture
         };
         if (!GitCreateDraftBranch.Supports(target)) throw new InvalidDataException("Selected Git transport is unavailable.");
         Task<string?> ReadToken(string path, CancellationToken token)
@@ -122,7 +156,7 @@ internal sealed partial class StockDraftPublication
         {
             HttpsBranchCredential = https ? token => ReadToken(credentialPath, token) : null,
             BranchContinuationApproved = selection.BranchContinuationApproved, Current = Current
-        });
+        }, selection.RemoteBuildsOnly);
     }
 
     private static FileStream OpenSecret(string path)

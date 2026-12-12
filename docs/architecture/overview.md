@@ -48,6 +48,21 @@ Future V06 trusted enforcement boundaries mediate every enabled effect and keep 
 
 Engineering execution separates the inference recipient, authentication, funding contract, hosting boundary, trusted verification and human publication. A qualified deployment can operate local-only, commercial-only or mixed. Its task/run grants select eligible routes. Only the personal reference strategy prefers subscriptions. [Decision and status](../adr/0036-engineering-recipients-and-funding.md) · [Source Build diagram](diagrams.md#v028-source-build-and-funding-boundaries)
 
+The opt-in V08 project boundary reuses the workspace directory and scheduler
+transaction. A personal project is visible to its owner. Shared project access
+uses active administration, ownership or a current explicit membership grant.
+Each stored code-profile revision binds one operator-pinned source and
+execution policy entry. A workspace membership change invalidates an earlier
+grant. Profile configuration issues no repository credentials. Provisional intake
+records the exact principal, task, mode and profile revision under the
+scheduler writer fence. It creates no job or funding reservation. Stock
+admission must seal the authorized source baseline and effect authority
+before enqueueing the prepared request. Local directory capture stages
+descriptor-checked, explicitly selected bytes in private artifact custody.
+An append-only database reference binds the digest to the workspace, run,
+repository and source policy. Captured bytes remain outside the source
+directory and any future writable execution workspace. [Configuration and implementation status](../implementation/milestone-v08.md#project-administration-and-profile-configuration)
+
 Confluxor is a general-purpose control plane for engineering tasks across providers, platforms, hardware and deployment models. Its governing principle is **Opinionated defaults. Configurable preferences. Independent abstractions. Mandatory security invariants.** The default profile expresses the original use case. Core contracts and enforcement apply across deployments. The sections below distinguish current implementation from target design. [Architecture diagrams](diagrams.md) · [Documentation index](../README.md) · [Product architecture decision](../adr/0016-opinionated-defaults-and-architectural-independence.md)
 
 The [canonical context](../project-context.md) reconciles decisions and evidence.
@@ -76,6 +91,10 @@ Target deployments include native macOS, Linux and Windows on ARM64 and x64, Doc
 The [composition probe](../../tools/ConfluxorHost/ConfluxorHost.cs) resolves defaults, profile, file and environment overrides. It registers configured adapters without acquiring them. Database credential retrieval is separate and bound to an explicitly requested purpose. Core consumes contracts, capabilities and trusted caller grants. The registry owns lazily acquired providers. The heartbeat worker still consumes host logging configuration. [Configuration precedence](../configuration.md#precedence-and-enforcement) · [Provider lifecycle](providers.md#registration-and-lifecycle)
 
 Native macOS products opt into Network.framework at the outbound client boundary before network initialization. The Worker, CLI and migrator use published runtime settings. The portable host and database commands share startup composition. The backend remains outside Core. The qualified macOS gateway lets TLS finish processing pending records after raw socket closure. HTTP framing or authenticated TLS closure establishes response completion within the original request deadline. [ADR 0044](../adr/0044-macos-client-transport-initialization.md) · [Updated flows](diagrams.md#native-client-transport-and-recovery-admission)
+
+The guarded V08 work-source HTTPS adapter applies the same bounded receive
+rule after its pinned handshake. Its per-record source-authority checks and
+one-connection boundary remain separate from receive completion.
 
 ## Workspace identity draft
 
@@ -112,6 +131,74 @@ installed workspace provider management grant. The scheduler serializes
 membership and delegation changes with effective provider projection
 handoff. The Worker applies the current installation activation, token and
 expiry. [Authority flow](../frontend/v06.1/workspace-provider-delegations.md)
+
+## V08 project metadata checkpoint
+
+The stock management host can opt in to project metadata after it verifies
+the project migration and runtime privileges. The Worker uses existing
+workspace identity, PostgreSQL membership and bounded response delivery.
+Project creation updates the execution project identity and the workspace
+project row in the same scheduler-fenced transaction. Ordinary members can
+see their own personal projects. Shared visibility requires current workspace
+administration or an explicit current project grant. This checkpoint
+provided project metadata. Later V08 work added versioned code profiles and
+exact source-bound admission; the remaining native cases are tracked in the
+[V08 reconciliation](../verification/v08-continuation-reconciliation.md).
+[Implementation and configuration](../implementation/milestone-v08.md#project-metadata-checkpoint)
+
+## V08 local source and Build
+
+The direct loopback Build path admits a sealed local directory or
+authorized ordinary Git checkout through the existing scheduler.
+Local Git snapshots pin HEAD, the index and the current ordinary
+file bytes for tracked paths in deployment policy. Additional untracked
+paths require explicit selection and must pass repository ignore rules.
+A private Git metadata copy supplies provenance. Guarded delivery checks the original selection
+and Git metadata before writing approved working-tree paths. Multi-file
+delivery journals individual effects for recovery. The directory and
+dirty Git journeys passed owner-native AT01 and AT02 at their exact
+tested revisions. A completed remote author leaves a verification
+record in the same PostgreSQL transaction as settlement. The existing
+engineering pump can resume checks using the sealed output and the
+current source and project authority. The protected candidate reference
+then anchors draft preparation and separate exact publication approval.
+An opt-in signed GitHub label event enters through authorized work-source
+synchronization. The Worker verifies the current collaborator and issue
+before resolving the mapped principal and submitting the same exact
+source-bound intent used by the CLI and portal.
+
+A pinned Build policy can partition editable paths between two authors.
+Both work from the same sealed source and produce separately settled
+proposals. The scheduler gates review on both exact author receipts.
+The Worker refuses changes outside each partition and verifies the
+integrated bytes in the configured protected executor. The final
+candidate binds those author dispatches and the reviewer dispatch. A
+source-custody reserve can stop new captures under disk pressure while
+allowing reads and reconciliation for existing snapshots.
+Scoped run observation reads a remote-git source-bound Build candidate from its exact
+accepted reference and locally verified receipt, after current grant and
+required check gates. This read path makes no SCM request. The correction has
+focused build evidence; AT11's complete native restore and observation case
+remains open. [V08 flow](diagrams.md#v08-source-bound-build-and-observation)
+[Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
+
+## V08 execution architecture target
+
+The [V08 execution specification](../../milestones/milestone-v08-execution.md)
+extends the bounded assigned-ticket production path. It plans one authenticated
+admission lifecycle for direct requests and supported work-item triggers.
+Admission resolves a versioned project and code profile, a sealed source
+baseline and exact run authority. The same durable scheduler and accounting
+controls govern both local and hosted execution. [Target flow](diagrams.md#v08-source-and-execution-target)
+
+Local deployment can use explicitly authorized local directories or Git
+sources, including selected working changes. Hosted execution acquires an
+authorized remote repository independently, starting with GitHub. Task
+workspaces, execution tools and verification are scoped to that baseline.
+Independent checks and exact approval gate candidate delivery. Provider,
+hosting, platform, authentication and funding choices remain independently
+configured. Distributed access to a developer's workstation is planned for
+public V2.
 
 ## Stable end-state boundaries
 
