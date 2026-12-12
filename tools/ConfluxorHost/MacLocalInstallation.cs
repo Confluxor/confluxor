@@ -273,7 +273,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             await MacLocalPostgreSql.WaitForPostmasterReady(Database, postgresPort, token);
             await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true, rehearsal: rehearsal);
             await Bootstrap(workerProfile, "Confluxor", token);
-            await WaitForWorker(workerPort, token);
+            await WaitForWorker(workerPort, token, engineering?.ContainsKey("LOCAL_PROVISIONING_FILE") == true);
             if (registration is not null)
                 PublishPrivate(FilePath("cli-registration.json"), registration);
         }
@@ -522,7 +522,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (configuration.ValueKind != JsonValueKind.Object ||
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or
-                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256")) ||
+                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -538,6 +538,15 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["PROFILE_POLICY_FILE"] = Path.Combine(directory, "profiles.json"),
             ["PROFILE_POLICY_SHA256"] = RequiredPin("profilePolicySha256"),
         };
+        if (String("provisioningSha256") is { } provisioningPin)
+        {
+            var provisioning = Path.Combine(directory, "provisioning.json");
+            _ = ReadPinnedEngineeringFile(provisioning, provisioningPin, 32768);
+            settings["LOCAL_PROVISIONING_FILE"] = provisioning;
+            settings["LOCAL_PROVISIONING_SHA256"] = provisioningPin;
+        }
+        else if (settings["ADMISSION"] == "enabled" || settings["DISPATCH"] == "enabled")
+            throw new LocalSetupException("Before opening engineering effects, supply a pinned engineering/provisioning.json with an explicit member allowance and bounded compute limits.");
         if (String("localBuildSha256") is { } buildPin)
         {
             settings["LOCAL_SOURCE_POLICY_DIR"] = Path.Combine(directory, "sources");
@@ -898,7 +907,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         internal bool IsRunning() => Observe(Id) == this;
     }
 
-    private async Task WaitForWorker(int port, CancellationToken token)
+    private async Task WaitForWorker(int port, CancellationToken token, bool provisioningSelected = false)
     {
         for (var attempt = 0; attempt < 15; attempt++)
         {
@@ -910,7 +919,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (result.Code == 0) return;
             await Task.Delay(300, token);
         }
-        throw new LocalSetupException("Confluxor did not pass HTTPS readiness. Inspect the private management log.");
+        throw new LocalSetupException(provisioningSelected
+            ? "Confluxor did not pass HTTPS readiness. Check the selected workspace and pinned member allowance and compute limits, then inspect the private management log."
+            : "Confluxor did not pass HTTPS readiness. Inspect the private management log.");
     }
 
     internal static string RandomSecret() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));

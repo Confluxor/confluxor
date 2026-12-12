@@ -23,7 +23,7 @@ Use the exact installed candidate after the bounded checks and package verificat
 
 Use the installed portal to choose the workspace, then use the CLI to create/select the authorized personal project while effects remain closed. The independent PostgreSQL rehearsal purpose uses the existing PostgreSQL 17 toolchain, separate test login and database names, SCRAM and verified TLS. Preserve any failure and the previous profile. Do not use the historical plaintext loopback test profile for this exercise.
 
-Stop the selected service before switching to the audited engineering configuration. Under its private `profile/engineering` directory place `selection.json`, `catalog.json` and `profiles.json` with owner-private permissions. The selection binds `version: 1`, `installation` from the selected profile preparation output, `catalogSha256` and `profilePolicySha256`. Set admission and dispatch to `true` only when the operator authorizes those effects. Add `localBuildSha256` for the existing pinned `build.json`, and place local source policies and artifacts in separate `sources` and `artifacts` directories. `guardedApply: true` separately permits exact authorized local delivery. Optional qualified gateway trust uses an independently approved `gateway-public.der` and `gatewayTrustKeySha256`. Pin the selection file itself and start with:
+Stop the selected service before switching to the audited engineering configuration. Under its private `profile/engineering` directory place `selection.json`, `catalog.json` and `profiles.json` with owner-private permissions. The selection binds `version: 1`, `installation` from the selected profile preparation output, `catalogSha256` and `profilePolicySha256`. Set admission and dispatch to `true` only after the operator authorizes those effects and supplies the pinned execution provisioning below. Add `localBuildSha256` for the existing pinned `build.json`, and place local source policies and artifacts in separate `sources` and `artifacts` directories. `guardedApply: true` separately permits exact authorized local delivery. Optional qualified gateway trust uses an independently approved `gateway-public.der` and `gatewayTrustKeySha256`. Pin the selection file itself and start with:
 
 ```sh
 /Applications/Confluxor/host/ConfluxorHost local --profile v09 start --engineering-profile "$HOME/.confluxor-local-profiles/v09/profile/engineering/selection.json" --sha256 APPROVED_SELECTION_SHA256
@@ -31,10 +31,53 @@ Stop the selected service before switching to the audited engineering configurat
 
 The selected account and scope do not add provider grants. The runtime uses the stock management API, catalog, project and source policies, exact intent, scheduler and ledger, Docker containment where separately qualified, protected checks and guarded delivery. The deterministic catalog is restricted to the dedicated TLS rehearsal database and cannot add other inference routes. Publication remains closed in the personal V09 mode. Managed ticket and multi-user acceptance remain separate.
 
+### Approve personal execution provisioning
+
+Create an owner-private `profile/engineering/provisioning.json` in the selected
+installation. Pin its SHA-256 as `provisioningSha256` in the existing
+`selection.json`. The normal named Host start checks both pins. The Worker binds
+the plan to the catalog, the durable personal workspace, the installation owner
+and its currently enabled provider registrations before listening or dispatching.
+
+The version-1 document has these required fields.
+
+| Field | Value |
+| --- | --- |
+| `version` | `1` |
+| `installation` | The exact installation UUID reported by named preparation |
+| `workspace` | The claimed personal workspace UUID |
+| `operation` | A fresh UUID for this exact approval. Retain it for restart and retry |
+| `memberUsd` | An explicit internal member allowance. The deterministic rehearsal requires `0` |
+| `providers` | Entries with `id` and `funding` matching enabled catalog provider capabilities. The deterministic rehearsal has one `offline-rehearsal` entry with funding `Local` |
+| `capacity` | Immutable capacity rows. Each has a unique stable `id`, `scope` of `Global` or `Provider`, provider `scopeId` for provider rows, `resource` with `kind`, and finite `limit` |
+
+Include global and provider rows for both `ConcurrentExecutions` and
+`OutputTokens`. The single-writer V09 rehearsal uses limit `1` on both concurrency
+rows and `40960` on both output-token rows. That budget covers two bounded
+author/reviewer pairs and the terminal verification lease at 8192 tokens each.
+A partitioned Build also needs two concurrent slots. The rehearsal only accepts
+these two resource kinds, a zero-dollar allowance, the deterministic-only
+catalog, and the dedicated VerifyFull test database.
+
+The normal scheduler and allowance transitions configure these accounts in one
+production PostgreSQL transaction. Reusing the same IDs and plan is idempotent.
+Missing exact rows can be completed. Existing conflicting limits, another
+workspace, an unrelated allowance grant, or withdrawn owner authority stop
+startup without partial provisioning. A pinned explicit start can install the
+plan with admission and dispatch off for review. Ordinary start remains closed.
+
+Provider funding is declared independently of compute limits. The provisioner
+creates compute accounts and an internal member allowance. Paid, prepaid or
+subscription routes still need their separately configured provider qualification,
+authoritative prices or quota, matching funding accounts and effect authorization.
+The rehearsal creates no paid provider or spending account. An ordinary account
+session alone cannot enable this provisioning operation. The approved private
+files and named Host start are the deployment authorization boundary.
+
 ## Elevated operations
 
 Start and run as the ordinary account. If a system package requires administrator approval, confirm that one operation in the OS Installer. If a different exact operation has no safe delegation, stop and perform it separately through the documented native administration interface. Confluxor contains no general elevation path, and neither the Worker nor its agents receive an administrator credential.
 
 ## Verification status
 
-See the [V09 verification record](../verification/v09-local-first-correction.md). Earlier receipts keep their exact revisions. The candidate adds focused account proof, native client routing and profile checks. Real macOS Keychain credential creation and PostgreSQL System V shared memory are blocked in the restricted environment. Those failures remain as environment evidence and require the normal authorized reference-Mac context for native requalification. The sealed baseline packages have not been replaced.
+See the [V09 verification record](../verification/v09-local-first-correction.md). Earlier receipts keep their exact revisions. The candidate adds focused account proof, native client routing and profile checks. Prior owner-native listener, PostgreSQL rehearsal and installed identity receipts remain scoped to their tested revision. The two failed installed Build intents and baselines remain immutable. The first source selection included an unsupported JSON file. The second passed planning and reached the member-allowance gate. The corrected package requires a new installed witness for the provisioning and complete deterministic Build journey.

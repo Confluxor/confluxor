@@ -967,6 +967,14 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             response.Headers.TryGetValues("X-Confluxor-Delivery", out var reconciliation) &&
             reconciliation.SequenceEqual(["reconciliation-required"], StringComparer.Ordinal))
             return new("reconciliation-required", code, null);
+        if (code == 422 && method == HttpMethod.Post &&
+            path.EndsWith("/execute", StringComparison.Ordinal) && path.Contains("/engineering/intents/", StringComparison.Ordinal) &&
+            response.Headers.TryGetValues("X-Confluxor-Engineering", out var engineering) &&
+            engineering.SequenceEqual(["capacity-required"], StringComparer.Ordinal))
+            return new("engineering-capacity-required", code, JsonSerializer.SerializeToElement(new
+            {
+                message = "Verify the workspace member allowance and the deployment's global and provider concurrency and token limits before resubmitting."
+            }));
         if (code is < 200 or >= 300) return new(code switch
         { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
         if (response.Content.Headers.ContentLength > MaximumBytes) throw new IOException("Response size.");

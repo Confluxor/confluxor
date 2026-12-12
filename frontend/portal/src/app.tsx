@@ -117,10 +117,12 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
   if (state.error) return <><Heading title="Personal workspace unavailable"/><Feedback error={state.error}/>
     <button type="button" onClick={reload}>Try loading the workspace again</button></>;
   if (!state.workspace) return <><Heading title="Set up your personal workspace"/>
-    <PersonalSetup local principal={user.principal!} lifetime={user.life.signal} open={reload}/></>;
+    <PersonalSetup local accountBacked={accountBacked} principal={user.principal!} lifetime={user.life.signal} open={reload}/></>;
   return <><Heading title={state.name ?? 'Personal workspace'} description="Your personal workspace is ready on this Mac."/>
     {state.engineering ? <button type="button" className="primary" onClick={() => openEngineering(state.workspace!)}>Open engineering workspace</button> :
-      <Panel title="Execution and funding"><p>No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.</p></Panel>}
+      <Panel title="Execution and funding"><p>{accountBacked
+        ? 'To run engineering work, use Local Setup with a pinned catalog and approved member allowance and compute limits.'
+        : 'No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.'}</p></Panel>}
     <button type="button" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide restricted history' : 'Review restricted history'}</button>
     {showHistory && <LocalHistory user={user} workspace={state.workspace}/>}
   </>;
@@ -222,7 +224,7 @@ function Portal({ current }: { current: Route }) {
       {user && current.workspace && <Link to={href(current.mode)}>Switch workspace</Link>}
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
       {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}</>}
-      {user && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
+      {user && !accountBacked && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
     {!user && accountBacked ? <div className="sign-in"><Heading title="Personal installation"/>
       {!accountSessionBridge() ? <p>Open the personal portal from Local Setup to use this Mac’s protected session.</p> :
         <><Feedback error={login.error} pending={!login.error}/>

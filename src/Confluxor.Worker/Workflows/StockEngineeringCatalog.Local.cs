@@ -16,6 +16,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 {
     private const string LocalBuildReference = "v08-local:";
     private const int LocalOutputLimit = 8192;
+    // One author/reviewer pair, at most one revision pair, and the verification lease.
+    internal int RehearsalTokenCapacity => 5 * LocalOutputLimit;
+    internal int PersonalBuildConcurrency => local.Values.Any(value => value.Configuration.ParallelAuthorPaths is { Length: > 0 }) ? 2 : 1;
+
     private static readonly UTF8Encoding LocalUtf8 = new(false, true);
     private (string File, string Pin)? localInventory;
     private bool allowLocalSources = true;

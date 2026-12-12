@@ -87,3 +87,21 @@ and native portal use, durable owner attribution, default-closed engineering
 settings, unprivileged runtime and verified PostgreSQL TLS. Keep managed
 multi-user proof and effect-bearing engineering acceptance in their own ledger
 rows.
+
+## Installed Build provisioning follow-up
+
+The original and corrected-source Build receipts remain at their original
+revision. The second attempt reached the production admission transaction and
+was denied because the fresh personal workspace had no member allowance. A
+read-only VerifyFull query confirmed two exact intents and two immutable source
+baselines and no jobs, accounting rows, reservations or execution attempts.
+The same database lacked concurrency and output-token capacities, so a
+member-only correction would still fail at acquisition.
+
+The provisioning correction covers V09-A and L09-02/03, exact-intent admission
+(A05), protected execution (A11–A13/A17), and requester allowance and
+atomic-capacity contracts (R-SEC-008/011/016/017). It preserves the existing
+scheduler and funding predicates, migration bytes and V07/V08 receipt scopes.
+The next installed witness uses the same named workspace and revalidates the
+revision-2 intent against its current catalog, profile and sealed baseline.
+A stale intent is preserved and a fresh operation records its lineage.

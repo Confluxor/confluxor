@@ -1,5 +1,10 @@
 # Changelog
 
+## V09 personal execution provisioning
+
+- Require a pinned personal member allowance and bounded compute plan before opening native engineering effects. Use the existing atomic PostgreSQL scheduler and allowance operations. Qualify zero-dollar deterministic rehearsal separately from provider funding.
+- Explain engineering capacity denials in the CLI and portal. Account-backed personal workspace setup and session controls reflect transparent local access.
+
 ## V09 personal implementation candidate
 
 - Establish transparent account-backed CLI and native portal sessions with protected per-installation proof and durable owner attribution. Add scoped personal engineering startup, distinct local guarded apply and verified TLS for the isolated deterministic database purpose.

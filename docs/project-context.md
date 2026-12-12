@@ -1,5 +1,12 @@
 # Confluxor project context
 
+The V09 personal engineering follow-up requires an explicitly pinned member
+allowance and compute plan before native admission or dispatch. The product
+uses the existing scheduler and PostgreSQL ledger. Follow the
+[V09 setup and evidence record](implementation/milestone-v09.md) for the
+deterministic TLS rehearsal. V09 and the two preserved installed attempts
+remain open at their recorded scopes.
+
 The owner adopted [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) as the binding V09 target. Ordinary personal use derives identity from the existing OS account without interactive Confluxor authentication. The installed personal CLI and portal must use protected local sessions and the shared engineering pipeline. The previous prompt-based and diagnostic-only defaults are superseded prospectively. V07 and V08 remain closed in their accepted scopes. Initial V09 artifact preparation is accepted for the original baseline only. The corrective candidate implements the protected account-backed path and scoped personal engineering composition. Focused tests and installed evidence retain independent status. [V09 implementation](implementation/milestone-v09.md)
 
 V06, V06.1 and V06.2 are formally accepted. The owner confirms that V07 is

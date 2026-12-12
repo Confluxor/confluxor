@@ -299,6 +299,27 @@ public static class ManagementHost
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
                     engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null);
             }
+            var provisioningFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_FILE");
+            var provisioningPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_SHA256");
+            if (provisioningFile is not null || provisioningPin is not null ||
+                nativeEngineering is not null && (operationConfiguration.AdmissionEnabled || operationConfiguration.DispatchEnabled))
+            {
+                startupStage = "personal-execution-provisioning";
+                if (OperatingSystem.IsWindows() || nativeEngineering is null ||
+                    personalIdentity is not { AccountBacked: true } account || catalog is null || engineeringProviders is null ||
+                    operationConfiguration.Deployment is not { } installation ||
+                    provisioningFile is null || provisioningPin is null ||
+                    scheduling is not PostgreSqlOrchestrationPersistence personalStore)
+                    throw new InvalidOperationException("Personal execution requires approved provisioning before effects can open.");
+                var plan = LocalExecutionProvisioning.Read(provisioningFile, provisioningPin, installation, account.Principal,
+                    catalog, engineeringProviders, rehearsalTls);
+                bool CurrentProvisioning() => account.Current() &&
+                    EngineeringGenerations.FileMatches(provisioningFile, provisioningPin, 32768);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var result = await personalStore.ProvisionPersonalExecutionAsync(plan, CurrentProvisioning, deadline.Token);
+                if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                    throw new InvalidOperationException("Personal execution provisioning is unauthorized or conflicts with existing policy.");
+            }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
                 scheduling is Confluxor.Core.Persistence.IOrchestrationPersistence receipts
