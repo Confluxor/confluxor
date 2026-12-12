@@ -471,7 +471,8 @@ uses the existing project profile, remote source, and source-bound Build
 admission. The exact provider issue revision gives duplicate deliveries
 one operation identity. Comments and other actions cannot start a run.
 Focused verification passed 17 assertions plus the retained WorkSources
-regression. Installed joined AT05 verification remains pending.
+regression. Installed joined AT05 verification was pending at this
+implementation checkpoint and later passed at `b047322c`.
 
 The portal now admits eligible imported remote Builds and exposes the
 protected candidate for the exact direct run. Direct remote review binds
@@ -617,7 +618,7 @@ case passes. AT04 satisfies its approved deterministic predicate. The
 `27aff207` AT07 continuation adds and passes foreign receipt-read denial,
 closing its deterministic predicate. AT08–AT10 then passed their complete
 deterministic native cases at `4c2c9645`; AT11 then passed complete restore
-and operations at `9ab7b8b7`. Only AT05 remains open. The
+and operations at `9ab7b8b7`. AT05 subsequently passed its complete installed case at `b047322c`. The
 `2d9c129b` AT05 retry failed during initial source sync after one
 repository read, before issue listing. The compatible source adapter had
 left its socket nonblocking through response reads after arming a guarded
@@ -625,8 +626,7 @@ write; the scoped correction restores blocking mode after each authorized
 send. A 100-round, 600-request pinned TLS sync and signed read-only
 observation probe passed with macOS Network.framework enabled and delayed
 fixture responses. The same repeated probe also passed on the previous
-transport, so exact native causality remains unproven until AT05-only
-continuation. Existing withdrawal, partial-send and authority checks pass.
+transport, so that delayed probe alone did not establish exact native causality. Existing withdrawal, partial-send and authority checks pass.
 The next `22481b88` native retry still stopped after one repository read,
 with the `io` marker and zero issue-list reads. A focused in-process probe
 using the same pinned TLS fixture, no artificial response delay, and macOS
@@ -638,13 +638,13 @@ receive rule as remote acquisition and publication. The immediate-response
 probe then passed 100 full sync/observation rounds (600 GETs), while a
 truncated response remained unavailable after one GET and no retry. The
 original physical-write, authorization, TLS pinning and deadline contracts
-remain in force. Installed AT05 acceptance is still open.
-continuation candidate repairs
+remain in force. The subsequent AT05-only native receipt passed at `b047322c`.
+The continuation candidate repaired
 the shared AT08/AT10 timestamp query, the pre-arm source stream write path
 and exact accepted-candidate presentation for AT11. AT09's original sanitized
 receipt identifies only a generic CLI status mismatch, so the continuation
 adds bounded status diagnostics without changing the assertion. These are
-focused corrections, not native acceptance. The complete case and requirement
+focused corrections that received their separate native acceptance. The complete case and requirement
 reconciliation is [recorded separately](../verification/v08-continuation-reconciliation.md).
 
 

@@ -1,23 +1,12 @@
 # Confluxor roadmap
 
-The private V08 candidate retains AT01–AT04 and AT06 deterministic native
-acceptance at their individual tested revisions. AT07's complete deterministic
-native case passed at `27aff207629c18961d04848fe336cbae8361ac2b`, including
-foreign candidate-receipt read denial. AT08–AT10 passed their full deterministic
-native cases at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e`. AT11 passed
-its complete restore and operations case at `9ab7b8b7375cc9626d06c3b89be6c131e8b022d5`.
-Only AT05 remains open; focused
-correction checks do not
-replace their installed journey gates. The latest AT05 retry at `2d9c129b`
-failed on source transport after the repository read. A scoped socket-state
-correction passed a delayed fixture probe but failed its next native AT05 run.
-The `22481b88` native retry failed again after one repository read. Its
-immediate-response failure is now reproduced offline under the pinned
-Network.framework TLS fixture; the corrected receive path passed 100
-complete fast-response rounds and a truncated-reply refusal. AT05-only
-installed acceptance remains the final V08 journey gate.
-AT12, live providers, EC2 deployment,
-V10 documentation cleanup and release authority remain later stages.
+All eleven V08 deterministic native acceptance journeys passed at their
+individually tested revisions. The final AT05 GitHub trigger and replay case
+passed at clean candidate `b047322c8602daa7e82d306f49c7b03f3eae72a4`.
+The separate controlled six-file guarded delivery also retains acceptance.
+Private integration awaits owner authorization and reconciliation with the
+newer network upstream main. AT12, live providers, EC2 deployment, V10
+documentation cleanup and release authority remain later stages.
 [V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)
 
 V07 is formally accepted, integrated and closed on main at `d92fba253d40f572b744f7c01939f014d105e733`. The provider-free and unfunded Apple Silicon installation and lifecycle retain their tested revision. Actual provider authentication and explicit funding selection remain open in V09.1. [Native acceptance](docs/verification/v07-owner-native.md#final-owner-native-acceptance)

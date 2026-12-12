@@ -147,8 +147,10 @@ deterministic predicate at `3baa73ce`; AT07 satisfies its full deterministic
 predicate at `27aff207`, including foreign candidate-receipt read denial.
 AT08–AT10 passed their complete deterministic native cases at `4c2c9645`.
 AT11 passed its complete deterministic restore and operations case at
-`9ab7b8b7`. Only AT05 remains open. The retained native receipts preserve
-all ten individual journey successes despite AT05's later failure.
+`9ab7b8b7`. AT05 subsequently passed its complete installed deterministic
+case at `b047322c`, tree `298f0062d7ac5409ae82242222729650e78e4e9c`.
+All eleven journeys and the separate six-file guarded delivery are accepted
+at their individual tested revisions. Private integration remains open.
 At `2d9c129b`, AT05 failed during sync after its first repository read;
 the exact socket exception was not retained. The subsequent private
 correction scopes nonblocking socket mode to authorized physical writes
@@ -161,11 +163,14 @@ under macOS Network.framework produced `io-body-read` and
 `io-http-response-ended` on round 0 without PostgreSQL. The Worker source
 stream now applies the previously qualified pending-TLS-record receive
 rule. One hundred complete immediate-response rounds and a truncated-body
-denial passed; the AT05 installed journey still needs its own exact-candidate
-native result. The earlier delayed probe cannot qualify that timing path.
+denial passed; the earlier delayed probe could not qualify that timing path.
+The subsequent AT05 native receipt passed the full journey. The network
+upstream main is `2a9b97c4`, ahead of local main `d92fba25`; six overlapping
+website files have identical blobs and the combined integration tree is
+`57e503f34b39571ba89f8ee990c46767650e884e` without merge conflicts.
 The continuation corrects the focused transport, timestamp and scoped
 accepted-candidate paths and adds bounded AT09 diagnostics; those changes
-still need a clean exact-candidate native run. Historical AT01–AT03 and AT06
+retained their independently tested native results. Historical AT01–AT03 and AT06
 receipts remain pinned and were not repeated. No live inference, deployment
 or external spending is part of this checkpoint.
 [Native reconciliation](verification/v08-continuation-reconciliation.md)

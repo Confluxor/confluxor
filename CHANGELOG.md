@@ -2,6 +2,10 @@
 
 ## V08 interrupted native batch correction candidate
 
+- Accept the complete AT05 native GitHub sync, signed trigger, refusal,
+  replay, protected Build and no-publication journey at `b047322c`.
+  Reconcile all eleven V08 journeys and the independent network-main changes;
+  keep private integration subject to exact-tip owner authorization.
 - Reproduce AT05's immediate-response macOS Network.framework body-read
   failure under the pinned GitHub TLS fixture. Apply the existing bounded
   pending-TLS-record receive rule to guarded work-source sockets. Verify
@@ -9,7 +13,7 @@
 - Scope compatible work-source socket nonblocking mode to each fenced TLS
   record send, leaving response reads in blocking mode. Add a repeatable
   pinned Network.framework TLS source/observation probe and bounded transport
-  error subclasses. AT05 native acceptance remains open.
+  error subclasses. AT05 native acceptance was open at that checkpoint.
 - Retain the individual AT04 portal and AT07 two-repository native case passes
   at their exact tested revisions. The AT07 continuation passed an explicit
   foreign receipt-read denial and its full deterministic predicate. Record

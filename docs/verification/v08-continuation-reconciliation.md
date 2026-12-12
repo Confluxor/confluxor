@@ -1,4 +1,4 @@
-# V08 interrupted native batch reconciliation
+# V08 exact-candidate native acceptance and integration reconciliation
 
 This record applies to private V08 candidate `3baa73ce9001ee24b9ffacfd5bd50cd9dd5b876b`
 (tree `6f81a3a815f1dfedb7ddc382b901d0f47e912f5e`) and the subsequent
@@ -17,7 +17,7 @@ The batch exited 1; individual case success is retained independently.
 | AT02 | Accepted at `58f4a141e35ea11d019e9def3441c3be2a8bfe02`, including the separately accepted controlled manifest exercise; no repeat. |
 | AT03 | Accepted at `5c1b53fb` for deterministic remote SCM, CLI disconnect, exact draft and replay; no repeat. |
 | AT04 | **Accepted at `3baa73ce` for the deterministic installed portal case.** One pass marker, zero case fixture startup failures, and pinned Worker/CLI artifacts. The actual Chromium driver uses Worker served `/console`, PKCE and signed fixture identity; it proves fresh server intent, stale revision and foreign intent denial before effects, protected Build, exact approval and one reconciled draft. Real provider and deployment gates remain V09. |
-| AT05 | Open. At `22481b88`, initial sync returned `unavailable=true` after one repository read and before the issue-list read. The Worker marker is `io`; the earlier `2d9c129b` retry reached the same request position with marker `transport`. The previous socket-mode change did not resolve the native failure. An immediate-response pinned-TLS reproduction now identifies premature HTTP body completion under macOS Network.framework; a corrected guarded receive path awaits AT05-only native acceptance. The older signed read-only event predicate remains unaccepted. |
+| AT05 | **Accepted at `b047322c8602daa7e82d306f49c7b03f3eae72a4`.** The complete installed GitHub trigger and replay case exited 0 with one pass marker and zero failures, errors or skips. Pinned source sync, invalid-event and read-only denials, changed-revision denial, one authorized Build, concurrent and restart replay, sealed source, protected review, zero-cost settlement, tampered-policy refusal and no SCM publication effect all completed. |
 | AT06 | Accepted at `57382645` for concurrent same-repository work and stale base denial; no repeat. |
 | AT07 | **Accepted at `27aff207629c18961d04848fe336cbae8361ac2b` for deterministic one-host two-repository isolation.** The individually selected native case exited 0 with one pass marker and zero failures, errors or skips. Its isolated fixture had three ready Worker launches and no startup failure. After two protected candidates existed, the case denied foreign source, execution, review, candidate, candidate-review and publication-manifest reads, as well as foreign publication approval; no foreign SCM write occurred. The earlier independent `v08-cross-workspace-builds/run.log` adds cross-profile selection/source denial, separate member reservations and settlements, and cross-workspace graph/run denial. Actual EC2 tenant isolation remains V09.2. |
 | AT08 | **Accepted at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e` for the full deterministic parallel-author and protected-regression case.** One pass marker, exit 0, zero failures/errors/skips and no fixture startup failure. Disjoint authors, integration, protected verification, accounting, failed-regression hold release and candidate identity predicates all completed. |
@@ -64,8 +64,7 @@ withdrawal and partial-send contracts still pass. A repeated complete
 source-sync and signed read-only observation exercised 100 rounds and 600 GETs
 under macOS Network.framework TLS, with delayed fixture headers and bodies;
 all passed. The same repeated probe also passed before the correction, so it
-does not by itself prove this defect caused the native intermittence. The
-At that checkpoint, the delayed probe did not establish native causality.
+does not by itself prove this defect caused the native intermittence. At that checkpoint, the delayed probe did not establish native causality.
 The `22481b8894d4666395466fb1feb5f2b3be1134cc` receipt
 `receipt-yzjjmn_a` is bound to tree
 `0e5b9691e4c8a1e43fa6436f93014e6ab3d6f4d2`; its AT05 log SHA-256 is
@@ -87,20 +86,33 @@ The sanitized red/green probe observations are retained privately as
 `evidence/v08-at05-fast-eof-before.json` and
 `evidence/v08-at05-fast-eof-after.json`; they identify the tested parent
 and exact local probe without retaining credentials or response bodies.
-The five affected registered gates passed offline. AT05 itself remains
-mandatory and unaccepted until the corrected exact candidate passes natively.
+The five affected registered gates passed offline. At that checkpoint, AT05
+still required its corrected exact-candidate native run.
+
+The final AT05-only `receipt-pejo990s` is bound to clean commit
+`b047322c8602daa7e82d306f49c7b03f3eae72a4` and tree
+`298f0062d7ac5409ae82242222729650e78e4e9c`. Its log SHA-256 is
+`5fa7c0bb9195052e7f69e8045f77d225fa507e1d5f4a553ebbcedcc42491f125`.
+The harness records one selected and passing body, no remaining cases,
+no uncommitted inputs, five ready Worker launches, no startup or fixture
+failures, an empty sanitized Worker log and confirmed PostgreSQL/Worker
+cleanup. Inspection of the complete test body confirms that passing reaches
+all source, authorization, replay, protected verification, accounting and
+no-publication assertions. AT05 is formally accepted for the deterministic
+installed scope at that revision. All eleven AT01–AT11 journeys are now
+accepted at their individual tested revisions.
 
 ## Requirement and contract reconciliation
 
-Status words below distinguish source implementation and scoped checks from
-the still-open joined native gates. The [V08 execution contract](../../milestones/milestone-v08-execution.md)
+Status words below distinguish accepted deterministic scope from later
+live-provider and hosted qualification. The [V08 execution contract](../../milestones/milestone-v08-execution.md)
 and [implementation record](../implementation/milestone-v08.md) define the
 full predicates.
 
 | Reusable boundary | V08 disposition |
 | --- | --- |
 | E1 identity | Preserved; scoped member, project and tenant authority exercised in AT04/07. |
-| E2 ticket sources | GitHub/Jira sync retained; AT05 signed trigger remains open. |
+| E2 ticket sources | GitHub/Jira sync retained; AT05 signed GitHub trigger and replay accepted in deterministic scope. |
 | E3 admission | Server-created exact intent, CLI and portal reached; AT04 accepted. |
 | E4 source selection | Multi-profile resolver and exact source policy reached; AT07 accepted in deterministic scope. |
 | E5 source bytes/context | Sealed local and remote manifests, including dirty Git, retain AT01–03 evidence. |
@@ -117,8 +129,8 @@ full predicates.
 | A03 | Multiple exact profiles and authorized binding implemented; AT07 accepted. |
 | A04 | Concurrent repositories and tenant denials implemented; AT07 accepted, hosted isolation later. |
 | A05 | Direct prompt and unified server intent exercised by AT01/04. |
-| A06 | Existing GitHub/Jira import and dedup preserved; AT05 sync/trigger completion open. |
-| A07 | Signed trigger implementation present; AT05 open. |
+| A06 | Existing GitHub/Jira import and dedup preserved; AT05 sync/trigger completion accepted. |
+| A07 | Signed trigger, refusal and replay accepted in AT05. |
 | A08 | Empty-cache remote acquisition and no-workstation execution retain AT03 evidence; real GitHub later. |
 | A09 | Local directory and dirty Git capture retain AT01/02 evidence. |
 | A10 | Distinct task, profile and source versions retain AT01–04/07/08 integrated-byte evidence. |
@@ -143,24 +155,24 @@ full predicates.
 | --- | --- |
 | D01 | Personal/shared project and separate SCM authority implemented; AT07 accepted in deterministic scope. |
 | D02 | Directory/dirty Git capture and guarded apply retain AT01/02 evidence. |
-| D03 | Configured issue trigger implemented; AT05 open, Jira/manual sync retained. |
+| D03 | Configured signed GitHub issue trigger accepted in AT05; Jira/manual sync retained. |
 | D04 | Exact server-created run intent and replay retain AT01/04/07 evidence. |
 | D05 | Governed general edits, protected builds and parallel integration accepted in AT08/10. |
 | D06 | Interruption, uncertain retention and full restore accepted in AT09/11. |
 | C1 | Identity, authorization and configuration reached by AT01–07. |
-| C2 | Exact intent, atomic admission and state reached by AT01/04/07; AT05 trigger pending. |
+| C2 | Exact intent, atomic admission and state accepted by AT01/04/05/07. |
 | C3 | Sealed source/workspace manifests retain AT01–03/07 evidence. |
 | C4 | Parallel candidate, protected evidence and scoped trace accepted in AT08/10/11. |
 | C5 | Durable effects, interruption and restore accepted in AT09/11. |
 | Workstream A | Project/profile resolver implemented; AT07 accepted. |
-| Workstream B | Unified clients and admission implemented; AT04 accepted, AT05 pending. |
+| Workstream B | Unified clients and admission accepted in AT04/05. |
 | Workstream C | Remote acquisition retains AT03 acceptance. |
 | Workstream D | Local capture retains AT01/02 acceptance. |
 | Workstream E | Project executor and protected check accepted in AT08/10. |
 | Workstream F | Parallel fan-in and proposal controls accepted in AT08/10. |
 | Workstream G | Local and remote delivery retain AT01–04/06/07 deterministic acceptance. |
 | Workstream H | Recovery, finance and restore/observability accepted in AT09/11. |
-| Workstream I | Exact candidate reconciliation is in progress; cannot close before AT05. |
+| Workstream I | Exact candidate and eleven native journeys reconciled; private integration awaits owner authorization. |
 
 All six approved V08 registrations remain present: local-source-delivery,
 remote-source-delivery, admission, execution-boundary, recovery and
@@ -190,3 +202,40 @@ configurable subscription-first reference profile is preserved. ADR 0016,
 the V08 execution contract, project context, architecture overview and
 implementation record were reviewed. A25's existing README/diagram mismatch
 is deliberately recorded as a V10 gate.
+
+## Final candidate and integration boundary
+
+The final accepted V08 candidate is clean commit
+`b047322c8602daa7e82d306f49c7b03f3eae72a4`, tree
+`298f0062d7ac5409ae82242222729650e78e4e9c`, on the private
+`v08-architecture-reconciliation` branch. It descends from the accepted
+V07 main commit `d92fba253d40f572b744f7c01939f014d105e733`.
+The final receive change is confined to the Worker transport and its
+deterministic fixture. It does not change accepted AT01–04 or AT06–11
+implementation paths or their test oracles. Their receipts remain bound
+to their original tested revisions; no accepted journey was rerun.
+The separate accepted six-file guarded delivery receipt remains intact.
+
+Read-only inspection found the network upstream `main` at
+`2a9b97c421ea59fea55d2864591268b7d8dfa373`, tree
+`bb74b39d9f34af48de7d60a966585727c4ce0cab`, while this checkout's
+local `main` remains `d92fba25`. The two tips share that V07 commit as
+merge base. Upstream has ten independent commits affecting prospective
+milestone/roadmap and website files. Six paths touched on both branches
+have identical final blobs; the other 28 upstream paths do not touch
+Worker, Core, CLI, V08 fixtures, governance scripts or migrations.
+An isolated `git merge-tree --write-tree` completed without conflict and
+produced combined tree `57e503f34b39571ba89f8ee990c46767650e884e`
+for the native-tested candidate. The final documentation-only patch and
+its combined integration tree are pinned separately in the private
+`evidence/v08-final-acceptance-docs-manifest.json`. These are integration
+projections, not commits, merges or verification receipts. Recheck the upstream tip and combined tree immediately before
+any authorized integration. The private
+`evidence/v08-final-remote-main-reconciliation.json` retains the path and
+blob comparison without a remote URL or credentials.
+
+AT12 remains assigned to later qualification. V09 installed reference-Mac,
+V09.1 live provider/funding, V09.2 hosted EC2 and remote CLI, V09.3 defect
+remediation, and V11 release-candidate qualification retain their distinct
+future gates. V08 acceptance grants no live inference, spending, deployment,
+publication or public-release authority.

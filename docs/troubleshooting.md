@@ -733,7 +733,8 @@ A native fixture must still run before recording joined acceptance.
 The interrupted V08 native batch preserves individual AT04 and AT07 case
 passes. AT07's later foreign receipt-read predicate passed at `27aff207`.
 AT08–AT10 later passed at `4c2c9645`, and AT11 passed at `9ab7b8b7`.
-Only AT05 remains open.
+AT05 passed its complete installed case at `b047322c`. All eleven V08
+journeys now retain acceptance at their individually tested revisions.
 AT08/AT10 originally failed with SQLSTATE
 `42703` because a clarification timestamp was read from a nonexistent column.
 The corrected query reads the timestamp from the recorded payload. For AT09
@@ -767,4 +768,6 @@ under macOS Network.framework; the earlier delayed-response probe missed
 this. The guarded source stream now retains pending TLS records at raw TCP
 EOF under the existing request deadline. The fast-response sequence and a
 truncated-response denial pass offline. Preserve all three native failure
-receipts and run only AT05 on the corrected exact candidate.
+receipts. The subsequent AT05-only native case passed at `b047322c`,
+confirming the complete deterministic request sequence and acceptance
+predicates under the corrected exact candidate.
