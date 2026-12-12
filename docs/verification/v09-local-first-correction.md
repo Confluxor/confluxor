@@ -1,6 +1,6 @@
 # V09 personal identity correction and evidence plan
 
-[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) records the owner decision. The [V09 execution specification](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) owns the mandatory observations. This document describes proposed verification. No corrected product or installed result is claimed.
+[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) records the owner decision. The [V09 execution specification](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) owns the mandatory observations. This document records focused candidate evidence and the remaining installed observations. V09-A and the installed ledger remain open.
 
 ## Preserve original evidence
 
@@ -21,11 +21,10 @@ No protected edits or registration changes are authorized by the ADR. Prefer add
 | --- | --- | --- |
 | Replace default personal product sign-in oracle if it still asserts the retired UI | `frontend/portal/tests/native-identity.unit.tsx`, the personal-workspace onboarding body and any default-path assertions requiring an interactive session. The managed PKCE fallback and malformed/expiry denials remain binding. | Fresh personal workspace and ordinary engineering without a login click. Verify a first-party protected session, foreign-origin denial and sign-out or withdrawal. |
 | Separate current default from legacy native authentication qualification if the old signer or wire contract is retired | `tests/independent/distribution/LocalIdentity/Program.cs` checks for an ordinary dismissed prompt and challenge proof, `tests/independent/distribution/native-identity-cli.py` interactive TTY and POST sequence, and `tests/independent/distribution/native-signer-boundaries.py` where the package assumes the signer ships. Keep foreign-anchor refusal and managed or legacy wire contracts wherever still supported. | Prove OS-bound local proof, wrong peer/installation and replay denial, durable principal with a new session after restart, expiry, revocation, audit-before-grant and separate owner/exception authority. Keep V07 owner procedure and its historical receipts at the tested revision. |
-| Register new mandatory installed coverage | `scripts/verify-v02.py`. Proposed selector `v09-personal-account-boundary` only after exact fixture path, scenario membership and oracle are available for approval. L09-01/02/06 stay the installed requirement labels. | Add coverage without removing or lowering existing registered counts. Keep native and installed results separate from deterministic checks. |
 
 ## Wording and evidence audit
 
-Current canonical guidance points to ADR 0049. The packaged guide explicitly labels the prompt procedure as historical/current-old-package behavior until corrected commands are verified. V07 implementation, V07 receipts, V06 managed owner-authentication and exception evidence, and V08 deterministic evidence retain their original wording and scope. Provider, SCM and remote/managed sign-in remain distinct authorities. The baseline source and existing sealed binaries still embody the superseded default and require product correction. Frozen README paths retain their historical wording until V10.
+Current canonical guidance points to ADR 0049. The packaged guide explicitly labels the prompt procedure as historical/current-old-package behavior until corrected commands are verified. V07 implementation, V07 receipts, V06 managed owner-authentication and exception evidence, and V08 deterministic evidence retain their original wording and scope. Provider, SCM and remote/managed sign-in remain distinct authorities. The historical baseline source and original sealed binaries embody the superseded default. Their receipts remain scoped to those revisions. Frozen README paths retain their historical wording until V10.
 
 ## Corrective candidate focused checks
 
@@ -41,4 +40,50 @@ The implementation uses a per-installation credential in descriptor-checked priv
 | Actual named PostgreSQL rehearsal | Exit 134 at initdb in the restricted native sandbox. Independent disposable initdb probe exited 1 at the denied System V shared-memory allocation. |
 | Production Worker listener keypair import | Exit 134 at temporary Apple Keychain creation in the restricted native sandbox. |
 
-Retain the failed native receipts. In the authorized reference-Mac desktop context, repeat only the disposable PostgreSQL rehearsal bootstrap and production listener import first. Then run the exact corrected package and installed acceptance after the focused prerequisites pass. Observe actual personal CLI and portal login-free use, PostgreSQL TLS, tested workload containment, ordinary UID, and exact guarded engineering through L09-01–08. Keep the managed multi-user qualification separate. No protected oracle or registration changed.
+## Approved V09 mandatory registrations
+
+The owner approved the five exact additive registrations below. List them with
+`python3 -I -B scripts/verify-v02.py --v09-required --list`. V09-F requires
+all applicable results. The default, reference and historical inventories and
+existing behavioral assertions retain their original scopes and counts.
+
+| ID | Expected executed | Applicability |
+|---|---:|---|
+| `v09-personal-account-boundary` | 35 | Ordinary Apple Silicon macOS account, .NET and ASP.NET Core 10, private account-home scratch |
+| `v09-native-listener-import` | 20 | Reference Mac Aqua account, .NET and ASP.NET Core 10, temporary Apple Keychain and private scratch |
+| `v09-native-rehearsal-postgresql` | 12 | Reference Mac Aqua account, .NET 10, PostgreSQL 17, System V shared memory, loopback and credential-valid account-home scratch |
+| `v09-named-profile-boundary` | 10 | Ordinary Apple Silicon macOS account, .NET 10 and private scratch |
+| `v09-personal-portal-session` | 2 | Node 24 or 26 and restored locked portal dependencies |
+
+Missing prerequisites produce a nonpassing result. Exact counts and markers,
+including clean PostgreSQL shutdown, are required. The 19 overlapping
+composition checks, 10 overlapping profile checks and two cases already in the
+portal aggregate each count once in consolidated coverage. These gates supply
+focused evidence. The installed L09-01–08 observations still require execution.
+
+## Retained native receipts
+
+[The receipt-pin inventory](v09-native-preflight-651e78e8.json) preserves the
+original commit, tree and evidence hashes. Use `--only` with each applicable
+native ID and add `--v09-receipts <absolute-private-evidence-directory>` to
+verify the original proof without repeating the native command. Reuse checks
+the complete probe runtime manifest, evidence files and source delta.
+
+- Production listener import exited 0 with 20 checks. Its synthetic key was
+  removed. The same owner run's PostgreSQL attempt exited 134 after startup
+  because the production credential reader refused the world-writable
+  `/private/tmp` ancestor.
+- The separate owner-home PostgreSQL rehearsal exited 0 with 12 checks.
+  VerifyFull, test migration and runtime-role access passed, `pg_ctl status`
+  returned 3, and the cluster control state was `shut down`. The owner removed
+  only the new scratch.
+- The sandbox PostgreSQL initdb denial was at System V shared memory before
+  rehearsal startup. The sandbox listener separately failed during temporary
+  Apple Keychain creation. These failures and the first owner PostgreSQL
+  failure retain their original receipts.
+
+Installed Gate A must still observe the exact sealed package, transparent CLI
+and native portal use, durable owner attribution, default-closed engineering
+settings, unprivileged runtime and verified PostgreSQL TLS. Keep managed
+multi-user proof and effect-bearing engineering acceptance in their own ledger
+rows.

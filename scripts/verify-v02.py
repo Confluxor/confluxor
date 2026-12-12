@@ -895,6 +895,37 @@ def reference_inventory():
                 tools=("git",), unit="test bodies", expected_test_bodies=1)
 
 
+
+def v09_installed_inventory():
+    """Mandatory V09 gates, kept separate from the preserved V08 inventory."""
+    return (
+        ("v09-personal-account-boundary", 35, "apple-silicon"),
+        ("v09-native-listener-import", 20, "reference-mac"),
+        ("v09-native-rehearsal-postgresql", 12, "reference-mac"),
+        ("v09-named-profile-boundary", 10, "apple-silicon"),
+        ("v09-personal-portal-session", 2, "node"),
+    )
+
+
+def verify_v09(args, parser):
+    inventory = v09_installed_inventory()
+    if set(args.only) - {entry[0] for entry in inventory}:
+        parser.error("unknown V09 verification suite")
+    if args.v09_receipts and args.list:
+        parser.error("--v09-receipts applies only to execution")
+    if args.list:
+        for name, count, platform_name in inventory:
+            if not args.only or name in args.only:
+                print(f"{name} {count} {platform_name}")
+        return 0
+    command = PYTHON + ["scripts/platform/v09-focused-suite.py"]
+    if args.v09_receipts:
+        command += ["--receipts", str(args.v09_receipts.resolve())]
+    selected = [name for name, _, _ in inventory if not args.only or name in args.only]
+    statuses = [subprocess.run(command + [name], cwd=ROOT).returncode for name in selected]
+    return int(any(statuses))
+
+
 def retained_v07_inventory():
     for fixture, count, tools, database in (
         (V07_INSTALLERS, 7, V07_PACKAGE_TOOLS, False),
@@ -1019,10 +1050,18 @@ def main():
     parser.add_argument("--list",action="store_true")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--resume-native", action="store_true", help="execute or resume the exact registered native inventory")
+    modes.add_argument("--v09-required", action="store_true", help="select the mandatory V09 gate inventory")
     modes.add_argument("--evaluate-native", action="store_true", help="validate witnessed suites and regenerate the evaluation")
     parser.add_argument("--historical-native", action="store_true",
                         help="use the historical native inventory for an older milestone")
+    parser.add_argument("--v09-receipts", type=Path, help="private evidence directory for accepted V09 native receipts")
     args=parser.parse_args()
+    if args.v09_receipts and not args.v09_required:
+        parser.error("--v09-receipts requires --v09-required")
+    if args.v09_required:
+        if args.historical_native:
+            parser.error("--historical-native is separate from the V09 inventory")
+        return verify_v09(args, parser)
     if args.historical_native and not (args.resume_native or args.evaluate_native):
         parser.error("--historical-native requires a native mode")
     if args.resume_native or args.evaluate_native:

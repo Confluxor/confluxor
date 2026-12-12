@@ -1,0 +1,48 @@
+{
+  "commit": "651e78e84585020f16138185b7e0bdb369e7766e",
+  "files": {
+    "evidence/owner-native.B5C21fh1/artifacts.log": "35baabf9185826e0755f2af26c176788fbbc9688b4b517fb217b72a996a44987",
+    "evidence/owner-native.B5C21fh1/candidate.txt": "3ae9bce1862a91040757a9efb1b5ddbf2bfe777ac96214daf60d4706777ba335",
+    "evidence/owner-native.B5C21fh1/dotnet-info.log": "1d9532b0460315ad1d156058c93d72474c4ca50b892b453fce01c4b1d753f5ed",
+    "evidence/owner-native.B5C21fh1/dotnet-runtimes.log": "a8337f0f4ea278b312bc43f89ce0b0c2e4588cb6f5622aa694d3aa4444d266a5",
+    "evidence/owner-native.B5C21fh1/exits.txt": "727c7bfa018f1703cdaaa0a9c6b654f925892b76c653f639f9cd7797fbfd71b4",
+    "evidence/owner-native.B5C21fh1/listener.log": "eca4594328073c0e7a2065b164bed653d1ae0199effc876080ca853291e30d35",
+    "evidence/owner-native.B5C21fh1/postgresql-tools.log": "e1354d889b48f4c74c2edc33cd0e0f3830971a4f3857a113862edbd6d03968ef",
+    "evidence/owner-native.B5C21fh1/rehearsal.log": "131e4f6d6a5f12708116fdc61b272fc4ff99dad1b0f8f573dc2e16d7da05d14b",
+    "evidence/owner-pg-home.vuC16GLW/artifacts.log": "35baabf9185826e0755f2af26c176788fbbc9688b4b517fb217b72a996a44987",
+    "evidence/owner-pg-home.vuC16GLW/candidate.txt": "291753ff34f49a5a6ab626cb4f9dd83a3d2fc2551f74a93806f9f59a097ef1ff",
+    "evidence/owner-pg-home.vuC16GLW/credential-ancestors.log": "b3f3e17567fae54b001775166cfd5787ef15c5f3ac6126be491e2c2e1c2d36e3",
+    "evidence/owner-pg-home.vuC16GLW/dotnet-info.log": "1d9532b0460315ad1d156058c93d72474c4ca50b892b453fce01c4b1d753f5ed",
+    "evidence/owner-pg-home.vuC16GLW/dotnet-runtimes.log": "a8337f0f4ea278b312bc43f89ce0b0c2e4588cb6f5622aa694d3aa4444d266a5",
+    "evidence/owner-pg-home.vuC16GLW/exits.txt": "c6e52728eb433c40f53560875402037bde7e2645b544c8776173e1b84b397067",
+    "evidence/owner-pg-home.vuC16GLW/postgres-control.log": "6598f81bddf5656744167f7ada5bde35dd5726b291b80f918625d916bfc5c6c7",
+    "evidence/owner-pg-home.vuC16GLW/postgres-setup.log": "2e911e0a7c27aa6b9446a8052ad458fa6721b1d02254fd259d7c87e1309f0362",
+    "evidence/owner-pg-home.vuC16GLW/postgres-status.log": "e138ccb54fdb08283c6eb21159c53207bbbbf07077246e2804e18d22efe6e250",
+    "evidence/owner-pg-home.vuC16GLW/postgresql-tools.log": "e1354d889b48f4c74c2edc33cd0e0f3830971a4f3857a113862edbd6d03968ef",
+    "evidence/owner-pg-home.vuC16GLW/rehearsal.log": "9e10f6b28b6f8216affb44b8911fdf213fa07da7d8ae6605b753aa7c487bf546",
+    "evidence/owner-pg-home.vuC16GLW/scratch-path.txt": "ac527e5001f02e4aef958f5fbd656b6f52456486a8042c6624bfdf872e5557cf",
+    "evidence/run-v09-adr0049-owner-native.sh": "69e998fc6b734870408cfaafa7c9a85262d0d14363b48efe9b04d0b63a3f3fee",
+    "evidence/run-v09-adr0049-postgresql-only.sh": "e0a5b3b380bb34119ee4a957d85c085502b5284e6afb9d2b9ad3d5a9dbdde7ad",
+    "evidence/v09-initdb-boundary.log": "7c7734812a556e421389e68f8ec3bf6b692158043f02a04b6ad6d9d0c0578c2e",
+    "evidence/v09-native-listener-probe.log": "603618c1a17e5d556bddc9caade7ede37eabdad59b9997b448b11a4bafbf5253",
+    "evidence/v09-owner-probes-651e78e8.SHA256SUMS": "82830351355743496fb33ead028ed4b935e0e6dd34e3c41c204a20b1ad524064"
+  },
+  "historicalFailures": {
+    "firstOwnerRehearsal": "database credential custody refused the world-writable /private/tmp ancestor",
+    "sandboxListener": "Apple temporary Keychain creation was unavailable",
+    "sandboxPostgreSql": "initdb failed at denied System V shared memory"
+  },
+  "listener": {
+    "checks": 20,
+    "exit": 0
+  },
+  "postgresql": {
+    "checks": 12,
+    "exit": 0,
+    "pgCtlStatus": 3,
+    "scratchRemoved": true,
+    "state": "shut down"
+  },
+  "probeManifestSha256": "82830351355743496fb33ead028ed4b935e0e6dd34e3c41c204a20b1ad524064",
+  "tree": "94114631bfa078f4440ef11ad325cdad4d3b713f"
+}
