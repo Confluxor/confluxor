@@ -55,8 +55,9 @@ if (args is ["legacy-hybrid-curl"])
     Console.WriteLine("PASS gateway-only bridge keeps the strict source refusal");
     return;
 }
-if (args is ["v08-stress", var selectionPath, var selectionPin, var credentialPath, var issuePath, var roundsText] &&
-    int.TryParse(roundsText, out var rounds) && rounds is > 0 and <= 200)
+if (args is ["v08-stress", var selectionPath, var selectionPin, var credentialPath, var issuePath, var roundsText, .. var options] &&
+    int.TryParse(roundsText, out var rounds) && rounds is > 0 and <= 200 &&
+    options is [] or ["expect-unavailable"])
 {
     if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Pinned loopback TLS fixture requires POSIX.");
     using var fixture = new WorkSourceLoopbackFixture(selectionPath, selectionPin);
@@ -85,6 +86,13 @@ if (args is ["v08-stress", var selectionPath, var selectionPin, var credentialPa
     for (var index = 0; index < rounds; index++)
     {
         var result = await backlog.SyncAsync(key, admin, ct);
+        if (options.Length != 0)
+        {
+            if (index != 0 || result is not { More: false, Unavailable: true })
+                throw new InvalidOperationException("A truncated source response was accepted or skipped.");
+            Console.WriteLine("V08 truncated TLS source response withheld");
+            return;
+        }
         if (result is not { Status: SchedulingStatus.Applied, More: false, Unavailable: false })
             throw new InvalidOperationException($"Source page unavailable at round {index}.");
         if (await backlog.ObserveGitHubLabelAsync(key, admin, label, () => true, ct) is not null)

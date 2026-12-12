@@ -759,4 +759,12 @@ read and before issue-list retrieval, with `unavailable=true` and the bounded
 socket mode within each guarded physical send. A later failure's bounded
 transport subcategory distinguishes connection, TLS, response, reset and
 would-block classes without copying endpoint or credential data. Preserve
-the prior receipt and verify the exact corrected candidate with AT05 alone.
+the prior receipt; the next exact candidate failed AT05 again.
+At `22481b88`, the same request position failed with `io`, showing the
+socket-mode change did not settle AT05. The pinned TLS fixture reproduced
+`io-body-read` and `io-http-response-ended` when it replied immediately
+under macOS Network.framework; the earlier delayed-response probe missed
+this. The guarded source stream now retains pending TLS records at raw TCP
+EOF under the existing request deadline. The fast-response sequence and a
+truncated-response denial pass offline. Preserve all three native failure
+receipts and run only AT05 on the corrected exact candidate.

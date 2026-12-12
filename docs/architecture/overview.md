@@ -92,6 +92,10 @@ The [composition probe](../../tools/ConfluxorHost/ConfluxorHost.cs) resolves def
 
 Native macOS products opt into Network.framework at the outbound client boundary before network initialization. The Worker, CLI and migrator use published runtime settings. The portable host and database commands share startup composition. The backend remains outside Core. The qualified macOS gateway lets TLS finish processing pending records after raw socket closure. HTTP framing or authenticated TLS closure establishes response completion within the original request deadline. [ADR 0044](../adr/0044-macos-client-transport-initialization.md) · [Updated flows](diagrams.md#native-client-transport-and-recovery-admission)
 
+The guarded V08 work-source HTTPS adapter applies the same bounded receive
+rule after its pinned handshake. Its per-record source-authority checks and
+one-connection boundary remain separate from receive completion.
+
 ## Workspace identity draft
 
 CORE verifies the API access token and resolves a canonical actor. The T01

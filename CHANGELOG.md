@@ -2,6 +2,10 @@
 
 ## V08 interrupted native batch correction candidate
 
+- Reproduce AT05's immediate-response macOS Network.framework body-read
+  failure under the pinned GitHub TLS fixture. Apply the existing bounded
+  pending-TLS-record receive rule to guarded work-source sockets. Verify
+  100 complete fast-response rounds and denial of a truncated reply.
 - Scope compatible work-source socket nonblocking mode to each fenced TLS
   record send, leaving response reads in blocking mode. Add a repeatable
   pinned Network.framework TLS source/observation probe and bounded transport

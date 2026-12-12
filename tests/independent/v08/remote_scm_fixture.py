@@ -283,9 +283,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def json_response(self, number, value, drop_body=False):
         content = json.dumps(value, separators=(",", ":")).encode("utf-8")
+        short_source = (self.headers.get("Authorization") == f"Bearer {WORK_SOURCE}" and
+                        json.loads(STATE.read_text()).get("shortWorkSourceResponse") is True)
         self.send_response(number)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Content-Length", str(len(content) + (1 if short_source else 0)))
         self.end_headers()
         if self.headers.get("Authorization") == f"Bearer {WORK_SOURCE}" and json.loads(STATE.read_text()).get("delayWorkSource") is True:
             time.sleep(0.05)
@@ -295,6 +297,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.connection.shutdown(socket.SHUT_RDWR)
         else:
             self.wfile.write(content)
+            if short_source:
+                self.wfile.flush()
+                self.close_connection = True
+                self.connection.shutdown(socket.SHUT_WR)
 
     def api(self, path, query):
         token = self.headers.get("Authorization")

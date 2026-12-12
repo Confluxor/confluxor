@@ -1505,7 +1505,9 @@ flowchart LR
     Runtime --> Mac["macOS client Network.framework"]
     Runtime --> Other["Linux and Windows native backends"]
     Mac --> Gateway["Qualified HTTPS · pending records stay available to TLS"]
+    Mac --> SourceTls["Guarded work-source HTTPS · pinned TLS and fenced writes"]
     Gateway --> Validate["Complete HTTP framing or authenticated TLS close within request deadline"]
+    SourceTls --> Validate
     Validate --> Peers["Configured HTTPS and PostgreSQL peer policies"]
     Mac --> Peers
     Other --> Peers

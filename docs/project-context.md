@@ -153,8 +153,16 @@ At `2d9c129b`, AT05 failed during sync after its first repository read;
 the exact socket exception was not retained. The subsequent private
 correction scopes nonblocking socket mode to authorized physical writes
 and passes repeated pinned Network.framework TLS sequences. AT05-only
-installed native acceptance remains required; the repeated probe does not
-prove the exact native failure mechanism.
+installed native acceptance remained required; that delayed probe did not
+prove the exact native failure mechanism at that checkpoint.
+At `22481b88`, AT05 again failed after one repository read, now with a
+direct `io` marker. Reproducing the fixture's immediate response timing
+under macOS Network.framework produced `io-body-read` and
+`io-http-response-ended` on round 0 without PostgreSQL. The Worker source
+stream now applies the previously qualified pending-TLS-record receive
+rule. One hundred complete immediate-response rounds and a truncated-body
+denial passed; the AT05 installed journey still needs its own exact-candidate
+native result. The earlier delayed probe cannot qualify that timing path.
 The continuation corrects the focused transport, timestamp and scoped
 accepted-candidate paths and adds bounded AT09 diagnostics; those changes
 still need a clean exact-candidate native run. Historical AT01–AT03 and AT06

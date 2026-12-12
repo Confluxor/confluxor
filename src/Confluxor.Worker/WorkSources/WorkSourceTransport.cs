@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.WorkSources;
 
@@ -118,6 +119,14 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
 
     private sealed class GuardedSocketStream(Socket socket, WorkSourceTransport transport) : NetworkStream(socket, ownsSocket: true)
     {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (count == 0 && !buffer.IsEmpty && PendingTlsRecordsStream.UsesMacNetworkFramework())
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return count;
+        }
+
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             transport.Armed ? transport.WriteRecordAsync(buffer, Send, Dispose, cancellationToken) :
                 base.WriteAsync(buffer, cancellationToken);

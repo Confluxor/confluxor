@@ -627,6 +627,18 @@ observation probe passed with macOS Network.framework enabled and delayed
 fixture responses. The same repeated probe also passed on the previous
 transport, so exact native causality remains unproven until AT05-only
 continuation. Existing withdrawal, partial-send and authority checks pass.
+The next `22481b88` native retry still stopped after one repository read,
+with the `io` marker and zero issue-list reads. A focused in-process probe
+using the same pinned TLS fixture, no artificial response delay, and macOS
+Network.framework reproduced round-0 `io-body-read` /
+`io-http-response-ended` before issue listing. The prior 600-GET probe had
+delayed headers and body, hiding the timing fault. The guarded source stream
+now retains pending TLS records at raw TCP EOF using the same bounded Worker
+receive rule as remote acquisition and publication. The immediate-response
+probe then passed 100 full sync/observation rounds (600 GETs), while a
+truncated response remained unavailable after one GET and no retry. The
+original physical-write, authorization, TLS pinning and deadline contracts
+remain in force. Installed AT05 acceptance is still open.
 continuation candidate repairs
 the shared AT08/AT10 timestamp query, the pre-arm source stream write path
 and exact accepted-candidate presentation for AT11. AT09's original sanitized

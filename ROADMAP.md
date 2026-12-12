@@ -10,7 +10,12 @@ Only AT05 remains open; focused
 correction checks do not
 replace their installed journey gates. The latest AT05 retry at `2d9c129b`
 failed on source transport after the repository read. A scoped socket-state
-correction and repeated local TLS probe await AT05-only native acceptance.
+correction passed a delayed fixture probe but failed its next native AT05 run.
+The `22481b88` native retry failed again after one repository read. Its
+immediate-response failure is now reproduced offline under the pinned
+Network.framework TLS fixture; the corrected receive path passed 100
+complete fast-response rounds and a truncated-reply refusal. AT05-only
+installed acceptance remains the final V08 journey gate.
 AT12, live providers, EC2 deployment,
 V10 documentation cleanup and release authority remain later stages.
 [V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)

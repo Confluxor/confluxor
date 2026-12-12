@@ -16,7 +16,7 @@ internal sealed class PendingTlsRecordsStream(Socket socket) : NetworkStream(soc
         catch { socket.Dispose(); throw; }
     }
 
-    private static bool UsesMacNetworkFramework()
+    internal static bool UsesMacNetworkFramework()
     {
         if (!OperatingSystem.IsMacOS()) return false;
         if (AppContext.TryGetSwitch("System.Net.Security.UseNetworkFramework", out bool enabled)) return enabled;
