@@ -316,9 +316,21 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
     private async Task<EngineeringCandidate?> ReadAcceptedCandidateAsync(EngineeringPresentationRows rows, CancellationToken token)
     {
-        var candidate = generatedCandidates != null && plans is IGeneratedEngineeringCatalog
-            ? await generatedCandidates.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token)
-            : build == null ? null : await build.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token);
+        var intent = rows.Snapshot.Clarifications.LastOrDefault(entry => entry.JobId == rows.Binding.Run)
+            ?.Inputs.EngineeringIntent?.Intent;
+        EngineeringCandidate? candidate;
+        if (rows.Binding.Kind == EngineeringPresentationKind.Candidate && intent is not null)
+        {
+            if (plans is not IEngineeringIntentBuildPlans intentPlans || rows.Binding.CandidateReference is not { } reference)
+                return null;
+            candidate = await intentPlans.ReadAcceptedIntentCandidateAsync(intent, reference, token);
+        }
+        else
+        {
+            candidate = generatedCandidates != null && plans is IGeneratedEngineeringCatalog
+                ? await generatedCandidates.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token)
+                : build == null ? null : await build.ReadAcceptedAsync(rows.Snapshot,rows.Binding.Run,token);
+        }
         return candidate?.Run==rows.Binding.Run && candidate.TaskRevision==rows.Binding.Revision ? candidate : null;
     }
 

@@ -16,6 +16,29 @@ An integration marked **L** inherits the limits of its evidence. PostgreSQL acce
 
 ## Current implementation
 
+### V08 source-bound Build and observation
+
+The V08 remote-git candidate composes this path under the existing Worker and Core
+boundaries. Source and verification receipts bind to the exact run, task
+revision, project, profile and current authority. The AT11 observation
+correction is implemented but its full native journey remains open.
+[Evidence](../verification/v08-continuation-reconciliation.md)
+
+```mermaid
+flowchart LR
+    CLI["CLI or portal"] --> API["Worker management API"]
+    API --> INTENT["Exact project and profile intent"]
+    INTENT --> SOURCE["Sealed source custody"]
+    SOURCE --> QUEUE["Durable scheduler and accounting"]
+    QUEUE --> EXEC["Selected isolated executor"]
+    EXEC --> VERIFY["Protected verification"]
+    VERIFY --> RECEIPT["Exact accepted candidate receipt"]
+    RECEIPT --> OBS["Scoped trace and review"]
+    RECEIPT --> APPROVAL["Separate exact approval"]
+    APPROVAL --> DELIVERY["Guarded local apply or draft publication"]
+```
+
+
 The static probe composes registrations. The C host draft adds a separate explicit inference command.
 Solid arrows below describe implemented paths, with live scope confined to the
 linked historical evidence. P/P.2 synthetic runs establish isolated behaviour.

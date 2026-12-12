@@ -381,8 +381,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     internal Task<ReviewedBuild?> ReadLocalVerifiedBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>
         ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: true, token);
 
+    public async Task<EngineeringCandidate?> ReadAcceptedIntentCandidateAsync(EngineeringRunIntent intent, string reference,
+        CancellationToken token) => (await ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: false,
+            token, expectedReference: reference))?.Candidate;
+
     private async Task<ReviewedBuild?> ReadIntentVerifiedBuildAsync(EngineeringRunIntent intent,
-        bool verifyCurrentRemoteSource, CancellationToken token)
+        bool verifyCurrentRemoteSource, CancellationToken token, string? expectedReference = null)
     {
         if (SelectLocal(intent) is not { } selected) return null;
         var remote = intent.Policy.SourceKind == "remote-git";
@@ -395,6 +399,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         if (state.Current.Inputs.StageGraph is not null)
         {
             if (state.AcceptedIntegratedCandidate is not { } reference ||
+                expectedReference is not null && reference != expectedReference ||
                 await selected.Artifacts.ReadCandidateAsync(intent.Run, reference, token) is not { CoauthorDispatch: not null } candidate)
                 return null;
             review = await selected.Artifacts.ReadReviewAsync(candidate, token);
@@ -403,6 +408,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         {
             if (!state.HasExactReceipt ||
                 await selected.Artifacts.ReadLocalReviewReceiptAsync(intent.Run, dispatch, remote, token) is not { } receipt ||
+                expectedReference is not null && receipt.Reference != expectedReference ||
                 remote && (selected.Runs is not IRemoteBuildVerification verification ||
                     await verification.ReadRemoteBuildVerificationAsync(intent.Run, dispatch, token) != receipt.Reference)) return null;
             review = receipt.Review;

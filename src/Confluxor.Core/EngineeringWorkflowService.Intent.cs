@@ -43,6 +43,9 @@ public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
     Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>
         Task.FromResult(false);
 
+    Task<EngineeringCandidate?> ReadAcceptedIntentCandidateAsync(EngineeringRunIntent intent, string reference,
+        CancellationToken token) => Task.FromResult<EngineeringCandidate?>(null);
+
     Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token) =>
         Task.FromResult<GeneratedBuildPolicy?>(null);
 

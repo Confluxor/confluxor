@@ -44,7 +44,12 @@ GROWTH_INVARIANTS = frozenset(("settlement count", "active holds", "settlement r
     "job checkpoint or capacity mismatch", "empty worker iteration", "fresh portable migrations"))
 HTTP_CHECKS = frozenset(("source-sync", "source-reconcile", "provider-registry",
     "installation-queue", "workspace-financial", "clarification-answer", "worker-readiness",
-    "source-proposal-run-poll", "prepaid-run-poll"))
+    "source-proposal-run-poll", "prepaid-run-poll",
+    "v08-cli-candidate-approve", "v08-cli-candidate-manifest", "v08-cli-candidate-publish",
+    "v08-cli-candidate-reconcile", "v08-cli-candidate-show", "v08-cli-observe-run",
+    "v08-cli-project-create", "v08-cli-project-save-profile", "v08-cli-project-set-member",
+    "v08-cli-run-cancel", "v08-cli-run-capture-source", "v08-cli-run-execute-intent",
+    "v08-cli-run-intent", "v08-cli-run-review-intent"))
 GRAPH_FIELDS = ("version", "run", "revision", "state")
 GRAPH_STAGE_FIELDS = ("role", "prerequisites", "provider", "model", "state", "job", "dispatch", "reason",
     "inputDigest", "funding", "maximumUsd", "resources", "context", "plannedFunding", "routingEvidence",

@@ -612,6 +612,18 @@ Native admission, execution-boundary and recovery results remain open.
 
 ## Focused diagnostic dispositions
 
+The interrupted `3baa73ce` native batch retains individual AT04 and AT07
+case passes. AT04 satisfies its approved deterministic predicate. AT07 still
+needs an explicit foreign receipt-read denial for full acceptance. AT05 and
+AT08–AT11 remain open. The continuation candidate repairs
+the shared AT08/AT10 timestamp query, the pre-arm source stream write path
+and exact accepted-candidate presentation for AT11. AT09's original sanitized
+receipt identifies only a generic CLI status mismatch, so the continuation
+adds bounded status diagnostics without changing the assertion. These are
+focused corrections, not native acceptance. The complete case and requirement
+reconciliation is [recorded separately](../verification/v08-continuation-reconciliation.md).
+
+
 A protected Git scratch lock receipt fails in the default scratch location
 in the local environment. The retained T05 failure reproduced on the
 accepted baseline. WorkflowControl reached the same failing manifest

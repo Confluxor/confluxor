@@ -1,5 +1,13 @@
 # Confluxor roadmap
 
+The private V08 candidate retains AT01–AT04 and AT06 deterministic native
+acceptance at their individual tested revisions. AT07's native case passed,
+but a missing foreign receipt-read predicate requires a bounded continuation.
+AT05 and AT08–AT11 also remain open; focused correction checks do not
+replace their installed journey gates. AT12, live providers, EC2 deployment,
+V10 documentation cleanup and release authority remain later stages.
+[V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)
+
 V07 is formally accepted, integrated and closed on main at `d92fba253d40f572b744f7c01939f014d105e733`. The provider-free and unfunded Apple Silicon installation and lifecycle retain their tested revision. Actual provider authentication and explicit funding selection remain open in V09.1. [Native acceptance](docs/verification/v07-owner-native.md#final-owner-native-acceptance)
 
 V06 and V06.1 are accepted. V06.2 is the Confluxor technical rename and the owner-controlled private repository and website trust cutover. [V06.2 status](docs/implementation/milestone-v06-2.md)

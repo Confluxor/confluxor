@@ -141,6 +141,17 @@ V04.1 and V05 closure uses [exact native suite evaluation](verification/native-c
 
 ## V08 remote engineering checkpoint
 
+The interrupted native batch at `3baa73ce9001ee24b9ffacfd5bd50cd9dd5b876b`
+preserves individual AT04 and AT07 case passes. AT04 satisfies its approved
+deterministic predicate. AT07's missing foreign receipt-read denial needs a
+bounded native continuation, alongside AT05 and AT08–AT11.
+The continuation corrects the focused transport, timestamp and scoped
+accepted-candidate paths and adds bounded AT09 diagnostics; those changes
+still need a clean exact-candidate native run. Historical AT01–AT03 and AT06
+receipts remain pinned and were not repeated. No live inference, deployment
+or external spending is part of this checkpoint.
+[Native reconciliation](verification/v08-continuation-reconciliation.md)
+
 The remote Build scheduler resumes protected verification after a
 settled author interruption. PostgreSQL commits the pending verification
 record with author settlement and acknowledges the exact independently

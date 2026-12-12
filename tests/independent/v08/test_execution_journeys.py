@@ -153,7 +153,9 @@ class _StockLocalJourney:
             self.assertLess(len(payload), 131073)
             expected = status if isinstance(status, tuple) else (status,)
             if response.status not in expected:
-                raise self.runtime.http_failure("v08-local-journey", expected[0], response.status)
+                check = ("source-sync" if method == "POST" and "/work-sources/" in path and
+                         path.partition("?")[0].endswith("/sync") else "v08-local-journey")
+                raise self.runtime.http_failure(check, expected[0], response.status)
             data = json.loads(payload) if payload else None
             return (response.status, data) if isinstance(status, tuple) else data
 
@@ -428,7 +430,8 @@ class ExecutionBoundary(_StockLocalJourney, unittest.TestCase):
                 SELECT job_id, state, dispatch_id, split_part(work_reference, ':', 4) AS role
                 FROM orchestration.scheduled_jobs WHERE starts_with(work_reference, '{prefix}')
             ), evidence AS (
-                SELECT s.*, c.recorded_at AS started, e.recorded_at AS settled, u.execution_id AS consumption,
+                SELECT s.*, (c.payload->>'RecordedAt')::timestamptz AS started, e.recorded_at AS settled,
+                    u.execution_id AS consumption,
                     coalesce(u.prepaid_amount,0) + coalesce(u.metered_amount,0) +
                         coalesce(u.additional_usage_credits,0) AS cost
                 FROM stages s
@@ -661,7 +664,12 @@ class _StockRemoteJourney:
 
     def cli(self, *argv, subject="owner", expected=200):
         status, data, _ = self.result(*argv, subject=subject)
-        self.assertIn(status, (expected,) if isinstance(expected, int) else expected, "CLI " + " ".join(argv[:2]))
+        accepted = (expected,) if isinstance(expected, int) else expected
+        if status not in accepted:
+            # Project only a fixed command category and numeric HTTP statuses. The
+            # focused runner must not print response bodies or command arguments.
+            check = "v08-cli-" + "-".join(argv[:2])
+            raise self.runtime.http_failure(check, accepted[0], status)
         return data
 
     def select(self, concurrent=False):
@@ -1063,7 +1071,8 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         self.assertIn(status, (200, 201, 204))
         profile = self.cli("project", "save-profile", project, "new", "0", "Authorized ticket Build",
                            policy["id"], str(uuid.uuid4()), expected=201)["id"]
-        self.route("POST", f"{mapping}/sync?{query}", 200, subject="admin")
+        synced = self.route("POST", f"{mapping}/sync?{query}", 200, subject="admin")
+        self.assertEqual({"more": False, "unavailable": False}, synced)
         f.stop()
 
         secret = secrets.token_bytes(32)
@@ -1077,18 +1086,20 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
             "principal": f.owner, "syncPrincipal": f.admin, "actorId": 42, "actor": "fixture-owner",
             "labelId": 5302, "label": "confluxor-run", "project": project, "profile": profile,
             "profileRevision": 1, "webhookSecret": str(secret_path)})
-        f.start_worker(engineering_env=env | {prefix + "GITHUB_TRIGGER_FILE": str(trigger_path),
-                                              prefix + "GITHUB_TRIGGER_SHA256": trigger_pin})
+        trigger_env = env | {prefix + "GITHUB_TRIGGER_FILE": str(trigger_path),
+                             prefix + "GITHUB_TRIGGER_SHA256": trigger_pin}
+        f.start_worker(engineering_env=trigger_env)
         body = {"action": "labeled", "repository": {"id": peer["repositoryId"], "full_name": peer["repository"]},
                 "sender": {"id": 42, "login": "fixture-owner"}, "label": {"id": 5302, "name": "confluxor-run"},
                 "issue": peer["workSourceIssue"]}
 
-        def send(value, valid=True, event="issues"):
+        def send(value, valid=True, event="issues", delivery=None):
             payload = json.dumps(value, separators=(",", ":")).encode()
             signature = hmac.new(secret, payload, hashlib.sha256).hexdigest() if valid else "0" * 64
             with closing(http.client.HTTPSConnection("127.0.0.1", f.web_port, context=f.tls, timeout=125)) as client:
                 client.request("POST", f"/api/v1/github/issues/{trigger}", body=payload, headers={
-                    "Content-Type": "application/json", "X-GitHub-Event": event, "X-GitHub-Delivery": str(uuid.uuid4()),
+                    "Content-Type": "application/json", "X-GitHub-Event": event,
+                    "X-GitHub-Delivery": str(delivery or uuid.uuid4()),
                     "X-Hub-Signature-256": "sha256=" + signature})
                 response = client.getresponse()
                 response.read(131073)
@@ -1108,6 +1119,7 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         self.assertEqual(401, send(body, valid=False))
         self.assertEqual(204, send(body, event="issue_comment"))
         self.assertEqual(204, send(body | {"sender": {"id": 43, "login": "fixture-owner"}}))
+        self.assertEqual(204, send(body | {"repository": body["repository"] | {"id": peer["repositoryId"] + 1}}))
         self.assertEqual(before, request_log.read_bytes())
         self.state(issuePermission="read")
         self.assertEqual(409, send(body))
@@ -1117,8 +1129,9 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         self.assertEqual(409, send(body))
         self.assertEqual([0, 0, 0], counts())
         self.state(issueTitle=peer["workSourceIssue"]["title"])
-        self.assertEqual(202, send(body))
-        self.assertEqual(202, send(body))
+        delivery = uuid.uuid4()
+        self.assertEqual(202, send(body, delivery=delivery))
+        self.assertEqual(202, send(body, delivery=delivery))
         with ThreadPoolExecutor(max_workers=2) as threads:
             replies = list(threads.map(send, (body, body)))
         self.assertTrue(all(status in (202, 409) for status in replies), replies)
@@ -1129,7 +1142,22 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         source = json.loads(f.sql("orchestrix_test", """
             SELECT json_build_object('run', run_id, 'digest', artifact_digest) FROM orchestration.engineering_source_baselines
         """).stdout)
-        self.review(operation, source, "owner")
+        self.sealed_source(source)
+        accepted = self.review(operation, source, "owner")
+        binding = json.loads(f.sql("orchestrix_test", """
+            SELECT json_build_array(i.workspace_id, i.principal_id, i.project_id, i.profile_id, i.profile_revision,
+                i.mode, i.repository_id, i.source_kind, i.source_policy, i.execution_policy,
+                i.prompt IS NULL, j.work_version = i.task_revision, j.provider_id, j.funding)
+            FROM orchestration.engineering_run_intents i JOIN orchestration.scheduled_jobs j ON j.job_id=i.run_id
+        """).stdout)
+        self.assertEqual([f.workspace, f.owner, project, profile, 1, 1, self.repo, "remote-git",
+                          policy["sourcePolicy"], policy["executionPolicy"], True, True, "offline-rehearsal", 4], binding)
+        f.stop()
+        f.start_worker(engineering_env=trigger_env)
+        self.assertEqual(202, send(body, delivery=delivery))
+        self.assertEqual(accepted, self.review(operation, source, "owner"))
+        self.state(issuePermission="read")
+        self.assertEqual(409, send(body))
         trigger_path.write_text("{}")
         self.assertEqual(503, send(body))
         self.assertEqual([1, 1, 1], counts())
@@ -1225,6 +1253,10 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
                 route = f"/api/v1/workspaces/{workspaces[foreign]}/engineering/intents/{operation}"
                 for method, suffix in (("POST", "source"), ("POST", "execute"), ("GET", "candidate")):
                     self.assertIsNone(self.route(method, f"{route}/{suffix}", 404, subject=actor))
+                run_path = (f"/api/v1/workspaces/{workspaces[foreign]}/backlog/{intent['task']}"
+                            f"/runs/{intent['run']}/candidate")
+                for suffix in ("review", "publication"):
+                    self.assertIsNone(self.route("GET", f"{run_path}/{suffix}", 404, subject=actor))
             self.assertEqual(before, {actor: Path(peer["requests"]).read_bytes() for actor, peer in peers.items()})
 
         assert_foreign_operations()
@@ -1501,9 +1533,12 @@ END; $barrier$;
         portal_route = f"/api/v1/workspaces/{f.workspace}/observability/tasks/{task}/runs/{run}?after=0"
 
         def observe():
+            scm_requests = Path(self.peer["requests"])
+            prior_requests = scm_requests.read_bytes()
             trace = self.cli("observe", "run", task, run)
             self.assertEqual(f.workspace, trace["workspace"])
             self.assertEqual((task, run), (trace["task"], trace["run"]))
+            self.assertIsNotNone(trace["candidate"], "Trace omitted the exact accepted candidate.")
             self.assertEqual(reviewed["evidence"]["diffDigest"], trace["candidate"]["diffDigest"])
             self.assertEqual(str(dispatch), trace["candidate"]["authorDispatch"])
             stage, = [stage for stage in trace["stages"] if stage["dispatch"] == str(dispatch)]
@@ -1517,6 +1552,7 @@ END; $barrier$;
             self.assertEqual({name: trace[name] for name in keys}, {name: scoped[name] for name in keys})
             self.assertIsNone(self.route("GET", portal_route, 404, subject="outsider"))
             self.cli("observe", "run", task, run, subject="outsider", expected=404)
+            self.assertEqual(prior_requests, scm_requests.read_bytes(), "Read-only trace contacted the SCM fixture.")
             return {name: trace[name] for name in keys}
 
         def ledger():

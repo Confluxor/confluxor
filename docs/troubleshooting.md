@@ -729,3 +729,13 @@ The combined native V08 checks use a regular macOS terminal session for
 disposable PostgreSQL IPC and TLS key loading. The managed environment
 can validate dependency versions, cached images and browser inventory.
 A native fixture must still run before recording joined acceptance.
+
+The interrupted V08 native batch preserves individual AT04 and AT07 case
+passes. AT07's foreign receipt-read predicate and AT05/AT08–AT11 remain open.
+AT08/AT10 originally failed with SQLSTATE
+`42703` because a clarification timestamp was read from a nonexistent column.
+The corrected query reads the timestamp from the recorded payload. If an AT09
+continuation fails, use the bounded `v08-cli-*` command category and numeric
+HTTP statuses in its sanitized diagnostic to identify the operation; the
+original receipt did not retain those details. Do not treat a PostgreSQL IPC
+sandbox prerequisite refusal as an entered journey.

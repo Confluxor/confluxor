@@ -137,7 +137,9 @@ Project creation updates the execution project identity and the workspace
 project row in the same scheduler-fenced transaction. Ordinary members can
 see their own personal projects. Shared visibility requires current workspace
 administration or an explicit current project grant. This checkpoint
-provides project metadata. Code profiles and source binding remain open.
+provided project metadata. Later V08 work added versioned code profiles and
+exact source-bound admission; the remaining native cases are tracked in the
+[V08 reconciliation](../verification/v08-continuation-reconciliation.md).
 [Implementation and configuration](../implementation/milestone-v08.md#project-metadata-checkpoint)
 
 ## V08 local source and Build
@@ -169,6 +171,11 @@ integrated bytes in the configured protected executor. The final
 candidate binds those author dispatches and the reviewer dispatch. A
 source-custody reserve can stop new captures under disk pressure while
 allowing reads and reconciliation for existing snapshots.
+Scoped run observation reads a remote-git source-bound Build candidate from its exact
+accepted reference and locally verified receipt, after current grant and
+required check gates. This read path makes no SCM request. The correction has
+focused build evidence; AT11's complete native restore and observation case
+remains open. [V08 flow](diagrams.md#v08-source-bound-build-and-observation)
 [Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
 
 ## V08 execution architecture target

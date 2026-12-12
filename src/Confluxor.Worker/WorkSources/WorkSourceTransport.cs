@@ -128,12 +128,19 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
             WriteAsync(buffer.AsMemory(offset, count), token).AsTask();
 
-        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (transport.Armed)
+                Write(buffer.AsSpan(offset, count));
+            else
+                base.Write(buffer, offset, count);
+        }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             if (!transport.Armed)
             {
+                // NetworkStream's span overload delegates to the array overload for derived streams.
                 base.Write(buffer);
                 return;
             }
