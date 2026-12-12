@@ -731,11 +731,16 @@ can validate dependency versions, cached images and browser inventory.
 A native fixture must still run before recording joined acceptance.
 
 The interrupted V08 native batch preserves individual AT04 and AT07 case
-passes. AT07's foreign receipt-read predicate and AT05/AT08–AT11 remain open.
+passes. AT07's later foreign receipt-read predicate passed at `27aff207`.
+AT05/AT08–AT11 remain open.
 AT08/AT10 originally failed with SQLSTATE
 `42703` because a clarification timestamp was read from a nonexistent column.
-The corrected query reads the timestamp from the recorded payload. If an AT09
-continuation fails, use the bounded `v08-cli-*` command category and numeric
-HTTP statuses in its sanitized diagnostic to identify the operation; the
-original receipt did not retain those details. Do not treat a PostgreSQL IPC
-sandbox prerequisite refusal as an entered journey.
+The corrected query reads the timestamp from the recorded payload. For AT09
+and AT11 outsider CLI calls, exit 5 with `workspace-denied` and HTTP status 0
+means workspace selection stopped the call before a request; direct server
+calls must still return 404. AT05 and AT08 continuation diagnostics report
+bounded sync booleans and held reservation roles, respectively. AT10 reports
+the CLI exit and HTTP envelope if execution is refused. The pinned no-network
+container may expose inactive kernel interface names; use the active egress
+probe rather than interface names to assess containment. Do not treat a
+PostgreSQL IPC sandbox prerequisite refusal as an entered journey.

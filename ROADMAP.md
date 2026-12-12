@@ -1,9 +1,10 @@
 # Confluxor roadmap
 
 The private V08 candidate retains AT01–AT04 and AT06 deterministic native
-acceptance at their individual tested revisions. AT07's native case passed,
-but a missing foreign receipt-read predicate requires a bounded continuation.
-AT05 and AT08–AT11 also remain open; focused correction checks do not
+acceptance at their individual tested revisions. AT07's complete deterministic
+native case passed at `27aff207629c18961d04848fe336cbae8361ac2b`, including
+foreign candidate-receipt read denial. AT05 and AT08–AT11 remain open; focused
+correction checks do not
 replace their installed journey gates. AT12, live providers, EC2 deployment,
 V10 documentation cleanup and release authority remain later stages.
 [V08 native reconciliation](docs/verification/v08-continuation-reconciliation.md)

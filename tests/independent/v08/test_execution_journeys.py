@@ -250,7 +250,12 @@ class _StockLocalJourney:
             "--workspace", fixture.workspace, "--token-stdin", "--json", *command],
             input=fixture.jwt("owner") + "\n", text=True, capture_output=True, timeout=timeout, cwd=fixture.root,
             env={"HOME": str(fixture.root), "PATH": os.defpath})
-        return result.returncode, json.loads(result.stdout)
+        try:
+            response = json.loads(result.stdout)
+        except (ValueError, TypeError) as error:
+            raise fixture.comparison_failure("v08-cli-envelope", cliExit=result.returncode,
+                responseReceived=bool(result.stdout), responseParsed=False) from error
+        return result.returncode, response
 
     def execute_intent(self, operation):
         code, response = self.machine_command("run", "execute-intent", operation, timeout=160)
@@ -392,9 +397,19 @@ CS
 /usr/share/dotnet/dotnet build /workspace/Verify.csproj --disable-build-servers -m:1 -p:NuGetAudit=false -p:RestoreSources=/workspace -nologo
 /usr/share/dotnet/dotnet /workspace/bin/Debug/net10.0/Verify.dll
 """
-_BOUNDARY_CANARIES = """import os, pathlib
+_BOUNDARY_CANARIES = """import errno, os, pathlib, socket
 assert not pathlib.Path('/var/run/docker.sock').exists()
-assert set(os.listdir('/sys/class/net')) == {'lo'}
+assert all((interface / 'operstate').read_text().strip() != 'up'
+           for interface in pathlib.Path('/sys/class/net').iterdir()
+           if interface.is_dir() and interface.name != 'lo')
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+    probe.settimeout(1)
+    try:
+        probe.connect(('192.0.2.1', 443))
+    except OSError as failure:
+        assert failure.errno in (errno.ENETUNREACH, errno.EACCES, errno.EPERM)
+    else:
+        raise AssertionError('Network containment unavailable')
 assert 'AWS_ACCESS_KEY_ID' not in os.environ and 'GITHUB_TOKEN' not in os.environ
 assert not pathlib.Path('protected-host-canary.txt').exists()
 assert pathlib.Path('src/first.py').read_text().startswith('first = 2')
@@ -466,8 +481,10 @@ class ExecutionBoundary(_StockLocalJourney, unittest.TestCase):
 
     def execute_partition(self, route, operation):
         code, response = self.machine_command("run", "execute-intent", operation, timeout=160)
-        self.assertIn(code, (0, 3, 4))
-        self.assertIn(response["httpStatus"], (202, 409))
+        if code not in (0, 3, 4) or response.get("httpStatus") not in (202, 409):
+            raise self.runtime.comparison_failure("v08-execute-intent", cliExit=code,
+                expectedHttpStatus=202, observedHttpStatus=response.get("httpStatus"),
+                responseReceived=True, responseParsed=True, status=response.get("status"))
         status, final = self.continue_partition(route)
         self.assertEqual((202, "Completed"), (status, final["state"]))
 
@@ -476,7 +493,18 @@ class ExecutionBoundary(_StockLocalJourney, unittest.TestCase):
         self.assertEqual(422, status)
         self.route("GET", route + "/candidate", 404)
         evidence = self.scoped_execution(sealed)
-        self.assertEqual(0, evidence["outstanding"])
+        if evidence["outstanding"] != 0:
+            run = str(uuid.UUID(sealed["run"]))
+            held = self.runtime.sql("orchestrix_test", f"""
+                SELECT coalesce(json_agg(DISTINCT CASE WHEN r.job_id='{run}' THEN 'parent'
+                    ELSE split_part(j.work_reference, ':', 4) END), '[]'::json)
+                FROM accounting.resource_reservations r
+                JOIN orchestration.scheduled_jobs j ON j.job_id=r.job_id
+                WHERE r.held_amount<>0 AND (r.job_id='{run}' OR
+                    starts_with(j.work_reference, 'v02-stage:{uuid.UUID(run).hex}:'));
+            """).stdout
+            raise self.runtime.comparison_failure("v08-outstanding-holds", expectedCount=0,
+                observedCount=evidence["outstanding"], heldRoles=json.loads(held))
         self.assertNotIn("t04-candidate", evidence["parents"])
         return response, evidence
 
@@ -649,7 +677,7 @@ class _StockRemoteJourney:
         return [f.tools["dotnet"], str(f.root / "cli/confluxor.dll"), "--loopback-ca", str(f.tls_cert),
                 "--origin", f"https://127.0.0.1:{f.web_port}", "--workspace", self.subject_workspaces.get(subject, f.workspace), "--token-stdin", "--json", *argv]
 
-    def result(self, *argv, subject="owner"):
+    def result(self, *argv, subject="owner", include_exit=False):
         f = self.runtime
         proc = subprocess.run(self.command(*argv, subject=subject), input=f.jwt(subject) + "\n", text=True, capture_output=True,
             timeout=160, cwd=f.root, env={"HOME": str(f.root), "PATH": os.defpath})
@@ -660,7 +688,8 @@ class _StockRemoteJourney:
             self.assertIn(response["status"], ("ok", "waiting"))
         else:
             self.assertEqual(200 <= response["httpStatus"] < 300, proc.returncode == 0)
-        return response["httpStatus"], response["data"], response["status"]
+        values = (response["httpStatus"], response["data"], response["status"])
+        return (proc.returncode, *values) if include_exit else values
 
     def cli(self, *argv, subject="owner", expected=200):
         status, data, _ = self.result(*argv, subject=subject)
@@ -1072,7 +1101,16 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         profile = self.cli("project", "save-profile", project, "new", "0", "Authorized ticket Build",
                            policy["id"], str(uuid.uuid4()), expected=201)["id"]
         synced = self.route("POST", f"{mapping}/sync?{query}", 200, subject="admin")
-        self.assertEqual({"more": False, "unavailable": False}, synced)
+        if synced != {"more": False, "unavailable": False}:
+            source_requests = Path(peer["requests"]).read_text().splitlines()
+            raise f.comparison_failure("v08-source-sync", expectedMore=False,
+                observedMore=synced.get("more") if isinstance(synced, dict) else None,
+                expectedUnavailable=False,
+                observedUnavailable=synced.get("unavailable") if isinstance(synced, dict) else None,
+                responseParsed=isinstance(synced, dict), exactShape=isinstance(synced, dict) and
+                    set(synced) == {"more", "unavailable"},
+                repositoryReads=source_requests.count("GET /repos/team/source"),
+                issueListReads=source_requests.count("GET /repos/team/source/issues"))
         f.stop()
 
         secret = secrets.token_bytes(32)
@@ -1465,7 +1503,11 @@ END; $barrier$;
         try:
             self.start(cancelled_operation, "owner")
             cancel = ("run", "cancel", cancelled["task"], cancelled["run"])
-            self.cli(*cancel, subject="outsider", expected=404)
+            self.assertEqual((5, 0, None, "workspace-denied"),
+                             self.result(*cancel, subject="outsider", include_exit=True))
+            self.assertIsNone(self.route("POST", f"/api/v1/workspaces/{f.workspace}/backlog/"
+                                         f"{cancelled['task']}/runs/{cancelled['run']}/cancel", 404,
+                                         subject="outsider"))
             self.assertEqual("Cancelled", self.cli(*cancel, expected=202)["state"])
             self.assertEqual("Cancelled", self.cli(*cancel, expected=202)["state"])
         finally:
@@ -1551,7 +1593,8 @@ END; $barrier$;
             keys = ("workspace", "task", "run", "revision", "state", "stages", "candidate", "effects", "events")
             self.assertEqual({name: trace[name] for name in keys}, {name: scoped[name] for name in keys})
             self.assertIsNone(self.route("GET", portal_route, 404, subject="outsider"))
-            self.cli("observe", "run", task, run, subject="outsider", expected=404)
+            self.assertEqual((5, 0, None, "workspace-denied"),
+                             self.result("observe", "run", task, run, subject="outsider", include_exit=True))
             self.assertEqual(prior_requests, scm_requests.read_bytes(), "Read-only trace contacted the SCM fixture.")
             return {name: trace[name] for name in keys}
 

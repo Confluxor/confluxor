@@ -3,15 +3,17 @@
 ## V08 interrupted native batch correction candidate
 
 - Retain the individual AT04 portal and AT07 two-repository native case passes
-  at their exact tested revision. Extend AT07 with an explicit foreign
-  receipt-read denial before accepting its full predicate. Record the other
-  five unresolved native cases separately.
+  at their exact tested revisions. The AT07 continuation passed an explicit
+  foreign receipt-read denial and its full deterministic predicate. Record
+  the other five unresolved native cases separately.
 - Correct the AT08/AT10 verification query's clarification timestamp lookup,
   protect the pre-arm work-source stream write path, and read an accepted
   source-bound Build candidate from exact local verified custody for scoped
   observation. Keep AT05 and AT08–AT11 native acceptance open.
-- Add bounded CLI status diagnostics for the AT09 continuation without exposing
-  command arguments or response payloads.
+- Reconcile the AT09/AT11 outsider CLI preflight denial with direct server
+  resource denial. Replace AT10's interface-name oracle with an active
+  no-egress probe in the pinned container. Add bounded AT05/AT08/AT10 failure
+  classifications without exposing command arguments or response payloads.
 
 ## V08 private parallel execution and recovery
 

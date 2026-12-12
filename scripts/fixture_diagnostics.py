@@ -113,7 +113,8 @@ def safe_detail(value, *, nested=False):
         if isinstance(check, str) and check in HTTP_CHECKS:
             clean["check"] = check
             for key in ("expectedStatus", "observedStatus"):
-                if type(value.get(key)) is int and 100 <= value[key] <= 599:
+                if type(value.get(key)) is int and (100 <= value[key] <= 599 or
+                        key == "observedStatus" and value[key] == 0 and check.startswith("v08-cli-")):
                     clean[key] = value[key]
             if check == "worker-readiness" and value.get("response") == "no-response":
                 clean["response"] = "no-response"
@@ -139,6 +140,38 @@ def safe_detail(value, *, nested=False):
                                  ("expectedOutcome", 8), ("observedOutcome", 8)):
                 if type(value.get(key)) is int and 1 <= value[key] <= maximum:
                     clean[key] = value[key]
+        elif check == "v08-source-sync":
+            clean["check"] = check
+            for key in ("expectedMore", "observedMore", "expectedUnavailable", "observedUnavailable"):
+                if type(value.get(key)) is bool:
+                    clean[key] = value[key]
+            for key in ("responseParsed", "exactShape"):
+                if type(value.get(key)) is bool:
+                    clean[key] = value[key]
+            for key in ("repositoryReads", "issueListReads"):
+                if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
+                    clean[key] = value[key]
+        elif check == "v08-outstanding-holds":
+            clean["check"] = check
+            for key in ("expectedCount", "observedCount"):
+                if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
+                    clean[key] = value[key]
+            roles = value.get("heldRoles")
+            if isinstance(roles, list):
+                clean["heldRoles"] = [role for role in roles[:8] if role in
+                    ("parent", "author", "coauthor", "review", "author-revision", "review-revision", "other")]
+        elif check in ("v08-execute-intent", "v08-cli-envelope"):
+            clean["check"] = check
+            for key in ("cliExit", "expectedHttpStatus", "observedHttpStatus"):
+                if type(value.get(key)) is int and (key == "cliExit" and -255 <= value[key] <= 255 or
+                    key != "cliExit" and 0 <= value[key] <= 599):
+                    clean[key] = value[key]
+            for key in ("responseReceived", "responseParsed"):
+                if type(value.get(key)) is bool:
+                    clean[key] = value[key]
+            if value.get("status") in ("ok", "waiting", "conflict", "denied", "unavailable",
+                    "workspace-denied", "interactive-approval-required", "invalid-response"):
+                clean["status"] = value["status"]
     if isinstance(value.get("sqlState"), str) and value["sqlState"] in SQL_STATES:
         clean["sqlState"] = value["sqlState"]
     if isinstance(value.get("tool"), str) and value["tool"] in {"dotnet", "psql", "pg_dump", "pg_restore", "other"}:

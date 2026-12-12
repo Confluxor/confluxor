@@ -143,8 +143,9 @@ V04.1 and V05 closure uses [exact native suite evaluation](verification/native-c
 
 The interrupted native batch at `3baa73ce9001ee24b9ffacfd5bd50cd9dd5b876b`
 preserves individual AT04 and AT07 case passes. AT04 satisfies its approved
-deterministic predicate. AT07's missing foreign receipt-read denial needs a
-bounded native continuation, alongside AT05 and AT08–AT11.
+deterministic predicate at `3baa73ce`; AT07 satisfies its full deterministic
+predicate at `27aff207`, including foreign candidate-receipt read denial.
+AT05 and AT08–AT11 remain open.
 The continuation corrects the focused transport, timestamp and scoped
 accepted-candidate paths and adds bounded AT09 diagnostics; those changes
 still need a clean exact-candidate native run. Historical AT01–AT03 and AT06
