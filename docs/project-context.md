@@ -145,7 +145,9 @@ The interrupted native batch at `3baa73ce9001ee24b9ffacfd5bd50cd9dd5b876b`
 preserves individual AT04 and AT07 case passes. AT04 satisfies its approved
 deterministic predicate at `3baa73ce`; AT07 satisfies its full deterministic
 predicate at `27aff207`, including foreign candidate-receipt read denial.
-AT05 and AT08–AT11 remain open.
+AT08–AT10 passed their complete deterministic native cases at `4c2c9645`.
+AT05 and AT11 remain open. The later receipt preserves all three individual
+passes despite the two failures.
 The continuation corrects the focused transport, timestamp and scoped
 accepted-candidate paths and adds bounded AT09 diagnostics; those changes
 still need a clean exact-candidate native run. Historical AT01–AT03 and AT06

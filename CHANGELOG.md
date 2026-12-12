@@ -9,11 +9,14 @@
 - Correct the AT08/AT10 verification query's clarification timestamp lookup,
   protect the pre-arm work-source stream write path, and read an accepted
   source-bound Build candidate from exact local verified custody for scoped
-  observation. Keep AT05 and AT08–AT11 native acceptance open.
+  observation. AT08–AT10 subsequently passed; AT05 and AT11 remain open.
 - Reconcile the AT09/AT11 outsider CLI preflight denial with direct server
   resource denial. Replace AT10's interface-name oracle with an active
   no-egress probe in the pinned container. Add bounded AT05/AT08/AT10 failure
   classifications without exposing command arguments or response payloads.
+- Correct AT11's restore-ledger query to select the immutable settlement
+  `observations` column. Retain a fixed-class, fixture-only diagnostic for
+  AT05's still unexplained source-unavailable result.
 
 ## V08 private parallel execution and recovery
 

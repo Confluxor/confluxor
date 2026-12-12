@@ -1602,7 +1602,7 @@ END; $barrier$;
             return f.sql("orchestrix_test", f"""
                 SELECT row_to_json(row) FROM (SELECT job_id, state, dispatch_id, terminal_confirmed,
                     lease_epoch FROM orchestration.scheduled_jobs WHERE job_id='{run}') row;
-                SELECT row_to_json(row) FROM (SELECT event_id, evidence_reference, terminal_confirmed, payload
+                SELECT row_to_json(row) FROM (SELECT event_id, evidence_reference, terminal_confirmed, observations
                     FROM accounting.settlement_events WHERE job_id='{run}' ORDER BY event_id) row;
                 SELECT row_to_json(row) FROM (SELECT account_id, scope, resource_kind, capacity, consumed, reserved
                     FROM accounting.capacity_accounts ORDER BY account_id) row;

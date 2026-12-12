@@ -356,6 +356,10 @@ def safe_events(line, name):
     # No exception messages, SQL statements, arbitrary class names, environment
     # variables or connection strings are copied, even if they contain no known secret.
     if name == "worker.log":
+        if line in {f"V08 source read failure [{kind}]." for kind in
+                    ("upstream-status", "deadline", "transport", "json", "format",
+                     "missing-field", "invalid-operation", "io", "other")}:
+            return [line]
         for category in WORKER_CATEGORIES:
             if line == f"Management service startup or shutdown failed [{category}].":
                 return [f"Management failure: {category}"]

@@ -36,7 +36,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
     internal Task<WorkSourcePage> ReadPageAsync(string? cursor, DateTimeOffset? since, WorkSourceInvocation invocation, CancellationToken token) =>
         ReadPageCoreAsync(() => ReadAuthorizedAsync(cursor, since, invocation, token), token);
 
-    private static async Task<WorkSourcePage> ReadPageCoreAsync(Func<Task<WorkSourcePage>> read, CancellationToken token)
+    private async Task<WorkSourcePage> ReadPageCoreAsync(Func<Task<WorkSourcePage>> read, CancellationToken token)
     {
         try
         {
@@ -44,6 +44,7 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
         }
         catch (SourceUnavailable failure)
         {
+            ReportFixtureFailure("upstream-status");
             return new([], RetryAt: failure.RetryAt, Availability: IssueAvailability.Inaccessible,
                 Restart: failure.Restart);
         }
@@ -51,7 +52,31 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             KeyNotFoundException or InvalidOperationException or IOException ||
             error is OperationCanceledException && !token.IsCancellationRequested)
         {
+            ReportFixtureFailure(error switch
+            {
+                OperationCanceledException => "deadline",
+                HttpRequestException => "transport",
+                JsonException => "json",
+                FormatException => "format",
+                KeyNotFoundException => "missing-field",
+                InvalidOperationException => "invalid-operation",
+                IOException => "io",
+                _ => "other"
+            });
             return new([], Availability: IssueAvailability.Inaccessible);
+        }
+    }
+
+    private void ReportFixtureFailure(string category)
+    {
+        // The selected loopback fixture records a fixed class only. No upstream body,
+        // exception message, request target or credential enters retained diagnostics.
+        if (http is WorkSourceTransport.CompatibleClient &&
+            Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_FIXTURE_FILE") is not null)
+        {
+            try { Console.Error.WriteLine($"V08 source read failure [{category}]."); }
+            catch (Exception error) when (error is IOException or ObjectDisposedException)
+            { /* Fixture diagnostics cannot alter source availability. */ }
         }
     }
 

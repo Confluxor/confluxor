@@ -615,7 +615,8 @@ Native admission, execution-boundary and recovery results remain open.
 The interrupted `3baa73ce` native batch retains individual AT04 and AT07
 case passes. AT04 satisfies its approved deterministic predicate. The
 `27aff207` AT07 continuation adds and passes foreign receipt-read denial,
-closing its deterministic predicate. AT05 and AT08–AT11 remain open. The
+closing its deterministic predicate. AT08–AT10 then passed their complete
+deterministic native cases at `4c2c9645`; AT05 and AT11 remain open. The
 continuation candidate repairs
 the shared AT08/AT10 timestamp query, the pre-arm source stream write path
 and exact accepted-candidate presentation for AT11. AT09's original sanitized
