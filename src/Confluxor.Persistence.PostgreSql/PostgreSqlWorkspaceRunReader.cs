@@ -17,11 +17,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceQuest
         var job = await ReadAuthorityJobAsync(db, run, ct);
         if (job is not { Governed: true } || !Guid.TryParse(job.Work.TaskId, out var jobTask) || jobTask != task ||
             job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) return null;
-        var source = await ReadAuthoritySourceAsync(db, task, ct);
-        if (source is null || source.Registration.Key.Workspace != workspace) return null;
-        var members = await ReadSourceMembersAsync(db, workspace, source, actor, ct);
-        var item = SchedulingTransaction.ReadScopedBacklogItem(workspace, task, actor, source, members, await DirectoryClockAsync(db,ct));
-        if (item?.Issue is null) return null;
         using var command = db.Command("""
             SELECT c.event_id, c.job_version, c.event_kind, c.payload::text,
                 $2 AND EXISTS (SELECT FROM accounting.settlement_events WHERE job_id=c.job_id
@@ -40,7 +35,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceQuest
         new JobCheckpoint(job, first, null, []).Validate();
         if (first.Inputs.Definition is null || !Guid.TryParse(first.Inputs.Authority.Scope.Workspace, out var scope) ||
             scope != workspace) return null;
-        return new WorkspaceRunEvidence(job,first.Inputs,item,rows.GetBoolean(4),rows.GetBoolean(5)) {FreshUntil=source.Checkpoint.FreshUntil};
+        var invalidOutput = rows.GetBoolean(4);
+        var failedVerification = rows.GetBoolean(5);
+        await rows.DisposeAsync();
+        if (first.Inputs.EngineeringIntent is { Intent.Imported: false } direct)
+        {
+            if (!WorkspaceRunEvidence.MatchesDirect(workspace, task, actor, job, first.Inputs) ||
+                await CurrentMembershipAsync(db, workspace, actor, ct) is not { Status: MembershipStatus.Active } ||
+                await ReadRunIntentAsync(db, workspace, actor, direct.Intent.Operation, direct.Intent.Policy, ct) != direct.Intent ||
+                await ReadEngineeringSourceBaselineAsync(db, workspace, run, ct) != direct.Source) return null;
+            return new(job, first.Inputs, null, invalidOutput, failedVerification) { FreshUntil = DateTimeOffset.MaxValue };
+        }
+        var source = await ReadAuthoritySourceAsync(db, task, ct);
+        if (source is null || source.Registration.Key.Workspace != workspace) return null;
+        var members = await ReadSourceMembersAsync(db, workspace, source, actor, ct);
+        var item = SchedulingTransaction.ReadScopedBacklogItem(workspace, task, actor, source, members, await DirectoryClockAsync(db,ct));
+        return item?.Issue is not null
+            ? new(job, first.Inputs, item, invalidOutput, failedVerification) { FreshUntil = source.Checkpoint.FreshUntil }
+            : null;
     }
 
     public async Task<ImmutableArray<ClarificationEvent>?> ReadQuestionsAsync(Guid workspace, Guid actor, Guid after,
@@ -81,14 +93,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceQuest
                 {
                     if (!Guid.TryParse(taskValue, out var task)) continue;
                     var visible = await ReadRunStatusAsync(db, workspace, task, actor, run, ct);
-                    if (visible?.FreshUntil is not { } cutoff) continue;
+                    if (visible is not { FreshUntil: { } cutoff, VisibleTask: { } visibleTask }) continue;
                     var current = await ReadCheckpointEventAsync(db, run, false, ct);
                     if (current is not { Kind: ClarificationEventKind.Opened or ClarificationEventKind.FollowUp
                         or ClarificationEventKind.Assigned }) throw new InvalidOperationException("Missing open clarification.");
                     new JobCheckpoint(visible.Job, current, null, []).Validate();
                     var scope = new StepInputScope(workspace.ToString("D"), task.ToString("D"), visible.Inputs.Authority.Scope.Revision);
                     if (current.Inputs.Authority.MayAnswer(scope, actor) &&
-                        SchedulingTransaction.MatchesImportedAuthority(current.Inputs.Authority, visible.VisibleTask))
+                        SchedulingTransaction.MatchesImportedAuthority(current.Inputs.Authority, visibleTask))
                     {
                         result.Add(current);
                         if (expiresAt is null || cutoff < expiresAt) expiresAt = cutoff;

@@ -91,7 +91,9 @@ public static class WorkspaceObservabilityApi
             {
                 var input = admissions[job.Work.Id].FirstOrDefault()?.Inputs;
                 if (!Guid.TryParse(input?.Authority.Scope.Task, out var taskId) || task.HasValue && task != taskId ||
-                    tx.ResolveBacklogAuthority(workspace, taskId, actor.PrincipalId)?.Scope != input!.Authority.Scope) continue;
+                    (input!.EngineeringIntent is { Intent.Imported: false }
+                        ? !WorkspaceRunEvidence.MatchesDirect(workspace, taskId, actor.PrincipalId, job, input)
+                        : tx.ResolveBacklogAuthority(workspace, taskId, actor.PrincipalId)?.Scope != input.Authority.Scope)) continue;
                 if (result.Count == limit) { more = true; break; }
                 resources.Add(new(taskId, job.Work.Id, input.Authority.Scope.Revision));
                 result.Add(new { Task = taskId, Run = job.Work.Id, Revision = input.Authority.Scope.Revision,

@@ -62,7 +62,7 @@ function reviewVersion(value: unknown) {
   return { encoding, content };
 }
 
-function buildReview(value: unknown, intent: IntentReceipt, source: SourceReceipt) {
+export function buildReview(value: unknown, intent: Pick<IntentReceipt, 'run' | 'taskRevision'>, source: Pick<SourceReceipt, 'repository' | 'digest'>) {
   const { evidence: rawEvidence, changes: rawChanges, reportDigest } = record(value);
   const { run, taskRevision, baseRevisions, diffDigest, changedFiles, checks: rawChecks, outstandingRisks } = record(rawEvidence);
   const bases = Object.entries(record(baseRevisions));

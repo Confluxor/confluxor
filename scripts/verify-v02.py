@@ -904,6 +904,7 @@ def v09_installed_inventory():
         ("v09-native-rehearsal-postgresql", 12, "reference-mac"),
         ("v09-named-profile-boundary", 10, "apple-silicon"),
         ("v09-personal-portal-session", 2, "node"),
+        ("v09-personal-execution-provisioning", 16, "reference-mac"),
     )
 
 

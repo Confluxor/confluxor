@@ -702,7 +702,7 @@ public static class ManagementHost
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,
                         operationConfiguration.Deployment, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch);
-                    WorkspaceClientApi.MapHosted(app, scheduling!, identity, Transport);
+                    WorkspaceClientApi.MapHosted(app, scheduling!, identity, Transport, backlog is not null, runtimeTelemetry is not null);
                     if (scheduling is IPersonalGovernanceReader personalGovernance)
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
                             "workspace:read",ApiIdentityKind.User,epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context)),

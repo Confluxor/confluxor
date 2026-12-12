@@ -105,3 +105,26 @@ scheduler and funding predicates, migration bytes and V07/V08 receipt scopes.
 The next installed witness uses the same named workspace and revalidates the
 revision-2 intent against its current catalog, profile and sealed baseline.
 A stale intent is preserved and a fresh operation records its lineage.
+
+## Installed review and direct-run visibility follow-up
+
+The owner accepted the a68ff07e deterministic Build and reconciled accounting.
+One serial author execution and independent protected verification passed, with
+590 input tokens, 379 output tokens, zero monetary settlement and all holds
+released. The digest-bound delivery is separately approved for the disposable
+fixture. Historical receipts and the immutable source remain in place.
+
+The original overview, run list and exact detail required an imported issue.
+The corrected projection also recognizes the immutable direct checkpoint for
+its requester and current active workspace membership. The durable detail and
+history readers cross-check the saved intent and baseline. UTC telemetry
+search remains optional. Its direct results recheck the exact run at disclosure.
+Usage and operational quality calculations already use registered scheduler
+and accounting data, so they retain their existing coverage and role checks.
+Work-source and telemetry availability are disclosed to authenticated workspace
+members. Disabled integration panels avoid calls to their unmapped routes.
+
+An owner acceptance receipt must record the actual visible completed run and
+candidate. A clean portal process exit is recorded only as launch/close
+evidence. The production-persistence registration for the exact 16-check
+personal provisioning fixture is owner-approved. No existing oracle changed.

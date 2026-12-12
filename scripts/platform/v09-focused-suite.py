@@ -24,6 +24,7 @@ LISTENER = "v09-native-listener-import"
 POSTGRES = "v09-native-rehearsal-postgresql"
 PROFILE = "v09-named-profile-boundary"
 PORTAL = "v09-personal-portal-session"
+PROVISIONING = "v09-personal-execution-provisioning"
 ENGINEERING_DIR = "MacLocalEngineering"
 PROFILE_DIR = "MacLocalNamedProfiles"
 ASSEMBLIES = {ENGINEERING_DIR: "Confluxor.Workflows.Tests.dll", PROFILE_DIR: "MacLocalNamedProfiles.dll"}
@@ -292,6 +293,38 @@ def run_native(name, count, applicability, directory, receipt):
     receipt["scratchRemoved"] = True
 
 
+def run_provisioning(directory, count, receipt):
+    require(platform.system() == "Darwin" and platform.machine() == "arm64" and os.geteuid() != 0,
+            "ordinary Apple Silicon reference Mac required", Unavailable)
+    for tool in ("dotnet", "openssl", "docker"):
+        require(shutil.which(tool), f"{tool} is missing", Unavailable)
+    sdk = output(["dotnet", "--version"])
+    require(sdk.startswith("10."), ".NET 10 SDK required", Unavailable)
+    reference = ROOT / "tests/independent/distribution/PersonalExecutionProvisioning"
+    build = directory / "build"
+    fixture = directory / "fixture"
+    fixture.mkdir(mode=0o700)
+    receipt["prerequisites"] = {"platform": platform.platform(), "dotnet": sdk}
+    log_command(["dotnet", "build", reference / "PersonalExecutionProvisioning.csproj",
+                 "--artifacts-path", build, "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false"],
+                ROOT, directory / "build.log", receipt)
+    dll = build / "bin/PersonalExecutionProvisioning/debug/PersonalExecutionProvisioning.dll"
+    log = log_command(["/bin/bash", reference / "run-postgresql.sh", fixture, dll],
+                      ROOT, directory / "fixture.log", receipt)
+    lines = log.splitlines()
+    passed = [line for line in lines if line.startswith("PASS ")]
+    summary = [line for line in lines if line.startswith("Personal execution provisioning:")]
+    require(len(passed) == len(set(passed)) == count and
+            summary == [f"Personal execution provisioning: {count} passed, 0 failed, 0 skipped."] and
+            not any(re.match(r"^(?:FAIL|SKIP)\b", line, re.I) for line in lines),
+            "provisioning fixture results differ")
+    for name in ("postgres-image.txt", "docker-cleanup.log"):
+        file = fixture / name
+        require(file.is_file() and file.stat().st_size > 0, f"missing fixture evidence: {name}")
+    receipt["fixtureEvidence"] = {path.name: sha(path) for path in sorted(fixture.glob("*.log"))}
+    receipt["fixtureEvidence"]["postgres-image.txt"] = sha(fixture / "postgres-image.txt")
+
+
 def main():
     inventory = {name: (count, rule) for name, count, rule in
                  runpy.run_path(str(ROOT / "scripts/verify-v02.py"))["v09_installed_inventory"]()}
@@ -313,6 +346,8 @@ def main():
             verify_retained(args.id, count, args.receipts.resolve(), receipt)
         elif args.id == PORTAL:
             run_portal(directory, receipt)
+        elif args.id == PROVISIONING:
+            run_provisioning(directory, count, receipt)
         else:
             run_native(args.id, count, rule, directory, receipt)
         require(not git("status", "--porcelain", "--untracked-files=all") and
