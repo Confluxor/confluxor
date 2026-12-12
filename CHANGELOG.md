@@ -1,5 +1,9 @@
 # Changelog
 
+## V09 archive recovery preflight
+
+- Refuse to publish an empty CMS backup when OpenSSL exits successfully without producing archive bytes. Require a synthetic round trip with the selected OpenSSL for local restore preparation.
+
 ## V09 personal execution provisioning
 
 - Require a pinned personal member allowance and bounded compute plan before opening native engineering effects. Use the existing atomic PostgreSQL scheduler and allowance operations. Qualify zero-dollar deterministic rehearsal separately from provider funding.

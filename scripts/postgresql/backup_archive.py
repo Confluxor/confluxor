@@ -95,6 +95,8 @@ def transform(action, archive, destination, key_material, approved):
         if result.returncode:
             raise ValueError("OpenSSL rejected the operation")
         staged.flush()
+        if action == "protect" and os.fstat(staged.fileno()).st_size == 0:
+            raise ValueError("OpenSSL produced no CMS archive; use a qualified OpenSSL build")
         os.fsync(staged.fileno())
         staged.seek(0)
         output_digest = hashlib.file_digest(staged, "sha256").hexdigest()
