@@ -1,6 +1,6 @@
 # Confluxor V1 - milestone execution pack
 
-**Purpose:** prospective agentic execution specifications for the newly agreed engineering milestone sequence, starting at V08. These are private planning artifacts, not claims that the product has passed any of the specified gates. Public product versions V1–V4 are independent of engineering milestones V08–V12.
+**Purpose:** prospective agentic execution specifications for the newly agreed engineering milestone sequence, starting at V08. These are private planning artifacts, not claims that the product has passed any of the specified gates. Public product versions V1–V4 are independent of engineering milestones V08–V13.
 
 ## How to use the pack
 
@@ -23,9 +23,12 @@
 | V10 | V09 | [milestone-v10-execution.md](milestone-v10-execution.md) | Docs, README/onboarding, website, cleanup, public readiness, SBOM and CBOM. |
 | V11 | V10 | [milestone-v11-execution.md](milestone-v11-execution.md) | Strict governance restoration and exact private release-candidate freeze. |
 | V12 | V11 | [milestone-v12-execution.md](milestone-v12-execution.md) | Independent cybersecurity assurance, approved remediation, re-freeze and owner release decision packet. |
+| V13 | New | [milestone-v13-execution.md](milestone-v13-execution.md) | Public release and distribution of the approved V1 candidate: production signing/notarization, release artifacts and provenance, mandatory project-managed Homebrew tap, conditional official Homebrew Cask submission, clean installation/upgrade/uninstall, public verification and maintenance handoff. |
 | Evidence | Historical, unchanged | [references/v08-read-only-audit.md](references/v08-read-only-audit.md) | Original user-supplied audit, verbatim, at `61e6339b80c46d79b5d0c2368694a5868172d6ae`. |
 
 V06, V06.1, V06.2 and V07 retain their original numbering and historical scopes. No prior receipt, test ID, migration identity or Git history is rewritten by this pack. Public V1 is the simplified architecture, new V2 is fully distributed/hybrid orchestration, V3 retains the previous V2 scope (AI PR gate), and V4 retains previous V3 scope (AI augmentation). The roadmap reconciliation verifies exact former public scopes from actual site source. V2 is deliberately not a V1 implementation dependency.
+
+**Release sequence:** V07 establishes packaging foundations; V10 prepares public documentation and distribution readiness; V11 freezes the exact private release candidate under strict governance; V12 independently assesses that candidate (or its approved re-frozen successor); [V13](milestone-v13-execution.md) executes public release only after V12 closure, exact-candidate approval and separate owner authorization of public effects. A verified project-managed Homebrew tap is mandatory; official upstream Homebrew Cask submission is conditional on eligibility and separate approval, and upstream acceptance is not a closure prerequisite. V13 does not start public product V2 or change package version numbering.
 
 ## Suggested main-agent starting instruction
 
@@ -44,4 +47,4 @@ Audit SHA-256: `a3c81908342fbbc424b5fe13a8f29c477e2c7badc758bbd0752712a19f5cc3e5
 
 The existing canonical milestone files, website source, actual operating-rule file locations, current test inventory and exact live configuration were not accessible for direct inspection when this pack was authored. The subsequent milestone specs preserve the known earlier scopes and owner-approved V1 qualification reductions, and provide detailed proposed execution/acceptance contracts. The main agent must reconcile them against the actual canonical records at preflight. No fabricated suite IDs or repository paths are asserted. New plan-level IDs are not registered tests. Recommended owner decisions D01–D06 and proposed registration/test changes need explicit approval where not already recorded. External effects require separate bounded authority. The pack does not alter the repository or the website itself.
 
-These are private development documents, including internal audit findings and execution constraints. Before making the repository public, apply V10's public-surface and historical disclosure review; do not assume tracked planning/evidence files are automatically safe or intended for public distribution. No credentials are requested in this pack.
+These are private development documents, including internal audit findings and execution constraints. Before making the repository public, apply V10's public-surface and historical disclosure review and V13's final disclosure/release gate; do not assume tracked planning/evidence files are automatically safe or intended for public distribution. No credentials are requested in this pack.
