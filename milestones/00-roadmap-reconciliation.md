@@ -8,7 +8,7 @@
 
 Read the canonical roadmap, accepted milestone dispositions, status/requirements/test registries, release gates, website roadmap and architecture source assets on the actual starting revision. Identify every reference to the old milestone/version numbers and whether it is prospective, immutable historical evidence, a stable test/requirement ID, product version, package version or ordinary version number. Inventory files and occurrences with exact references before writing. Do not run a blind textual replacement across the repository, generated assets, migrations or evidence. Preserve prior scopes and current approval records.
 
-This pack adds new prospective `milestone-v*-execution.md` entry points without deliberately replacing existing historical files. Resolve any filename collision and archive/retain old documents with explicit historical labels according to operating rules; do not let two conflicting active plans remain. Do not move or rewrite receipt paths, historical suite IDs, historical status rows, migration IDs, commit hashes, published package names or prior release versions merely to make them look numerically current. Use a mapping/alias for historical references. Check any later milestones or additional submilestones in the actual canonical roadmap and propose a consistent +1 mapping before writing if not covered below.
+This pack adds new prospective `milestone-v*-execution.md` entry points without deliberately replacing existing historical files. Resolve any filename collision and archive/retain old documents with explicit historical labels according to operating rules; do not let two conflicting active plans remain. Do not move or rewrite receipt paths, historical suite IDs, historical status rows, migration IDs, commit hashes, published package names or prior release versions merely to make them look numerically current. Use a mapping/alias for historical references. Check any later milestones or additional submilestones in the actual canonical roadmap and propose a consistent +1 mapping before writing if not covered below. V13 is an additional prospective release milestone, not another renumbering of V08–V12; resolve any actual identifier collision with the owner before writing.
 
 ## 2. Internal engineering milestones (approved mapping)
 
@@ -24,8 +24,15 @@ This pack adds new prospective `milestone-v*-execution.md` entry points without 
 | V09 | V10 | Documentation, public readiness, cleanup, SBOM/CBOM. |
 | V10 | V11 | Strict governance restoration and release-candidate freeze. |
 | V11 | V12 | Independent cybersecurity assurance, remediation/reverification. |
+| New | V13 | [Public release and distribution](milestone-v13-execution.md): signed/notarized production packages, provenance, public artifacts, project-managed Homebrew tap, conditional upstream Homebrew Cask submission and verified public installation/maintenance handoff. |
 
 Update dependencies, prospective status and acceptance pointers, planning/architecture documents, future gate names and roadmap navigation. Preserve the original meaning of historical citations and tests. Mark the V08 audit completed at its historical commit and use its delta reconciliation in V08; do not run the entire read-only audit again unless the current tree has materially diverged. Register the new V08 scope prospectively, with detailed requirements and test registration approved at V08's contract gate. Do not weaken scope or change tests in the roadmap-only task. Maintain existing README freeze; if a README contains stale text, record the later V10 correction unless the owner specifically authorizes a narrowly scoped exception.
+
+### Release dependency and distribution boundary
+
+Preserve the separation between V07 packaging foundations, V10 public/distribution readiness, V11 strict governance and exact private candidate freeze, V12 independent assurance and owner decision packet, and [V13 public release and distribution](milestone-v13-execution.md). V13 requires accepted V12 closure, explicit approval of the exact assessed candidate (including any approved re-freeze), and separate bounded owner authorization of release effects. A working project-managed Homebrew tap and independently verified public artifacts are mandatory V13 deliverables. Official Homebrew Cask submission is conditional on eligibility and separate authorization; upstream acceptance is outside project control and is not a V13 closure prerequisite. Reconcile the index, canonical prospective dependency graph and V12 successor pointer accordingly. Preserve all prior approval boundaries and historical evidence.
+
+This roadmap-only task must not sign production packages, notarize, publish artifacts, create or publish a tap, submit registry entries, change repository visibility or deploy the public website. V13 is an internal engineering milestone for releasing public product V1, not a new public product version.
 
 ## 3. Public product roadmap (independent of internal milestone numbers)
 
@@ -96,7 +103,7 @@ Read the mandatory execution contract below. Assign read-only inventory agent to
 
 ## 7. Exit gate and report
 
-- Exact before/after internal and public mapping, inventory of all updated prospective references and disposition of retained historical references, predecessor/successor consistency, and active entry-point mapping in canonical docs.
+- Exact before/after internal and public mapping, inventory of all updated prospective references and disposition of retained historical references, predecessor/successor consistency, and active entry-point mapping in canonical docs, including the new V13 reference, V12-to-V13 dependency and separate release-authorization gate.
 - V08 scope registered as prospective, audit preserved, no V08 implementation or test mutation, V07 evidence unchanged, prior public V2/V3 contents fully preserved as V3/V4, new V2 documented and diagrams integrated/readable with canonical branding.
 - Modified file list, diagram source/render outputs, local build/render evidence (or actual blocker), independent diff review, protected paths and Git integrity, candidate commit/tree and safe owner review/adoption instructions. No public deployment/push/merge without separate authorization. Report the one-time reconciliation receipt for V08 and never repeat automatically.
 
