@@ -732,7 +732,8 @@ A native fixture must still run before recording joined acceptance.
 
 The interrupted V08 native batch preserves individual AT04 and AT07 case
 passes. AT07's later foreign receipt-read predicate passed at `27aff207`.
-AT08–AT10 later passed at `4c2c9645`; AT05 and AT11 remain open.
+AT08–AT10 later passed at `4c2c9645`, and AT11 passed at `9ab7b8b7`.
+Only AT05 remains open.
 AT08/AT10 originally failed with SQLSTATE
 `42703` because a clarification timestamp was read from a nonexistent column.
 The corrected query reads the timestamp from the recorded payload. For AT09
@@ -748,3 +749,7 @@ AT11's restore-ledger snapshot must read `accounting.settlement_events.observati
 that table has no `payload` column. For AT05, inspect the fixed-class source
 failure marker in the sanitized fixture worker log alongside the bounded sync
 response; it contains no upstream body, target or credential.
+The latest AT05 native case passed initial sync and reached signed event
+admission. For a failed event status, inspect the bounded fixture stage,
+expected/actual HTTP status, fixed upstream request counts and source-failure
+class; the prior line-1163 receipt omitted the actual HTTP status.

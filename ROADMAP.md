@@ -4,8 +4,9 @@ The private V08 candidate retains AT01–AT04 and AT06 deterministic native
 acceptance at their individual tested revisions. AT07's complete deterministic
 native case passed at `27aff207629c18961d04848fe336cbae8361ac2b`, including
 foreign candidate-receipt read denial. AT08–AT10 passed their full deterministic
-native cases at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e`. AT05 and AT11
-remain open; focused
+native cases at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e`. AT11 passed
+its complete restore and operations case at `9ab7b8b7375cc9626d06c3b89be6c131e8b022d5`.
+Only AT05 remains open; focused
 correction checks do not
 replace their installed journey gates. AT12, live providers, EC2 deployment,
 V10 documentation cleanup and release authority remain later stages.

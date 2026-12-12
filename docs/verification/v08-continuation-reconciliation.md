@@ -17,13 +17,13 @@ The batch exited 1; individual case success is retained independently.
 | AT02 | Accepted at `58f4a141e35ea11d019e9def3441c3be2a8bfe02`, including the separately accepted controlled manifest exercise; no repeat. |
 | AT03 | Accepted at `5c1b53fb` for deterministic remote SCM, CLI disconnect, exact draft and replay; no repeat. |
 | AT04 | **Accepted at `3baa73ce` for the deterministic installed portal case.** One pass marker, zero case fixture startup failures, and pinned Worker/CLI artifacts. The actual Chromium driver uses Worker served `/console`, PKCE and signed fixture identity; it proves fresh server intent, stale revision and foreign intent denial before effects, protected Build, exact approval and one reconciled draft. Real provider and deployment gates remain V09. |
-| AT05 | Open. At `4c2c9645` mapped sync returned HTTP 200 with `more=false,unavailable=true`; the first repository and issue-list GET each reached the pinned fixture, but repository confirmation did not. The loopback client and exact issue payload pass with in-memory durable-authority simulation. The 20-second per-request deadline and roughly 21.5-second native case duration make a stalled request plausible, but the prior receipt omits the caught failure class. A fixed-class fixture diagnostic is added; full signed trigger remains open. |
+| AT05 | Open. At `9ab7b8b7`, initial mapped sync passed. The case reached the first valid signed event after reducing the actor's issue permission to `read`, then failed its expected HTTP 409 assertion at line 1163. The receipt omitted actual HTTP status and upstream request counts. Five disposable pinned-loopback read-only observations denied correctly; native PostgreSQL authority or timing remains to be diagnosed. Bounded status, request-count and source-failure classifications now cover this and all later event stages without relaxing any assertion. |
 | AT06 | Accepted at `57382645` for concurrent same-repository work and stale base denial; no repeat. |
 | AT07 | **Accepted at `27aff207629c18961d04848fe336cbae8361ac2b` for deterministic one-host two-repository isolation.** The individually selected native case exited 0 with one pass marker and zero failures, errors or skips. Its isolated fixture had three ready Worker launches and no startup failure. After two protected candidates existed, the case denied foreign source, execution, review, candidate, candidate-review and publication-manifest reads, as well as foreign publication approval; no foreign SCM write occurred. The earlier independent `v08-cross-workspace-builds/run.log` adds cross-profile selection/source denial, separate member reservations and settlements, and cross-workspace graph/run denial. Actual EC2 tenant isolation remains V09.2. |
 | AT08 | **Accepted at `4c2c964542b7d9bbf78a8a39392a28bc2b41294e` for the full deterministic parallel-author and protected-regression case.** One pass marker, exit 0, zero failures/errors/skips and no fixture startup failure. Disjoint authors, integration, protected verification, accounting, failed-regression hold release and candidate identity predicates all completed. |
 | AT09 | **Accepted at `4c2c9645` for the full deterministic interruption matrix.** One pass marker, exit 0, zero failures/errors/skips and no fixture startup failure. The case includes cancellation, idempotency, authority and recovery predicates. |
 | AT10 | **Accepted at `4c2c9645` for the full deterministic unauthorized-effect denial case.** One pass marker, exit 0, zero failures/errors/skips and no fixture startup failure. Host/credential/SCM containment, active network denial and no-effect predicates completed. |
-| AT11 | Open. At `4c2c9645`, scoped observation and outsider denial passed before restore preparation. The ledger snapshot then failed with SQLSTATE `42703` because its query selected nonexistent `accounting.settlement_events.payload`; the immutable table defines `observations`. The query now snapshots `observations`; restore, retention and operations still need native acceptance. |
+| AT11 | **Accepted at `9ab7b8b7375cc9626d06c3b89be6c131e8b022d5` for the full deterministic restore and operations case.** The ledger snapshot now selects immutable settlement `observations`. One pass marker, exit 0, zero failures/errors/skips and no fixture startup failure. Restore equivalence, retained artifact custody, scratch cleanup, bounded telemetry, scoped trace, authority and denial predicates completed. |
 | AT12 | Assigned to later installed/live/hosted qualification; no V08 pass claim. |
 
 AT04 and AT07 retain separate exact tested trees. Later edits do not turn
@@ -45,6 +45,13 @@ log SHA-256 values are respectively `43f338d23118bd5aca4ee83f227e35f2c92e6a47180
 All three individual fixture summaries report the exact committed source, no
 uncommitted inputs and no startup failures. Their accepted results are retained
 even though AT05 and AT11 failed in the same batch.
+The later `receipt-np20d0m_` is bound to tree
+`333a7ff5eca22d9105b6346f31200bab2688c15a`. AT11's log SHA-256 is
+`e34d8f3bd4cb97b78f929cc2979e0a84d90f5507afc0eeef5ccf41d58e33a6a6`;
+its four Worker launches were ready and its fixture had no failure, startup
+failure or uncommitted input. AT05's log SHA-256 is
+`17a26d3b8d9b665404b264bb23b0d72c01665807a60ae6c983d63b4d887fec7f`.
+All ten successful journey results remain bound to their original revisions.
 
 ## Requirement and contract reconciliation
 
@@ -63,7 +70,7 @@ full predicates.
 | E6 execution/verification | Parallel authors, protected regression and effect denial accepted in AT08/10. |
 | E7 scheduling/finance | Atomic holds, settlement and interruption accepted in AT07/08/09; real provider later. |
 | E8 publication | Exact approval and draft reconciliation retain AT03/04/06 evidence; AT09 interruption accepted. |
-| E9 recovery/operations | AT09 accepted; complete restore and operations remain AT11. |
+| E9 recovery/operations | Interruption and restore/operations accepted in AT09/11. |
 | E10 trust/containment | Policy, preimage and Docker denial accepted in AT10; target assurance later. |
 
 | Finding | Current V08 disposition |
@@ -86,12 +93,12 @@ full predicates.
 | A16 | Effect-aware recovery/cancellation accepted in AT09; provider/hosted recovery later. |
 | A17 | Programmatic containment accepted in AT10; target assurance later. |
 | A18 | Attributed settlement and uncertain holds have AT06–09 evidence; real provider later. |
-| A19 | Custody and restore have focused checks; AT11 open. |
-| A20 | Scoped trace and pressure controls have focused checks; AT11 open, hosted observation later. |
+| A19 | Custody and restore accepted in AT11. |
+| A20 | Scoped trace and pressure controls accepted in AT11; hosted observation later. |
 | A21 | Unified portal creates a fresh server-authorized intent; AT04 accepted. |
 | A22 | Expected task revision race denial; AT04 accepted. |
 | A23 | CLI cancellation parity accepted in AT09; remote CLI later. |
-| A24 | Bounded mixed backlog and member attribution have focused evidence; AT07 accepted, AT11 lifecycle open. |
+| A24 | Bounded mixed backlog and member attribution have AT07/11 evidence. |
 | A25 | Canonical V08 status is recorded here; repository-wide README and onboarding correction remains assigned to V10. |
 | A26 | Target qualification remains V09/V09.1/V09.2/V09.3 and V11/V12; AT12 is later. |
 
@@ -102,12 +109,12 @@ full predicates.
 | D03 | Configured issue trigger implemented; AT05 open, Jira/manual sync retained. |
 | D04 | Exact server-created run intent and replay retain AT01/04/07 evidence. |
 | D05 | Governed general edits, protected builds and parallel integration accepted in AT08/10. |
-| D06 | Interruption and uncertain retention accepted in AT09; full restore remains AT11. |
+| D06 | Interruption, uncertain retention and full restore accepted in AT09/11. |
 | C1 | Identity, authorization and configuration reached by AT01–07. |
 | C2 | Exact intent, atomic admission and state reached by AT01/04/07; AT05 trigger pending. |
 | C3 | Sealed source/workspace manifests retain AT01–03/07 evidence. |
-| C4 | Parallel candidate and protected evidence accepted in AT08/10; AT11 trace/restore pending. |
-| C5 | Durable effects and interruption accepted in AT09; AT11 restore pending. |
+| C4 | Parallel candidate, protected evidence and scoped trace accepted in AT08/10/11. |
+| C5 | Durable effects, interruption and restore accepted in AT09/11. |
 | Workstream A | Project/profile resolver implemented; AT07 accepted. |
 | Workstream B | Unified clients and admission implemented; AT04 accepted, AT05 pending. |
 | Workstream C | Remote acquisition retains AT03 acceptance. |
@@ -115,8 +122,8 @@ full predicates.
 | Workstream E | Project executor and protected check accepted in AT08/10. |
 | Workstream F | Parallel fan-in and proposal controls accepted in AT08/10. |
 | Workstream G | Local and remote delivery retain AT01–04/06/07 deterministic acceptance. |
-| Workstream H | Recovery/finance accepted in AT09; AT11 restore/observability pending. |
-| Workstream I | Exact candidate reconciliation is in progress; cannot close before AT05/11. |
+| Workstream H | Recovery, finance and restore/observability accepted in AT09/11. |
+| Workstream I | Exact candidate reconciliation is in progress; cannot close before AT05. |
 
 All six approved V08 registrations remain present: local-source-delivery,
 remote-source-delivery, admission, execution-boundary, recovery and

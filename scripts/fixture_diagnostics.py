@@ -151,6 +151,24 @@ def safe_detail(value, *, nested=False):
             for key in ("repositoryReads", "issueListReads"):
                 if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
                     clean[key] = value[key]
+        elif check in ("v08-trigger-status", "v08-trigger-counts", "v08-trigger-statuses"):
+            clean["check"] = check
+            if value.get("stage") in ("bad-signature", "ignored-event", "wrong-sender", "wrong-repository",
+                    "read-only-permission", "changed-issue-revision", "authorized-event", "delivery-replay",
+                    "parallel-replay", "restart-replay", "restart-read-only", "tampered-policy"):
+                clean["stage"] = value["stage"]
+            for key in ("expectedStatus", "observedStatus"):
+                if type(value.get(key)) is int and 100 <= value[key] <= 599:
+                    clean[key] = value[key]
+            for key in ("repositoryReads", "issueReads", "permissionReads"):
+                if type(value.get(key)) is int and 0 <= value[key] <= 1000000:
+                    clean[key] = value[key]
+            for key in ("expectedCounts", "observedCounts", "observedStatuses"):
+                values = value.get(key)
+                if isinstance(values, list) and len(values) <= 3 and all(
+                        type(item) is int and (0 <= item <= 1000000 if key != "observedStatuses"
+                                               else 100 <= item <= 599) for item in values):
+                    clean[key] = values
         elif check == "v08-outstanding-holds":
             clean["check"] = check
             for key in ("expectedCount", "observedCount"):
@@ -357,8 +375,8 @@ def safe_events(line, name):
     # variables or connection strings are copied, even if they contain no known secret.
     if name == "worker.log":
         if line in {f"V08 source read failure [{kind}]." for kind in
-                    ("upstream-status", "deadline", "transport", "json", "format",
-                     "missing-field", "invalid-operation", "io", "other")}:
+                    ("upstream-status", "deadline", "authority", "uncertain", "transport",
+                     "json", "format", "missing-field", "invalid-operation", "io", "other")}:
             return [line]
         for category in WORKER_CATEGORIES:
             if line == f"Management service startup or shutdown failed [{category}].":

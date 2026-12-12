@@ -1153,27 +1153,46 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
             """).stdout)
 
         request_log = Path(peer["requests"])
+        def expect_status(stage, expected, value, **options):
+            observed = send(value, **options)
+            if observed != expected:
+                requests = request_log.read_text().splitlines()
+                raise f.comparison_failure("v08-trigger-status", stage=stage,
+                    expectedStatus=expected, observedStatus=observed,
+                    repositoryReads=requests.count("GET /repos/team/source"),
+                    issueReads=requests.count("GET /repos/team/source/issues/7"),
+                    permissionReads=requests.count("GET /repos/team/source/collaborators/fixture-owner/permission"))
+
+        def expect_counts(stage, expected):
+            observed = counts()
+            if observed != expected:
+                raise f.comparison_failure("v08-trigger-counts", stage=stage,
+                    expectedCounts=expected, observedCounts=observed)
+
         before = request_log.read_bytes()
-        self.assertEqual(401, send(body, valid=False))
-        self.assertEqual(204, send(body, event="issue_comment"))
-        self.assertEqual(204, send(body | {"sender": {"id": 43, "login": "fixture-owner"}}))
-        self.assertEqual(204, send(body | {"repository": body["repository"] | {"id": peer["repositoryId"] + 1}}))
+        expect_status("bad-signature", 401, body, valid=False)
+        expect_status("ignored-event", 204, body, event="issue_comment")
+        expect_status("wrong-sender", 204, body | {"sender": {"id": 43, "login": "fixture-owner"}})
+        expect_status("wrong-repository", 204,
+            body | {"repository": body["repository"] | {"id": peer["repositoryId"] + 1}})
         self.assertEqual(before, request_log.read_bytes())
         self.state(issuePermission="read")
-        self.assertEqual(409, send(body))
-        self.assertEqual([0, 0, 0], counts())
+        expect_status("read-only-permission", 409, body)
+        expect_counts("read-only-permission", [0, 0, 0])
 
         self.state(issuePermission="write", issueTitle="New revision without an authorized event")
-        self.assertEqual(409, send(body))
-        self.assertEqual([0, 0, 0], counts())
+        expect_status("changed-issue-revision", 409, body)
+        expect_counts("changed-issue-revision", [0, 0, 0])
         self.state(issueTitle=peer["workSourceIssue"]["title"])
         delivery = uuid.uuid4()
-        self.assertEqual(202, send(body, delivery=delivery))
-        self.assertEqual(202, send(body, delivery=delivery))
+        expect_status("authorized-event", 202, body, delivery=delivery)
+        expect_status("delivery-replay", 202, body, delivery=delivery)
         with ThreadPoolExecutor(max_workers=2) as threads:
             replies = list(threads.map(send, (body, body)))
-        self.assertTrue(all(status in (202, 409) for status in replies), replies)
-        self.assertEqual([1, 1, 1], counts())
+        if not all(status in (202, 409) for status in replies):
+            raise f.comparison_failure("v08-trigger-statuses", stage="parallel-replay",
+                observedStatuses=replies)
+        expect_counts("parallel-replay", [1, 1, 1])
 
         operation = str(uuid.UUID(f.sql("orchestrix_test",
             "SELECT operation_id FROM orchestration.engineering_run_intents").stdout.strip()))
@@ -1192,13 +1211,13 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
                           policy["sourcePolicy"], policy["executionPolicy"], True, True, "offline-rehearsal", 4], binding)
         f.stop()
         f.start_worker(engineering_env=trigger_env)
-        self.assertEqual(202, send(body, delivery=delivery))
+        expect_status("restart-replay", 202, body, delivery=delivery)
         self.assertEqual(accepted, self.review(operation, source, "owner"))
         self.state(issuePermission="read")
-        self.assertEqual(409, send(body))
+        expect_status("restart-read-only", 409, body)
         trigger_path.write_text("{}")
-        self.assertEqual(503, send(body))
-        self.assertEqual([1, 1, 1], counts())
+        expect_status("tampered-policy", 503, body)
+        expect_counts("tampered-policy", [1, 1, 1])
         self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
         self.assertEqual(b"", Path(peer["gitWrites"]).read_bytes())
 

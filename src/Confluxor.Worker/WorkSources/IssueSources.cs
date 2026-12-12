@@ -52,22 +52,26 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             KeyNotFoundException or InvalidOperationException or IOException ||
             error is OperationCanceledException && !token.IsCancellationRequested)
         {
-            ReportFixtureFailure(error switch
-            {
-                OperationCanceledException => "deadline",
-                HttpRequestException => "transport",
-                JsonException => "json",
-                FormatException => "format",
-                KeyNotFoundException => "missing-field",
-                InvalidOperationException => "invalid-operation",
-                IOException => "io",
-                _ => "other"
-            });
+            ReportFixtureFailure(ClassifyFixtureFailure(error));
             return new([], Availability: IssueAvailability.Inaccessible);
         }
     }
 
-    private void ReportFixtureFailure(string category)
+    protected static string ClassifyFixtureFailure(Exception error) => error switch
+    {
+        OperationCanceledException => "deadline",
+        WorkSourceInvocationDenied => "authority",
+        WorkSourceInvocationUnconfirmed => "uncertain",
+        HttpRequestException => "transport",
+        JsonException => "json",
+        FormatException => "format",
+        KeyNotFoundException => "missing-field",
+        InvalidOperationException => "invalid-operation",
+        IOException => "io",
+        _ => "other"
+    };
+
+    protected void ReportFixtureFailure(string category)
     {
         // The selected loopback fixture records a fixed class only. No upstream body,
         // exception message, request target or credential enters retained diagnostics.
@@ -289,7 +293,18 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
         WorkSourceInvocation invocation, CancellationToken token)
     {
         try { return await ObserveAsync(trigger, invocation, token); }
-        catch (SourceUnavailable) { return null; }
+        catch (SourceUnavailable)
+        {
+            ReportFixtureFailure("upstream-status");
+            return null;
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or FormatException or
+            KeyNotFoundException or InvalidOperationException or IOException or WorkSourceInvocationDenied or
+            WorkSourceInvocationUnconfirmed or OperationCanceledException)
+        {
+            ReportFixtureFailure(ClassifyFixtureFailure(error));
+            throw;
+        }
     }
 
     private async Task<SourceIssue?> ObserveAsync(GitHubLabelIssue trigger, WorkSourceInvocation invocation, CancellationToken token)

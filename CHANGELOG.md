@@ -17,6 +17,10 @@
 - Correct AT11's restore-ledger query to select the immutable settlement
   `observations` column. Retain a fixed-class, fixture-only diagnostic for
   AT05's still unexplained source-unavailable result.
+- Accept AT11's complete native restore and operations case at `9ab7b8b7`.
+  The AT05 initial sync subsequently passed, reaching signed read-only actor
+  denial. Add bounded status and source-read diagnostics for the remaining
+  trigger stages while preserving the required HTTP and no-effect assertions.
 
 ## V08 private parallel execution and recovery
 
