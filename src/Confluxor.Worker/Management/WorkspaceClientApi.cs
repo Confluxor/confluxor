@@ -226,7 +226,9 @@ public static class WorkspaceClientApi
             bool Current()=>CurrentActor(context,"workflow:run")==actor;
             if (!history)
                 return Project(observed.Status) is { } row
-                    ? await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,row,ClientApiJson.Default.ClientRun)
+                    ? await WorkspaceResponse.Write(context, storage, actor.PrincipalId, scope, Current,
+                        row with { ImportedCandidate = ImportedCandidateBinding(observed.Status, actor.PrincipalId) },
+                        ClientApiJson.Default.ClientRun)
                     : Results.NotFound();
             var events=observed.Events.Select(e=>new ClientRunEvent(e.Id,e.Version,e.Kind.ToString(),e.RecordedAt,e.Actor,e.Revision)).ToImmutableArray();
             return await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,events,ClientApiJson.Default.ImmutableArrayClientRunEvent);
@@ -317,6 +319,22 @@ public static class WorkspaceClientApi
         };
     }
 
+    internal static ClientDirectRun? ImportedCandidateBinding(WorkspaceRunEvidence evidence, Guid actor)
+    {
+        var (job, inputs, task, invalidOutput, failedVerification) = evidence;
+        if (!evidence.ImportedCandidateAuthorized || task?.Issue is null || evidence.Stale || invalidOutput || failedVerification ||
+            job is not { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true } ||
+            inputs.EngineeringIntent is not { Intent: { Imported: true } intent, Source: { Valid: true } source } ||
+            intent.Mode != WorkflowMode.Build || intent.Operation == Guid.Empty || intent.Principal != actor ||
+            inputs.Authority.Requester != actor || inputs.MembershipRevision is not > 0 ||
+            intent.Run != job.Work.Id || intent.Task != task.Id || intent.Workspace != task.Source.Workspace ||
+            intent.TaskRevision != task.Revision || source.Run != intent.Run || source.Workspace != intent.Workspace ||
+            source.Repository != intent.Policy.Repository || source.SourcePolicy != intent.Policy.SourcePolicy)
+            return null;
+
+        return new(intent.Operation, source.Repository, source.Digest);
+    }
+
     private static CreditMutationResult Adjust(SchedulingTransaction tx, Guid workspace, Guid actor, Guid member,
         ClientCreditAdjustment request)
     {
@@ -353,6 +371,9 @@ public sealed record ClientRun(Guid Id, Guid Task, string Revision, Guid Request
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ClientDirectRun? Direct { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClientDirectRun? ImportedCandidate { get; init; }
 }
 public sealed record ClientDirectRun(Guid Operation, Guid Repository, string Digest);
 internal sealed record ClientEngineeringFeatures(bool WorkSources, bool Telemetry);

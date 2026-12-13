@@ -12,7 +12,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceQuest
         ReadEngineeringAsync((db, ct) => ReadRunStatusAsync(db, workspace, task, actor, run, ct), token);
 
     private static async Task<WorkspaceRunEvidence?> ReadRunStatusAsync(Session db, Guid workspace, Guid task,
-        Guid actor, Guid run, CancellationToken ct)
+        Guid actor, Guid run, CancellationToken ct, bool includeImportedCandidate = false)
     {
         var job = await ReadAuthorityJobAsync(db, run, ct);
         if (job is not { Governed: true } || !Guid.TryParse(job.Work.TaskId, out var jobTask) || jobTask != task ||
@@ -50,9 +50,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceQuest
         if (source is null || source.Registration.Key.Workspace != workspace) return null;
         var members = await ReadSourceMembersAsync(db, workspace, source, actor, ct);
         var item = SchedulingTransaction.ReadScopedBacklogItem(workspace, task, actor, source, members, await DirectoryClockAsync(db,ct));
-        return item?.Issue is not null
-            ? new(job, first.Inputs, item, invalidOutput, failedVerification) { FreshUntil = source.Checkpoint.FreshUntil }
-            : null;
+        if (item?.Issue is null) return null;
+        var reviewAuthorized = includeImportedCandidate && !invalidOutput && !failedVerification &&
+            job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true } &&
+            first.Inputs.EngineeringIntent is { Intent: { Imported: true, Mode: WorkflowMode.Build } intent, Source: { } baseline } &&
+            intent.Workspace == workspace && intent.Principal == actor && intent.Task == task &&
+            intent.Run == run && first.Inputs.Authority.Requester == actor &&
+            await ValidateEngineeringIntentProjectionAsync(db, actor, intent, ct) == SchedulingStatus.Applied &&
+            await HasCompletedLocalBuildAsync(db, intent, baseline, ct,
+                requireRemoteVerification: intent.Policy.SourceKind == "remote-git");
+        return new(job, first.Inputs, item, invalidOutput, failedVerification)
+        {
+            FreshUntil = source.Checkpoint.FreshUntil,
+            ImportedCandidateAuthorized = reviewAuthorized
+        };
     }
 
     public async Task<ImmutableArray<ClarificationEvent>?> ReadQuestionsAsync(Guid workspace, Guid actor, Guid after,

@@ -290,3 +290,26 @@ carry-forward still need qualification. The protected overview route
 inventory has a separately reproduced discrepancy because it predates
 the authenticated engineering-feature read. Preserve its failure and
 obtain approval for the exact fixture adjustment before final qualification.
+
+### Imported Build protected review in the portal
+
+The imported run page previously offered the historical candidate and
+publication flow, while the exact read-only intent candidate was rendered
+only for a direct run. A current imported Build now shares that exact
+review panel for the recorded, active requester. The exact run response
+binds operation, repository and source digest. PostgreSQL verifies the
+current project, profile and assignment and the exact completed dispatch
+and protected acknowledgement before exposing the binding. The same
+authority is rechecked at disclosure. Stale, unrelated, incomplete and
+failed records cannot supply the binding. Existing source
+membership and freshness gates, protected candidate endpoint authorization,
+and historical draft-publication controls remain in force.
+
+In the installed evidence replay, the retained imported source checkpoint
+had already expired. Both read APIs correctly returned HTTP 404. The
+historical endpoints requiring publication or review scope returned 401.
+That negative is retained. An actual managed browser acceptance run needs
+a currently authorized refreshed disposable source and the exact project
+and reviewed run. Preserve the historical successful Build and never
+redispatch it for a browser read. Additive C# projector and portal tests
+prove the exact scope and the fail-closed behavior before packaging.

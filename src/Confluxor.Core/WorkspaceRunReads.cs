@@ -20,6 +20,7 @@ public sealed record WorkspaceRunEvidence(ScheduledJob Job, ScheduledStepInputs 
     bool InvalidOutput, bool FailedVerification)
 {
     public DateTimeOffset? FreshUntil { get; init; }
+    public bool ImportedCandidateAuthorized { get; init; }
     public string SourceRevision => VisibleTask?.Revision ?? Inputs.Authority.Scope.Revision;
     public bool Stale => VisibleTask is { } item &&
         (item.Revision != Inputs.Authority.Scope.Revision || item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
@@ -43,6 +44,7 @@ public sealed record WorkspaceRunObservation(Guid Workspace,Guid TaskId,Guid Run
     DateTimeOffset Until,long? HistoryVersion)
 {
     public WorkspaceRunHistoryPage? Page { get; init; }
+    public bool ImportedCandidateAuthorized { get; init; }
 
     public static WorkspaceRunObservation? Bind(Guid workspace,Guid task,Guid actor,Guid run,WorkspaceRunEvidence? status,long? historyVersion)
     {
@@ -57,7 +59,8 @@ public sealed record WorkspaceRunObservation(Guid Workspace,Guid TaskId,Guid Run
         var stale=status.Stale;
         if (historyVersion.HasValue && (stale || historyVersion is <1 || historyVersion>status.Job.Version)) return null;
         return new(workspace,task,run,actor,status.Job.Version,revision,status.SourceRevision,stale,status.InvalidOutput,
-            status.FailedVerification,until,historyVersion);
+            status.FailedVerification,until,historyVersion)
+            { ImportedCandidateAuthorized = status.ImportedCandidateAuthorized };
     }
 }
 

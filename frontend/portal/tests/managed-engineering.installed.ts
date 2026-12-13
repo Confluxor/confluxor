@@ -89,7 +89,8 @@ test('installed managed browser opens both protected direct and imported Build e
   await withIdentity(browser, f, f.actors[0]!, '/console/user/' + f.workspace + '/runs', async page => {
     for (const run of f.runs) {
       const url = target(run);
-      const review = page.waitForResponse(response => new URL(response.url()).pathname ===
+      const review = page.waitForResponse(response => response.request().method() === 'GET' &&
+        new URL(response.url()).pathname ===
         '/api/v1/workspaces/' + f.workspace + '/engineering/intents/' + run.operation + '/candidate');
       await page.locator('a[href="' + url + '"]').click();
       await expect(page.getByRole('heading', { name: 'Build run', exact: true })).toBeVisible();
@@ -100,7 +101,8 @@ test('installed managed browser opens both protected direct and imported Build e
       expect(record.evidence.diffDigest.toUpperCase()).toBe(run.candidate.toUpperCase());
       expect(record.evidence.checks.length).toBeGreaterThan(0);
       expect(record.evidence.checks.every((check: { exitCode: number }) => check.exitCode === 0)).toBe(true);
-      await expect(page.getByText(run.candidate.toUpperCase(), { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Verified local candidate' })
+        .locator('code').filter({ hasText: new RegExp('^' + run.candidate.toUpperCase() + '$') })).toBeVisible();
       await page.getByRole('link', { name: 'Runs', exact: true }).click();
     }
   });
@@ -108,7 +110,7 @@ test('installed managed browser opens both protected direct and imported Build e
 
 test('different genuinely authenticated subject cannot open the foreign managed workspace or get review evidence', async ({ browser }) => {
   const f = fixture();
-  const run = f.runs[0]!;
+  const run = f.runs.find(run => run.imported)!;
   const requested = '/console/user/' + f.workspace + '/runs/' + run.task + '/' + run.run;
   await withIdentity(browser, f, f.actors[1]!, requested, async page => {
     await expect(page.getByRole('heading', { name: 'Workspace unavailable', exact: true })).toBeVisible();
