@@ -108,6 +108,17 @@ After worker interruption, reopen the same private artifact store, catalog revis
 
 Workspace administrators can inspect uncertain team executions and apply a matching durable coordinator receipt from the portal, CLI or management API. Missing or conflicting evidence keeps the reservation unresolved. [Operator procedure](../verification/v05-recovery.md)
 
+For qualified native v4 inference, retain the dispatch's `.native-outcome-ref`
+and content-addressed `.native-outcome` under the same trusted candidate
+artifact custody. Their presence can resolve a coordinator interruption only
+if the Worker had independently observed terminal native usage and verified
+the signed final debit before the failure. The authorized workspace or
+installation reconciliation path checks the exact dispatch, reservation and
+current administrator. It requires no issuer or model traffic. Recovery
+updates accounting only. The engineering result and protected review require
+their own receipts. A failure before the terminal observation leaves the
+original holds for independent reconciliation.
+
 ### Encrypted database and artifact archives
 
 Select the existing checked POSIX descriptor adapter or the native Windows private NTFS adapter. Both use the same authenticated CMS archive contract and independent digest approval. Recover in a separate environment with distinct authority and data isolation. Native qualification covers prior-version archives and rollback separately. [V06 recovery disposition](../audit/v06-requirement-dispositions.md#platform-and-governance-implementation-gaps) · [Intel rehearsal](../verification/v06-native-platforms.md#intel-macos-one-host-execution-package)

@@ -232,8 +232,8 @@ public static class ManagementHost
                     foreach (var candidate in generations?.Catalogs.Values ?? [catalog])
                         candidate.RequireModelQualifications(modelQualifications);
                 }
-                catalog.Register(engineeringProviders!,providerCredentials);
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
+                catalog.Register(engineeringProviders!, providerCredentials, artifacts);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
@@ -650,7 +650,7 @@ public static class ManagementHost
                     Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE") == null
                     ? null : new InstalledCredentialReferences(installation,providerCredentials,id=>catalog?.CredentialRoute(id));
                 var reconciliation = workspaceEnabled && scheduling is IOrchestrationPersistence executionReceipts
-                    ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) : null;
+                    ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) { Providers = engineeringProviders } : null;
                 var infrastructure = new InstallationInfrastructure(catalog, engineeringFile, generations, workerCount);
                 InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,

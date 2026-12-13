@@ -6,6 +6,7 @@
 
 ## V09.1 native charge reconciliation
 
+- Recover already observed native token usage and signed final debit after coordinator interruption using the original dispatch fence and existing authorized reconciliation. Preserve all holds when the required terminal evidence is missing.
 - Preserve exact-dispatch final-charge lookup after model qualification is withdrawn while the issuer's credentials and receipt remain current. Keep new inference fenced and require independently signed final-charge evidence.
 
 ## V09.1 native funding authorizations

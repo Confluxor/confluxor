@@ -26,6 +26,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     private readonly Func<HttpMessageHandler> transport;
     private readonly Func<Guid, HttpMessageHandler> reconciliationTransport;
     internal ProviderEpochCredentials? EpochCredentials { get; init; }
+    internal NativeOutcomeJournal? OutcomeJournal { get; init; }
     private readonly Func<string?> credential;
     private readonly Func<Uri, HttpMessageHandler> nativeTransport;
     public ProviderCapabilities Capabilities { get; }
@@ -125,7 +126,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
             if (gateway.Evidence.Native != null)
                 return await NativeInstrumentExecution.SendAsync(gateway, request, limit!, deadline, auth.Token,
-                    transport, reconciliationTransport, nativeTransport, budget.Token);
+                    transport, reconciliationTransport, nativeTransport, budget.Token, OutcomeJournal);
             var argument = new Invocation(gateway.Evidence.Version, gateway.EvidenceDigest, gateway.Route.ProviderId, gateway.Route.Model, gateway.Recipient,
                 gateway.Evidence.Funding, gateway.PriceVersion, "USD", limit?.Authorisation.Maximum.Amount ?? 0, scope,
                 deadline, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes, request.Prompt);

@@ -8,10 +8,12 @@ namespace Confluxor.Core.Scheduling;
 
 public enum ReconciliationPhase { CaseDisclosure = 1, ReceiptAdmission, Settlement, ResultDisclosure }
 
-/// <summary>The caller supplies identifiers. Only the execution store supplies terminal evidence.</summary>
+/// <summary>The caller supplies identifiers. Trusted runtime custody supplies terminal evidence.</summary>
 public sealed record ReconciliationDecision(Guid Request, Guid Workspace, Guid Actor, Guid Job, Guid Dispatch,
     long Version, ReconciliationPhase Phase, Guid After = default, int Limit = 0)
 {
+    internal AuthoritativeProviderOutcome? ProviderOutcome { get; init; }
+
     public ReconciliationDecisionResult Evaluate(SchedulingTransaction state, bool currentIdentity, ExecutionRecord? receipt)
     {
         var member = state.FindMembership(Workspace, Actor);
@@ -22,6 +24,8 @@ public sealed record ReconciliationDecision(Guid Request, Guid Workspace, Guid A
         var result = Phase switch
         {
             ReconciliationPhase.ReceiptAdmission or ReconciliationPhase.ResultDisclosure => state.CheckResolution(Workspace, Actor, Job, Dispatch, Version),
+            ReconciliationPhase.Settlement when ProviderOutcome is { } outcome && receipt is null =>
+                state.ApplyProviderReceipt(Workspace, Actor, Job, Dispatch, Version, outcome, Request),
             ReconciliationPhase.Settlement => state.ApplyReceipt(Workspace, Actor, Job, Dispatch, Version, receipt, Request),
             _ => throw new ArgumentOutOfRangeException(nameof(Phase))
         };
