@@ -232,7 +232,7 @@ every requirement in its milestone.
 | V06 | `V06ReadPrecision`: submicrosecond read behavior before and after expiry, tenant isolation, no mutation and unchanged write-timestamp denial. | 4 | Complete mediation and coverage of the enabled production boundaries. |
 | V06.1 | `v061-stream-custody.retrospective.ts`: partial body revocation, stale-session 401 isolation and split UTF-8 decoding. | 3 | Production graphical journey and current installed portal rendering evidence. |
 | V06.2 | `V062PersistedNames`: exact pre-rename stop and continuation digest vectors, changed authority denial and scoped continuation. | 3 | Full current artifact and identity lineage reconciliation. |
-| V07 | `v07-installed-cli-refusals.py`: real installed CLI on the verified profile, isolated new home, zero connection/credential effects on four refusals. | 4 | Repeatable graphical installer and onboarding journey. |
+| V07 | `v07-installed-cli-refusals.py`: the verified installed CLI in a disposable home, with four denial cases checking connection and credential custody. | 4 | Repeatable graphical installer and onboarding journey. |
 | V08 | `V08SourceCustody`: actual Worker snapshot persistence, source scope and byte changes, symlink denial and revoked capture cleanup. | 5 | Current installed concurrency, independent executor containment and restore. |
 | V09 | `V09ManagedCallback` and `v09-diagnostic-custody-checks.py`: actual CLI PKCE replay and native replacement custody with absent, unrelated, active and refused shutdown cases. | 14 | Remaining installed engineering and foreign-account gates, plus graphical automation and exact registrations. |
 
@@ -242,3 +242,9 @@ integrated portal's exact protected case inventory intact. V09 native
 replacement uses the original verified package payload. The V09.1
 provider-specific cases are tracked in the
 [provider preparation record](../verification/v09.1-provider-preparation.md).
+
+A registry failure still blocks cumulative closure. The current protected
+runner requires exact approval for its synthetic function seam and the
+already approved archive entry. The new focused suites have explicit
+registration proposals. Their current dispositions remain separate from
+installed, browser, provider and final cumulative results.
