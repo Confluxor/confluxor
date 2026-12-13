@@ -216,6 +216,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             && grant.Workspace == scope.Workspace && grant.Member == scope.Member && grant.Task == scope.Task && grant.Revision == scope.Revision
             && grant.PriceVersion == gateway.PriceVersion && grant.ValidFrom <= now && grant.ExpiresAt >= now + duration
             && grant.Maximum is { CurrencyCode: "USD", Amount: > 0 } && grant.Maximum.Amount <= gateway.MaximumUsd
+            && decimal.Round(grant.Maximum.Amount, 6) == grant.Maximum.Amount
             && (gateway.Funding != ExecutionFunding.PrepaidMonetaryCredit || gateway.PrepaidBalance?.Amount >= grant.Maximum.Amount);
     }
 
