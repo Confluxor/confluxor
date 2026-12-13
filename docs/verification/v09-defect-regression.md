@@ -194,3 +194,25 @@ and a scheduler poll. Both jobs remained cancelled with no dispatch or
 settlement, all five holds were released, and the cancelled jobs had no
 protected candidate. Installed cancellation and post-dispatch interruption
 remain open.
+
+The separate different-repository control used the latest retained v3
+checkpoint and two genuine, distinct loopback SCM TLS peers. Production
+denied cross-repository profile selection and source substitution. The
+two exact authorized jobs had overlapping attempts and bounded held
+capacity on both global and provider accounts, separate protected reviews,
+positive token use, zero financial consumption and no residual holds.
+The runtime and separate terminal archive checks passed.
+
+A third disposable control used the version-2 Build policy and a pinned
+two-file Git fixture. The production two-worker pump ran separate author
+and coauthor dispatches with independently measured overlap. Review
+started after both author settlements, and protected Docker checks
+validated both integrated changes. The verifier ran with a non-root UID,
+no Docker socket, no active non-loopback interface and no access to
+seeded management credential variables or the host fixture canary.
+The initial check incorrectly treated a regular sysfs entry as a network
+interface and correctly blocked candidate release. The corrected check
+reuses the existing V08 directory predicate and passed in a fresh
+disposable run. The scope remains production-composition preflight.
+Installed clients, installed containment and native interruption
+after dispatch require separate evidence.
