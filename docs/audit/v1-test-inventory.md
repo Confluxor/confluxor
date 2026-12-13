@@ -125,7 +125,12 @@ python3 -I -B scripts/audit/v1-regression-coverage.py --summary
 python3 -I -B scripts/audit/v1-regression-coverage.py
 ```
 
-The complete view produces one record per existing requirement ID, historical commands and evidence with their recorded revisions, exact current registration links where available, and unresolved links. It also emits each supported selector and the command, prerequisites, expected scenario count where declared, and invocation mode from the actual registry. The audit performs no tests. An exact link still requires semantic review and an applicable passing receipt. A missing link calls for evidence inspection and cannot, by itself, establish that a test is absent.
+The complete view produces one record per existing requirement ID, historical commands and evidence with their recorded revisions, exact current registration links where available, and unresolved links. It also emits each supported selector and the command, prerequisites, expected scenario count where declared, and invocation mode from the actual registry. The audit performs no tests. At V11 compare the candidate with the independently
+approved full audit using `--compare-baseline /absolute/verified-baseline.json`.
+The comparison fails on removed requirement links, missing registered suites or
+changes to recorded commands, expected counts and withdrawals. It complements
+strict integrity, provenance verification and actual scenario receipts. A
+deliberate approved change needs an independently reconciled baseline. An exact link still requires semantic review and an applicable passing receipt. A missing link calls for evidence inspection and cannot, by itself, establish that a test is absent.
 
 Use the following dispositions in semantic review. **Registered and executed** requires an actual applicable receipt, **registered and excluded** requires the exact execution mode or withdrawal, **automated but unregistered** requires the path and a candidate registration, **historical-only** retains the exact evidence and technical reason it cannot be repeated, **manual-only** names the required operator and why automation is unsafe or technically unavailable, **partial** describes the missing predicate, and **uncovered** requires an explicit checked scope.
 
