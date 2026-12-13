@@ -391,6 +391,16 @@ Role and membership changes use the scoped management routes. See the
 
 ## Work sources (T02 draft)
 
+On macOS, an installation using compatible HTTPS work sources can explicitly set
+`CONFLUXOR_MANAGEMENT_WORK_SOURCE_TLS_BACKEND=platform` before Worker startup.
+This selects the alternate .NET platform TLS backend for that Worker process.
+Use it if Network.framework stalls while a guarded source socket write waits
+for its verified PostgreSQL authorization check. The Worker rejects the
+selection with no work-source configuration, on other platforms, or with
+`hybrid-required`. Peer, hostname, pin, TLS floor and effect-time checks still
+apply. A backend that cannot meet a configured transport minimum refuses the
+connection. See [ADR 0044](adr/0044-macos-client-transport-initialization.md).
+
 Set `CONFLUXOR_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
 management worker profile. Enable T01 workspace management and use an atomic
 storage adapter. The PostgreSQL path requires lineage migration 6 or 1006 as
