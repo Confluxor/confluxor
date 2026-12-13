@@ -144,6 +144,31 @@ try
     var profilePin = WritePin(profilesDir, profilesDoc);
     var profiles = EngineeringProfilePolicies.Load(Path.Combine(profilesDir, profilePin + ".json"), profilePin);
     catalog.ConfigureLocalBuild(Path.Combine(policyDir, buildPin + ".json"), buildPin, capture, store, store, profiles, registry);
+    var provisioningDir = Folder("startup-provisioning");
+    object Document(int version, IEnumerable<CapacityDefinition> capacity, CapacityDefinition? workspaceCeiling) =>
+        new
+        {
+            installation = owner, version, resources.Operation, workspace, memberUsd = maximum,
+            resources.Providers, capacity, catalog = metered ? catalog.RunningFileDigest : null,
+            meteredCapacity = resources.MeteredCapacity, workspaceMeteredCapacity = workspaceCeiling
+        };
+    bool StartupAccepts(object document)
+    {
+        var digest = WritePin(provisioningDir, document);
+        try
+        {
+            var plan = LocalExecutionProvisioning.Read(Path.Combine(provisioningDir, digest + ".json"), digest,
+                owner, owner, catalog, registry, rehearsalTls: false);
+            return plan.Valid;
+        }
+        catch (InvalidDataException) { return false; }
+    }
+    int version = metered ? legacyMetered ? 2 : 3 : 1;
+    var underfundedTokens = resources.Capacity.Select(a => a.Resource.Kind == ResourceKind.OutputTokens ?
+        a with { Limit = 1 } : a);
+    Check(StartupAccepts(Document(version, resources.Capacity, resources.WorkspaceMeteredCapacity)) == !legacyMetered &&
+        !StartupAccepts(Document(version, underfundedTokens, resources.WorkspaceMeteredCapacity)),
+        "stock startup requires enough tokens and the explicit workspace account when metered");
     var scope = profiles.ResolvePolicy(workspace, project, owner, id)!;
     var saved = await store.SaveEngineeringCodeProfileAsync(workspace, project, owner, null, Guid.NewGuid(), 0,
         "qualified route", scope.Binding, false, () => true, default);
