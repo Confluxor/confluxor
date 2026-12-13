@@ -31,7 +31,7 @@ for (const [lineage, file, owner, runtime] of [
             CREATE SCHEMA observability AUTHORIZATION ${owner};
             GRANT USAGE ON SCHEMA observability TO ${runtime};
             SET ROLE ${owner}; SELECT set_config('orchestrix.runtime_role','${runtime}',false)`);
-        const ddl = await readFile(directory + '/Migrations/Sql/' + file, 'utf8');
+        const ddl = await readFile('src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + file, 'utf8');
         // The embedded engine fixes the database name to template1. The native fixture runs the full legacy script.
         await pg.exec(lineage === 'legacy' ? ddl.slice(0, ddl.indexOf('DO $privileges$')) : ddl);
         if (lineage === 'legacy') {

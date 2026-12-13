@@ -30,8 +30,8 @@ try {
     CREATE TABLE observability.operational_events(workspace_id uuid, task_id uuid, run_id uuid, job_id uuid,
       dispatch_id uuid, lease_epoch bigint, source_id uuid, source_version bigint, governance jsonb,
       observed_at timestamptz, kind text, state integer, schema_version smallint, sequence bigserial, trace_id text);`);
-  await db.exec(source('Migrations/Sql/14__stage_reference_index.sql'));
-  await db.exec(source('Migrations/Sql/28__personal_governance_seek.sql'));
+  await db.exec(source('../Orchestrix.Persistence.PostgreSql/Migrations/Sql/14__stage_reference_index.sql'));
+  await db.exec(source('../Orchestrix.Persistence.PostgreSql/Migrations/Sql/28__personal_governance_seek.sql'));
   assert.deepEqual((await read()).map(row => [row.job_id, row.exhausted]), [[null, false]]);
   pass('No retained attributable dispatch yields an empty page.');
 

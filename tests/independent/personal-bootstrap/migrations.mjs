@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
 const migrations = new URL('../../../src/Confluxor.Persistence.PostgreSql/Migrations/', import.meta.url);
-const sql = new URL('Sql/', migrations);
+const sql = new URL('../../Orchestrix.Persistence.PostgreSql/Migrations/Sql/', migrations);
 const pg = new URL('../',migrations);
 const membershipSource=await readFile(new URL('PostgreSqlWorkspaceMembership.cs',pg),'utf8');
 const disclosureSource=await readFile(new URL('PostgreSqlDirectoryDisclosure.cs',pg),'utf8');
