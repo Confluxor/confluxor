@@ -1,5 +1,9 @@
 # Changelog
 
+## V09.1 exact-intent grant issuance
+
+- Issue and revalidate source-bound single-author provider grants from explicit pinned management policy. Preserve subscription and metered funding separation and existing protected verification.
+
 ## V09.1 native charge reconciliation
 
 - Preserve exact-dispatch final-charge lookup after model qualification is withdrawn while the issuer's credentials and receipt remain current. Keep new inference fenced and require independently signed final-charge evidence.
@@ -9,6 +13,11 @@
 - Bind the qualified byte and token ceilings and single-request limit into signed native funding authorizations for V09.1.
 - Refuse qualified subscription routing when the current entitlement window cannot cover the full scheduled request.
 - Reject metered and prepaid gateway invocation ceilings finer than the scheduler’s USD precision before issuer contact.
+
+## V09 final-candidate client corrections
+
+- Present readable named-mode activity tables and show exact local delivery completion from its guarded receipt.
+- Accept case-insensitive interactive CLI exit and add fixed troubleshooting hints for client-side failures.
 
 ## V09 managed CLI issuer TLS
 

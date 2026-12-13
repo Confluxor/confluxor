@@ -34,6 +34,26 @@ internal sealed partial class LocalDirectorySourceCapture
     [JsonSerializable(typeof(ManifestMarker))]
     private sealed partial class ManifestWire : JsonSerializerContext;
 
+    private static ManifestMarker ManifestCompletion(ManifestPlan plan) =>
+        new(Digest(JsonSerializer.SerializeToUtf8Bytes(plan with { Parents = new(plan.Parents, StringComparer.Ordinal) },
+            ManifestWire.Default.ManifestPlan)));
+
+    [UnsupportedOSPlatform("windows")]
+    private static T? ReadManifestReceipt<T>(SafeFileHandle custody, string name,
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> schema) where T : class
+    {
+        using var handle = PosixPrivateStorage.OpenReceipt(custody, name);
+        if (handle is null) return null;
+        using var input = new FileStream(handle, FileAccess.Read);
+        var length = input.Length;
+        if (length is < 1 or > MaxManifestReceiptBytes)
+            throw new InvalidDataException("Invalid delivery receipt size.");
+        var bytes = new byte[(int)length];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1) throw new InvalidDataException("Delivery receipt grew during reading.");
+        return JsonSerializer.Deserialize(bytes, schema) ?? throw new InvalidDataException("Invalid delivery receipt.");
+    }
+
     // The manifest is a durable sequence of individually verified filesystem effects.
     // Recovery only moves from an exact preimage to an exact postimage, or records
     // an already observed postimage. It never rolls back a completed path.
@@ -60,9 +80,7 @@ internal sealed partial class LocalDirectorySourceCapture
             using var mutex = PosixPrivateStorage.OpenLockFile(artifactDirectory, "delivery-" + rootIdentity + ".lock");
             if (!PosixPrivateStorage.TryLock(mutex)) return LocalDeliveryOutcome.Retry;
             using var custody = PosixPrivateStorage.OpenDirectory(artifactDirectory);
-            var operation = Digest(Encoding.UTF8.GetBytes(
-                $"manifest-v1\n{baseline.Workspace:D}\n{baseline.Run:D}\n{baseline.Digest}\n{build.Candidate.DiffDigest}\n{build.ReportDigest}"));
-            var prefix = "delivery-" + operation;
+            var prefix = DeliveryReceiptPrefix("manifest-v1", baseline, build);
             var wire = ManifestWire.Default;
             hasEffectIntent = !PosixPrivateStorage.IsSourcePathAbsent(custody, prefix + ".manifest");
             var plan = ReadReceipt(".manifest", wire.ManifestPlan);
@@ -80,7 +98,7 @@ internal sealed partial class LocalDirectorySourceCapture
 
             if (!ValidPlan(plan)) return LocalDeliveryOutcome.Partial;
             plan = plan with { Parents = new(plan.Parents, StringComparer.Ordinal) };
-            var marker = new ManifestMarker(Digest(JsonSerializer.SerializeToUtf8Bytes(plan, wire.ManifestPlan)));
+            var marker = ManifestCompletion(plan);
             var complete = ReadReceipt(".complete", wire.ManifestMarker);
             if (complete is not null)
                 return complete == marker && currentAuthority() ? LocalDeliveryOutcome.Delivered : LocalDeliveryOutcome.Partial;
@@ -170,22 +188,11 @@ internal sealed partial class LocalDirectorySourceCapture
                 hasEffectIntent ? LocalDeliveryOutcome.Partial : LocalDeliveryOutcome.Conflict;
 
             string StepPath(int i) => i < directories.Length ? directories[i] : targets[i - directories.Length].Path;
-            string StageName(int i) => ".confluxor-delivery-" + operation + "-" + i;
+            string StageName(int i) => ".confluxor-" + prefix + "-" + i;
             static string StepName(int i, string state) => $".{i}.{state}";
 
-            T? ReadReceipt<T>(string suffix, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> schema) where T : class
-            {
-                using var handle = PosixPrivateStorage.OpenReceipt(custody, prefix + suffix);
-                if (handle is null) return null;
-                using var input = new FileStream(handle, FileAccess.Read);
-                var length = input.Length;
-                if (length is < 1 or > MaxManifestReceiptBytes)
-                    throw new InvalidDataException("Invalid delivery receipt size.");
-                var bytes = new byte[(int)length];
-                input.ReadExactly(bytes);
-                if (input.ReadByte() != -1) throw new InvalidDataException("Delivery receipt grew during reading.");
-                return JsonSerializer.Deserialize(bytes, schema) ?? throw new InvalidDataException("Invalid delivery receipt.");
-            }
+            T? ReadReceipt<T>(string suffix, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> schema) where T : class =>
+                ReadManifestReceipt(custody, prefix + suffix, schema);
 
             Task WriteReceiptAsync<T>(string suffix, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> schema,
                 CancellationToken ct)

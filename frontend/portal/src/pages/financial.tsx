@@ -62,13 +62,41 @@ export function Usage({ personal, member }: { personal?: boolean; member?: strin
   const path = base + (member ? '/members/' + member + '/activity' : personal ? '/activity/self' : '/activity');
   const result = useRead(path + query({ fromUtc: range.from + 'T00:00:00Z', toUtc: range.until + 'T00:00:00Z' }), record);
   const data = result.error ? undefined : result.data;
-  const modes = safeRows(data?.modes);
-  const modeName = (value: unknown) => ({ '0': 'Analyze', '1': 'Build', '2': 'Assist' })[String(value)] ?? text(value);
-  return <Panel title={member ? 'Member usage' : personal ? 'Personal activity' : 'Workspace activity'}>
+  const modes = safeRows(data?.modes).map(row => ({
+    ...row,
+    mode: ({ '0': 'Analyze', '1': 'Build', '2': 'Assist' })[String(row.mode)] ?? (text(row.mode) || 'Unavailable'),
+  }));
+  const balance = object(data?.balance);
+  return <Panel title={member ? 'Member usage' : personal ? 'Personal activity' : 'Workspace activity'} className="activity-report">
     <DateWindow initial={range} onApply={setRange}/><Feedback error={result.error} pending={result.isPending}/>
-    {data && <><Facts data={Object.fromEntries(Object.entries(data).filter(([, value]) => value === null || typeof value !== 'object'))}/>
-      <MetricCards entries={modes.map(row => ({ name: modeName(row.mode), value: row.distinctCompleted, unit: 'completed tasks' }))}/>
-      <DetailsSections data={data} keys={Object.keys(data).filter(key => data[key] && typeof data[key] === 'object')}/></>}
+    {data && <>
+      <Facts data={{
+        currency: data.currency ?? null, subscriptionAttempts: data.subscriptionAttempts ?? null, unratedAttempts: data.unratedAttempts ?? null,
+        attemptsWithUsdSettlement: data.settledUsdAttempts ?? null, providerSettlementUsd: data.providerSettledUsd ?? null,
+        publishedDrafts: data.draftsPublished ?? null,
+      }}/>
+      {balance && <details><summary>Member balance</summary><Facts data={balance}/><p className="meta">As of {display(data.balanceAsOfUtc)}</p></details>}
+      <h3>Task outcomes</h3>
+      <Table caption="Task outcomes by execution mode" data={modes} columns={[
+        { key: 'mode', title: 'Execution mode' }, { key: 'distinctRequested', title: 'Requested' },
+        { key: 'distinctProduced', title: 'Results produced' }, { key: 'distinctCompleted', title: 'Completed' },
+        { key: 'clarifiedRequests', title: 'Clarified' },
+      ]}/>
+      <details><summary>Execution attempts</summary>
+        <Table caption="Execution attempts by mode" data={modes} columns={[
+          { key: 'mode', title: 'Execution mode' }, { key: 'dispatchIntents', title: 'Dispatch requests' },
+          { key: 'confirmedAttempts', title: 'Confirmed attempts' }, { key: 'retries', title: 'Retries' },
+          { key: 'unknownAttemptCount', title: 'Unknown outcomes' },
+        ]}/>
+      </details>
+      <details><summary>Outcome metrics</summary>
+        <Table caption="Outcome metrics by execution mode" data={modes} columns={[
+          { key: 'mode', title: 'Execution mode' }, { key: 'knownOutcomes', title: 'Known outcomes' },
+          { key: 'failedOutcomes', title: 'Failed outcomes' }, { key: 'failureRate', title: 'Failure rate' },
+          { key: 'clarificationRate', title: 'Clarification rate' }, { key: 'meanSecondsToOutcome', title: 'Mean time to outcome (seconds)' },
+        ]}/>
+      </details>
+    </>}
     {data && <p className="meta">Authoritative activity projection · {display(data.fromUtc)} to {display(data.toUtc)}</p>}
   </Panel>;
 }

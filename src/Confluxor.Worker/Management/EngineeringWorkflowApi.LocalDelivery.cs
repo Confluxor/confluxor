@@ -57,7 +57,8 @@ internal static partial class EngineeringWorkflowApi
                 var digest = build.Candidate.DiffDigest;
                 if (approval is null)
                 {
-                    var response = new EngineeringReviewResponse(build.Candidate, build.ReadChanges(), build.ReportDigest);
+                    var response = new EngineeringReviewResponse(build.Candidate, build.ReadChanges(), build.ReportDigest,
+                        DeliveryCompleted: remoteReview ? null : delivery.ReadCompletion(baseline, build));
                     return await WorkspaceResponse.Write(context, store, actor.PrincipalId,
                         new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest), Scoped,
                         response, EngineeringOutputJson.Default.EngineeringReviewResponse);

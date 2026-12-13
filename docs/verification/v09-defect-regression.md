@@ -23,8 +23,8 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | V09.1 metered personal installation lacked paired monetary ceilings. `bbcfecf7`; native mandate wire limit binding `f3e7ee69`. | Approved paired USD ceilings, denial of partial and over-cap plans, atomic reservations, uncertain exposure, exact settlement and signed one-request/byte/token limits. | `v09.1-personal-metered-capacity` (7), registered on V09.1, Apple Silicon and PostgreSQL 17 VerifyFull. Broader Workflows suite passed six synthetic native financial cases at `f3e7ee69`. Exact-intent management grant and an independently enforced upstream instrument remain open. |
 | Portal visual checks previously inferred success from process exit. Corrected owner procedure captures explicit observations. | Require actual portal run, details, verification, candidate state and accounting. Disabled integration is appropriately shown. | Historical owner receipt at `a901f1c9`. `frontend/portal/tests/installed-reporting.native.ts` runs against actual installed TLS and API, loads real portal HTML and uses existing OS-account proof to issue and revoke an ordinary session. It checks an outstanding exact completed Build, disabled features, foreign origin with the correct proof, foreign workspace and revoked-session denial. This is an HTTP test, and it supplies neither WebKit bridge rendering nor independent Installer observation. |
 | Owner-native procedures failed on unsafe PostgreSQL scratch ancestry, display-name assumption, stale custody hashes/PID, and partial shutdown. Procedure corrections retained failed receipts and exact continuation. | Private owner scratch, actual workspace identity, current mapped executable/listener, exact marker and safe clean shutdown, no action before an explicit gate. | Existing native PostgreSQL and profile registrations cover product pieces. Package/continuation and failure-resumption procedure coverage is not permanent. Propose isolated fixture-only receipt mutation and recovery tests. |
-| Build fixture source selection, stale apply and transcript issues. Unsupported files are rejected, stale writes refuse, uppercase EXIT is treated as a command. | Explicit supported paths, freeze source, refuse intervening edits, no duplicate effects. Reconcile valid command results separately from local input errors. | V08 local/remote installed suites and V09 manual delivery plus stale HTTP 409. Uppercase CLI exit is a tracked minor usability issue without correction or mandatory test. Actual installed replay and stale-source journey remains to be registered. |
-| macOS tar produced AppleDouble sidecars in the artifact restoration packet. Procedure selects portable artifact contents. A later review identified that the procedure omitted the candidate output directory. | Exact checksum, path and byte inventory for frozen sources and reviewed candidates. Reject missing review or diff, empty output inventory, duplicate or escaping paths, sidecars and links. | Additive `scripts/platform/v09-managed-artifact-custody-checks.py` (7), Python with system tar. Tests passed and a separate read-only copy of the previously accepted installed Build's exact source, candidate, review reference and diff survived a disposable archive round trip. Joined managed database, runtime restart and artifact restoration remain open. |
+| Build fixture source selection, stale apply and transcript issues. Unsupported files are rejected, stale writes refuse, uppercase EXIT is treated as a command. | Explicit supported paths, freeze source, refuse intervening edits, no duplicate effects. Reconcile valid command results separately from local input errors. | V08 local/remote installed suites and V09 manual delivery plus stale HTTP 409. The next CLI candidate recognizes the interactive exit keyword without case sensitivity. Final installed transcript evidence and a registered check remain open. Actual installed replay and stale-source journey remains to be registered. |
+| macOS tar produced AppleDouble sidecars in the artifact restoration packet. Procedure selects portable artifact contents. A later review identified that the procedure omitted the candidate output directory. | Exact checksum, path and byte inventory for frozen sources and reviewed candidates. Reject missing review or diff, empty output inventory, duplicate or escaping paths, sidecars and links. | Additive `scripts/platform/v09-managed-artifact-custody-checks.py` (7), Python with system tar. Tests passed and a separate read-only copy of the previously accepted installed Build's exact source, candidate, review reference and diff survived a disposable archive round trip. Populated managed database and artifact restore passed separately. Installed native restart at the staged acknowledgement cut remains open. |
 
 ## Closure work
 
@@ -50,12 +50,12 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | Ledger | Current disposition |
 | --- | --- |
 | L09-01 | Named installation, TLS DB, ordinary graphical owner and transparent CLI/portal accepted within their observed scope. Foreign OS-account witness open. |
-| L09-02 | Personal direct journey and managed interactive identity and capacity retain acceptance. The installed managed CLI/API passed six exact direct/imported admissions, replay, stale workspace-profile and imported-revision denial, and queued/in-flight cancellation. Managed browser engineering is outside this CLI/API receipt. |
+| L09-02 | Partial. Personal direct journey and managed interactive identity and capacity retain acceptance. The installed managed CLI/API passed six exact direct/imported admissions, replay, stale workspace-profile and imported-revision denial, and queued/in-flight cancellation. Managed browser engineering is outside this CLI/API receipt. |
 | L09-03 | Accepted deterministic non-Git Build, protected review, exact local delivery and identical replay. |
 | L09-04 | Accepted dirty Git frozen provenance and stale apply refusal. |
-| L09-05 | Installed managed CLI/API passed both independent subjects, genuine pinned TLS Git acquisition, actual same- and different-repository global/provider overlap, cross-profile and requester denial, and moved-base refusal with unchanged candidate evidence. |
-| L09-06 | Installed protected integration passed with actual overlapping independent authors and review ordered after both settlements. The negative fixture failed protected checking and disclosed no candidate. The exact packaged executor scoped probe refused effective UID 0 and had no effective or permitted capabilities, no host or credential access, and no new privileges. |
-| L09-07 | Installed pre-dispatch cancellation, in-flight interruption and held-to-settled reconciliation passed without duplicate effect. The populated database and both artifact roots restored independently. A stopped/restarted installed native Worker at the staged-but-unacknowledged protected review boundary remains open. |
+| L09-05 | Passed on installed d9cfee1c within its scope. Managed CLI/API passed both independent subjects, genuine pinned TLS Git acquisition, actual same- and different-repository global/provider overlap, cross-profile and requester denial, and moved-base refusal with unchanged candidate evidence. |
+| L09-06 | Passed on installed d9cfee1c within its scope. Protected integration passed with actual overlapping independent authors and review ordered after both settlements. The negative fixture failed protected checking and disclosed no candidate. The exact packaged executor scoped probe refused effective UID 0 and had no effective or permitted capabilities, no host or credential access, and no new privileges. |
+| L09-07 | Partial. Installed pre-dispatch cancellation, in-flight interruption and held-to-settled reconciliation passed without duplicate effect. The populated database and both artifact roots restored independently. A stopped/restarted installed native Worker at the staged-but-unacknowledged protected review boundary remains open. |
 | L09-08 | Cumulative local installed verification and regression coverage incomplete. |
 
 ### Source replacement diagnostic custody
@@ -269,3 +269,24 @@ No cold interruption or restart was imposed on the running Worker. The
 staged acknowledgement restart predicate needs a separate disposable
 instance with native TLS attachment. The exact cumulative suite, final
 artifact and V09.1 provider qualification gates remain open.
+
+### Final-candidate presentation and CLI fixes
+
+V09-UX-01 through V09-UX-03 split activity into labeled outcome, attempt
+and rate tables with readable column widths, and show the named execution
+mode. The existing API, authorization, numeric values and UTC range are
+unchanged. V09-UX-04 reads the same exact protected receipt codec as
+guarded delivery. Single-file and manifest completion are correlated to
+the frozen workspace, run, source, candidate and report. The read-only
+view creates no write locks or receipts. An unreadable or contradictory
+marker supplies no confirmation. The portal keeps protected review
+evidence visible after delivery and removes the apply instruction.
+
+The interactive CLI accepts case-insensitive `exit` and supplies fixed
+transport guidance on caught client errors while preserving the machine
+status contract. The read-only candidate projection and presentation
+have additive local tests. The exact installed package and browser
+carry-forward still need qualification. The protected overview route
+inventory has a separately reproduced discrepancy because it predates
+the authenticated engineering-feature read. Preserve its failure and
+obtain approval for the exact fixture adjustment before final qualification.
