@@ -29,6 +29,11 @@ CAPACITY = {
     "v09-managed-execution-capacity": ("ManagedExecutionCapacity", "ManagedCapacity", "Managed execution capacity"),
     "v09.1-personal-metered-capacity": ("PersonalMeteredCapacity", "PersonalMeteredCapacity", "Personal metered capacity"),
 }
+PROJECTIONS = {
+    "v09-workspace-run-projection": "WorkspaceRunProjection",
+    "v09-member-build-activity": "MemberBuildActivity",
+}
+SOURCE_TRANSPORT = "v09-managed-work-source-transport"
 ENGINEERING_DIR = "MacLocalEngineering"
 PROFILE_DIR = "MacLocalNamedProfiles"
 ASSEMBLIES = {ENGINEERING_DIR: "Confluxor.Workflows.Tests.dll", PROFILE_DIR: "MacLocalNamedProfiles.dll"}
@@ -371,6 +376,50 @@ def run_capacity(name, directory, count, receipt):
     receipt["fixtureCleanupSha256"] = sha(cleanup)
 
 
+def run_approved_regression(name, directory, count, receipt):
+    distribution = ROOT / "tests/independent/distribution"
+    require(shutil.which("dotnet"), ".NET 10 is unavailable", Unavailable)
+    sdk = output(["dotnet", "--version"])
+    require(sdk.startswith("10."), ".NET 10 SDK required", Unavailable)
+    receipt["prerequisites"] = {"platform": platform.platform(), "dotnet": sdk}
+    if name == SOURCE_TRANSPORT:
+        require(platform.system() == "Darwin" and platform.machine() == "arm64" and os.geteuid() != 0,
+                "ordinary Apple Silicon reference Mac required", Unavailable)
+        for tool in ("python3", "openssl", "docker"):
+            require(shutil.which(tool), f"{tool} is missing", Unavailable)
+        try:
+            image = output(["docker", "image", "inspect", "--format", "{{.Id}}", "postgres:17"])
+        except subprocess.CalledProcessError as error:
+            raise Unavailable("local PostgreSQL 17 image and Docker are required") from error
+        require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "local PostgreSQL 17 image identity unavailable", Unavailable)
+        fixture = directory / "fixture"
+        fixture.mkdir(mode=0o700)
+        log = log_command(["/bin/bash", distribution / "ManagedWorkSourceTransport/run.sh", fixture],
+                          ROOT, directory / "fixture.log", receipt)
+        summary = f"Managed work-source transport: {count} passed, 0 failed, 0 skipped."
+        require(log.splitlines().count(summary) == 1, "source transport summary differs")
+        require((fixture / "database/postgres-image.txt").read_text().strip() == image, "fixture image changed")
+        ids = (fixture / "database/docker-cleanup.log").read_text().splitlines()
+        require(len(ids) == 2 and ids[0] == ids[1] and re.fullmatch(r"[0-9a-f]{64}", ids[0]) and
+                not any((fixture / "peer").glob("at03-draft-fixture-*")),
+                "source database or SCM fixture cleanup evidence differs")
+        require(subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL).returncode == 0 and
+                subprocess.run(["docker", "inspect", ids[0]], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL).returncode != 0, "fixture cleanup could not be verified")
+    else:
+        folder = PROJECTIONS[name]
+        project = distribution / folder / (folder + ".csproj")
+        log_command(["dotnet", "build", "-c", "Release", "-m:1", project], ROOT, directory / "build.log", receipt)
+        log = log_command(["dotnet", "run", "-c", "Release", "--no-build", "--project", project],
+                          ROOT, directory / "fixture.log", receipt)
+    lines = log.splitlines()
+    passed = [line for line in lines if line.startswith("PASS ")]
+    require(len(passed) == len(set(passed)) == count and
+            not any(re.match(r"^(?:FAIL|SKIP)\b", line, re.I) for line in lines),
+            "regression result markers or count differ")
+
+
 def main():
     inventory = {name: (count, rule) for name, count, rule in
                  runpy.run_path(str(ROOT / "scripts/verify-v02.py"))["v09_installed_inventory"]()}
@@ -396,6 +445,8 @@ def main():
             run_provisioning(directory, count, receipt)
         elif args.id in CAPACITY:
             run_capacity(args.id, directory, count, receipt)
+        elif args.id == SOURCE_TRANSPORT or args.id in PROJECTIONS:
+            run_approved_regression(args.id, directory, count, receipt)
         else:
             run_native(args.id, count, rule, directory, receipt)
         require(not git("status", "--porcelain", "--untracked-files=all") and
