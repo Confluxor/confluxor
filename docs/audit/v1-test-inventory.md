@@ -181,3 +181,25 @@ current runner consumes `reference_inventory`, which appends the six V08
 suites to the isolated synthetic fixture. Fixing the fixture seam and exact
 allowlist requires protected-oracle approval. The negative cases for invalid
 receipts, skips, PostgreSQL unavailability and child failures remain required.
+
+### Exact-link and historical-path findings
+
+The 77 exact-link rows use seven distinct selectors. An exact selector gives
+a reproducible command, but the scope of its actual assertions controls the
+semantic disposition.
+
+| Exact selector | Linked rows | Scope established from the test body |
+| --- | ---: | --- |
+| `sdk-Workflows` | 59 | The executable runs deterministic catalog, prompt and context cases, accounting, recovery, and native provider protocol fixtures. The exact fixture subset establishes local behavior and denial. Real provider eligibility, upstream funding and installed end-to-end execution need their own evidence. |
+| `tests-independent-engineering-test_installed_runtime` | 35 | Real local Worker and CLI with synthetic identity and provider peers. Explicit assertions include paginated import, owner revocation before dispatch, stale clarification, terminal state and restart. Its original qualification supplies no transparent personal identity or external provider authority. |
+| `solution-and-db-scripts` | 22 | Offline application, persistence, context, managed-tool, routing and database script tests, plus a historical migration-hash check. Use its component evidence for the corresponding behavior. The script neither exercises independently authenticated installed clients nor establishes external deployment effects. |
+| `sdk-WorkSources` | 6 | Scoped work-source snapshots and management routes, including membership, reader fences and pagination. Pair with fresh installed SCM acquisition where the requirement crosses that boundary. |
+| `tests-independent-pilot-test_issue_revision` | 6 | The synthetic reference writer and current production reader cross-check the historical issue revision and four invariants. The test cannot substitute for all six import and ownership contracts. |
+| `portable-MilestoneC` | 1 | Exercises local subscription-related product contracts, within the portable C fixture's scope. P091 live acceptance and scoped provider-side evidence remain distinct. |
+
+Several selectors overlap. Mechanical path triage across all 141 historical
+rows found 60 with all extracted paths still present, 37 with current or
+candidate technical-rename paths, 41 with at least one unresolved path and
+three with no extractable path. These are path dispositions. Reviewing an
+assertion at its current path and reconciling applicable execution remains
+mandatory before attributing semantic coverage.
