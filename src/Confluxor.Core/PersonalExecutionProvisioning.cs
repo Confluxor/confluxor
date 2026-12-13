@@ -12,12 +12,13 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
     decimal MemberUsd, ImmutableArray<PersonalProviderFunding> Providers, ImmutableArray<CapacityDefinition> Capacity)
 {
     public ImmutableArray<CapacityDefinition> MeteredCapacity { get; init; } = [];
+    public CapacityDefinition? WorkspaceMeteredCapacity { get; init; }
 
     public bool Valid => Operation != Guid.Empty && Workspace != Guid.Empty && Owner != Guid.Empty &&
         SchedulingTransaction.IsAllowanceUsd(MemberUsd) &&
         ExecutionComputeProvisioning.Valid(Providers, Capacity) &&
         (MemberUsd == 0 || Providers.Any(provider => provider.Funding != ExecutionFunding.Local)) &&
-        Capacity.All(account => account.Id != Operation) && ValidMeteredCapacity();
+        Capacity.All(account => account.Id != Operation) && ValidMeteredCapacity() && ValidWorkspaceMeteredCapacity();
 
     private bool ValidMeteredCapacity()
     {
@@ -36,6 +37,14 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
                 (account.Scope == CapacityScope.Global && account.ScopeId is null ||
                  account.Scope == CapacityScope.Provider && account.ScopeId is { } provider && metered.Contains(provider)));
     }
+
+    private bool ValidWorkspaceMeteredCapacity() => WorkspaceMeteredCapacity is not { } workspace ||
+        !MeteredCapacity.IsDefaultOrEmpty &&
+        workspace == CapacityDefinition.WorkspaceFunding(workspace.Id, Workspace, new(ResourceKind.MonetarySpend, "USD"), workspace.Limit) &&
+        workspace.Id != Guid.Empty && workspace.Id != Operation && workspace.Limit > 0 && workspace.Limit <= MemberUsd &&
+        SchedulingTransaction.IsAllowanceUsd(workspace.Limit) &&
+        MeteredCapacity.Any(account => account.Scope == CapacityScope.Global && account.Limit >= workspace.Limit) &&
+        !MeteredCapacity.Any(account => account.Id == workspace.Id) && !Capacity.Any(account => account.Id == workspace.Id);
 
     private string ApprovalDigest()
     {
@@ -73,6 +82,12 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
                     writer.Write(account.Limit.ToString("G29", CultureInfo.InvariantCulture));
                 }
             }
+            if (WorkspaceMeteredCapacity is { } workspace)
+            {
+                writer.Write("workspace-metered-usd/v1");
+                writer.Write(workspace.Id.ToByteArray());
+                writer.Write(workspace.Limit.ToString("G29", CultureInfo.InvariantCulture));
+            }
         }
         return Convert.ToHexStringLower(SHA256.HashData(data.GetBuffer().AsSpan(0, (int)data.Length)));
     }
@@ -93,9 +108,10 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
         if (MemberUsd == 0 && snapshot.MemberCreditEvents.Any(entry => entry.Workspace == Workspace && entry.Member == Owner &&
             entry.Command is { Change: MemberCreditChange.TopUp, Usd: > 0 }))
             return SchedulingStatus.Conflict;
-        var accounts = Capacity.AddRange(MeteredCapacity);
+        var funding = WorkspaceMeteredCapacity is { } workspace ? MeteredCapacity.Add(workspace) : MeteredCapacity;
+        var accounts = Capacity.AddRange(funding);
         if (ExecutionComputeProvisioning.Conflicts(snapshot, accounts) ||
-            MeteredCapacity.Any(desired => !snapshot.Accounts.Any(account => account.Definition == desired)) &&
+            funding.Any(desired => !snapshot.Accounts.Any(account => account.Definition == desired)) &&
             snapshot.Jobs.Any(job => job.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
             return SchedulingStatus.Conflict;
         // Check the enrolment identity before applying any part of the plan.

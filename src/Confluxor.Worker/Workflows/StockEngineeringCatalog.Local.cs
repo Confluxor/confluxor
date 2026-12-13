@@ -160,23 +160,32 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     {
         if (SelectLocal(admission.Intent) is not { } configured || !ExactIntentGrant(configured, admission)) return false;
         if (admission.Intent.Policy.SourceKind != "remote-git") return true;
-        return !OperatingSystem.IsWindows() &&
+        return await CheckCapturedRemoteSourceAsync(configured, admission, token);
+    }
+
+    private async Task<bool> CheckCapturedRemoteSourceAsync(LocalExecution configured,
+        EngineeringIntentExecution admission, CancellationToken token) =>
+        !OperatingSystem.IsWindows() &&
             await configured.Capture.ReadAsync(admission.Source, token) is { } snapshot &&
             await configured.Capture.RemoteSourceCurrentAsync(admission.Intent, snapshot, IsOfflineRehearsal, token) &&
             SelectLocal(admission.Intent) == configured;
-    }
 
-    private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission)
+    private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
+        MatchesRecordedIntentGrant(configured, admission) && (configured.Configuration.Version != 3 ||
+            IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow()) is not null);
+
+    private bool MatchesRecordedIntentGrant(LocalExecution configured, EngineeringIntentExecution admission)
     {
         if (!ExactIntentSource(admission.Intent, admission.Source)) return false;
         if (configured.Configuration.Version != 3)
             return admission.GrantRevision == configured.Pin && admission.MaximumAllowanceUsd == 0 &&
                 admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
                 admission.RouteVersion == configured.Pin;
-        return IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow()) is { } grant &&
-            grant.Revision == admission.GrantRevision && grant.Gateway.Service.Route == admission.Route &&
-            grant.Gateway.Service.EvidenceDigest == admission.RouteVersion &&
-            grant.Gateway.Service.MaximumUsd == admission.MaximumAllowanceUsd;
+        return gateways?.FindService(configured.Configuration.Recipient) is { } gateway &&
+            QualifiedPolicyMatches(configured.Configuration, gateway) && admission.GrantRevision ==
+                QualifiedGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
+            gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&
+            gateway.MaximumUsd == admission.MaximumAllowanceUsd;
     }
 
     internal bool LocalBuildPolicyCurrent(EngineeringRunIntent intent) => SelectLocal(intent) is not null;
@@ -277,7 +286,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         });
     }
 
-    private static string BuildIntentPrompt(GeneratedBuildPolicy policy, EngineeringSourceBaseline source, string instruction)
+    private static string BuildIntentPrompt(GeneratedBuildPolicy policy, EngineeringSourceBaseline source, string instruction,
+        string? responseContract = null)
     {
         var files = new JsonArray();
         foreach (var entry in policy.Baseline.BaseFiles.OrderBy(entry => entry.Key, StringComparer.Ordinal))
@@ -294,13 +304,15 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
                 ? Convert.ToHexString(SHA256.HashData(before.AsSpan())) : null;
             writable.Add(new JsonObject { ["path"] = path, ["beforeSha256"] = digest });
         }
-        return new JsonObject
+        var payload = new JsonObject
         {
             ["stage"] = policy.ProposalVersion == 2 ? "author-v2" : "author-v3",
             ["policy"] = policy.Digest(), ["baseRevision"] = source.Digest,
             ["writable"] = writable,
             ["task"] = new JsonObject { ["description"] = instruction, ["files"] = files }
-        }.ToJsonString();
+        };
+        if (responseContract is not null) payload["responseContract"] = responseContract;
+        return payload.ToJsonString();
     }
 
     private static ExecutionContextReceipt IntentReceipt(EngineeringIntentExecution admission, EngineeringSubmissionPlan plan,
@@ -414,7 +426,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     internal async Task<EngineeringCandidate?> ReadBuildActivityReviewAsync(
         EngineeringIntentExecution binding, Guid dispatch, CancellationToken token)
     {
-        if (SelectLocal(binding.Intent) is not { } selected || !ExactIntentGrant(selected, binding) ||
+        if (SelectLocal(binding.Intent) is not { } selected || !MatchesRecordedIntentGrant(selected, binding) ||
             selected.Configuration.Verification.Checks is not { Count: > 0 } required)
             return null;
         var remote = binding.Intent.Policy.SourceKind == "remote-git";
@@ -440,7 +452,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var remote = intent.Policy.SourceKind == "remote-git";
         var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
         if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
-            !ExactIntentGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
+            !MatchesRecordedIntentGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             state.HasConflictingReceipt) return null;
 
         ReviewedBuild? review;
@@ -463,7 +475,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         }
         if (review is null || !LocalEngineeringDelivery.MatchesBuild(intent, binding.Source, review) ||
             !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)) ||
-            remote && verifyCurrentRemoteSource && !await CheckIntentSourceAuthorityAsync(binding, token)) return null;
+            remote && verifyCurrentRemoteSource && !await CheckCapturedRemoteSourceAsync(selected, binding, token)) return null;
         return review;
     }
 }

@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
@@ -35,10 +37,12 @@ Directory.CreateDirectory(root, privateMode);
 var completed = false;
 try
 {
-    var metered = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE") switch
+    var fixtureMode = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE");
+    bool legacyMetered = fixtureMode == "metered-legacy";
+    var metered = fixtureMode switch
     {
         null or "subscription" => false,
-        "metered" => true,
+        "metered" or "metered-legacy" => true,
         _ => throw new InvalidOperationException("Expected subscription or metered synthetic route.")
     };
     string provider = metered ? "instrument-fixture" : "entitlement-fixture";
@@ -58,10 +62,30 @@ try
         { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens }.Select(kind =>
         new CapacityDefinition(Guid.NewGuid(), scope, scope == CapacityScope.Provider ? provider : null,
             new(kind), kind == ResourceKind.ConcurrentExecutions ? 1 : 4096))).ToArray();
-    var resources = new PersonalExecutionProvisioning(Guid.NewGuid(), workspace, owner, 0, [new(provider, ExecutionFunding.Subscription)], [.. accounts]);
+    var resources = new PersonalExecutionProvisioning(Guid.NewGuid(), workspace, owner, maximum, [new(provider, funding)], [.. accounts])
+    {
+        MeteredCapacity = !metered ? [] :
+        [
+            new(Guid.NewGuid(), CapacityScope.Global, null, new(ResourceKind.MonetarySpend, "USD"), maximum),
+            new(Guid.NewGuid(), CapacityScope.Provider, provider, new(ResourceKind.MonetarySpend, "USD"), maximum)
+        ],
+        WorkspaceMeteredCapacity = metered && !legacyMetered ? CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), workspace,
+            new(ResourceKind.MonetarySpend, "USD"), maximum) : null
+    };
+    if (metered && !legacyMetered)
+    {
+        var foreign = resources with { WorkspaceMeteredCapacity = CapacityDefinition.WorkspaceFunding(Guid.NewGuid(),
+            Guid.NewGuid(), new(ResourceKind.MonetarySpend, "USD"), maximum) };
+        Check(await store.ProvisionPersonalExecutionAsync(foreign, () => true, default) == SchedulingStatus.Denied &&
+            (await store.ReadAsync()).Accounts.IsEmpty,
+            "foreign workspace funding denies the complete atomic provisioning plan");
+    }
     Must(await store.ProvisionPersonalExecutionAsync(resources, () => true, default) == SchedulingStatus.Applied, "explicit compute and funding setup");
 
     using var instrument = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    if (metered && !legacyMetered)
+        Check(await store.ProvisionPersonalExecutionAsync(resources, () => true, default) == SchedulingStatus.AlreadyApplied,
+            "exact workspace, member, provider and global financial provisioning replays atomically");
     var fixture = QualifiedGatewayFixture.Write(Folder("qualification"), now, metered ? "metered" : "subscription", provider,
         change: payload =>
         {
@@ -149,7 +173,9 @@ try
         persisted.Route == evidence.Route && (metered ?
             spending?.MonetaryRoute is { } mandate && mandate.Workspace == workspace && mandate.Member == owner &&
             mandate.WorkId == intent.Run && mandate.Maximum == new MonetaryAmount(maximum, "USD") :
-            spending is { RequireNoUsageCreditConsumption: true, SubscriptionInference: true, MonetaryApiSpending: false }),
+            spending is { RequireNoUsageCreditConsumption: true, SubscriptionInference: true, MonetaryApiSpending: false }) &&
+        resolved!.Execution.Execution.Prompt.Contains("integer 3", StringComparison.Ordinal) &&
+        resolved.Execution.Execution.Prompt.Contains("beforeSha256", StringComparison.Ordinal),
         "dispatch resolver reuses the persisted exact route and route-specific funding policy");
     Check(!catalog.IsIntentCurrent(persisted with { Source = baseline with { Digest = new string('f', 64) } }) &&
         !catalog.IsIntentCurrent(persisted with { Intent = intent with { Principal = Guid.NewGuid() } }) &&
@@ -167,6 +193,114 @@ try
         (await workflow.SubmitIntentAsync(intent, baseline, Resolve, () => true, default)).Status == SchedulingStatus.Denied &&
         (await store.ReadAsync()).Accounts.All(a => a.Reserved == 0 && a.Consumed == 0),
         "qualification withdrawal refuses grant reuse before reservation or provider effect");
+    if (metered)
+    {
+        qualified = true;
+        clock.Now = DateTimeOffset.UtcNow;
+        var descriptor = registry.ListEnabled().Single();
+        var native = qualifiedRoute.Evidence.Native!;
+        var issuerCalls = 0;
+        var nativeCalls = 0;
+        var finalLookups = 0;
+        var dispatch = Guid.Empty;
+        string intentDigest = "";
+        const decimal actual = 0.008m;
+        var instrumentId = new string('A', 64);
+        await using var effects = new ProviderRegistry();
+        effects.Register(descriptor.Capabilities, true, _ => Task.FromResult<IProviderCapabilitySource>(
+            new GatewayInferenceProvider(qualifiedRoute, descriptor.Capabilities, () => new FixtureHandler(async (message, token) =>
+            {
+                if (message.Method == HttpMethod.Get)
+                {
+                    finalLookups++;
+                    Must(message.RequestUri == NativeInstrumentExecution.FinalChargeUri(qualifiedRoute.Endpoint, dispatch) &&
+                        message.Content is null, "exact read-only final charge lookup");
+                    return Signed(new NativeInstrumentExecution.FinalCharge(1, "final-native-charge", intentDigest,
+                        instrumentId, "metered", qualifiedRoute.PriceVersion, "USD", actual, true));
+                }
+
+                issuerCalls++;
+                Must(message.Method == HttpMethod.Post && message.RequestUri == qualifiedRoute.Endpoint, "exact qualified issuer");
+                var body = await message.Content!.ReadAsByteArrayAsync(token);
+                var requested = JsonSerializer.Deserialize<NativeInstrumentExecution.Intent>(body, QualifiedGateway.Json)!;
+                var state = await store.ReadAsync(token);
+                var job = state.Jobs.Single();
+                dispatch = requested.Scope.Dispatch;
+                Must(requested.Scope.Workspace == workspace && requested.Scope.Member == owner &&
+                    requested.Scope.WorkId == intent.Run && requested.Scope.Task == intent.Task.ToString("D") &&
+                    requested.Scope.Revision == intent.TaskRevision && dispatch == job.DispatchId &&
+                    requested.Model == native.Model && requested.Maximum == maximum && requested.MaximumRequests == 1 &&
+                    requested.MaximumInputTokens == 8192 && requested.MaximumOutputTokens == 4096 &&
+                    requested.Deadline > clock.Now && requested.Deadline <= clock.Now.AddSeconds(30) &&
+                    state.Accounts.Count(account => account.Definition.Resource.Kind == ResourceKind.MonetarySpend &&
+                        account.Reserved == maximum) == 3 &&
+                    state.Accounts.Count(account => account.Definition.Resource.Kind == ResourceKind.ConcurrentExecutions &&
+                        account.Reserved == 1) == 2,
+                    "issuer sees a committed exact dispatch with both upstream and local financial and compute fences");
+                intentDigest = Convert.ToHexString(SHA256.HashData(body));
+                var credential = JsonSerializer.Serialize(new { provider, endpoint = native.Endpoint.AbsoluteUri,
+                    identity = new BedrockSignedTransport.Credential("EXAMPLEACCESS", "fixture-secret", "fixture-session", requested.Deadline) },
+                    QualifiedGateway.Json);
+                return Signed(new NativeInstrumentExecution.Mandate(1, "upstream-bounded-single-use", intentDigest,
+                    instrumentId, now, requested.Deadline, credential));
+            }), () => fixture.Credential, endpoint => new FixtureHandler((message, _) =>
+            {
+                nativeCalls++;
+                Must(endpoint == native.Endpoint && message.RequestUri == endpoint &&
+                    message.Headers.Contains("x-amz-security-token") && nativeCalls == 1,
+                    "one signed native request to the exact configured model");
+                return Task.FromResult(Json(new { output = new { message = new { role = "assistant", content = new[]
+                {
+                    // A valid transport reply that the protected Build parser must reject.
+                    new { text = "invalid patch fixture" }
+                } } }, stopReason = "end_turn", usage = new { inputTokens = 650, outputTokens = 20, totalTokens = 670 } }));
+            }))), descriptor.MonetaryEvidence);
+        var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, workspace);
+        var execution = new EngineeringWorkflowService(store, store, effects, catalog, catalog, clock,
+            controls: catalog.Controls, outputs: artifacts);
+        var result = await execution.ContinueAsync(workspace, intent.Task, owner, intent.Run, default);
+        if (legacyMetered)
+        {
+            var observed = await store.ReadAsync();
+            Check(result.Status.Reason == SchedulingReason.MissingCapacity && result.Status.RefusedResource?.Kind == ResourceKind.MonetarySpend &&
+                issuerCalls == 0 && nativeCalls == 0 && finalLookups == 0 &&
+                observed.Accounts.Count(a => a.Definition.Resource.Kind == ResourceKind.MonetarySpend) == 2 &&
+                observed.Accounts.All(a => a.Reserved == 0 && a.Consumed == 0),
+                "a missing workspace ceiling denies dispatch despite explicit global, provider and member funding");
+            Console.WriteLine($"Qualified direct intent grant: {count} passed, 0 failed, 0 skipped.");
+            completed = true;
+            return;
+        }
+        if (issuerCalls != 1 || nativeCalls != 1 || finalLookups != 1)
+        {
+            var diagnostic = await store.ReadAsync();
+            var failedDispatch = diagnostic.Jobs.Single().DispatchId;
+            var recorded = failedDispatch.HasValue ? await store.GetExecutionAsync(failedDispatch.Value, default) : null;
+            Console.Error.WriteLine($"Execution={recorded?.State}/{recorded?.Completion?.Reason}/{recorded?.Completion?.ProviderStatus}; attempts={recorded?.Completion?.Consumption.Attempts}");
+            Console.Error.WriteLine($"Continue={result.Status.Status}/{result.Status.Reason}; calls={issuerCalls}/{nativeCalls}/{finalLookups}; jobs={string.Join(',', diagnostic.Jobs.Select(j => $"{j.State}/{j.Claims}/{j.DispatchId.HasValue}"))}; checkpoints={string.Join(',', diagnostic.Clarifications.Select(j => j.Kind))}");
+        }
+        Check(issuerCalls == 1 && nativeCalls == 1 && finalLookups == 1 && dispatch != Guid.Empty,
+            "real scheduler requires one exact signed issuer mandate and final receipt through synthetic transports");
+        var settled = await store.ReadAsync();
+        Check(settled.Accounts.All(account => account.Reserved == 0) &&
+            settled.Accounts.Count(account => account.Definition.Resource.Kind == ResourceKind.MonetarySpend && account.Consumed == actual) == 3 &&
+            settled.Jobs.Single().DispatchId == dispatch,
+            "exact signed debit settles once against the original financial reservation and releases compute");
+        Check(result.Status.Status == SchedulingStatus.Denied &&
+            await catalog.ReadAcceptedIntentCandidateAsync(intent, "invalid", default) is null,
+            "author transport success and signed settlement do not authorize an invalid protected candidate");
+        await execution.ContinueAsync(workspace, intent.Task, owner, intent.Run, default);
+        Check(issuerCalls == 1 && nativeCalls == 1 && finalLookups == 1 &&
+            (await store.ReadAsync()).Accounts.SequenceEqual(settled.Accounts),
+            "continuation replay creates no new issuer request, native effect or settlement");
+
+        HttpResponseMessage Signed<T>(T value)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value, QualifiedGateway.Json);
+            return Json(new QualifiedGateway.Envelope(1, "ES256", bytes,
+                instrument.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)));
+        }
+    }
     Console.WriteLine($"Qualified direct intent grant: {count} passed, 0 failed, 0 skipped.");
     completed = true;
 }
@@ -195,6 +329,10 @@ void Check(bool value, string description)
     Console.WriteLine("PASS " + description);
     count++;
 }
+static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK)
+{
+    Content = new StringContent(JsonSerializer.Serialize(value, QualifiedGateway.Json), Encoding.UTF8, "application/json")
+};
 static void Must(bool value, string description)
 {
     if (!value) throw new InvalidOperationException(description);
@@ -203,4 +341,9 @@ sealed class FixtureClock(DateTimeOffset now) : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = now;
     public override DateTimeOffset GetUtcNow() => Now;
+}
+sealed class FixtureHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        send(request, cancellationToken);
 }

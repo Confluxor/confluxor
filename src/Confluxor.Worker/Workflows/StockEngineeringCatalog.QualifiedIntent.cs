@@ -11,7 +11,29 @@ namespace Confluxor.Worker.Workflows;
 
 public sealed partial class StockEngineeringCatalog
 {
+    private const string DirectBuildResponseContract =
+        """
+        Return one JSON object with exactly version (integer 3), baseRevision, policy, and edits. Copy the supplied baseRevision
+        and policy unchanged. Each edit contains path, beforeSha256, and utf8 (complete replacement or new contents; null deletes),
+        or path, beforeSha256, and renameTo. Use only the listed writable paths. Copy the exact beforeSha256; null is only for a
+        listed absent path. Return 1 to 32 distinct edits, no markdown and no extra fields.
+        """;
+
     private sealed record IssuedIntentGrant(GrantedEngineeringGateway Gateway, string Revision);
+
+    private IEnumerable<LocalBuildConfiguration> DirectMeteredRoutes => local.Values.Select(entry => entry.Configuration)
+        .Where(config => config.Version == 3 && config.Funding == nameof(ExecutionFunding.MeteredMonetary));
+
+    internal bool HasDirectMeteredRoute => DirectMeteredRoutes.Any();
+
+    internal int DirectOutputTokensRequired(string provider) =>
+        local.Values.Any(entry => entry.Configuration.Version == 3 && entry.Configuration.Recipient == provider)
+            ? gateways?.FindService(provider)?.OutputTokens ?? int.MaxValue : 0;
+
+    internal bool DirectMeteredFundingFits(PersonalExecutionProvisioning plan) =>
+        DirectMeteredRoutes.All(config => plan.WorkspaceMeteredCapacity?.Limit >= config.MaximumUsd &&
+            plan.MeteredCapacity.Any(account => account.Scope == CapacityScope.Provider &&
+                account.ScopeId == config.Recipient && account.Limit >= config.MaximumUsd));
 
     private static bool QualifiedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
         gateway is { RequiresIndependentReview: true } && gateway.Route.ProviderId == config.Recipient &&
@@ -45,10 +67,16 @@ public sealed partial class StockEngineeringCatalog
         var exact = new GrantedEngineeringGateway(gateway, grant);
         if (!exact.Current(now)) return null;
 
+        return new(exact, QualifiedGrantRevision(execution, intent, source, gateway));
+    }
+
+    private static string QualifiedGrantRevision(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, QualifiedGateway gateway)
+    {
         // All variable-width untrusted text is already sealed in the stored intent request digest.
         var binding = FormattableString.Invariant(
             $"qualified-direct-intent-v1|{execution.Pin}|{intent.Workspace:D}|{intent.Principal:D}|{intent.Operation:D}|{intent.Run:D}|{intent.Project:D}|{intent.Profile:D}|{intent.ProfileRevision}|{intent.Task:D}|{intent.RequestDigest}|{intent.Policy.Binding.Policy:D}|{intent.Policy.Binding.Revision}|{source.Repository:D}|{source.SourcePolicy}|{source.Digest}|{gateway.EvidenceDigest}");
-        return new(exact, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(binding))));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(binding)));
     }
 
     private async Task<EngineeringIntentPlan?> PrepareQualifiedIntentAsync(LocalExecution execution, EngineeringRunIntent intent,
@@ -127,7 +155,7 @@ public sealed partial class StockEngineeringCatalog
         {
             if (policy.Baseline.BaseFiles.Values.Any(bytes => ContextDisclosure.ContainsCredential(LocalUtf8.GetString(bytes.AsSpan()))))
                 return null;
-            var prompt = BuildIntentPrompt(policy, source, instruction);
+            var prompt = BuildIntentPrompt(policy, source, instruction, DirectBuildResponseContract);
             var budget = new ExecutionContextBudget(route.InputBytes, route.InputTokens, route.OutputTokens, 256);
             return budget.Fits(prompt) ? (prompt, budget) : null;
         }
