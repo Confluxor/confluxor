@@ -50,12 +50,12 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | Ledger | Current disposition |
 | --- | --- |
 | L09-01 | Named installation, TLS DB, ordinary graphical owner and transparent CLI/portal accepted within their observed scope. Foreign OS-account witness open. |
-| L09-02 | Personal direct journey and managed interactive identity and capacity accepted. Restored managed direct/imported admission and installed cancellation open. |
+| L09-02 | Personal direct journey and managed interactive identity and capacity retain acceptance. The installed managed CLI/API passed six exact direct/imported admissions, replay, stale workspace-profile and imported-revision denial, and queued/in-flight cancellation. Managed browser engineering is outside this CLI/API receipt. |
 | L09-03 | Accepted deterministic non-Git Build, protected review, exact local delivery and identical replay. |
 | L09-04 | Accepted dirty Git frozen provenance and stale apply refusal. |
-| L09-05 | Independent managed subjects and scoped denials accepted. Fresh authenticated acquisition and both concurrency cases open. |
-| L09-06 | Accepted personal Build checks. Installed parallel-author integration, actual credential containment and privilege refusal still need joined evidence. |
-| L09-07 | Retained source checkpoint restored and checked in an isolated database. Installed cancellation, interruption and exact database plus artifact restoration open. |
+| L09-05 | Installed managed CLI/API passed both independent subjects, genuine pinned TLS Git acquisition, actual same- and different-repository global/provider overlap, cross-profile and requester denial, and moved-base refusal with unchanged candidate evidence. |
+| L09-06 | Installed protected integration passed with actual overlapping independent authors and review ordered after both settlements. The negative fixture failed protected checking and disclosed no candidate. The exact packaged executor scoped probe refused effective UID 0 and had no effective or permitted capabilities, no host or credential access, and no new privileges. |
+| L09-07 | Installed pre-dispatch cancellation, in-flight interruption and held-to-settled reconciliation passed without duplicate effect. The populated database and both artifact roots restored independently. A stopped/restarted installed native Worker at the staged-but-unacknowledged protected review boundary remains open. |
 | L09-08 | Cumulative local installed verification and regression coverage incomplete. |
 
 ### Source replacement diagnostic custody
@@ -217,3 +217,55 @@ reuses the existing V08 directory predicate and passed in a fresh
 disposable run. The scope remains production-composition preflight.
 Installed clients, installed containment and native interruption
 after dispatch require separate evidence.
+
+
+### Installed managed engineering on the corrected payload
+
+The independently verified graphical startup receipt and installed Worker
+mapped image, listener, TLS and credential boundaries agreed at payload
+`d9cfee1c948de642fd6c908c98eb0a3fde5981ed`. The previous outcome remains
+durable after the first autonomous verifier failed because sandboxed macOS
+denied invoking `/bin/ps`. The exact mapped image inode, same-account UID,
+disposable process directory and exclusive local listener independently
+established process custody. The installed CLI obtained HTTP 401 on a
+transport witness before genuine PKCE managed identities were used.
+
+Production synchronized the original v3 source to the expected exact
+import, advanced the four policy slots, and froze six independent source
+baselines. Four execution groups completed on the same Worker. Real
+overlapping global and provider reservations were observed for the two
+same-repository and the two different-repository jobs. Database launch and
+settlement times establish that both authors overlapped and protected
+review followed both terminal author receipts. An imported Build completed
+protected verification through the same pipeline. The seeded incorrect
+integration separately failed the protected predicate and yielded no
+candidate or SCM write.
+
+The installed CLI returned the same run for exact replay and refused
+another principal's scope, a stale profile and a stale imported revision.
+An altered request using the same operation produced a conflict. A moved
+remote base temporarily withheld the existing review, and restoring the
+fixture descriptor made the identical candidate visible. No authorized
+source or candidate bytes were overwritten. The initial stale-profile
+test expected HTTP 409. The production profile authority returned HTTP 404
+before reserve work. Targeted verification corroborated the HTTP 404
+zero-effect disposition and independently observed the real HTTP 409 for
+changed-payload replay.
+
+The installed Worker refused a foreign cancellation and preserved exact
+pre-dispatch cancellation on replay. In the separate post-dispatch case,
+the native hosted pipeline entered reconciliation with actual holds and
+later settled its two authoritative late receipts once. It disclosed no
+candidate from that cancelled parent. The installed CLI refused stale
+resolution and the API refused foreign discovery. The backup of the
+populated managed cuts included both source and reviewed output roots and
+was successfully restored under independent PostgreSQL VerifyFull roles.
+The reconciled cut has eight intents and baselines, thirteen jobs, eleven
+confirmed settlements, no outstanding holds and zero monetary or usage
+credit effects. All twelve table fingerprints and 48 artifact files matched.
+An additional verified negative Build was recorded separately after that cut.
+
+No cold interruption or restart was imposed on the running Worker. The
+staged acknowledgement restart predicate needs a separate disposable
+instance with native TLS attachment. The exact cumulative suite, final
+artifact and V09.1 provider qualification gates remain open.
