@@ -13,7 +13,8 @@ internal static class NativeInstrumentExecution
 {
     internal sealed record Intent(int Version, string Operation, string Qualification, ScheduledProviderScope Scope,
         string NativeEndpoint, string Model, string PromptSha256, string Funding, string PriceVersion, string Currency,
-        decimal Maximum, DateTimeOffset Deadline);
+        decimal Maximum, DateTimeOffset Deadline, int MaximumRequests, int MaximumInputBytes,
+        int MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes);
     internal sealed record Mandate(int Version, string Operation, string IntentSha256, string Instrument,
         DateTimeOffset ValidFrom, DateTimeOffset ExpiresAt, string Credential)
     {
@@ -32,7 +33,8 @@ internal static class NativeInstrumentExecution
         var scope = request.ScheduledScope!;
         var intent = new Intent(1, "authorize-single-use-native-inference", gateway.EvidenceDigest, scope,
             native.Endpoint.AbsoluteUri, native.Model, Digest(Encoding.UTF8.GetBytes(request.Prompt)), gateway.Evidence.Funding,
-            gateway.PriceVersion, "USD", limit.Authorisation.Maximum.Amount, deadline);
+            gateway.PriceVersion, "USD", limit.Authorisation.Maximum.Amount, deadline,
+            1, gateway.InputBytes, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes);
         byte[] wire = JsonSerializer.SerializeToUtf8Bytes(intent, QualifiedGateway.Json);
         string fingerprint = Digest(wire);
         using var acquire = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(wire) };

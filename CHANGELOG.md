@@ -1,5 +1,9 @@
 # Changelog
 
+## V09.1 native funding authorizations
+
+- Bind the qualified byte and token ceilings and single-request limit into signed native funding authorizations for V09.1.
+
 ## V09 managed CLI issuer TLS
 
 - Support optional private CA trust scoped to the exact managed CLI issuer authority and add an issuer discovery check without interactive sign-in. Keep the management API and browser trust separate.

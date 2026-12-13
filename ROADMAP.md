@@ -91,7 +91,7 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | V07 | Private installation, packaging and distribution candidate. [Evidence and native acceptance](docs/verification/v07-distribution.md) |
 | [V08](milestones/milestone-v08-execution.md) | End-to-end architecture reconciliation and multi-project execution |
 | [V09](milestones/milestone-v09-execution.md) | Integrated installed reference-Mac acceptance |
-| [V09.1](milestones/milestone-v09.1-execution.md) | Authorised native ChatGPT subscription and Bedrock verification |
+| [V09.1](milestones/milestone-v09.1-execution.md) | Authorised native ChatGPT subscription and Bedrock verification, with signed native request ceilings and independent upstream enforcement |
 | [V09.2](milestones/milestone-v09.2-execution.md) | Hosted EC2 portal and engineer CLI verification |
 | [V09.3](milestones/milestone-v09.3-execution.md) | Targeted real-world remediation and affected requalification |
 | [V10](milestones/milestone-v10-execution.md) | Documentation and README reconciliation, public readiness, cleanup, SBOM and CBOM |
