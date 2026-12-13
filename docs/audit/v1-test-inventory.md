@@ -115,3 +115,31 @@ V04.1 registers the native scheduling-growth suite and deterministic attribution
 ### V04.1 and V05 candidate coverage
 
 The inventory now includes the native four-size scheduling growth run, growth scorer and sanitized startup fixtures. V05 adds the registered financial recovery executable, PostgreSQL process interruption fixture and issuer-lifecycle fixture, and extends the existing MemberCredits, Workspace API, Workflows, publication, CLI and portal suites. The two-worker V04 benchmark remains mandatory. SQL-only growth uses the actual queries, schemas and synthetic ledger on PostgreSQL 17.5 WebAssembly. The native executable covers actual connection, lock and process behavior. [Growth comparison](../verification/v04-1-sql-growth.md) · [Security and recovery suites](../implementation/milestone-v05.md)
+
+## Cumulative V1 regression baseline
+
+The existing [requirements matrix](v1-requirements-matrix.csv), the [versioned qualification contracts](v1-qualification-contracts.md), the [V06 closure ledger](v06-closure-ledger.csv), the [V07 dispositions](v07-requirement-dispositions.md), and the executable registrations remain authoritative at their respective layers. Generate the joined audit from the exact candidate:
+
+```bash
+python3 -I -B scripts/audit/v1-regression-coverage.py --summary
+python3 -I -B scripts/audit/v1-regression-coverage.py
+```
+
+The complete view produces one record per existing requirement ID, historical commands and evidence with their recorded revisions, exact current registration links where available, and unresolved links. It also emits each supported selector and the command, prerequisites, expected scenario count where declared, and invocation mode from the actual registry. The audit performs no tests. An exact link still requires semantic review and an applicable passing receipt. A missing link calls for evidence inspection and cannot, by itself, establish that a test is absent.
+
+Use the following dispositions in semantic review. **Registered and executed** requires an actual applicable receipt, **registered and excluded** requires the exact execution mode or withdrawal, **automated but unregistered** requires the path and a candidate registration, **historical-only** retains the exact evidence and technical reason it cannot be repeated, **manual-only** names the required operator and why automation is unsafe or technically unavailable, **partial** describes the missing predicate, and **uncovered** requires an explicit checked scope.
+
+| Historical scope | Authoritative review inputs | Current audit priority |
+|---|---|---|
+| V01 | Historical inventory above, matrix, ADRs and V1 completeness audit | Reconcile stale commands and assertions with today's registry and corrected evidence. |
+| V02 and V02.8 | [V02](../implementation/milestone-v02.md) and [V02.8](../implementation/milestone-v02-8.md), matrix `v02*` evidence | Stock installed workflow, exact run and source/provenance, provider dispositions and legacy command names. |
+| V03 | [V03](../implementation/milestone-v03.md), matrix `v03*` evidence and live acceptance register | Admission and isolation, qualified routing, upstream effect and uncertain accounting. |
+| V04 and V04.1 | [V04](../implementation/milestone-v04.md), [V04.1](../implementation/milestone-v04-1.md) and [final dispositions](v04-final-dispositions.md) | Effective attribution, operational observations and retained scheduling integrity after accepted performance withdrawals. |
+| V05 | [V05 implementation](../implementation/milestone-v05.md), [requirement dispositions](v05-requirement-dispositions.md) and independent recovery/financial suites | Reconciliation, migration privileges, restore, cancellation, credit and evidence provenance. |
+| V06 and V06.1 | [V06 ledger](v06-closure-ledger.csv), [V06 report](../implementation/milestone-v06.md), [scope and portal parity](../frontend/v06.1/integrated-management.md) | Management/portal API parity, identity, revocation, effect custody and actual execution modes. |
+| V06.2 | [Technical transition](../implementation/milestone-v06-2.md) and referenced regressions | Rename integrity, installed tool identity and preserved product contracts. |
+| V07 | [V07 report](../implementation/milestone-v07.md), [requirement dispositions](v07-requirement-dispositions.md), retained V07 selectors | Exact installation, service supervision, and manual graphical ownership and platform handoffs. |
+| V08 | [V08 qualification](../../milestones/milestone-v08-execution.md) and explicit AT01–AT12 runner suites | Retain installed and fixture scope distinctions and isolate publication, containment and restore predicates. |
+| V09 and V09.1 | [Defect-to-regression reconciliation](../verification/v09-defect-regression.md), V09 acceptance ledger and provider preparation | Installed client end-to-end, exact scope, source, provider-grant and funding transitions, and urgent automation gaps. |
+
+Do not use a test-count subtotal or passing historical aggregate as a coverage determination. Treat this join as the starting inventory for retrospective semantic review. Before V09 closes, reconcile each linked requirement, mandatory journey and demonstrated defect, publish any still-uncovered predicates, and obtain exact approval for new mandatory registrations, protected changes or eligible noncritical deferrals.
