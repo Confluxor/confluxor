@@ -163,3 +163,20 @@ metadata, review and diff bytes, as well as exact database and accounting
 lineage. The old packet also lacked durable overlap proof, different
 repository concurrency, parallel authors, executor containment,
 privilege refusal, cancellation and interruption. Those gates remain open.
+
+A separate disposable restored-state run verified the current two profile
+revisions and their exact replay through the production store, then
+captured three distinct source baselines using genuine pinned HTTPS Git.
+The real two-worker production pump and owned Docker verifier completed
+all three reviewed candidates. Actual shared global and provider holds
+overlapped for two same-repository jobs. Three settlements were confirmed,
+all reservations released, output token consumption was positive and
+financial consumption was zero. The PostgreSQL 17 terminal backup restored
+under production grants and an independent `VerifyFull` reader matched 12
+table fingerprints. The first combined restore correctly rejected
+AppleDouble records from system tar. Re-archiving the retained source
+and reviewed output roots with `COPYFILE_DISABLE=1` then restored all 23
+exact regular-file fingerprints without rerunning the Builds. These
+observations qualify the production-composition preflight. The installed
+client and Worker, additional concurrency and interruption scenarios still
+require their matching evidence.
