@@ -83,6 +83,7 @@ public sealed class QualifiedGateway
 
     private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
+    internal bool ReconciliationCurrent => BaseCurrent;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
     internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
     internal bool RequiresIndependentReview => modelQualification is not null;

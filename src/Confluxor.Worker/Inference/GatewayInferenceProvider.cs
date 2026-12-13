@@ -24,6 +24,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
 
     private readonly QualifiedGateway gateway;
     private readonly Func<HttpMessageHandler> transport;
+    private readonly Func<Guid, HttpMessageHandler> reconciliationTransport;
     internal ProviderEpochCredentials? EpochCredentials { get; init; }
     private readonly Func<string?> credential;
     private readonly Func<Uri, HttpMessageHandler> nativeTransport;
@@ -36,9 +37,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         this.gateway = gateway;
         Capabilities = capabilities;
         transport = fixtureTransport ?? (gateway.RequiresHybrid
-            ? () => HybridCurlTransport.RequireConfigured().Handler(PermitsIssuerRequest,
+            ? () => HybridCurlTransport.RequireConfigured().Handler(PermitsIssuerInvocation,
                 gateway.Evidence.TlsRootDer, gateway.Evidence.CertificateSha256)
-            : CreateTransport);
+            : () => CreateTransport());
+        reconciliationTransport = dispatch => fixtureTransport is not null ? fixtureTransport() :
+            gateway.RequiresHybrid
+                ? HybridCurlTransport.RequireConfigured().Handler(uri => PermitsIssuerReconciliation(uri, dispatch),
+                    gateway.Evidence.TlsRootDer, gateway.Evidence.CertificateSha256)
+                : CreateTransport(() => gateway.ReconciliationCurrent);
         this.nativeTransport = nativeTransport ?? (gateway.RequiresHybrid
             ? endpoint => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint)
             : endpoint => NativeInferenceRoute.Transport(endpoint, gateway.TlsProtocols));
@@ -48,15 +54,12 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     internal static bool ValidToken(string? value) => value is { Length: > 0 and <= 4096 } &&
         value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '~' or '+' or '/' or '=');
 
-    private bool PermitsIssuerRequest(Uri uri)
-    {
-        if (!gateway.Current) return false;
-        if (uri == gateway.Endpoint) return true;
-        var prefix = gateway.Endpoint.AbsolutePath + "/";
-        return gateway.Evidence.Native is not null && uri.Authority == gateway.Endpoint.Authority &&
-            uri.Query.Length == 0 && uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal) &&
-            Guid.TryParseExact(uri.AbsolutePath[prefix.Length..], "D", out var dispatch) && dispatch != Guid.Empty;
-    }
+    internal bool PermitsIssuerInvocation(Uri uri) =>
+        gateway.ModelQualificationCurrent && uri.AbsoluteUri == gateway.Endpoint.AbsoluteUri;
+
+    internal bool PermitsIssuerReconciliation(Uri uri, Guid dispatch) =>
+        gateway.ReconciliationCurrent && gateway.Evidence.Native is not null && dispatch != Guid.Empty &&
+        uri.AbsoluteUri == NativeInstrumentExecution.FinalChargeUri(gateway.Endpoint, dispatch).AbsoluteUri;
 
     public Task<QuotaSnapshot> ReadQuotaAsync(CancellationToken cancellationToken = default)
     {
@@ -122,7 +125,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
             if (gateway.Evidence.Native != null)
                 return await NativeInstrumentExecution.SendAsync(gateway, request, limit!, deadline, auth.Token,
-                    transport, nativeTransport, budget.Token);
+                    transport, reconciliationTransport, nativeTransport, budget.Token);
             var argument = new Invocation(gateway.Evidence.Version, gateway.EvidenceDigest, gateway.Route.ProviderId, gateway.Route.Model, gateway.Recipient,
                 gateway.Evidence.Funding, gateway.PriceVersion, "USD", limit?.Authorisation.Maximum.Amount ?? 0, scope,
                 deadline, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes, request.Prompt);
@@ -220,7 +223,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             && (gateway.Funding != ExecutionFunding.PrepaidMonetaryCredit || gateway.PrepaidBalance?.Amount >= grant.Maximum.Amount);
     }
 
-    internal SocketsHttpHandler CreateTransport()
+    internal SocketsHttpHandler CreateTransport(Func<bool>? current = null)
     {
         int connections = 0;
         var chain = new X509ChainPolicy
@@ -246,7 +249,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             },
             ConnectCallback = async (context, ct) =>
             {
-                if (Interlocked.Increment(ref connections) != 1 || context.DnsEndPoint.Host != gateway.Endpoint.IdnHost
+                if (current?.Invoke() == false || Interlocked.Increment(ref connections) != 1 || context.DnsEndPoint.Host != gateway.Endpoint.IdnHost
                     || context.DnsEndPoint.Port != gateway.Endpoint.Port) throw new IOException("Gateway connection rejected.");
                 return await PendingTlsRecordsStream.ConnectAsync(context, ct);
             }

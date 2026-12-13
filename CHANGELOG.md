@@ -1,5 +1,9 @@
 # Changelog
 
+## V09.1 native charge reconciliation
+
+- Preserve exact-dispatch final-charge lookup after model qualification is withdrawn while the issuer's credentials and receipt remain current. Keep new inference fenced and require independently signed final-charge evidence.
+
 ## V09.1 native funding authorizations
 
 - Bind the qualified byte and token ceilings and single-request limit into signed native funding authorizations for V09.1.

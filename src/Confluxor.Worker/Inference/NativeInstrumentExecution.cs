@@ -25,7 +25,8 @@ internal static class NativeInstrumentExecution
 
     internal static async Task<ExecutionResult> SendAsync(QualifiedGateway gateway, ExecutionRequest request,
         MonetaryInvocationLimit limit, DateTimeOffset deadline, string issuerBearer,
-        Func<HttpMessageHandler> issuerTransport, Func<Uri, HttpMessageHandler> nativeTransport, CancellationToken token)
+        Func<HttpMessageHandler> issuerTransport, Func<Guid, HttpMessageHandler> reconciliationTransport,
+        Func<Uri, HttpMessageHandler> nativeTransport, CancellationToken token)
     {
         long start = Stopwatch.GetTimestamp();
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, Stopwatch.GetElapsedTime(start), null);
@@ -68,12 +69,14 @@ internal static class NativeInstrumentExecution
             // An issuer mandate was already obtained. Its final charge remains independently reconcilable.
             effect = Failure(ExecutionStatus.PolicyUnavailable);
         }
-        using var lookup = new HttpRequestMessage(HttpMethod.Get, new Uri(gateway.Endpoint.AbsoluteUri + "/" + scope.Dispatch.ToString("D")));
-        var final = await Attestation<FinalCharge>(lookup, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token);
+        // Model withdrawal fences new inference. Reconciliation still requires the trusted issuer epoch.
+        if (!gateway.ReconciliationCurrent) return WithoutCharge(effect);
+        using var lookup = new HttpRequestMessage(HttpMethod.Get, FinalChargeUri(gateway.Endpoint, scope.Dispatch));
+        var final = await Attestation<FinalCharge>(lookup, issuerBearer, () => reconciliationTransport(scope.Dispatch), gateway.Evidence.InstrumentPublicKey!, token);
         if (final is not { Version: 1, Operation: "final-native-charge", Final: true, Currency: "USD", Actual: >= 0 } ||
             final.IntentSha256 != fingerprint || final.Instrument != grant.Instrument ||
             final.PriceVersion != intent.PriceVersion || final.Funding != intent.Funding || decimal.Round(final.Actual, 6) != final.Actual)
-            return effect with { Status = effect.Status == ExecutionStatus.Succeeded ? ExecutionStatus.InvalidOutput : effect.Status, FinalResponse = null };
+            return WithoutCharge(effect);
         bool accepted = effect.Status == ExecutionStatus.Succeeded && effect.FinalResponse is { } text &&
             Encoding.UTF8.GetByteCount(text) <= gateway.OutputBytes && effect.Usage is { InputTokens: > 0, OutputTokens: > 0 } usage &&
             usage.InputTokens <= gateway.InputTokens && usage.OutputTokens <= gateway.OutputTokens && final.Actual <= intent.Maximum;
@@ -82,6 +85,12 @@ internal static class NativeInstrumentExecution
             ChargeReceipt = new(scope.Dispatch, gateway.Funding, gateway.PriceVersion, new(final.Actual, "USD")),
             Duration = Stopwatch.GetElapsedTime(start) };
     }
+
+    private static ExecutionResult WithoutCharge(ExecutionResult effect) =>
+        effect with { Status = effect.Status == ExecutionStatus.Succeeded ? ExecutionStatus.InvalidOutput : effect.Status, FinalResponse = null };
+
+    internal static Uri FinalChargeUri(Uri issuer, Guid dispatch) =>
+        new(issuer.AbsoluteUri + "/" + dispatch.ToString("D"));
 
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
