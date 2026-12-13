@@ -87,7 +87,8 @@ export function buildReview(value: unknown, intent: Pick<IntentReceipt, 'run' | 
       !Array.isArray(outstandingRisks) || outstandingRisks.some(risk => typeof risk !== 'string')) {
     throw new ApiError(0, 'The candidate could not be verified against the captured intent.');
   }
-  return { diffDigest, reportDigest, checks, outstandingRisks, changes, deliveryCompleted: deliveryCompleted === true };
+  return { diffDigest, reportDigest, checks, outstandingRisks, changes,
+    deliveryAvailable: typeof deliveryCompleted === 'boolean', deliveryCompleted: deliveryCompleted === true };
 }
 
 function IntentBuild({ path, intent, source, remote, imported }: {

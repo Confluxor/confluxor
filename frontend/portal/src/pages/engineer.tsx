@@ -143,9 +143,9 @@ function RunSearch({ workspace }: { workspace: string }) {
         <button disabled={!uuid(result.data.nextAfter)} type="button" onClick={() => setAfter(text(result.data?.nextAfter))}>Next matching runs</button></>}</>}
   </Panel>;
 }
-function DirectCandidate({ run, revision, direct }: {run: string; revision: string; direct: Row}) {
+function IntentCandidate({ run, revision, source }: {run: string; revision: string; source: Row}) {
   const base = useWorkspace();
-  const { operation, repository, digest: sourceDigest } = direct;
+  const { operation, repository, digest: sourceDigest } = source;
   const valid = uuid(operation) && uuid(repository) && digest(sourceDigest);
   const review = useRead(valid ? base + '/engineering/intents/' + operation + '/candidate' : null, value =>
     buildReview(value, {run, taskRevision: revision}, {repository: text(repository), digest: text(sourceDigest)}));
@@ -155,7 +155,7 @@ function DirectCandidate({ run, revision, direct }: {run: string; revision: stri
       {review.data.changes.map(change => <p key={change.path}><code>{change.path}</code></p>)}
       {review.data.deliveryCompleted
         ? <p role="status">The exact reviewed candidate was applied to the local source directory.</p>
-        : <p>Review delivery options in the engineering workspace or local CLI.</p>}</>}
+        : review.data.deliveryAvailable && <p>Review delivery options in the engineering workspace or local CLI.</p>}</>}
   </Panel>;
 }
 function Run({ workspace, task, run }: { workspace: string; task: string; run: string }) {
@@ -170,6 +170,7 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
   const mutation = useAction<Row | null>();
   const binding = status.error ? undefined : status.data;
   const direct = object(binding?.direct);
+  const candidate = direct ?? object(binding?.importedCandidate);
   return <><Heading title={binding ? text(binding.mode) + ' run' : 'Run detail'} description={run}
     actions={direct ? undefined : <Link to={link(workspace,'tasks',task)}>Open source task</Link>}/>
     <Feedback error={status.error} pending={status.isPending}/>
@@ -189,11 +190,9 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
       </>}
     </Panel>
     {binding && <>
-      {direct && <>
-        {binding.state === 'Completed' && binding.reason === 'None' &&
-          <DirectCandidate run={run} revision={text(binding.revision)} direct={direct}/>}
-        <RunHistory key={path} path={path+'/history'}/>
-      </>}
+      {candidate && binding.state === 'Completed' && binding.reason === 'None' &&
+        <IntentCandidate run={run} revision={text(binding.revision)} source={candidate}/>}
+      {direct && <RunHistory key={path} path={path+'/history'}/>}
       {!direct && <><nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches'],['incidents','Personal incidents']].map(([key, title]) =>
         <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
       {tab === 'incidents' && <PersonalIncidents task={task} run={run}/>}

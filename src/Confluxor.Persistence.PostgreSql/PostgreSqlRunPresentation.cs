@@ -17,7 +17,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunHi
     private Task<WorkspaceRunPresentation?> ReadWorkspaceRunProjectionAsync(Guid workspace,Guid task,Guid actor,Guid run,
         bool history,WorkspaceRunHistoryPage? page,CancellationToken token) => ReadEngineeringAsync<WorkspaceRunPresentation?>(async (db,ct)=>
     {
-        var status=await ReadRunStatusAsync(db,workspace,task,actor,run,ct);
+        var status=await ReadRunStatusAsync(db, workspace, task, actor, run, ct, includeImportedCandidate: !history);
         if (status==null) return null;
         var grant=WorkspaceRunObservation.Bind(workspace,task,actor,run,status,history ? await RunHistoryVersionAsync(db,run,ct) : null);
         if (grant==null || history && grant.HistoryVersion==null) return null;
@@ -59,7 +59,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRunHi
     private static async Task<SchedulingStatus> ValidateWorkspaceRunAsync(Session db,Guid actor,WorkspaceRunObservation expected,CancellationToken ct)
     {
         if (actor!=expected.Actor) return SchedulingStatus.Denied;
-        var current=await ReadRunStatusAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,ct);
+        var current=await ReadRunStatusAsync(db, expected.Workspace, expected.TaskId, actor, expected.Run, ct,
+            includeImportedCandidate: expected.ImportedCandidateAuthorized);
         if (current==null) return SchedulingStatus.Denied;
         var head=expected.HistoryVersion.HasValue ? await RunHistoryVersionAsync(db,expected.Run,ct) : null;
         var actual=WorkspaceRunObservation.Bind(expected.Workspace,expected.TaskId,actor,expected.Run,current,head);
