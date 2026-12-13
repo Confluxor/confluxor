@@ -14,7 +14,8 @@ internal sealed partial class LocalExecutionProvisioning
     internal const int MaximumBytes = 32768;
 
     private sealed record Document(Guid Installation, int Version, Guid Operation, Guid Workspace, decimal? MemberUsd,
-        PersonalProviderFunding[] Providers, ImmutableArray<CapacityDefinition> Capacity);
+        PersonalProviderFunding[] Providers, ImmutableArray<CapacityDefinition> Capacity, string? Catalog,
+        ImmutableArray<CapacityDefinition> MeteredCapacity);
     private sealed record ManagedDocument(Guid Installation, int Version, Guid Workspace, Guid Administrator, string Catalog,
         PersonalProviderFunding[] Providers, ImmutableArray<CapacityDefinition> Capacity);
 
@@ -29,20 +30,27 @@ internal sealed partial class LocalExecutionProvisioning
         StockEngineeringCatalog catalog, ProviderRegistry registry, bool rehearsalTls)
     {
         var document = JsonSerializer.Deserialize(ReadPinned(path, pin), PersonalProvisioningWire.Default.Document);
-        if (document is not { Version: 1, Providers.Length: > 0 and <= 16, MemberUsd: { } member } ||
+        if (document is not { Version: 1 or 2, Providers.Length: > 0 and <= 16, MemberUsd: { } member } ||
             document.Installation != installation || owner != installation || document.Workspace != catalog.Workspace ||
             document.Providers.Any(provider => provider is null || string.IsNullOrEmpty(provider.Id) ||
                 !Enum.IsDefined(provider.Funding) || provider.Funding == ExecutionFunding.Unknown) ||
             document.Providers.Select(provider => provider.Id).Distinct(StringComparer.Ordinal).Count() != document.Providers.Length)
             throw InvalidPlan();
 
+        if (document.Version == 1 && (document.Catalog is not null || !document.MeteredCapacity.IsDefaultOrEmpty) ||
+            document.Version == 2 && (rehearsalTls || !catalog.HasQualifiedGateway || document.Catalog != catalog.RunningFileDigest ||
+                document.MeteredCapacity.IsDefaultOrEmpty))
+            throw InvalidPlan();
         if (!MatchesProviders(registry, document.Providers) ||
             (document.Providers.All(provider => provider.Funding == ExecutionFunding.Local) && member != 0) ||
             (rehearsalTls && (!catalog.IsDeterministicRehearsal || document.Providers.Length != 1 || member != 0 ||
                 document.Providers[0] != new PersonalProviderFunding(StockEngineeringCatalog.RehearsalProvider, ExecutionFunding.Local))))
             throw InvalidPlan();
 
-        var plan = new PersonalExecutionProvisioning(document.Operation, document.Workspace, owner, member, [.. document.Providers], document.Capacity);
+        var plan = new PersonalExecutionProvisioning(document.Operation, document.Workspace, owner, member, [.. document.Providers], document.Capacity)
+        {
+            MeteredCapacity = document.Version == 1 ? [] : document.MeteredCapacity
+        };
         if (!plan.Valid ||
             rehearsalTls && plan.Capacity.Any(account =>
                 account.Resource.Kind is not (ResourceKind.OutputTokens or ResourceKind.ConcurrentExecutions)) ||
