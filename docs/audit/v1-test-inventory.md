@@ -148,3 +148,36 @@ Use the following dispositions in semantic review. **Registered and executed** r
 | V09 and V09.1 | [Defect-to-regression reconciliation](../verification/v09-defect-regression.md), V09 acceptance ledger and provider preparation | Installed client end-to-end, exact scope, source, provider-grant and funding transitions, and urgent automation gaps. |
 
 Do not use a test-count subtotal or passing historical aggregate as a coverage determination. Treat this join as the starting inventory for retrospective semantic review. Before V09 closes, reconcile each linked requirement, mandatory journey and demonstrated defect, publish any still-uncovered predicates, and obtain exact approval for new mandatory registrations, protected changes or eligible noncritical deferrals.
+
+### Semantic findings from the first no-reference review
+
+These entries refine the existing inventory and leave the underlying requirement
+IDs and historical dispositions intact. The 30 rows without matrix references
+span V04.1 through V11. A functional check can cover a retained piece without
+reinstating an owner-withdrawn campaign.
+
+| Scope | Observed protection and remaining gap |
+| --- | --- |
+| R-SCL-001–004 | `v1-postgresql-scheduling-structure` verifies scoped production reads and the functional mutation projection. `portable-CoreScheduledExecution` exercises command authorization and scheduling without PostgreSQL. Review installed empty-poll cost and revocation across processes separately. |
+| R-SCL-005–008 | Functional scheduling, resource contention and settlement have separate domain and PostgreSQL checks. The dedicated V04.1 performance campaign is withdrawn. Current schema query shapes alone leave ambiguous commits, exact recovery and concurrency predicates to their own executable fixtures. |
+| R-SCL-009 | The scheduling-growth harness self-tests cover partial startup and preservation in its harness. Pre-cleanup installed Worker failure evidence across all native procedures remains partial. |
+| R-ARC-001, R-GOV-001–006 | Core dependency and audit-custody regression checks cover separable pieces. The enforcement map remains a review artifact. Current authority, journal durability and every enabled effect require their specialized registrations and probes. A Core dependency pass alone does not qualify any provider combination. |
+| R-SEC-050–051 | Preserve the original cryptographic inventory and selective-adaptation scope. Presence of a crypto suite gives no evidence of scanner policy exception expiry or exact upstream attribution. These predicates need their own semantic reconciliation. |
+| R-DST-008–010, R-GOV-007 | Channel qualification limits and the V07 native rehearsal have explicit dispositions. Ship artifact checks, current native profile checks and scoped installed API verification cover parts of the contract. Real Installer interaction and the owner-assisted onboarding journey retain their historical observation bounds. |
+| R-SCL-010 | Actual scoped read and checkout authorization remain applicable. The controlled measurement portion is withdrawn. |
+| R-QLT-001–002, R-DOC-005–006, R-DST-011, R-GOV-008–009 | V10/V11 obligations remain in their approved gates. Current release and integrity checks protect specific inputs. Independent human comprehension and final exact candidate qualification are not inferred from these checks. |
+
+Four additive executable checks in `scripts/audit/v1-regression-coverage-checks.py`
+exercise preservation of a baseline under addition, refusal of a removed
+requirement link or suite, and refusal of changed commands, counts, declared
+tools, platform, PostgreSQL prerequisite, execution kind or withdrawal.
+These checks await an exact mandatory registration.
+
+A cumulative offline slice selected eleven existing registrations. Ten passed.
+The protected regression-runner suite reproduced two independent integration
+issues. Its V06 exact inventory oracle needs the approved archive registration
+in its allowlist. Its synthetic runner tests replace `inventory`, but the
+current runner consumes `reference_inventory`, which appends the six V08
+suites to the isolated synthetic fixture. Fixing the fixture seam and exact
+allowlist requires protected-oracle approval. The negative cases for invalid
+receipts, skips, PostgreSQL unavailability and child failures remain required.
