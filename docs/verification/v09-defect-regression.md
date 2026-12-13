@@ -180,3 +180,17 @@ exact regular-file fingerprints without rerunning the Builds. These
 observations qualify the production-composition preflight. The installed
 client and Worker, additional concurrency and interruption scenarios still
 require their matching evidence.
+
+The independent cancellation control used separate direct intents derived
+from the restored checkpoint. A queued job and a job held before dispatch
+both denied foreign workspace and requester cancellation. Owner cancellation
+and exact replay converged to the same terminal versions. The interrupted
+continuation then refused its stale lease. The initial reviewer assertion
+compared in-memory record identity across database deserializations and
+reported failure after those operations. The retained terminal dump was
+restored to a fresh PostgreSQL instance, and an independent `VerifyFull`
+read verified canonical job values before and after production reconciliation
+and a scheduler poll. Both jobs remained cancelled with no dispatch or
+settlement, all five holds were released, and the cancelled jobs had no
+protected candidate. Installed cancellation and post-dispatch interruption
+remain open.
