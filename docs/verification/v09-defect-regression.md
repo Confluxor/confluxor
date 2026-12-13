@@ -89,3 +89,28 @@ service, source and accounting checks. Retain the isolated diagnostic helper
 and its tests as scoped procedure evidence. The proposed diagnostic
 selector is unnecessary as a standalone mandatory gate for this
 replacement. Historical scratch and receipts stay retained.
+
+### Managed restore launcher compatibility
+
+The next owner run completed both package installations and restored the
+three installed Workers. The child journey restored the exact backup over
+VerifyFull and verified its original lineage. Apple Bash 3.2.57 then
+rejected an empty `opts[@]` expansion under nounset in the baseline phase,
+before running the disposable Worker. The separate child container was
+stopped and removed. Installation and service restoration remain accepted.
+
+The standalone continuation sources `scripts/platform/v09-managed-processes.sh`.
+The Worker argument builder uses function-scoped positional parameters
+so it preserves exact quoting with zero or many optional arguments.
+Failure cleanup checks the owned container label and records a conclusive
+Docker listing after removal. It retains the disposable database if
+Worker shutdown or the failure backup cannot be confirmed.
+
+`python3 -I -B scripts/platform/v09-managed-processes-checks.py` passed
+ten cases under the actual system Bash. The tests use real loopback HTTPS
+for the control Worker and exercise the shared launcher, early exit,
+cleanup and ownership refusals. A disposable Docker smoke confirmed
+the normal stop and remove path. An installed-Worker baseline check
+stopped at the sandbox's macOS Keychain lookup restriction, before
+creating PostgreSQL. The native graphical continuation supplies the
+installed startup evidence. The control fixtures do not replace it.
