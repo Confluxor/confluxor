@@ -915,6 +915,7 @@ def v09_installed_inventory():
         ("v09-personal-portal-session", 2, "node"),
         ("v09-personal-execution-provisioning", 16, "reference-mac"),
         ("v09-managed-execution-capacity", 12, "reference-mac"),
+        ("v09.1-personal-metered-capacity", 7, "reference-mac"),
     )
 
 

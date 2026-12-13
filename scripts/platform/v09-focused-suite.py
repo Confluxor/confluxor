@@ -27,6 +27,7 @@ PORTAL = "v09-personal-portal-session"
 PROVISIONING = "v09-personal-execution-provisioning"
 CAPACITY = {
     "v09-managed-execution-capacity": ("ManagedExecutionCapacity", "ManagedCapacity", "Managed execution capacity"),
+    "v09.1-personal-metered-capacity": ("PersonalMeteredCapacity", "PersonalMeteredCapacity", "Personal metered capacity"),
 }
 ENGINEERING_DIR = "MacLocalEngineering"
 PROFILE_DIR = "MacLocalNamedProfiles"
