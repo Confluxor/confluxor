@@ -40,7 +40,8 @@ def registrations():
         suites[suite.name] = {
             "selection": selection,
             "command": [sys.executable, "-I", "-B", REGISTRY.relative_to(ROOT).as_posix(), "--only", suite.name],
-            "registeredCommand": list(map(str, suite.command)),
+            "registeredCommand": ["python3" if index == 0 and part == sys.executable else str(part)
+                                  for index, part in enumerate(suite.command)],
             "kind": suite.kind,
             "tools": suite.tools,
             "platformPrerequisite": suite.prerequisite,
@@ -97,9 +98,27 @@ def read_requirements(suites):
             }
 
 
+def compare_baseline(previous, summary, suites, requirements):
+    known_requirements = {item["id"]: item for item in requirements}
+    for item in previous["requirements"]:
+        current = known_requirements.get(item["id"])
+        if current is None or not set(item["registered"]) <= set(current["registered"]):
+            raise ValueError(f"baseline requirement or exact registration link removed: {item['id']}")
+    for name, prior in previous["suites"].items():
+        candidate = suites.get(name)
+        if candidate is None:
+            raise ValueError(f"baseline registration missing: {name}")
+        if any(prior.get(field) != candidate.get(field) for field in
+               ("registeredCommand", "expectedTestBodies", "expected", "withdrawal")):
+            raise ValueError(f"baseline registration definition changed: {name}")
+    return dict(summary, baselineComparison="preserved", baseline=previous["summary"]["commit"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--compare-baseline", type=Path,
+                        help="report removed or changed registrations against an independently approved full audit")
     args = parser.parse_args()
     suites = registrations()
     requirements = list(read_requirements(suites))
@@ -112,6 +131,12 @@ def main():
         registrations=Counter(item["selection"] for item in suites.values()),
         historicalAllocations=Counter(item["historicalAllocation"] for item in requirements),
     )
+    if args.compare_baseline:
+        previous = json.loads(args.compare_baseline.read_text())
+        try:
+            summary = compare_baseline(previous, summary, suites, requirements)
+        except (KeyError, TypeError, ValueError) as failure:
+            parser.exit(1, f"V1 regression inventory comparison failed: {failure}\n")
     report = summary if args.summary else dict(summary=summary, requirements=requirements, suites=suites)
     print(json.dumps(report, indent=2, sort_keys=True))
 
