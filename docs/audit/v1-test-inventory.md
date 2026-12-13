@@ -248,3 +248,11 @@ runner requires exact approval for its synthetic function seam and the
 already approved archive entry. The new focused suites have explicit
 registration proposals. Their current dispositions remain separate from
 installed, browser, provider and final cumulative results.
+
+The V06 additive `V06JournalLifecycle` suite covers six R-GOV-005 cases
+under disabled telemetry. It exercises stock scheduler, reconciliation
+and PostgreSQL event projection logic across typed dispatch, uncertain
+cancellation, foreign and stale denial, restart and exact replay.
+The modeled history store keeps the offline contract distinct from
+native PostgreSQL archive insertion and lost commit acknowledgement.
+A separate exact registration is pending.
