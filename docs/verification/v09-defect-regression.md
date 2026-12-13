@@ -72,7 +72,8 @@ diagnostic's separate SCM listener is outside the termination operation.
 `python3 -I -B scripts/platform/v09-diagnostic-custody-checks.py` exercises
 current-PID discovery, absent and unrelated processes, ambiguous identity,
 the observed closed loopback descriptor forms and rejection of active or
-foreign endpoints. The five cases are executable and await exact
+foreign endpoints. It also checks the no-signal paths and bounded TERM.
+The eight cases are executable and await exact
 registration approval. The guarded read-only native preflight separately
 verifies actual process, LaunchAgent, PostgreSQL and installed payload
 custody. Historical receipts and sealed packages retain their original bytes.

@@ -2,10 +2,12 @@
 """Regression checks for the guarded native replacement diagnostic cleanup."""
 from pathlib import Path
 import runpy
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, Mock, patch
 
 CUSTODY = runpy.run_path(str(Path(__file__).with_name("v09-diagnostic-custody.py")))
-find, parse, quiescent = (CUSTODY[name] for name in ("find", "parse", "quiescent"))
+find, parse, quiescent, terminate = (CUSTODY[name] for name in ("find", "parse", "quiescent", "terminate"))
 ASSEMBLY = (0x10, 20, "/fixture/diagnostic.dll")
 LOG = (0x10, 21, "/fixture/repro.log")
 MAPPED = "p32\ncdotnet\nu501\nftxt\nD0x10\ni20\nn/fixture/diagnostic.dll\n"
@@ -44,6 +46,47 @@ class DiagnosticCustodyChecks(unittest.TestCase):
                 quiescent([{"P": protocol, "state": state, "n": "127.0.0.1:51600->" + peer}])
         with self.assertRaises(ValueError):
             quiescent([{"P": "TCP", "state": "LISTEN", "n": "127.0.0.1:51600"}])
+
+
+    def test_lost_or_changed_witness_never_sends_a_signal(self):
+        for further_pid in (None, 99):
+            with self.subTest(pid=further_pid):
+                queue, signals = kernel()
+                with patch.dict(terminate.__globals__, select=queue, os=signals, inspect=Mock(return_value=further_pid)):
+                    if further_pid is None:
+                        terminate(Path("/fixture"), 501, 32)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "identity changed"):
+                            terminate(Path("/fixture"), 501, 32)
+                signals.kill.assert_not_called()
+
+    def test_exit_event_prevents_signal_when_a_pid_recurs(self):
+        queue, signals = kernel([[], [object()]])
+        with patch.dict(terminate.__globals__, select=queue, os=signals, inspect=Mock(return_value=32)):
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                terminate(Path("/fixture"), 501, 32)
+        signals.kill.assert_not_called()
+
+    def test_exact_process_gets_one_term_and_must_disappear(self):
+        for events, future, expected in (([[], [], [object()]], None, True), ([[], [], []], 32, False)):
+            with self.subTest(graceful=expected):
+                queue, signals = kernel(events)
+                with patch.dict(terminate.__globals__, select=queue, os=signals, inspect=Mock(side_effect=[32, future])):
+                    if expected:
+                        terminate(Path("/fixture"), 501, 32)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "did not exit"):
+                            terminate(Path("/fixture"), 501, 32)
+                signals.kill.assert_called_once_with(32, CUSTODY["signal"].SIGTERM)
+
+
+def kernel(events=None):
+    handle = MagicMock()
+    handle.__enter__.return_value = handle
+    handle.control.side_effect = events
+    return (SimpleNamespace(kqueue=Mock(return_value=handle), kevent=Mock(),
+                            KQ_FILTER_PROC=1, KQ_EV_ADD=2, KQ_EV_ONESHOT=4, KQ_NOTE_EXIT=8),
+            SimpleNamespace(kill=Mock()))
 
 
 if __name__ == "__main__":
