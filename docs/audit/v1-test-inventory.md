@@ -256,3 +256,34 @@ cancellation, foreign and stale denial, restart and exact replay.
 The modeled history store keeps the offline contract distinct from
 native PostgreSQL archive insertion and lost commit acknowledgement.
 A separate exact registration is pending.
+
+### Full requirement review and remaining execution scope
+
+The V09 semantic pass reconciled all 248 requirement IDs, including the 77
+exact links, 141 historical references, and 30 rows with no listed automated
+reference. The retained per-requirement review is identified by SHA-256
+`f8b2820d30ddb506b778b478a5ccb64df178d5a429c7b7d0fe4be4ac8fbe898a`.
+Its 210 partial dispositions identify both a concrete covered assertion and a
+remaining scope. The other 38 distinguish retained historical platform risk
+(8), withdrawn residuals (5), unimplemented optional capabilities (5),
+explicitly deferred optional scope (3), planned artifact gates (9),
+documentary and provenance obligations (5), and manual observations with
+remaining automation work (3). The requirement matrix retains its IDs and
+historical evidence.
+
+The dedicated retrospective fixtures added 118 passing cases through this
+review. Subsequent verification is tied to their exact suites and execution
+inputs. V09 installed regression witnesses and the V09.1 offline production
+and provider fixture cases are tracked in their existing ledgers. A pending
+mandatory registration, absent native prerequisite or partially covered
+requirement cannot be counted toward closure.
+[V09 defect regression](../verification/v09-defect-regression.md) ·
+[V09.1 provider preparation](../verification/v09.1-provider-preparation.md)
+
+The retained V04 SQL suite fails before testing subsequent SQL predicates.
+The independently reproduced PostgreSQL parser error is caused by a literal
+format placeholder from its protected fixture. Obtain exact fixture approval
+and run all existing assertions before assigning a permanent registration
+count. The exact installed browser and stock native TLS prerequisites, final
+portal transfer budget, and protected suite inventory corrections also remain
+required. Use retained exact evidence for unaffected scopes.
