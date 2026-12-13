@@ -40,9 +40,13 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
     internal RoutingDecision? Decision { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
 
-    internal bool Current(DateTimeOffset now) =>
-        Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt && now + TimeSpan.FromSeconds(30) <= Service.ExpiresAt &&
-        now + TimeSpan.FromSeconds(30) <= Grant.ExpiresAt;
+    internal bool Current(DateTimeOffset now)
+    {
+        var deadline = now + TimeSpan.FromSeconds(30);
+        return Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
+            deadline <= Service.ExpiresAt && deadline <= Grant.ExpiresAt &&
+            (Service.Funding != ExecutionFunding.Subscription || deadline <= Service.StatusExpiresAt);
+    }
 
     internal ImmutableArray<ResourceQuantity> Resources(bool localVerifier)
     {

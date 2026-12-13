@@ -3,6 +3,7 @@
 ## V09.1 native funding authorizations
 
 - Bind the qualified byte and token ceilings and single-request limit into signed native funding authorizations for V09.1.
+- Refuse qualified subscription routing when the current entitlement window cannot cover the full scheduled request.
 
 ## V09 managed CLI issuer TLS
 
