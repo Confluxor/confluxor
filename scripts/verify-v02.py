@@ -89,6 +89,7 @@ tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
 tests/independent/pilot/test_t07_postgresql.py
 tests/independent/pilot/test_v06_archive.py
+tests/independent/pilot/test_v09_archive_output.py
 tests/independent/pilot/test_governance_custody.py
 tests/independent/pilot/test_archive_recipient_rotation.py
 tests/independent/pilot/test_v06_archive_postgresql.py
@@ -230,6 +231,14 @@ def inventory():
     v05_pattern = "test_v05_*_postgresql.py"
     check_registration("tests/independent/persistence/" + v05_pattern, v05_modules)
     for file in PY_SOURCES:
+        if file == "tests/independent/pilot/test_v09_archive_output.py":
+            path = Path(file)
+            yield Suite(file.removesuffix(".py").replace("/", "-"),
+                        PYTHON + ["-m", "unittest", "discover", "-v", "-s", path.parent.as_posix(), "-p", path.name],
+                        {"unittest": r"Ran (1) test in [0-9.]+s", "result": "OK"},
+                        unit="test bodies", prerequisite="" if os.name == "posix" and sys.version_info >= (3, 11)
+                        else "Requires Python 3.11+ and POSIX executable scratch")
+            continue
         if file == "tests/independent/persistence/test_v05_checkout_postgresql.py":
             continue  # Discovered together with the required crash journal below.
         if file == "tests/independent/crypto/installed-envoy/test_preflight.py":
@@ -905,6 +914,7 @@ def v09_installed_inventory():
         ("v09-named-profile-boundary", 10, "apple-silicon"),
         ("v09-personal-portal-session", 2, "node"),
         ("v09-personal-execution-provisioning", 16, "reference-mac"),
+        ("v09-managed-execution-capacity", 12, "reference-mac"),
     )
 
 

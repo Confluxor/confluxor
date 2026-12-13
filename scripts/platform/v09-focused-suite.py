@@ -25,6 +25,9 @@ POSTGRES = "v09-native-rehearsal-postgresql"
 PROFILE = "v09-named-profile-boundary"
 PORTAL = "v09-personal-portal-session"
 PROVISIONING = "v09-personal-execution-provisioning"
+CAPACITY = {
+    "v09-managed-execution-capacity": ("ManagedExecutionCapacity", "ManagedCapacity", "Managed execution capacity"),
+}
 ENGINEERING_DIR = "MacLocalEngineering"
 PROFILE_DIR = "MacLocalNamedProfiles"
 ASSEMBLIES = {ENGINEERING_DIR: "Confluxor.Workflows.Tests.dll", PROFILE_DIR: "MacLocalNamedProfiles.dll"}
@@ -325,6 +328,48 @@ def run_provisioning(directory, count, receipt):
     receipt["fixtureEvidence"]["postgres-image.txt"] = sha(fixture / "postgres-image.txt")
 
 
+def run_capacity(name, directory, count, receipt):
+    require(platform.system() == "Darwin" and platform.machine() == "arm64" and os.geteuid() != 0,
+            "ordinary Apple Silicon reference Mac required", Unavailable)
+    for tool in ("dotnet", "openssl", "docker"):
+        require(shutil.which(tool), f"{tool} is missing", Unavailable)
+    sdk = output(["dotnet", "--version"])
+    require(sdk.startswith("10."), ".NET 10 SDK required", Unavailable)
+    try:
+        image = output(["docker", "image", "inspect", "--format", "{{.Id}}", "postgres:17"])
+    except subprocess.CalledProcessError as error:
+        raise Unavailable("local PostgreSQL 17 image and Docker are required") from error
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "local PostgreSQL 17 image identity unavailable", Unavailable)
+    folder, assembly, label = CAPACITY[name]
+    distribution = ROOT / "tests/independent/distribution"
+    project = distribution / folder / (assembly + ".csproj")
+    fixture = directory / "fixture"
+    fixture.mkdir(mode=0o700)
+    receipt["prerequisites"] = {"platform": platform.platform(), "dotnet": sdk, "postgresImage": image}
+    log_command(["dotnet", "build", "-c", "Release", "-m:1", project],
+                ROOT, directory / "build.log", receipt)
+    executable = project.parent / "bin/Release/net10.0" / (assembly + ".dll")
+    log = log_command(["/bin/bash", distribution / "PersonalExecutionProvisioning/run-postgresql.sh", fixture, executable],
+                      ROOT, directory / "fixture.log", receipt)
+    lines = log.splitlines()
+    passed = [line for line in lines if line.startswith("PASS ")]
+    require(len(passed) == len(set(passed)) == count and
+            [line for line in lines if line.startswith(label + ":")] ==
+            [f"{label}: {count} passed, 0 failed, 0 skipped."] and
+            not any(re.match(r"^(?:FAIL|SKIP)\b", line, re.I) for line in lines),
+            "capacity fixture results differ")
+    require((fixture / "postgres-image.txt").read_text().strip() == image, "fixture image identity changed")
+    cleanup = fixture / "docker-cleanup.log"
+    ids = cleanup.read_text().splitlines()
+    require(len(ids) == 2 and ids[0] == ids[1] and re.fullmatch(r"[0-9a-f]{64}", ids[0]),
+            "missing exact fixture stop and removal")
+    require(subprocess.run(["docker", "inspect", ids[0]], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL).returncode != 0 and
+            subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL).returncode == 0, "fixture cleanup could not be independently checked")
+    receipt["fixtureCleanupSha256"] = sha(cleanup)
+
+
 def main():
     inventory = {name: (count, rule) for name, count, rule in
                  runpy.run_path(str(ROOT / "scripts/verify-v02.py"))["v09_installed_inventory"]()}
@@ -348,6 +393,8 @@ def main():
             run_portal(directory, receipt)
         elif args.id == PROVISIONING:
             run_provisioning(directory, count, receipt)
+        elif args.id in CAPACITY:
+            run_capacity(args.id, directory, count, receipt)
         else:
             run_native(args.id, count, rule, directory, receipt)
         require(not git("status", "--porcelain", "--untracked-files=all") and
