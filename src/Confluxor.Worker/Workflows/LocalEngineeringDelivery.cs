@@ -31,6 +31,9 @@ internal sealed class LocalEngineeringDelivery(LocalDirectorySourceCapture captu
             candidate.Checks.All(check => check.Outcome == EngineeringCheckOutcome.Passed) && build.HasBoundDiff();
     }
 
+    internal bool? ReadCompletion(EngineeringSourceBaseline baseline, ReviewedBuild build) =>
+        OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() ? capture.ReadDeliveryCompletion(baseline, build) : null;
+
     internal Task<LocalDeliveryOutcome> ApplyAsync(EngineeringSourceBaseline baseline, ReviewedBuild build,
         Func<bool> currentAuthority, CancellationToken token) =>
         OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()
@@ -47,6 +50,50 @@ internal sealed class LocalEngineeringDelivery(LocalDirectorySourceCapture captu
 
 internal sealed partial class LocalDirectorySourceCapture
 {
+    // Read the exact historical completion receipt without opening a write lock or inspecting mutable source files.
+    [UnsupportedOSPlatform("windows")]
+    internal bool? ReadDeliveryCompletion(EngineeringSourceBaseline baseline, ReviewedBuild build)
+    {
+        try
+        {
+            using var custody = PosixPrivateStorage.OpenDirectory(artifactDirectory);
+            if (build.ReadChanges() is [{ Before: not null, After: not null }])
+            {
+                var prefix = DeliveryReceiptPrefix("1", baseline, build);
+                var completed = ReadReplacementPlan(custody, prefix + ".complete");
+                return completed is null ? false : ReadReplacementPlan(custody, prefix + ".prepared") == completed ? true : null;
+            }
+            var manifest = DeliveryReceiptPrefix("manifest-v1", baseline, build);
+            var marker = ReadManifestReceipt(custody, manifest + ".complete", ManifestWire.Default.ManifestMarker);
+            if (marker is null) return false;
+            var plan = ReadManifestReceipt(custody, manifest + ".manifest", ManifestWire.Default.ManifestPlan);
+            return plan is not null && ManifestCompletion(plan) == marker ? true : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            JsonException or ArgumentException or NotSupportedException or EntryPointNotFoundException or DllNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static string DeliveryReceiptPrefix(string version, EngineeringSourceBaseline baseline, ReviewedBuild build) =>
+        "delivery-" + Digest(Encoding.UTF8.GetBytes(
+            $"{version}\n{baseline.Workspace:D}\n{baseline.Run:D}\n{baseline.Digest}\n{build.Candidate.DiffDigest}\n{build.ReportDigest}"));
+
+    [UnsupportedOSPlatform("windows")]
+    private static DeliveryPlan? ReadReplacementPlan(SafeFileHandle custody, string file)
+    {
+        using var handle = PosixPrivateStorage.OpenReceipt(custody, file);
+        if (handle is null) return null;
+        using var stream = new FileStream(handle, FileAccess.Read);
+        Span<byte> bytes = stackalloc byte[54];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Delivery receipt framing changed.");
+        return new(BinaryPrimitives.ReadUInt64LittleEndian(bytes), BinaryPrimitives.ReadUInt64LittleEndian(bytes[8..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes[20..]),
+            Convert.ToHexStringLower(bytes[22..]));
+    }
+
     // This adapter requires service-owned custody and cooperating writers. The lock
     // serializes all Confluxor applies to this root; other writers must be quiescent.
     [UnsupportedOSPlatform("windows")]
@@ -77,15 +124,14 @@ internal sealed partial class LocalDirectorySourceCapture
             using var mutex = PosixPrivateStorage.OpenLockFile(artifactDirectory, "delivery-" + rootIdentity + ".lock");
             if (!PosixPrivateStorage.TryLock(mutex)) return LocalDeliveryOutcome.Retry;
 
-            var operation = Digest(Encoding.UTF8.GetBytes(
-                $"1\n{baseline.Workspace:D}\n{baseline.Run:D}\n{baseline.Digest}\n{build.Candidate.DiffDigest}\n{build.ReportDigest}"));
-            var temporary = ".confluxor-delivery-" + operation;
-            var prepared = "delivery-" + operation + ".prepared";
-            var verified = "delivery-" + operation + ".verified";
-            var completed = "delivery-" + operation + ".complete";
+            var prefix = DeliveryReceiptPrefix("1", baseline, build);
+            var temporary = ".confluxor-" + prefix;
+            var prepared = prefix + ".prepared";
+            var verified = prefix + ".verified";
+            var completed = prefix + ".complete";
             using var custody = PosixPrivateStorage.OpenDirectory(artifactDirectory);
-            var plan = ReadPlan(prepared);
-            if (ReadPlan(completed) is { } receipt)
+            var plan = ReadReplacementPlan(custody, prepared);
+            if (ReadReplacementPlan(custody, completed) is { } receipt)
                 return plan == receipt && currentAuthority() ? LocalDeliveryOutcome.Delivered : LocalDeliveryOutcome.Retry;
 
             var destination = Path.Combine(policy.Directory, prior.Path);
@@ -145,7 +191,7 @@ internal sealed partial class LocalDirectorySourceCapture
                     return LocalDeliveryOutcome.Retry;
 
                 var displaced = await ReadAtAsync(temporary, CancellationToken.None);
-                if (ReadPlan(verified) != guarded)
+                if (ReadReplacementPlan(custody, verified) != guarded)
                 {
                     if (!IsOriginal(displaced, guarded))
                     {
@@ -239,19 +285,6 @@ internal sealed partial class LocalDirectorySourceCapture
                 {
                     return null;
                 }
-            }
-
-            DeliveryPlan? ReadPlan(string file)
-            {
-                using var handle = PosixPrivateStorage.OpenReceipt(custody, file);
-                if (handle is null) return null;
-                using var stream = new FileStream(handle, FileAccess.Read);
-                Span<byte> bytes = stackalloc byte[54];
-                stream.ReadExactly(bytes);
-                if (stream.ReadByte() != -1) throw new InvalidDataException("Delivery receipt framing changed.");
-                return new(BinaryPrimitives.ReadUInt64LittleEndian(bytes), BinaryPrimitives.ReadUInt64LittleEndian(bytes[8..]),
-                    BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes[20..]),
-                    Convert.ToHexStringLower(bytes[22..]));
             }
 
             Task WritePlanAsync(string file, DeliveryPlan value, CancellationToken writeToken)

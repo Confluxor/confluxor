@@ -176,7 +176,11 @@ static async Task<int> RunSessionAsync(EngineerClient client, bool localAccount 
     {
         Console.Error.Write("confluxor> ");
         var line = Console.ReadLine();
-        if (line is null or "exit") { client.Logout(); return 0; }
+        if (line is null || string.Equals(line.Trim(), "exit", StringComparison.OrdinalIgnoreCase))
+        {
+            client.Logout();
+            return 0;
+        }
         var command = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (command.Length == 0) continue;
         var exitCode = await client.ExecuteAsync(command, false, false, prompt =>

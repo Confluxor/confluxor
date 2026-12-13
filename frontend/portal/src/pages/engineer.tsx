@@ -153,7 +153,9 @@ function DirectCandidate({ run, revision, direct }: {run: string; revision: stri
     <Feedback error={review.error} pending={valid && review.isPending} empty={!valid ? 'Candidate scope is unavailable.' : undefined}/>
     {review.data && <><Facts data={{ digest: review.data.diffDigest, report: review.data.reportDigest, checks: review.data.checks }}/>
       {review.data.changes.map(change => <p key={change.path}><code>{change.path}</code></p>)}
-      <p>Use the local CLI to approve and deliver this exact candidate.</p></>}
+      {review.data.deliveryCompleted
+        ? <p role="status">The exact reviewed candidate was applied to the local source directory.</p>
+        : <p>Review delivery options in the engineering workspace or local CLI.</p>}</>}
   </Panel>;
 }
 function Run({ workspace, task, run }: { workspace: string; task: string; run: string }) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## V09 final-candidate client corrections
+
+- Present readable named-mode activity tables and show exact local delivery completion from its guarded receipt.
+- Accept case-insensitive interactive CLI exit and add fixed troubleshooting hints for client-side failures.
+
 ## V09 managed CLI issuer TLS
 
 - Support optional private CA trust scoped to the exact managed CLI issuer authority and add an issuer discovery check without interactive sign-in. Keep the management API and browser trust separate.

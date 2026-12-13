@@ -706,8 +706,21 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or
             OperationCanceledException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
-            // Do not print exception messages, request bodies, credentials or uncertain server errors.
-            return Emit("unavailable-or-invalid-input", 503, null, json);
+            // Keep the machine contract stable and use fixed guidance for interactive sessions.
+            var exit = Emit("unavailable-or-invalid-input", 503, null, json);
+            if (!machine && !json)
+            {
+                var hint = exception switch
+                {
+                    HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } =>
+                        "Check the configured management endpoint and its approved TLS trust settings.",
+                    HttpRequestException => "Check that the configured management service is reachable and ready.",
+                    OperationCanceledException => "The operation did not return a confirmed result. Check its status before retrying.",
+                    _ => "Check the command inputs and the management service status before retrying."
+                };
+                output.WriteLine(hint);
+            }
+            return exit;
         }
     }
 
