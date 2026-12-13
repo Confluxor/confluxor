@@ -39,10 +39,11 @@ try
 {
     var fixtureMode = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE");
     bool legacyMetered = fixtureMode == "metered-legacy";
+    bool terminalReceiptUnavailable = fixtureMode == "metered-uncertain";
     var metered = fixtureMode switch
     {
         null or "subscription" => false,
-        "metered" or "metered-legacy" => true,
+        "metered" or "metered-legacy" or "metered-uncertain" => true,
         _ => throw new InvalidOperationException("Expected subscription or metered synthetic route.")
     };
     string provider = metered ? "instrument-fixture" : "entitlement-fixture";
@@ -215,6 +216,7 @@ try
                     finalLookups++;
                     Must(message.RequestUri == NativeInstrumentExecution.FinalChargeUri(qualifiedRoute.Endpoint, dispatch) &&
                         message.Content is null, "exact read-only final charge lookup");
+                    if (terminalReceiptUnavailable) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                     return Signed(new NativeInstrumentExecution.FinalCharge(1, "final-native-charge", intentDigest,
                         instrumentId, "metered", qualifiedRoute.PriceVersion, "USD", actual, true));
                 }
@@ -282,6 +284,21 @@ try
         Check(issuerCalls == 1 && nativeCalls == 1 && finalLookups == 1 && dispatch != Guid.Empty,
             "real scheduler requires one exact signed issuer mandate and final receipt through synthetic transports");
         var settled = await store.ReadAsync();
+        if (terminalReceiptUnavailable)
+        {
+            Check(settled.Jobs.Single() is { State: ScheduledState.ReconciliationRequired, DispatchId: { } original } &&
+                original == dispatch && settled.Accounts.Count(account => account.Definition.Resource.Kind == ResourceKind.MonetarySpend &&
+                    account.Reserved == maximum && account.Consumed == 0) == 3 &&
+                settled.Accounts.Single(account => account.Definition.Resource.Kind == ResourceKind.MemberAllowanceUsd).Reserved == maximum,
+                "missing final receipt preserves the exact dispatch and every financial hold without inventing a debit");
+            var retried = await execution.ContinueAsync(workspace, intent.Task, owner, intent.Run, default);
+            Check(retried.Output is null && issuerCalls == 1 && nativeCalls == 1 && finalLookups == 1 &&
+                (await store.ReadAsync()).Accounts.SequenceEqual(settled.Accounts),
+                "replay after uncertain provider effect exposes no response and cannot dispatch or settle again");
+            Console.WriteLine($"Qualified direct intent grant: {count} passed, 0 failed, 0 skipped.");
+            completed = true;
+            return;
+        }
         Check(settled.Accounts.All(account => account.Reserved == 0) &&
             settled.Accounts.Count(account => account.Definition.Resource.Kind == ResourceKind.MonetarySpend && account.Consumed == actual) == 3 &&
             settled.Jobs.Single().DispatchId == dispatch,
