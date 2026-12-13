@@ -514,6 +514,33 @@ clears them. No browser or CLI vendor credentials, direct database access or mod
 configuration exists. The [standalone CLI](../tools/ConfluxorCli/README.md) needs
 only a public registration and the shared API; web assets are optional.
 
+### Private HTTPS issuer trust for the CLI
+
+The managed CLI uses platform TLS trust by default. When an operator selects a
+private issuer CA, supply one public CA certificate in a bounded PEM file at an
+absolute path under trusted custody. For example:
+
+```sh
+confluxor issuer-check /approved/client-registration.json --issuer-ca /approved/issuer-ca.pem
+confluxor login /approved/client-registration.json --issuer-ca /approved/issuer-ca.pem
+```
+
+`issuer-check` verifies HTTPS discovery and the pinned issuer, authorization
+endpoint, token endpoint and S256 support without starting a browser or signing
+in. The private CA applies only to the CLI's discovery GET and token POST.
+The issuer, discovery, authorization and token endpoints must share the exact
+HTTPS authority, including its port. These requests reject redirects and
+custom host overrides. TLS still checks server name, chain, validity and
+server authentication. The private CA does not alter the existing .NET issuer
+client's revocation mode or install trust into the operating system.
+
+The CLI's separate `--loopback-ca` option applies only to the management API.
+The browser must independently trust the issuer and, for a portal session, the
+management HTTPS origin. The portal uses browser TLS for discovery and code
+exchange. Its public registration does not accept a CLI CA file. Managed CLI
+and portal sessions keep only the short-lived access token and require a fresh
+sign-in when it expires. Neither client refreshes tokens.
+
 ## Optional T08 reporting
 
 `CONFLUXOR_MANAGEMENT_REPORTING_FILE` selects a bounded absolute public JSON file;

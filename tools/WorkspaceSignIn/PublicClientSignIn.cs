@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
@@ -78,15 +79,16 @@ public sealed class PublicClientSignIn(PublicClientRegistration registration)
         };
     }
 
-    public async Task<string> SignInAsync(CancellationToken cancellationToken)
+    public Task<string> SignInAsync(CancellationToken cancellationToken) => SignInAsync(null, cancellationToken);
+
+    public async Task<string> SignInAsync(X509Certificate2? issuerRoot, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         var authorization = AuthorizationUri();
-        using var http = CreateClient();
-        using var metadata = JsonDocument.Parse(await http.GetByteArrayAsync(registration.Discovery, token));
-        ValidateDiscovery(metadata.RootElement);
+        using var http = CreateIssuerClient(issuerRoot);
+        await VerifyIssuerAsync(http, token);
 
         using var listener = new HttpListener();
         listener.Prefixes.Add(registration.RedirectUri.AbsoluteUri);
@@ -132,6 +134,48 @@ public sealed class PublicClientSignIn(PublicClientRegistration registration)
         throw new InvalidOperationException("The callback limit was exceeded.");
     }
 
+    public async Task VerifyIssuerAsync(X509Certificate2? issuerRoot, CancellationToken cancellationToken)
+    {
+        using var http = CreateIssuerClient(issuerRoot);
+        await VerifyIssuerAsync(http, cancellationToken);
+    }
+
+    private async Task VerifyIssuerAsync(HttpClient http, CancellationToken cancellationToken)
+    {
+        using var metadata = JsonDocument.Parse(await http.GetByteArrayAsync(registration.Discovery, cancellationToken));
+        ValidateDiscovery(metadata.RootElement);
+    }
+
+    internal HttpClient CreateIssuerClient(X509Certificate2? issuerRoot)
+    {
+        VerifyPinnedEndpoints();
+        if (issuerRoot is null) return CreateClient();
+
+        var authority = registration.Issuer.GetLeftPart(UriPartial.Authority);
+        if (registration.AuthorizationEndpoint.GetLeftPart(UriPartial.Authority) != authority ||
+            registration.TokenEndpoint.GetLeftPart(UriPartial.Authority) != authority ||
+            !issuerRoot.Extensions.OfType<X509BasicConstraintsExtension>().Any(extension => extension.CertificateAuthority))
+            throw new ArgumentException("A private issuer CA requires a CA certificate and one pinned HTTPS authority.");
+
+        return new HttpClient(new IssuerRequests(registration, PrivateHttps.CreateHandler(issuerRoot)))
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+            MaxResponseContentBufferSize = MaximumResponseBytes
+        };
+    }
+
+    private sealed class IssuerRequests(PublicClientRegistration registration, HttpMessageHandler transport) : DelegatingHandler(transport)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (!(request.Method == HttpMethod.Get && request.RequestUri == registration.Discovery ||
+                request.Method == HttpMethod.Post && request.RequestUri == registration.TokenEndpoint) ||
+                request.Headers.Host is not null)
+                throw new InvalidOperationException("The request is outside the configured issuer endpoints.");
+            return base.SendAsync(request, token);
+        }
+    }
+
     public static HttpClient CreateClient() =>
         new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
@@ -161,4 +205,37 @@ public sealed class PublicClientSignIn(PublicClientRegistration registration)
 
     private static string RandomValue() => Encode(RandomNumberGenerator.GetBytes(32));
     private static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+internal static class PrivateHttps
+{
+    internal static SocketsHttpHandler CreateHandler(X509Certificate2 root, X509RevocationMode? revocationMode = null)
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
+        handler.SslOptions.CertificateChainPolicy = new X509ChainPolicy
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustStore = { root },
+            ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") },
+            DisableCertificateDownloads = true,
+            RevocationMode = revocationMode ?? handler.SslOptions.CertificateRevocationCheckMode
+        };
+        return handler;
+    }
+
+    internal static X509Certificate2 ReadIssuerAnchor(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || new FileInfo(path).Length is <= 0 or > 32768)
+            throw new ArgumentException("Issuer CA requires an absolute path to a bounded PEM file.");
+        using var file = File.OpenRead(path);
+        if (file.Length is <= 0 or > 32768) throw new ArgumentException("Issuer CA PEM size is invalid.");
+        var bytes = new byte[(int)file.Length];
+        file.ReadExactly(bytes);
+        var pem = Encoding.ASCII.GetString(bytes).Trim();
+        if (file.ReadByte() != -1 || !PemEncoding.TryFind(pem, out var fields) ||
+            fields.Location.GetOffsetAndLength(pem.Length) != (0, pem.Length) ||
+            !pem.AsSpan()[fields.Label].SequenceEqual("CERTIFICATE"))
+            throw new ArgumentException("Issuer CA must contain exactly one PEM certificate.");
+        return X509Certificate2.CreateFromPem(pem);
+    }
 }
