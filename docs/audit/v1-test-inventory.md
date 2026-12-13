@@ -210,3 +210,35 @@ portable C suite corroborated 11 cases. The nested issue-revision assertions
 remain inside the one unittest body. The V09.1 successor also passed two
 focused native provider contract groups. The current full SDK workflow suite
 has a separate run and must provide its own terminal receipt.
+
+### Additive retrospective regression implementation
+
+The first implementation pass below adds specific assertions where earlier
+tests used synthetic history, omitted an independent predicate, or did not
+exercise the native boundary. The protected registrations and assertions
+retain their existing definitions. The new suites require approval before
+they count toward mandatory automation. A passing suite does not resolve
+every requirement in its milestone.
+
+| Milestone | New executable coverage | Cases passed | Remaining qualification |
+| --- | --- | ---: | --- |
+| V01 | `V01MigrationHistory`: historical Git blobs for both original lineages, ordered upgrades, retained data and cross-lineage denial. | 4 | The remaining initial requirements and historical defects still need semantic mapping. |
+| V02 | `V02BuildVerification`: actual JSON verifier, duplicate-field denial, exact file, bounded input and authority revocation. | 5 | Remaining component and integrated reporting, orchestration and governance predicates. |
+| V02.8 | `V028SourceVerification`: exact multi-file hashes, second-file staleness, rename and unrelated bytes, deterministic ordering and frozen configuration input. | 5 | Remaining manually witnessed runtime authority and external-effect predicates. |
+| V03 | `V03KnowledgePromotion`: concurrent conflicting or repeated promotion, immutable provenance and cancelled-review denial. | 3 | Broader provider, recipient and external control evidence. |
+| V04 | `V04TraceCorrelation`: current and persisted admission links, invalid-header denial and operation-scoped or ambient telemetry isolation. | 4 | Current infrastructure coverage across remaining observability predicates. |
+| V04.1 | `V041PollFaults`: transient combined read, no fallback or write, recovery next poll, nontransient propagation and cancellation. | 3 | Native PostgreSQL and multi-process behavior for remaining functional scheduler contracts. |
+| V05 | `V05SettlementFence`: worker, token and epoch checked independently, restart/expiry replay and one settlement without duplicate changes. | 4 | Full durable recovery, credential rotation and approval replay mapping. |
+| V06 | `V06ReadPrecision`: submicrosecond read behavior before and after expiry, tenant isolation, no mutation and unchanged write-timestamp denial. | 4 | Complete mediation and coverage of the enabled production boundaries. |
+| V06.1 | `v061-stream-custody.retrospective.ts`: partial body revocation, stale-session 401 isolation and split UTF-8 decoding. | 3 | Production graphical journey and current installed portal rendering evidence. |
+| V06.2 | `V062PersistedNames`: exact pre-rename stop and continuation digest vectors, changed authority denial and scoped continuation. | 3 | Full current artifact and identity lineage reconciliation. |
+| V07 | `v07-installed-cli-refusals.py`: real installed CLI on the verified profile, isolated new home, zero connection/credential effects on four refusals. | 4 | Repeatable graphical installer and onboarding journey. |
+| V08 | `V08SourceCustody`: actual Worker snapshot persistence, source scope and byte changes, symlink denial and revoked capture cleanup. | 5 | Current installed concurrency, independent executor containment and restore. |
+| V09 | `V09ManagedCallback` and `v09-diagnostic-custody-checks.py`: actual CLI PKCE replay and native replacement custody with absent, unrelated, active and refused shutdown cases. | 14 | Remaining installed engineering and foreign-account gates, plus graphical automation and exact registrations. |
+
+C# test projects above are under `tests/independent/distribution/`. The
+V06.1 test uses a separate Vitest configuration to keep the existing
+integrated portal's exact protected case inventory intact. V09 native
+replacement uses the original verified package payload. The V09.1
+provider-specific cases are tracked in the
+[provider preparation record](../verification/v09.1-provider-preparation.md).
