@@ -31,6 +31,33 @@ Stop the selected service before switching to the audited engineering configurat
 
 The selected account and scope do not add provider grants. The runtime uses the stock management API, catalog, project and source policies, exact intent, scheduler and ledger, Docker containment where separately qualified, protected checks and guarded delivery. The deterministic catalog is restricted to the dedicated TLS rehearsal database and cannot add other inference routes. Publication remains closed in the personal V09 mode. Managed ticket and multi-user acceptance remain separate.
 
+### Managed compute provisioning
+
+On POSIX, an installation operator can select a private JSON compute plan using
+`CONFLUXOR_MANAGEMENT_COMPUTE_PROVISIONING_FILE` and
+`CONFLUXOR_MANAGEMENT_COMPUTE_PROVISIONING_SHA256`. Set both before enabling
+dispatch on a managed TLS rehearsal deployment. With dispatch closed, a
+source-only managed checkpoint can run prior to compute provisioning.
+
+The version-1 document contains `installation`, `workspace`, `administrator`,
+`catalog` (the exact selected catalog SHA-256), `providers` (enabled provider ID
+and funding), and `capacity` (existing scheduler account definitions). Use
+distinct immutable IDs. Declare global and per-provider `ConcurrentExecutions`
+and `OutputTokens` at bounded positive integer limits. Optional input, total
+token and local compute limits use the same scheduler definitions. The selected
+catalog and provider fields prevent a plan from selecting new routes. The
+administrator must have current administrator membership in the catalog
+workspace. The Worker rechecks the pinned operator file before commit. Matching
+definitions replay exactly, conflicts abort the entire transaction, and missing
+definitions cannot be added while active or uncertain dispatch may exist.
+
+This path writes installation-wide compute constraints only. Use the existing
+workspace administration path to grant each authorized member a separate
+allowance. For deterministic local qualification specify USD explicitly as
+zero. Do not omit the amount. Metered funding accounts, provider qualification,
+repository authority and execution permissions retain their own approval and
+effect-time checks.
+
 ### Approve personal execution provisioning
 
 Create an owner-private `profile/engineering/provisioning.json` in the selected
