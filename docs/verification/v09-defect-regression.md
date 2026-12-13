@@ -73,7 +73,7 @@ diagnostic's separate SCM listener is outside the termination operation.
 current-PID discovery, absent and unrelated processes, ambiguous identity,
 the observed closed loopback descriptor forms and rejection of active or
 foreign endpoints. It also checks the no-signal paths and bounded TERM.
-The eight cases are executable and await exact
+The nine cases include a native exit witness for a disposable child and await exact
 registration approval. The guarded read-only native preflight separately
 verifies actual process, LaunchAgent, PostgreSQL and installed payload
 custody. Historical receipts and sealed packages retain their original bytes.

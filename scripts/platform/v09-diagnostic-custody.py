@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check custody of the single disposable V09 source-transport reproduction."""
 import argparse
+from contextlib import closing
 import hashlib
 import ipaddress
 import os
@@ -111,7 +112,7 @@ def inspect(root, owner):
 
 
 def terminate(root, owner, expected):
-    with select.kqueue() as queue:
+    with closing(select.kqueue()) as queue:
         try:
             queue.control([select.kevent(expected, filter=select.KQ_FILTER_PROC,
                                          flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
