@@ -47,7 +47,8 @@ and `OutputTokens` at bounded positive integer limits. Optional input, total
 token and local compute limits use the same scheduler definitions. The selected
 catalog and provider fields prevent a plan from selecting new routes. The
 administrator must have current administrator membership in the catalog
-workspace. The Worker rechecks the pinned operator file before commit. Matching
+workspace and a verified, unrevoked managed identity. The Worker checks
+the identity and the pinned operator file again before commit. Matching
 definitions replay exactly, conflicts abort the entire transaction, and missing
 definitions cannot be added while active or uncertain dispatch may exist.
 

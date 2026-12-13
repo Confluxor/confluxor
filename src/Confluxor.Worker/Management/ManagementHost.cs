@@ -331,7 +331,7 @@ public static class ManagementHost
                     computeFile is null || computePin is null || scheduling is not PostgreSqlOrchestrationPersistence managedStore)
                     throw new InvalidOperationException("Managed execution requires an approved compute plan, managed identity and durable workspace storage.");
                 var plan = LocalExecutionProvisioning.ReadManaged(computeFile, computePin, installation, catalog, engineeringProviders, rehearsalTls);
-                bool CurrentCompute() => (epoch is null || epoch.Current()) &&
+                bool CurrentCompute() => identity.IsVerifiedUser(plan.Administrator) &&
                     EngineeringGenerations.FileMatches(computeFile, computePin, LocalExecutionProvisioning.MaximumBytes);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 var result = await managedStore.ProvisionManagedExecutionAsync(plan, CurrentCompute, deadline.Token);
@@ -811,7 +811,7 @@ public static class ManagementHost
             if (startupStage is not null)
                 Console.Error.WriteLine($"Management startup stage [{startupStage}].");
             if (startupStage == "managed-execution-provisioning")
-                Console.Error.WriteLine("Check the managed compute plan file and SHA-256, selected catalog, active workspace administrator and existing capacity. Keep dispatch disabled until the plan is valid.");
+                Console.Error.WriteLine("Check the managed compute plan file and SHA-256, selected catalog, verified workspace administrator and existing capacity. Keep dispatch disabled until the plan is valid.");
             return 1;
         }
         finally
