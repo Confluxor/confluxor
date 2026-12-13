@@ -225,13 +225,23 @@ internal sealed partial class RuntimeTelemetry
         var bytes = await response.Content.ReadAsByteArrayAsync(token);
         if (response.Content.Headers.ContentType?.MediaType != "application/json" || bytes.Length == 0)
             throw new InvalidDataException("Missing OTLP JSON acknowledgement.");
-        using var ack = JsonDocument.Parse(bytes);
+        using var ack = ReadAcknowledgement(bytes);
         if (ack.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid OTLP acknowledgement.");
         if (ack.RootElement.TryGetProperty("partialSuccess", out var partial))
         {
             if (partial.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid partial acknowledgement.");
             if (partial.TryGetProperty(rejectionField, out var rejected) && rejected.ToString() != "0")
                 throw new ReceiverRejection();
+        }
+    }
+
+    private static JsonDocument ReadAcknowledgement(byte[] bytes)
+    {
+        try { return JsonDocument.Parse(bytes, new() { AllowDuplicateProperties = false }); }
+        catch (JsonException error)
+        {
+            // A malformed or ambiguous reply never proves receiver acceptance.
+            throw new InvalidDataException("Invalid OTLP acknowledgement.", error);
         }
     }
 
