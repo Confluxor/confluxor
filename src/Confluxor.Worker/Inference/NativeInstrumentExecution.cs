@@ -55,7 +55,7 @@ internal static class NativeInstrumentExecution
             if (native.Protocol == NativeInferenceRoute.Converse)
             {
                 using var provider = new BedrockConverseProvider(native.Region!, native.Model, native.InputBytes, native.OutputTokens,
-                    remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport, request, gateway), native.Id, native.OutputSchema);
+                    remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport, request, gateway, deadline), native.Id, native.OutputSchema);
                 effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
             }
             else
