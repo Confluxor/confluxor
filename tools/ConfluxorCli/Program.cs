@@ -11,7 +11,7 @@ return await MainAsync(args);
 
 static async Task<int> MainAsync(string[] args)
 {
-    const string usage = "confluxor local [--profile NAME] [--owner bootstrap] [--json] [command] | confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
+    const string usage = "confluxor local [--profile NAME] [--owner bootstrap] [--json] [command] | confluxor [--loopback-ca <public-ca.pem>] login <public-registration.json> [--issuer-ca <issuer-ca.pem>] | issuer-check <public-registration.json> [--issuer-ca <issuer-ca.pem>] | --loopback-ca <public-ca.pem> local-login <https-loopback-origin> [--owner bootstrap|exception] | --origin <https-origin> [--workspace <uuid>] --token-stdin [--json] <command> | help";
     if (args is ["--version"])
     {
         var version = typeof(EngineerClient).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -33,14 +33,24 @@ static async Task<int> MainAsync(string[] args)
             loopbackCa = ca;
             args = args[2..];
         }
-        if (args is ["login", var path])
+        if (args is ["login" or "issuer-check", var path, .. var issuerTrust] &&
+            issuerTrust is ([] or ["--issuer-ca", _]))
         {
-            if (Console.IsInputRedirected || Console.IsOutputRedirected) return Failure("Interactive login requires a terminal.");
+            if (args[0] == "login" && (Console.IsInputRedirected || Console.IsOutputRedirected))
+                return Failure("Interactive login requires a terminal.");
             var registration = ReadRegistration(path);
+            using var issuerRoot = issuerTrust.Length == 0 ? null : PrivateHttps.ReadIssuerAnchor(issuerTrust[1]);
+            var signIn = new PublicClientSignIn(registration.Identity);
+            if (args[0] == "issuer-check")
+            {
+                await signIn.VerifyIssuerAsync(issuerRoot, CancellationToken.None);
+                Console.WriteLine("Issuer discovery verified.");
+                return 0;
+            }
             using var apiRoot = loopbackCa is null ? null : ReadLoopbackTrust(registration.Origin, loopbackCa);
             using var interactiveHttp = CreateManagementClient(apiRoot);
             var client = new EngineerClient(interactiveHttp, registration.Origin, Console.Out, privateLoopback: apiRoot is not null);
-            client.SignIn(await new PublicClientSignIn(registration.Identity).SignInAsync(CancellationToken.None));
+            client.SignIn(await signIn.SignInAsync(issuerRoot, CancellationToken.None));
             return await RunSessionAsync(client);
         }
         if (args is ["local-login", var address, .. var owner])
@@ -237,20 +247,9 @@ static HttpClient CreateManagementClient(X509Certificate2? loopbackRoot)
     return client;
 }
 
-static HttpClient CreateLoopbackClient(X509Certificate2 root, TimeSpan? timeout = null)
-{
-    var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
-    var policy = new X509ChainPolicy
-    {
-        TrustMode = X509ChainTrustMode.CustomRootTrust,
-        DisableCertificateDownloads = true,
-        RevocationMode = X509RevocationMode.Offline
-    };
-    policy.CustomTrustStore.Add(root);
-    policy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
-    handler.SslOptions.CertificateChainPolicy = policy;
-    return new HttpClient(handler) { Timeout = timeout ?? TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 131072 };
-}
+static HttpClient CreateLoopbackClient(X509Certificate2 root, TimeSpan? timeout = null) =>
+    new(PrivateHttps.CreateHandler(root, X509RevocationMode.Offline))
+    { Timeout = timeout ?? TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 131072 };
 
 static int Failure(string message, bool json = false)
 {

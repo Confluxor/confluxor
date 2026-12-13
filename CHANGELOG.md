@@ -1,5 +1,9 @@
 # Changelog
 
+## V09 managed CLI issuer TLS
+
+- Support optional private CA trust scoped to the exact managed CLI issuer authority and add an issuer discovery check without interactive sign-in. Keep the management API and browser trust separate.
+
 ## V09 managed compute provisioning
 
 - Allow a managed deployment operator to pin bounded global and provider compute capacity to the exact catalog and an active workspace administrator. Reuse the existing PostgreSQL scheduling transaction. Keep member allowance and provider funding separately authorized.

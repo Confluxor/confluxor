@@ -17,6 +17,13 @@ Codex discovery, login and execution pass only the service's explicit locator va
 
 See the [security and spending ADR](docs/adr/0005-security-and-spending.md) and [configuration guide](docs/configuration.md).
 
+Managed CLI issuer trust, the Worker API connection and browser trust are
+independent. Operators may explicitly select a private issuer CA for one pinned
+HTTPS authority. This keeps hostname, validity, chain and server authentication
+checks in the TLS stack and grants no OS trust or Worker token-signing authority.
+Use the existing Worker revocation and signing-key policy for API authorization.
+[Private issuer configuration](docs/configuration.md#private-https-issuer-trust-for-the-cli)
+
 ## Cryptographic and telemetry boundaries
 
 [ADR 0020](docs/adr/0020-cryptographic-agility-and-post-quantum-readiness.md)
