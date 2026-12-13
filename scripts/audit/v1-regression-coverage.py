@@ -43,10 +43,11 @@ def registrations():
             "registeredCommand": ["python3" if index == 0 and part == sys.executable else str(part)
                                   for index, part in enumerate(suite.command)],
             "kind": suite.kind,
-            "tools": suite.tools,
+            "tools": list(suite.tools),
             "platformPrerequisite": suite.prerequisite,
             "postgres": suite.postgres,
             "expectedTestBodies": suite.expected_test_bodies,
+            "expectedSummaries": dict(suite.summaries),
             "withdrawal": suite.withdrawal,
         }
     for name, expected, platform in runner["v09_installed_inventory"]():
@@ -109,9 +110,15 @@ def compare_baseline(previous, summary, suites, requirements):
         if candidate is None:
             raise ValueError(f"baseline registration missing: {name}")
         if any(prior.get(field) != candidate.get(field) for field in
-               ("registeredCommand", "expectedTestBodies", "expected", "withdrawal")):
+               ("registeredCommand", "expectedTestBodies", "expected", "withdrawal",
+                "platformPrerequisite", "tools", "postgres", "kind")):
             raise ValueError(f"baseline registration definition changed: {name}")
-    return dict(summary, baselineComparison="preserved", baseline=previous["summary"]["commit"])
+        if "expectedSummaries" in prior and prior["expectedSummaries"] != candidate.get("expectedSummaries"):
+            raise ValueError(f"baseline registration definition changed: {name}")
+    missing_summary_bindings = sorted(name for name, prior in previous["suites"].items()
+                                      if "registeredCommand" in prior and "expectedSummaries" not in prior)
+    return dict(summary, baselineComparison="preserved", baseline=previous["summary"]["commit"],
+                baselineUnpinnedSummaryCount=len(missing_summary_bindings))
 
 
 def main():
