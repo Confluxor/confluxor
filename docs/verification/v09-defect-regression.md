@@ -77,3 +77,15 @@ The nine cases include a native exit witness for a disposable child and await ex
 registration approval. The guarded read-only native preflight separately
 verifies actual process, LaunchAgent, PostgreSQL and installed payload
 custody. Historical receipts and sealed packages retain their original bytes.
+
+The V3 owner run then delivered TERM to the original diagnostic. The
+post-exit open-file verification returned an inconclusive result and stopped
+before touching the installed product. The original process and its
+separate SCM listener were later verified absent. Its PostgreSQL container
+had already been removed. Since these resources were private to a
+standalone reproduction, the replacement no longer depends on their
+cleanup. The shortened continuation keeps all product package, profile,
+service, source and accounting checks. Retain the isolated diagnostic helper
+and its tests as scoped procedure evidence. The proposed diagnostic
+selector is unnecessary as a standalone mandatory gate for this
+replacement. Historical scratch and receipts stay retained.
