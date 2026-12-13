@@ -17,3 +17,16 @@ after pinned TLS. Each physical request write retains its durable authority
 fence, and the receive rule cannot start another request. Immediate-response
 and truncated-body fixture checks passed at the corrected V08 worktree;
 installed AT05 acceptance remains open.
+
+## V09 compatible work-source composition
+
+Network.framework remains the default. A macOS Worker with compatible work
+sources may select the alternate .NET platform backend explicitly, before
+initializing TLS in the process. With Network.framework on .NET 10.0.15,
+the V09 guarded GitHub read stalled before the SCM peer received a request
+while its physical write awaited a verified PostgreSQL checkout. The same
+production persistence and pinned source adapter completed with the alternate
+backend. Both paths retain transport minimums, peer verification, exact
+destination and the physical-write authority fence. The selection is
+unsuitable for a deployment whose TLS requirements the alternate backend
+cannot satisfy. Hybrid-required configuration refuses this selection.
