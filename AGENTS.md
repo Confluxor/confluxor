@@ -10,6 +10,8 @@ Complete V08 implementation and deterministic verification, then V09 installed l
 
 Apply the [proportional verification rule](docs/operating-rules.md#proportional-engineering-verification) during implementation and at milestone closure. Preserve independent evidence and exact-candidate integrity.
 
+Apply the [owner-native procedure readiness gate](docs/operating-rules.md#owner-native-procedure-readiness) before every owner handoff. Preserve independent runtime and durable-state evidence and limit owner interaction to demonstrated native operations.
+
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for

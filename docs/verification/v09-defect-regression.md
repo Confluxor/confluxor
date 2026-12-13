@@ -18,11 +18,12 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | Scoped Keychain trust did not satisfy the installed CLI issuer transport. `18e65743`. | Explicit private CA scoped to issuer authority, genuine PKCE, platform trust by default; wrong issuer, hostname, anchor or time denied; redirects and client trust separation. | Additive `tests/independent/distribution/IssuerTrust/IssuerTrust.csproj` with existing genuine local issuer and separately generated negative TLS peers. Installed CLI/Safari receipts at `18e65743`. Permanent registration and future browser renewal/cleanup automation require exact approval. |
 | Managed fixture management TLS used a CA-signed leaf with no revocation data. Installed CLI synthesized 503 before HTTP. Fixture uses supported direct loopback Worker identity for CLI and restores the browser credential. No product code change. | Keep offline management revocation and verified hostname. Prove real HTTP 401 before using a bearer. Report transport separately from actual endpoint HTTP. | Guarded native CLI witness at `18e65743`; no new mandatory registration. Scrubbed TLS status, exact peer and trust cleanup remain required. Add a repeatable installed transport fixture and improve synthetic CLI 503 diagnostics. |
 | Managed source sync stalled before GitHub fixture received the first GET with Network.framework and production PostgreSQL in one Worker. Explicit alternate backend selection pending installed verification. | Same pinned TLS peer and physical-write authority. Three bounded request writes advance the mapped checkpoint once. Missing or hybrid work-source configuration refuses selection. No fallback on failed verification. | `v09-managed-work-source-transport` (3), V09-required selector, ordinary Apple Silicon account, canonical private scratch, exact local SCM fixture and already cached PostgreSQL 17 VerifyFull. All three passed at `d9cfee1c` after resolving the macOS scratch path physically. The first invocation retained exit 134 from the symlink-rejecting credential loader. The installed dump contains the allowed decision, no import, no task or engineering effects. Installed requalification remains open. |
+| Restored managed source verification mistook the checkpoint revision for an import counter. The source-free startup disabled the existing source and the next startup re-enabled it. | Source registration and mapping lineage are independent of checkpoint revision. Source-enabled restart preserves exact state. Disable and re-enable invalidates the checkpoint without importing, a stale compare-and-swap is refused, and a fresh or paginated import has independent durable evidence. | Additive `tests/independent/governance/V09ManagedSourceCheckpoint` (6), .NET 10. Both actual dumps were separately restored on PostgreSQL 17 VerifyFull. Production work-source composition with pinned TLS SCM reproduced the transition and imported one exact fixture issue. Installed API, client and execution qualification remain open. |
 | V09.1 metered personal installation lacked paired monetary ceilings. `bbcfecf7`; native mandate wire limit binding `f3e7ee69`. | Approved paired USD ceilings, denial of partial and over-cap plans, atomic reservations, uncertain exposure, exact settlement and signed one-request/byte/token limits. | `v09.1-personal-metered-capacity` (7), registered on V09.1, Apple Silicon and PostgreSQL 17 VerifyFull. Broader Workflows suite passed six synthetic native financial cases at `f3e7ee69`. Exact-intent management grant and an independently enforced upstream instrument remain open. |
 | Portal visual checks previously inferred success from process exit. Corrected owner procedure captures explicit observations. | Require actual portal run, details, verification, candidate state and accounting. Disabled integration is appropriately shown. | Historical owner receipt at `a901f1c9`. `frontend/portal/tests/installed-reporting.native.ts` runs against actual installed TLS and API, loads real portal HTML and uses existing OS-account proof to issue and revoke an ordinary session. It checks an outstanding exact completed Build, disabled features, foreign origin with the correct proof, foreign workspace and revoked-session denial. This is an HTTP test, and it supplies neither WebKit bridge rendering nor independent Installer observation. |
 | Owner-native procedures failed on unsafe PostgreSQL scratch ancestry, display-name assumption, stale custody hashes/PID, and partial shutdown. Procedure corrections retained failed receipts and exact continuation. | Private owner scratch, actual workspace identity, current mapped executable/listener, exact marker and safe clean shutdown, no action before an explicit gate. | Existing native PostgreSQL and profile registrations cover product pieces. Package/continuation and failure-resumption procedure coverage is not permanent. Propose isolated fixture-only receipt mutation and recovery tests. |
 | Build fixture source selection, stale apply and transcript issues. Unsupported files are rejected, stale writes refuse, uppercase EXIT is treated as a command. | Explicit supported paths, freeze source, refuse intervening edits, no duplicate effects. Reconcile valid command results separately from local input errors. | V08 local/remote installed suites and V09 manual delivery plus stale HTTP 409. Uppercase CLI exit is a tracked minor usability issue without correction or mandatory test. Actual installed replay and stale-source journey remains to be registered. |
-| macOS tar produced AppleDouble sidecars in the artifact restoration packet. Procedure selects portable artifact contents. | Exact checksum, path and byte inventory, reject out-of-root or unrelated entries without changing original files. | Isolated procedure recheck passed at the earlier V09 checkpoint. Permanent fixture wrapper and installed interruption/restore remain open. |
+| macOS tar produced AppleDouble sidecars in the artifact restoration packet. Procedure selects portable artifact contents. A later review identified that the procedure omitted the candidate output directory. | Exact checksum, path and byte inventory for frozen sources and reviewed candidates. Reject missing review or diff, empty output inventory, duplicate or escaping paths, sidecars and links. | Additive `scripts/platform/v09-managed-artifact-custody-checks.py` (7), Python with system tar. Tests passed and a separate read-only copy of the previously accepted installed Build's exact source, candidate, review reference and diff survived a disposable archive round trip. Joined managed database, runtime restart and artifact restoration remain open. |
 
 ## Closure work
 
@@ -114,3 +115,51 @@ the normal stop and remove path. An installed-Worker baseline check
 stopped at the sandbox's macOS Keychain lookup restriction, before
 creating PostgreSQL. The native graphical continuation supplies the
 installed startup evidence. The control fixtures do not replace it.
+
+### Managed source checkpoint failure and procedure readiness
+
+The installed replacement remains accepted. The restored engineering run
+stopped in the capture phase before the first profile update or SCM sync.
+The original retained database and the latest failure backup have the same
+enabled registration, binding, mapping revision, mapping, and history.
+The source checkpoint advances from revision 1 through disabled revision 2
+to enabled revision 3. Both persisted snapshots have cycle 0, no tasks, no
+sync cursor or freshness evidence, two unchanged revision-1 profiles, and
+zero intents, baselines, jobs, reservations or settlements.
+
+The procedure restored the database correctly, then launched a Worker with
+workspaces enabled and without the retained work-source registration. The
+production host reconciles source omission by disabling existing sources,
+and configures the source on the next source-enabled startup. The capture
+assertion equated the numeric checkpoint revision with successful
+synchronization. Earlier shell controls exercised process startup and
+cleanup, and the prior database check ran before either Worker started.
+Neither exercised the state transition across the two startup modes.
+
+An independent PostgreSQL 17 `VerifyFull` restore compared both retained
+snapshots under the production role grants. The production source adapter
+and persistence also reproduced omission and re-enable, refused a foreign
+principal before SCM access, imported one exact issue from the pinned TLS
+fixture, and preserved its checkpoint and task on reinitialization with
+the same registration without another request. This supplies durable-source
+prequalification. The installed capture, execution and reporting gates
+remain unchanged.
+
+Keep the exact source registration configured from the first restored
+startup. Prepare private pinned configuration before that startup and
+validate current membership and API state before effects. Persist the
+requested operation identities before sending changes. Reconcile each
+profile, source mapping and exact imported task, intent, source baseline,
+job, and settlement individually before continuation. For source sync use
+the exact registration identity, checkpoint status, cycle, fresh task and
+invocation evidence together. Keep dispatch fenced until source custody,
+authorized allowance and compute plan are verified. The released
+procedure is suspended pending full runtime and independent review under
+the [owner-native readiness gate](../operating-rules.md#owner-native-procedure-readiness).
+
+The old recovery packet archived frozen source blobs while omitting the
+separate candidate output directory. Restore must include candidate
+metadata, review and diff bytes, as well as exact database and accounting
+lineage. The old packet also lacked durable overlap proof, different
+repository concurrency, parallel authors, executor containment,
+privilege refusal, cancellation and interruption. Those gates remain open.
