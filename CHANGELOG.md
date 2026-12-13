@@ -1,5 +1,9 @@
 # Changelog
 
+## V09 managed compute provisioning
+
+- Allow a managed deployment operator to pin bounded global and provider compute capacity to the exact catalog and an active workspace administrator. Reuse the existing PostgreSQL scheduling transaction. Keep member allowance and provider funding separately authorized.
+
 ## V09 archive recovery preflight
 
 - Refuse to publish an empty CMS backup when OpenSSL exits successfully without producing archive bytes. Require a synthetic round trip with the selected OpenSSL for local restore preparation.

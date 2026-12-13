@@ -314,11 +314,29 @@ public static class ManagementHost
                 var plan = LocalExecutionProvisioning.Read(provisioningFile, provisioningPin, installation, account.Principal,
                     catalog, engineeringProviders, rehearsalTls);
                 bool CurrentProvisioning() => account.Current() &&
-                    EngineeringGenerations.FileMatches(provisioningFile, provisioningPin, 32768);
+                    EngineeringGenerations.FileMatches(provisioningFile, provisioningPin, LocalExecutionProvisioning.MaximumBytes);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 var result = await personalStore.ProvisionPersonalExecutionAsync(plan, CurrentProvisioning, deadline.Token);
                 if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
                     throw new InvalidOperationException("Personal execution provisioning is unauthorized or conflicts with existing policy.");
+            }
+            var computeFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_COMPUTE_PROVISIONING_FILE");
+            var computePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_COMPUTE_PROVISIONING_SHA256");
+            if (computeFile is not null || computePin is not null ||
+                personalIdentity is null && rehearsalTls && catalog is not null && operationConfiguration.DispatchEnabled)
+            {
+                startupStage = "managed-execution-provisioning";
+                if (OperatingSystem.IsWindows() || personalIdentity is not null || identityPath is null || identity is null ||
+                    catalog is null || engineeringProviders is null || operationConfiguration.Deployment is not { } installation ||
+                    computeFile is null || computePin is null || scheduling is not PostgreSqlOrchestrationPersistence managedStore)
+                    throw new InvalidOperationException("Managed execution requires an approved compute plan, managed identity and durable workspace storage.");
+                var plan = LocalExecutionProvisioning.ReadManaged(computeFile, computePin, installation, catalog, engineeringProviders, rehearsalTls);
+                bool CurrentCompute() => (epoch is null || epoch.Current()) &&
+                    EngineeringGenerations.FileMatches(computeFile, computePin, LocalExecutionProvisioning.MaximumBytes);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var result = await managedStore.ProvisionManagedExecutionAsync(plan, CurrentCompute, deadline.Token);
+                if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                    throw new InvalidOperationException("Managed compute provisioning is unauthorized or conflicts with existing capacity.");
             }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
@@ -792,6 +810,8 @@ public static class ManagementHost
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             if (startupStage is not null)
                 Console.Error.WriteLine($"Management startup stage [{startupStage}].");
+            if (startupStage == "managed-execution-provisioning")
+                Console.Error.WriteLine("Check the managed compute plan file and SHA-256, selected catalog, active workspace administrator and existing capacity. Keep dispatch disabled until the plan is valid.");
             return 1;
         }
         finally

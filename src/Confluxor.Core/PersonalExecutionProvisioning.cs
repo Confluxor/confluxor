@@ -13,38 +13,9 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
 {
     public bool Valid => Operation != Guid.Empty && Workspace != Guid.Empty && Owner != Guid.Empty &&
         SchedulingTransaction.IsAllowanceUsd(MemberUsd) &&
-        Providers is { IsDefault: false, Length: > 0 and <= 16 } &&
-        Providers.All(provider => provider is { Id.Length: > 0 and <= 128 } &&
-            Enum.IsDefined(provider.Funding) && provider.Funding != ExecutionFunding.Unknown) &&
+        ExecutionComputeProvisioning.Valid(Providers, Capacity) &&
         (MemberUsd == 0 || Providers.Any(provider => provider.Funding != ExecutionFunding.Local)) &&
-        Providers.Select(provider => provider.Id).Distinct(StringComparer.Ordinal).Count() == Providers.Length &&
-        Capacity is { IsDefault: false, Length: > 0 and <= 65 } &&
-        Capacity.All(account => account is { Id: var id, Limit: > 0, InitialConsumed: 0, StartsAt: null, EndsAt: null,
-            TaskProjectId: null } &&
-            id != Guid.Empty && id != Operation && (account.Scope switch
-            {
-                CapacityScope.Global => account.ScopeId is null,
-                CapacityScope.Provider => account.ScopeId is { Length: > 0 and <= 128 } provider &&
-                    provider.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'),
-                _ => false
-            }) && account.Resource is { Currency: null, QuotaWindow: null } &&
-            decimal.Truncate(account.Limit) == account.Limit && (account.Resource.Kind switch
-            {
-                ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots => account.Limit <= 32,
-                ResourceKind.InputTokens or ResourceKind.OutputTokens or ResourceKind.TotalTokens => account.Limit <= 100_000_000,
-                _ => false
-            })) && Capacity.Select(account => account.Id).Distinct().Count() == Capacity.Length &&
-        Capacity.Select(account => (account.Scope, account.ScopeId, account.Resource)).Distinct().Count() == Capacity.Length &&
-        HasComputePair(CapacityScope.Global, null) &&
-        Capacity.Where(account => account.Scope == CapacityScope.Provider)
-            .All(account => Providers.Any(provider => provider.Id == account.ScopeId)) &&
-        Providers.All(provider => HasComputePair(CapacityScope.Provider, provider.Id));
-
-    private bool HasComputePair(CapacityScope scope, string? provider) =>
-        Capacity.Any(account => account.Scope == scope && account.ScopeId == provider &&
-            account.Resource.Kind == ResourceKind.ConcurrentExecutions) &&
-        Capacity.Any(account => account.Scope == scope && account.ScopeId == provider &&
-            account.Resource.Kind == ResourceKind.OutputTokens);
+        Capacity.All(account => account.Id != Operation);
 
     private string ApprovalDigest()
     {
@@ -90,23 +61,14 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
         if (MemberUsd == 0 && snapshot.MemberCreditEvents.Any(entry => entry.Workspace == Workspace && entry.Member == Owner &&
             entry.Command is { Change: MemberCreditChange.TopUp, Usd: > 0 }))
             return SchedulingStatus.Conflict;
-        if (Capacity.Any(desired => snapshot.Accounts.Any(existing =>
-            (existing.Definition.Id == desired.Id ||
-             existing.Definition.Scope == desired.Scope && existing.Definition.ScopeId == desired.ScopeId &&
-             existing.Definition.Resource == desired.Resource) && existing.Definition != desired)))
+        if (ExecutionComputeProvisioning.Conflicts(snapshot, Capacity))
             return SchedulingStatus.Conflict;
         // Check the enrolment identity before applying any part of the plan.
         if (enrolment is null && snapshot.Accounts.Any(account => account.Definition.Id == Operation))
             return SchedulingStatus.Conflict;
         var credit = transaction.ChangeMemberCredit(Workspace, Owner, Owner, command);
         if (credit is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return credit;
-        var changed = credit == SchedulingStatus.Applied;
-        foreach (var account in Capacity)
-        {
-            var result = transaction.Configure(account).Status;
-            if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return result;
-            changed |= result == SchedulingStatus.Applied;
-        }
-        return changed ? SchedulingStatus.Applied : SchedulingStatus.AlreadyApplied;
+        var compute = ExecutionComputeProvisioning.Apply(transaction, Capacity);
+        return compute == SchedulingStatus.AlreadyApplied ? credit : compute;
     }
 }
