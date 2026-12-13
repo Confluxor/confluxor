@@ -55,3 +55,24 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | L09-06 | Accepted personal Build checks. Installed parallel-author integration, actual credential containment and privilege refusal still need joined evidence. |
 | L09-07 | Retained source checkpoint restored and checked in an isolated database. Installed cancellation, interruption and exact database plus artifact restoration open. |
 | L09-08 | Cumulative local installed verification and regression coverage incomplete. |
+
+### Source replacement diagnostic custody
+
+The first source-package replacement stopped before installation confirmation.
+The original reproduction still mapped its exact assembly and held both
+original log descriptors. The earlier procedure treated every IP descriptor
+as a possible live service. The remaining descriptors consisted of closed
+loopback TCP connections and loopback UDP to port 42. The updated procedure
+discovers the process through its recorded assembly and log identities,
+checks open sockets and accounts for a disappeared or reused historical
+PID. An unexpected connection, a changed witness, or a surviving exact
+process after bounded graceful shutdown prevents package replacement. The
+diagnostic's separate SCM listener is outside the termination operation.
+
+`python3 -I -B scripts/platform/v09-diagnostic-custody-checks.py` exercises
+current-PID discovery, absent and unrelated processes, ambiguous identity,
+the observed closed loopback descriptor forms and rejection of active or
+foreign endpoints. The five cases are executable and await exact
+registration approval. The guarded read-only native preflight separately
+verifies actual process, LaunchAgent, PostgreSQL and installed payload
+custody. Historical receipts and sealed packages retain their original bytes.
