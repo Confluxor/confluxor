@@ -184,7 +184,7 @@ receipts, skips, PostgreSQL unavailability and child failures remain required.
 
 ### Exact-link and historical-path findings
 
-The 77 exact-link rows use seven distinct selectors. An exact selector gives
+The 77 exact-link rows use six distinct selectors. An exact selector gives
 a reproducible command, but the scope of its actual assertions controls the
 semantic disposition.
 
@@ -195,7 +195,7 @@ semantic disposition.
 | `solution-and-db-scripts` | 22 | Offline application, persistence, context, managed-tool, routing and database script tests, plus a historical migration-hash check. Use its component evidence for the corresponding behavior. The script neither exercises independently authenticated installed clients nor establishes external deployment effects. |
 | `sdk-WorkSources` | 6 | Scoped work-source snapshots and management routes, including membership, reader fences and pagination. Pair with fresh installed SCM acquisition where the requirement crosses that boundary. |
 | `tests-independent-pilot-test_issue_revision` | 6 | The synthetic reference writer and current production reader cross-check the historical issue revision and four invariants. The test cannot substitute for all six import and ownership contracts. |
-| `portable-MilestoneC` | 1 | Exercises local subscription-related product contracts, within the portable C fixture's scope. P091 live acceptance and scoped provider-side evidence remain distinct. |
+| `portable-MilestoneC` | 1 | Exercises a synthetic loopback inference adapter, endpoint eligibility, capabilities, verified no-dispatch health failures, usage, cancellation and timeout. This covers local provider behavior rather than subscription entitlement or metered financial controls. |
 
 Several selectors overlap. Mechanical path triage across all 141 historical
 rows found 60 with all extracted paths still present, 37 with current or
@@ -203,3 +203,10 @@ candidate technical-rename paths, 41 with at least one unresolved path and
 three with no extractable path. These are path dispositions. Reviewing an
 assertion at its current path and reconciling applicable execution remains
 mandatory before attributing semantic coverage.
+
+On the V09 semantic review revision, the targeted WorkSources and historical
+issue-revision suites each corroborated one registered completion, and the
+portable C suite corroborated 11 cases. The nested issue-revision assertions
+remain inside the one unittest body. The V09.1 successor also passed two
+focused native provider contract groups. The current full SDK workflow suite
+has a separate run and must provide its own terminal receipt.
