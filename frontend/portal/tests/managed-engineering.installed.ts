@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -7,7 +8,8 @@ const digest = /^[0-9a-f]{64}$/i;
 
 type Actor = { principal: string; credentialFile: string };
 type Run = { run: string; task: string; operation: string; candidate: string; imported: boolean };
-type Fixture = { management: URL; issuer: URL; workspace: string; actors: Actor[]; runs: Run[] };
+type Admission = { project: string; profile: string; profileRevision: number; task: string; taskRevision: string; journal: string };
+type Fixture = { management: URL; issuer: URL; workspace: string; actors: Actor[]; runs: Run[]; admission?: Admission };
 
 function privateInput(path: string): Buffer {
   if (!process.getuid || process.getuid() === 0 || !path.startsWith('/private/tmp/confluxor-v09.') ||
@@ -40,7 +42,7 @@ function fixture(): Fixture {
       value.runs[0].imported === value.runs[1].imported ||
       value.runs[0].run === value.runs[1].run || value.runs[0].operation === value.runs[1].operation)
     throw new Error('Require exact distinct authorized and foreign identities and retained direct/imported runs.');
-  return { management, issuer, workspace: value.workspace, actors: value.actors, runs: value.runs };
+  return { management, issuer, workspace: value.workspace, actors: value.actors, runs: value.runs, admission: value.admission };
 }
 
 async function withIdentity(browser: Browser, f: Fixture, actor: Actor, url: string, use: (page: Page) => Promise<void>) {
@@ -112,5 +114,84 @@ test('different genuinely authenticated subject cannot open the foreign managed 
     await expect(page.getByRole('heading', { name: 'Workspace unavailable', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Verified local candidate', exact: true })).toHaveCount(0);
     await expect(page.getByText(run.candidate.toUpperCase(), { exact: true })).toHaveCount(0);
+  });
+});
+
+test('installed browser records exact direct and imported intents without queuing a Build', async ({ browser }) => {
+  const f = fixture();
+  const admission = f.admission;
+  if (!admission || ![admission.project, admission.profile, admission.task].every(id => uuid.test(id)) ||
+      !Number.isSafeInteger(admission.profileRevision) || admission.profileRevision < 1 ||
+      typeof admission.taskRevision !== 'string' || !admission.taskRevision || admission.taskRevision.length > 256)
+    throw new Error('Supply an exact disposable project/profile/imported-task admission scope.');
+  const journal = admission.journal;
+  if (typeof journal !== 'string' || !journal.startsWith('/private/tmp/confluxor-v09.') ||
+      realpathSync(journal) !== journal) throw new Error('Use a new physically private admission journal.');
+  const custody = lstatSync(journal);
+  if (!custody.isDirectory() || custody.uid !== process.getuid?.() || (custody.mode & 0o777) !== 0o700)
+    throw new Error('Admission journal custody differs.');
+  const receipt = (name: string, value: object) => writeFileSync(join(journal, name), JSON.stringify(value) + '\n',
+    { mode: 0o600, flag: 'wx', flush: true });
+  receipt('browser-admission-start.json', { workspace: f.workspace, project: admission.project, profile: admission.profile,
+    profileRevision: admission.profileRevision, task: admission.task, taskRevision: admission.taskRevision });
+  const path = '/api/v1/workspaces/' + f.workspace + '/engineering/intents';
+  await withIdentity(browser, f, f.actors[0]!, '/console/user/' + f.workspace + '/projects', async page => {
+    const effects: string[] = [];
+    await page.route(f.management.origin + path + '**', async route => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const pathname = new URL(request.url()).pathname;
+      effects.push(pathname);
+      if (pathname !== path) return route.abort();
+      const command = request.postDataJSON();
+      const matchesTask = effects.length === 1 ?
+        command.importedTask === undefined && command.expectedTaskRevision === undefined &&
+        command.prompt === 'Use the approved synthetic browser admission fixture.' :
+        command.importedTask === admission.task && command.expectedTaskRevision === admission.taskRevision && command.prompt === undefined;
+      if (command.project !== admission.project || command.profile !== admission.profile ||
+          command.profileRevision !== admission.profileRevision || !uuid.test(command.operation) ||
+          command.mode !== 'Build' || effects.length > 2 || !matchesTask) return route.abort();
+      receipt('browser-operation-' + effects.length + '.json', {
+        operation: command.operation, project: command.project, profile: command.profile,
+        profileRevision: command.profileRevision, importedTask: command.importedTask, expectedTaskRevision: command.expectedTaskRevision,
+      });
+      return route.fallback();
+    });
+    const minted: string[] = [];
+    for (const imported of [false, true]) {
+      if (imported) {
+        await page.locator('a[href="/console/user/' + f.workspace + '/tasks"]').click();
+        await page.locator('a[href="/console/user/' + f.workspace + '/tasks/' + admission.task + '"]').click();
+      }
+      await page.getByRole('button', { name: imported ? 'Project intent for this task' : 'Project intent from a prompt' }).click();
+      if (!imported) await page.getByLabel('Engineering prompt').fill('Use the approved synthetic browser admission fixture.');
+      await page.getByLabel('Project', { exact: true }).selectOption(admission.project);
+      await page.getByLabel('Code profile revision').selectOption(admission.profile + ':' + admission.profileRevision);
+      await page.getByLabel('Intent mode').selectOption('Build');
+      await page.getByRole('button', { name: 'Record provisional intent' }).click();
+      const acknowledged = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === path);
+      await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
+      const received = await acknowledged;
+      const command = received.request().postDataJSON();
+      expect(received.status()).toBe(201);
+      expect(command).toMatchObject({ project: admission.project, profile: admission.profile, profileRevision: admission.profileRevision, mode: 'Build' });
+      expect(command.operation).toMatch(uuid);
+      if (imported) {
+        expect(command).toMatchObject({ importedTask: admission.task, expectedTaskRevision: admission.taskRevision });
+        expect(command).not.toHaveProperty('prompt');
+      } else expect(command).not.toHaveProperty('importedTask');
+      const intent = await received.json();
+      expect(intent.run).toMatch(uuid);
+      expect(intent.state).toBe('AwaitingSourceAndAuthority');
+      expect(intent.task).toMatch(uuid);
+      if (imported) expect(intent.task).toBe(admission.task);
+      else expect(intent.task).not.toBe(admission.task);
+      minted.push(intent.run);
+      receipt('browser-intent-' + minted.length + '.json', { operation: command.operation, run: intent.run,
+        task: intent.task, taskRevision: intent.taskRevision, state: intent.state });
+      await expect(page.getByText('Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.')).toBeVisible();
+    }
+    expect(new Set(minted).size).toBe(2);
+    expect(effects).toEqual([path, path]);
   });
 });
