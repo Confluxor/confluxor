@@ -17,7 +17,7 @@ await db.exec(`CREATE SCHEMA orchestration; CREATE SCHEMA observability;
   CREATE INDEX scheduled_jobs_work_reference ON orchestration.scheduled_jobs(work_reference);
   CREATE TABLE observability.operational_events(workspace_id uuid,task_id uuid,run_id uuid,job_id uuid,dispatch_id uuid,
     governance jsonb,observed_at timestamptz,kind text,state smallint,sequence bigserial);`);
-await db.exec(src('Migrations/Sql/28__personal_governance_seek.sql'));
+await db.exec(src('../Orchestrix.Persistence.PostgreSql/Migrations/Sql/28__personal_governance_seek.sql'));
 async function job(n,flags={}) {
   const j=id(n),dispatch=id(n+1000);
   await db.query('INSERT INTO orchestration.scheduled_jobs VALUES ($1,$2,17,$3,10,$4,$5)',

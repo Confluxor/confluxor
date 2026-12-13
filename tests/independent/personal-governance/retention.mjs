@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 const {PGlite}=await import(pathToFileURL(process.argv[2]));
 const dir=new URL('../../../src/Confluxor.Persistence.PostgreSql/Migrations/',import.meta.url);
-const files=new URL('Sql/',dir);
+const files=new URL('../../Orchestrix.Persistence.PostgreSql/Migrations/Sql/',dir);
 const literal=(s,marker)=>s.slice(s.indexOf(marker)).match(/"""\s*([\s\S]*?)\s*"""/)[1];
 const history=await readFile(new URL('MigrationHistorySql.cs',dir),'utf8');
 const metadata='orchestrix:portable-v1:migration-metadata',table='orchestrix:portable-v1:schema-migrations';
