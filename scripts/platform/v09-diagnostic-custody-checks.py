@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Regression checks for the guarded native replacement diagnostic cleanup."""
+from contextlib import closing
 from pathlib import Path
 import runpy
+import select
+import subprocess
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -80,9 +83,21 @@ class DiagnosticCustodyChecks(unittest.TestCase):
                 signals.kill.assert_called_once_with(32, CUSTODY["signal"].SIGTERM)
 
 
+    def test_native_exit_witness_for_disposable_child(self):
+        with subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as child:
+            with closing(select.kqueue()) as queue:
+                queue.control([select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
+                    flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT, fflags=select.KQ_NOTE_EXIT)], 0)
+                child.stdin.close()
+                events = queue.control(None, 1, 3)
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0].ident, child.pid)
+                self.assertTrue(events[0].fflags & select.KQ_NOTE_EXIT)
+            self.assertEqual(child.wait(), 0)
+
+
 def kernel(events=None):
     handle = MagicMock()
-    handle.__enter__.return_value = handle
     handle.control.side_effect = events
     return (SimpleNamespace(kqueue=Mock(return_value=handle), kevent=Mock(),
                             KQ_FILTER_PROC=1, KQ_EV_ADD=2, KQ_EV_ONESHOT=4, KQ_NOTE_EXIT=8),
