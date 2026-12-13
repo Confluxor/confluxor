@@ -81,7 +81,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
 
     internal bool QualifiedRegistrationCurrent(string provider) =>
-        IsOfflineRehearsal && provider == ProviderId || gateways?.RegistrationCurrent(provider, clock.GetUtcNow()) == true;
+        IsOfflineRehearsal && provider == ProviderId || gateways?.RegistrationCurrent(provider, clock.GetUtcNow(), local.Values.Any(entry =>
+            entry.Configuration.Version == 3 && entry.Configuration.Recipient == provider && LocalPolicyFilesCurrent(entry))) == true;
 
     internal string[] ConfiguredRoles(string provider) => (settings.Gateways?.Runs ?? [])
         .Where(grant => grant.Provider == provider).Select(grant => grant.Role ?? "Default")
@@ -423,7 +424,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         work.WorkReference.StartsWith(LocalBuildReference, StringComparison.Ordinal) &&
         local.TryGetValue(work.WorkReference[LocalBuildReference.Length..], out var current) && LocalPolicyFilesCurrent(current)
             ? new(current.Pin, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(500), 0, true) :
-        gateways is not null ? (work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal) ? gateways.Quote(work, clock.GetUtcNow()) : null) :
+        gateways is not null ? (work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal) ||
+            work.WorkReference.StartsWith(QualifiedIntentReference, StringComparison.Ordinal)
+            ? gateways.Quote(work, clock.GetUtcNow()) : null) :
         IsOfflineRehearsal && work.ProviderId == ProviderId && work.Funding == ExecutionFunding.Local &&
         work.WorkReference.StartsWith("v02:" + revision + ":", StringComparison.Ordinal)
             ? new("offline-v1", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(500), 0, true) : null;
