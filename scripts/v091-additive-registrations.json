@@ -110,5 +110,13 @@
       "-p:RestoreSources=/private/tmp"
     ],
     "terminal": "V09.1 durable native outcome PostgreSQL VerifyFull: 9 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-subscription-output-limits",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091SubscriptionOutputLimits/V091SubscriptionOutputLimits.csproj",
+    "platform": "posix64",
+    "terminal": "PASS V09.1 subscription output limits (4 checks)"
   }
 ]

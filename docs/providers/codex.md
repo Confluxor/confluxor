@@ -8,7 +8,14 @@ Codex is the first implemented adapter and the preferred provider in the [origin
 
 ## V03 engineering admission
 
-The stock worker keeps delegated Codex disabled for engineering tasks whose mandatory preventive controls remain unverified. The separate direct ChatGPT preview integration has its own operator enrollment, consent and credential store. It cannot use the Codex identity, authorize additional credits or establish an upstream output bound. The native Mac mini reference policy can express a preference for subscription and separately authorize Bedrock. [V03 provider contracts](../verification/v03-provider-contracts.md) · [Target acceptance gates](../verification/v03-live-acceptance-register.md)
+The stock worker keeps delegated Codex disabled for engineering tasks whose mandatory preventive controls remain unverified. The separate direct ChatGPT preview integration has its own operator enrollment, consent and credential store. It uses a distinct ChatGPT registration and cannot authorize additional
+paid credits. It rejects output above the locally configured acceptance
+limit. The provider may generate more tokens and count them against the
+included plan. Upstream generation limiting is deferred for the ChatGPT
+subscription preview until after public V1. Metered and prepaid
+providers retain preventive generation and exposure ceilings.
+[ADR 0050](../adr/0050-provider-control-boundary-for-bounded-live-inference.md)
+· [Issue #19](https://github.com/mmeshref/confluxor/issues/19) The native Mac mini reference policy can express a preference for subscription and separately authorize Bedrock. [V03 provider contracts](../verification/v03-provider-contracts.md) · [Target acceptance gates](../verification/v03-live-acceptance-register.md)
 
 ## Discovery
 

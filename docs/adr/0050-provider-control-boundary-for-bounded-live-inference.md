@@ -4,10 +4,11 @@
 boundary qualification remain open and this decision grants no live authority.
 
 The operator's one-request reference envelope is one upstream inference,
-4,096 input tokens, 1,024 output tokens and a 30-second dispatch window,
-with zero additional subscription credits and USD 0 for ChatGPT or USD
-0.025 total exposure for the Bedrock operation. Every bound must prevent an
-unauthorized effect. The product treats a lost acknowledgement as a held
+4,096 input tokens, up to 1,024 locally accepted output tokens and a
+30-second dispatch window. The ChatGPT subscription envelope requires
+zero paid-credit use and zero monetary exposure. Bedrock additionally
+requires a preventive upstream cap of 1,024 generated output tokens
+and at most USD 0.025 total exposure. The product treats a lost acknowledgement as a held
 exposure for the original dispatch. It does not acquire a replacement
 mandate to find out what happened.
 
@@ -29,7 +30,7 @@ claimed restrictions.
 | Principal, entitlement, intent, deadline and exact request binding | Confluxor admits and reserves atomically under current authorization. The exclusive sender rechecks the current immutable permit, revocation and total request deadline before its first possible transmission, including any separately authorized input-count disclosure. The provider owns its actual entitlement and credential enforcement. |
 | Single inference, no retry, no fallback | The exclusive sender holds the sole route credential and permitted egress. Every potential send first durably consumes its one-use permit. After an ambiguous response, no send retry, lease reclaim, failover or newly minted permit may create a second upstream request. Reconciliation uses the original effect identity. Prove concurrent duplicate denial, crash before and after transmit, configuration withdrawal and absence of alternate credential or egress paths. |
 | Input ceiling | Count the exact effective provider input for the exact model and framing, using the provider's exact counter or a conservatively proven bound. The sender binds that result to the authorized canonical effective request before effect and rejects unknown limits or drift. A byte count or prompt hash alone is insufficient. |
-| Output ceiling and provider charging | Where upstream generates and bills tokens, only an upstream-supported generation cap or another demonstrably preventive upper bound can cap actual generated tokens. Client truncation, stream cutoff and receipt rejection do not do so. A trusted local inference runtime may instead enforce the generation bound itself when it controls actual generation. |
+| Output ceilings | Confluxor rejects results above the local output token or byte limit, preserves attributable usage, and withholds over-limit output from verification and delivery. Metered and prepaid routes must also prove a preventive generation bound. Confluxor may enforce that bound itself when it controls actual generation. For the ChatGPT subscription preview only, the upstream generation ceiling is deferred until after public V1. |
 | Monetary or subscription ceiling | Use an independently qualified provider spend instrument, or prove the sender's worst-case total exposure from exact qualified limits and authoritative effective pricing for every billable dimension. The financial hold is made before provider contact. A 30-second client window bounds authorized dispatch and does not promise upstream compute stops at timeout. Included subscription entitlement and prevention of additional credits are provider terms and controls. Disable metered fallback and any paid extras. |
 | Outcome and settlement | Independently bind upstream effect, scope, usage, and authoritative attributable debit or included usage to the original permit. Persist signed outcome and exact accounting once. Reconcile unknown or delayed effects read-only against that operation. Hold unresolved exposure. A computed estimate or self-asserted signed charge is not authoritative evidence. |
 
@@ -44,16 +45,22 @@ and deployment-independent.
 
 ## Provider disposition
 
-- **ChatGPT subscription preview.** The documented direct and Codex app-server
-  preview excludes the generation-cap parameter needed to enforce 1,024
-  upstream tokens. An exclusive sender protects invocation count, but cannot
-  impose a missing upstream generation cap or prove provider included usage.
-  Keep the exact preview route ineligible. A provider-supported capped,
-  included-subscription route could qualify under the same boundary. A
-  separately selected commercial capped API or governed local model is a
-  supported product alternative under its own funding authorization, and
-  does not pass this milestone's subscription acceptance. Changing that
-  acceptance envelope requires a separate explicit owner decision.
+- **ChatGPT subscription preview.** Owner-approved scope change for public
+  V1. The direct and Codex app-server previews omit `max_output_tokens`.
+  The 1,024-token limit applies to accepted output. OpenAI may generate
+  and count more tokens against included plan usage. Preserve reported
+  usage and reject an oversized result before any candidate, review or
+  delivery effect. Stream cancellation does not establish remote stop or
+  erase plan usage. Upstream generation ceiling enforcement is tracked
+  in [issue #19](https://github.com/mmeshref/confluxor/issues/19).
+  The preview must still use an eligible, independently evidenced
+  subscription-only entitlement with paid-credit use and automatic
+  purchases disabled for the qualified operation. Observe the provider's
+  saved per-app lower-than-100% cap or explicit paid-credit prohibition,
+  current included allowance and exact account/registration before
+  dispatch. The trusted sender still fences one exact request, bounded
+  effective input, deadline, revocation, cancellation and recovery.
+  A bare OAuth registration is insufficient to enable engineering.
 - **Bedrock.** For the proposed Standard in-region Nova Lite Converse route,
   use the exact provider-equivalent input with CountTokens and a Converse
   generation cap once qualified. Prefer the existing signed metered gateway
@@ -77,7 +84,8 @@ qualified external configuration only after the V09 acceptance dependency.
 No route is enabled by this decision. No provider login, inference, external
 token count, spend or cloud change is authorized.
 
-[OpenAI subscription preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+[OpenAI plan and app credit controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+· [OpenAI subscription preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 · [Bedrock CountTokens](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_CountTokens.html)
 · [Bedrock Converse inference limits](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InferenceConfiguration.html)
 · [AWS AssumeRole](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html)

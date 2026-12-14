@@ -63,8 +63,12 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
         CapabilitySupport.Unsupported, CapabilitySupport.Unsupported, CapabilitySupport.Supported,
         CapabilitySupport.Unknown, CapabilitySupport.Unsupported, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
         ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty.Add(ToolIsolationGuarantee.BlocksAllToolExecution, CapabilitySupport.Supported))
-        { Funding = FundingBasis,
-          InferenceLocation = InferenceLocation.OutsideDeployment };
+        {
+            Funding = FundingBasis,
+            InferenceLocation = InferenceLocation.OutsideDeployment,
+            GeneratedOutputTokenLimit = Protocol == ChatGpt ? CapabilitySupport.Unsupported : CapabilitySupport.Supported,
+            AcceptedOutputTokenLimit = CapabilitySupport.Supported
+        };
 
     internal void Register(ProviderRegistry registry)
     {

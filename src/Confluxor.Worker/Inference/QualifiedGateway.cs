@@ -242,6 +242,8 @@ public sealed class QualifiedGateway
                 .Add(ToolIsolationGuarantee.BlocksExternalSideEffects, yes))
         {
             StructuredOutput = Evidence.Native?.OutputSchema == null ? CapabilitySupport.Unknown : yes,
+            GeneratedOutputTokenLimit = Evidence.Native?.Descriptor.GeneratedOutputTokenLimit ?? CapabilitySupport.Unknown,
+            AcceptedOutputTokenLimit = yes,
             Funding = Funding, InferenceLocation = Location, PolicyBoundExecution = yes,
             PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription ? yes : CapabilitySupport.Unknown,
             PerInvocationMonetaryLimit = monetary ? yes : no

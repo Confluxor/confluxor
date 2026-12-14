@@ -1,5 +1,9 @@
 # Changelog
 
+## V09.1 ChatGPT subscription preview output limits
+
+- Report generated-output limits separately from local output acceptance. Reject oversized preview results before use and preserve measured usage. The upstream generation limit for this subscription preview is deferred under issue #19. Metered generation caps and all financial controls remain mandatory.
+
 ## V09.1 exact-intent grant issuance
 
 - Issue and revalidate source-bound single-author provider grants from explicit pinned management policy. Preserve subscription and metered funding separation and existing protected verification.
