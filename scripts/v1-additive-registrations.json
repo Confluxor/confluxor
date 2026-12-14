@@ -675,5 +675,11 @@
       "tests/independent/distribution/v09-hybrid-native-scratch.py"
     ],
     "platform": "posix64"
+  },
+  {
+    "id": "v04-member-retry-projection",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04MemberRetryProjection/V04MemberRetryProjection.csproj"
   }
 ]

@@ -323,3 +323,26 @@ and run all existing assertions before assigning a permanent registration
 count. The exact installed browser and stock native TLS prerequisites, final
 portal transfer budget, and protected suite inventory corrections also remain
 required. Use retained exact evidence for unaffected scopes.
+
+
+### Final V09 scoped verification updates
+
+The exact native archive and scheduling result at `1c3eb1fe` passed both
+selectors independently. The prior 57 successful original reference receipts
+and 10 successful targeted receipts remain intact. The strict native hybrid
+failure has a verified scratch-path correction and two passing original test
+bodies against a disposable PostgreSQL replay. The registered native
+PostgreSQL run still belongs to final installed qualification. Record the
+fixture distinction in the exact candidate manifest.
+
+`v04-member-retry-projection` adds three R-OBS-007 Core regression assertions.
+A confirmed prior dispatch seeds retries only in the same project, task and
+mode across the UTC range boundary. Unconfirmed evidence does not seed a
+retry, and each observed dispatch retains the exact execution version.
+This covers grouping and outcome attribution. Installed restart, durable
+reporting, and portal evidence retain their own scope.
+
+The historical V04 SQL fixture now has a permanent
+`v04-historical-sql-structure` registration and a retained 36-check pass
+in its tested scope. This does not supply native export from the final
+installed Worker.
