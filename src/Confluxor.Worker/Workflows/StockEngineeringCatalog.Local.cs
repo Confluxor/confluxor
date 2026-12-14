@@ -150,8 +150,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     public IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent) => SelectLocal(intent)?.Backend;
 
-    private LocalExecution? SelectLocal(EngineeringRunIntent intent) =>
-        local.TryGetValue(intent.Policy.ExecutionPolicy, out var configured) && Current(configured, intent) ? configured : null;
+    private LocalExecution? SelectLocal(EngineeringRunIntent intent, bool historicalActivity = false) =>
+        local.TryGetValue(intent.Policy.ExecutionPolicy, out var configured) && Current(configured, intent, historicalActivity)
+            ? configured : null;
 
     public bool IsIntentCurrent(EngineeringIntentExecution admission) =>
         SelectLocal(admission.Intent) is { } configured && ExactIntentGrant(configured, admission);
@@ -190,20 +191,22 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     internal bool LocalBuildPolicyCurrent(EngineeringRunIntent intent) => SelectLocal(intent) is not null;
 
-    private bool Current(LocalExecution configured, EngineeringRunIntent intent)
+    private bool Current(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity)
     {
         if (intent.Mode != WorkflowMode.Build || intent.Imported &&
             (intent.Policy.SourceKind != "remote-git" || configured.Configuration.Version == 3) ||
-            !SupportsEngineeringSource(configured, intent) ||
+            !SupportsEngineeringSource(configured, intent, historicalActivity) ||
             intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
             configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
             return false;
         return LocalPolicyFilesCurrent(configured);
     }
 
-    private bool SupportsEngineeringSource(LocalExecution configured, EngineeringRunIntent intent) =>
+    private bool SupportsEngineeringSource(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity) =>
         intent.Policy.SourceKind == "remote-git"
-            ? allowRemoteSources && !OperatingSystem.IsWindows() && configured.Capture.RemotePolicyCurrent(intent, allowLoopbackFixture: IsOfflineRehearsal)
+            ? allowRemoteSources && !OperatingSystem.IsWindows() && (historicalActivity
+                ? configured.Capture.MatchesRecordedRemotePolicy(intent, allowLoopbackFixture: IsOfflineRehearsal)
+                : configured.Capture.RemotePolicyCurrent(intent, allowLoopbackFixture: IsOfflineRehearsal))
             : allowLocalSources && LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind);
 
     private bool LocalPolicyFilesCurrent(LocalExecution configured)
@@ -426,7 +429,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     internal async Task<EngineeringCandidate?> ReadBuildActivityReviewAsync(
         EngineeringIntentExecution binding, Guid dispatch, CancellationToken token)
     {
-        if (SelectLocal(binding.Intent) is not { } selected || !MatchesRecordedIntentGrant(selected, binding) ||
+        // Activity reads validate the recorded grant without treating source credential expiry as a lost outcome.
+        if (SelectLocal(binding.Intent, historicalActivity: true) is not { } selected || !MatchesRecordedIntentGrant(selected, binding) ||
             selected.Configuration.Verification.Checks is not { Count: > 0 } required)
             return null;
         var remote = binding.Intent.Policy.SourceKind == "remote-git";

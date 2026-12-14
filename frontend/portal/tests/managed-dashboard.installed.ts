@@ -62,9 +62,13 @@ async function withDashboard(browser: Browser, f: Fixture, area: 'overview' | 'u
     const page = await context.newPage();
     const initial = await page.goto(new URL('/console/user/' + f.workspace + '/' + area, f.management).href);
     expect(initial?.status()).toBe(200);
-    const signIn = page.waitForEvent('popup');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-    const popup = await signIn;
+    const popup = await test.step('Activate the enabled sign-in button by keyboard', async () => {
+      const button = page.getByRole('button', { name: 'Sign in', exact: true });
+      await expect(button).toBeEnabled();
+      const opened = page.waitForEvent('popup');
+      await button.press('Enter');
+      return await opened;
+    });
     await popup.waitForURL(address => address.origin === f.issuer.origin);
     const authUrl = new URL(popup.url());
     expect(authUrl.pathname).toBe(f.issuer.pathname + '/protocol/openid-connect/auth');

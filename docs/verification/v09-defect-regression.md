@@ -463,3 +463,67 @@ wire payloads, one acknowledged durable cursor advance, and a distinct
 quarantined destination which stayed unacknowledged after reconnect.
 The stock management host composition with its own isolated native
 listener remains a separate installed acceptance predicate.
+
+
+### Managed browser acceptance follow-up
+
+The installed managed browser passed protected direct and imported candidate
+readback and genuine foreign-subject denial. The provisional admission case
+stopped before authentication at the Projects deep link. The server shell
+allowlist omitted Projects even though the navigation and client route exposed
+it. The correction adds only that engineering page to the exact HTTPS shell
+allowlist. Workspace membership, project authority and admission remain checked
+by the existing APIs. The additive console route regression exercises both
+engineering namespaces, unrelated paths and mismatched HTTPS authority.
+
+Both dashboard cases timed out before their results could be credited. Their
+keyboard helper can press Enter while local identity detection still disables
+Sign in. Wait for the actual control to be enabled before pressing Enter. The
+existing keyboard navigation, API correlation, strict TLS and authorization
+assertions remain unchanged. Native acceptance of the three affected cases
+remains necessary. The two individual browser passes retain their original
+installed scope.
+
+After the route correction, both managed dashboard cases passed on the
+expanded sealed Worker. The provisional case authenticated and opened the
+Projects page, then stalled before sending an admission request. Native
+WebKit reproduced the stall with the original locator and data read from
+the actual authenticated Worker. The wrapping select label included the
+loaded option text in Playwright's label lookup, so the exact Project
+label could not be resolved. Give the selector a stable accessible name
+matching its visible label. The native WebKit diagnostic passed through
+confirmation and its isolated synthetic receipt after this change. The
+registered browser case still requires real provisionally accepted
+direct and imported intents from the installed management API.
+
+### Historical activity after remote grant expiry
+
+A native installed CLI request and an independently verified HTTPS API
+request returned the same activity projection but reported zero completed
+Builds for two durable reviewed runs after the remote source grant expired.
+Historical activity selected the effect-time source credential check.
+The historical lookup still checks the pinned policy, recorded requester
+and repository, matching dispatch, exact protected receipt, required
+checks and current disclosure authority. It does not require a current
+SCM credential to count a previously verified result. Acquisition,
+execution and delivery retain their current-source checks.
+
+### Delayed reporting and mandatory clarification
+
+The installed reference runtime held the scheduler write fence while a
+report request waited to prune its reporting table. An authorized Analyze
+request then timed out behind maintenance on the reporting table. Acquire
+the reporting-table write-intent lock before the scheduler fence in the
+prune path. The transaction still prunes complete expired chains and
+advances the scheduling version only when rows change.
+
+The additive `v09-delayed-reporting-admission` check uses PostgreSQL 17
+VerifyFull and the production management listener. It observes the report
+waiting in PostgreSQL, admits an authorized run, answers its required
+clarification and observes terminal success while the report still waits.
+It requires the stale report to return an empty conflict and a fresh read
+to succeed, and retains foreign-workspace denial. Run it on the native
+Apple Silicon reference host with
+`python3 -I -B scripts/verify-v02.py --cumulative --only v09-delayed-reporting-admission`.
+The gate requires one passing case. Missing database or native prerequisites
+leave the gate outstanding.
