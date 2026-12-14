@@ -606,5 +606,14 @@
     "assembly": "V041BoundedFinancialTransitions.dll",
     "platform": "darwin-arm64",
     "terminal": "PASS V04.1 bounded PostgreSQL financial transitions (3 checks)"
+  },
+  {
+    "id": "v06-postgresql-work-source-membership-fence",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V06WorkSourceMembershipFence/V06WorkSourceMembershipFence.csproj",
+    "assembly": "V06WorkSourceMembershipFence.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS V06 PostgreSQL work-source membership fence (3 checks)"
   }
 ]
