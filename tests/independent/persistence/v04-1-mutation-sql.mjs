@@ -26,7 +26,7 @@ export async function checkMutationDependencies(db) {
         await job(6,5,0,uuid(16),uuid(26));
         await db.query('INSERT INTO accounting.settlement_events VALUES($1,$2,1,true,\'[]\',\'receipt\',now())',[uuid(36),uuid(6)]);
         const ids = async (target, lease, dispatch, evidence, acquire, expire, wake) =>
-            (await db.query(select,[target,lease,dispatch,evidence,acquire,expire,wake,stamp,4])).rows.map(r=>r.job_id);
+            (await db.query(select,[target,lease,dispatch,evidence,acquire,expire,wake,stamp,4,null,null])).rows.map(r=>r.job_id);
         // The surrounding SQL suite may leave other active jobs in this disposable database.
         const local = rows => rows.filter(id => id.startsWith('04100000-')).sort();
         assert.deepEqual(local(await ids(uuid(2),null,null,null,true,false,false)), [uuid(2),uuid(5)]);

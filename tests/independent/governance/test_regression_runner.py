@@ -56,7 +56,7 @@ class PostgreSqlRegressionGateTests(unittest.TestCase):
             root = Path(temporary)
             stack.callback(os.umask, os.umask(0o077))
             stack.enter_context(patch.dict(os.environ))
-            stack.enter_context(patch.dict(globals_, ROOT=root, inventory=lambda: iter(suites), input_digest=lambda: "stable"))
+            stack.enter_context(patch.dict(globals_, ROOT=root, inventory=lambda: iter(suites), reference_inventory=lambda: iter(suites), input_digest=lambda: "stable"))
             stack.enter_context(patch.object(sys, "argv", ["verify-v02.py"]))
             def local_git(command, *args, **kwargs):
                 return "" if kwargs.get("cwd") == root else check_output(command, *args, **kwargs)
@@ -326,7 +326,7 @@ class FocusedAccounting(unittest.TestCase):
                 fixture = module["Suite"]("focused", cmd, {}, expected_test_bodies=2)
                 stack.callback(os.umask, os.umask(0o077))
                 stack.enter_context(patch.dict(os.environ))
-                stack.enter_context(patch.dict(entry.__globals__, ROOT=root, inventory=lambda: [fixture],
+                stack.enter_context(patch.dict(entry.__globals__, ROOT=root, inventory=lambda: [fixture], reference_inventory=lambda: [fixture],
                                                input_digest=lambda: "stable"))
                 stack.enter_context(patch.object(sys, "argv", ["verify-v02.py"]))
                 stack.enter_context(patch.object(subprocess, "check_output", return_value=""))
@@ -630,7 +630,14 @@ class V06RegistrationOracle(unittest.TestCase):
             'tests-independent-recovery-postgres-login-cutover-test_external_stage': ('recovery/postgres-login-cutover/test_external_stage.py', 6),
             'v06-final-operation-exception-native': ('crypto/StrictTransport/exception-native.py', 2),
         }
+        extra_names.add("tests-independent-pilot-test_v09_archive_output")
         self.assertEqual(original_names | extra_names | set(extra_bodies), set(by_name))
+        archive = by_name["tests-independent-pilot-test_v09_archive_output"]
+        self.assertEqual([sys.executable, "-I", "-B", "-m", "unittest", "discover", "-v",
+                          "-s", "tests/independent/pilot", "-p", "test_v09_archive_output.py"], archive.command)
+        self.assertEqual((r"Ran (1) test in [0-9.]+s", "OK", "test bodies", False),
+                         (archive.summaries["unittest"], archive.summaries["result"], archive.unit, archive.postgres))
+
         original = [s for s in suites if s.name in original_names]
         for name, (source, count) in extra_bodies.items():
             with self.subTest(suite=name):
@@ -664,8 +671,8 @@ class V06RegistrationOracle(unittest.TestCase):
         new_sources.add("tests/independent/governance/work-source-invocation/test_hybrid_loopback.py")
         self.assertEqual(15, len(new_sources))
         self.assertTrue(new_sources.issubset(module["PY_SOURCES"]))
-        self.assertEqual(63, len(set(module["PY_SOURCES"]) - new_sources))
-        self.assertEqual(78, len(module["PY_SOURCES"]))
+        self.assertEqual(64, len(set(module["PY_SOURCES"]) - new_sources))
+        self.assertEqual(79, len(module["PY_SOURCES"]))
         self.assertEqual(9, sum(s.expected_test_bodies or 0 for s in original))
         self.assertEqual(94, sum(s.expected_test_bodies or 0 for s in suites))
         self.assertEqual(7, len({str(Path(path)) for _, path, *_ in self.PYTHON}))

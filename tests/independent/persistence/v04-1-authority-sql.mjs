@@ -69,8 +69,12 @@ export async function checkDispatchAuthoritySql(db) {
         };
         const queue = read('PostgreSqlEligibleScheduling');
         const queueOrder = queue.match(/const string QueueOrder = "([^"]+)"/)[1];
+        const { rows: [schema] } = await db.query("SELECT to_regclass('orchestration.remote_build_verification') IS NULL AS legacy");
+        assert.equal(schema.legacy, true);
+        const dueJobs = literal(queue, 'DueJobs');
+        assert.equal(dueJobs.split('{0}').length, 2);
         const candidates = async (engineering, cursor) => (await db.query(
-            [literal(read('PostgreSqlSchedulingStorage'), 'JobSelect'), literal(queue, 'DueJobs'),
+            [literal(read('PostgreSqlSchedulingStorage'), 'JobSelect'), dueJobs.replace('{0}', ''),
                 engineering ? literal(queue, 'EngineeringParents') : '', queueOrder].join(' '),
             ['2001-01-01T00:00:00Z', ...(cursor || [null,null,null]), 2], {rowMode:'array'})).rows.map(r => r[0]);
         const stamp = '2000-01-01T00:00:00Z';

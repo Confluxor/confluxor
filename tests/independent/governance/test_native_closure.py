@@ -68,7 +68,9 @@ class NativeClosure(unittest.TestCase):
         self.assertNotIn(f.ref, f.git("--git-dir", str(f.remote), "for-each-ref", "--format=%(refname)").splitlines())
 
     def test_missing_original_ownership_blocks_publication(self):
-        (self.f.repo / ".git/confluxor-task-test-branch.json").unlink()
+        marker = self.f.repo / ".git/orchestrix-task-test-branch.json"
+        self.assertTrue(marker.is_file())
+        marker.unlink()
         with self.assertRaisesRegex(ValueError, "ownership receipt missing"):
             self.integrate()
 

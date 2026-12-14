@@ -72,12 +72,12 @@ internal static class IngressAndEpochChecks
         context.Connection.LocalPort = port;
         context.Connection.ClientCertificate = client;
         context.Features.Get<IHttpRequestFeature>()!.RawTarget = "/api?x=%2F";
-        context.Request.Headers["X-Orchestrix-Ingress-Version"] = "1";
-        context.Request.Headers["X-Orchestrix-Ingress-Group"] = "X25519MLKEM768";
-        context.Request.Headers["X-Orchestrix-Ingress-Method"] = "POST";
-        context.Request.Headers["X-Orchestrix-Ingress-Target"] = "/api?x=%2F";
-        context.Request.Headers["X-Orchestrix-Ingress-Nonce"] = nonce.ToString("D");
-        context.Request.Headers["X-Orchestrix-Ingress-Time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        context.Request.Headers["X-Confluxor-Ingress-Version"] = "1";
+        context.Request.Headers["X-Confluxor-Ingress-Group"] = "X25519MLKEM768";
+        context.Request.Headers["X-Confluxor-Ingress-Method"] = "POST";
+        context.Request.Headers["X-Confluxor-Ingress-Target"] = "/api?x=%2F";
+        context.Request.Headers["X-Confluxor-Ingress-Nonce"] = nonce.ToString("D");
+        context.Request.Headers["X-Confluxor-Ingress-Time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
         return context;
     }
 }
