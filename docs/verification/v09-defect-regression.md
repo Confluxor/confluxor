@@ -24,7 +24,7 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | Portal visual checks previously inferred success from process exit. Corrected owner procedure captures explicit observations. | Require actual portal run, details, verification, candidate state and accounting. Disabled integration is appropriately shown. | Historical owner receipt at `a901f1c9`. `frontend/portal/tests/installed-reporting.native.ts` runs against actual installed TLS and API, loads real portal HTML and uses existing OS-account proof to issue and revoke an ordinary session. It checks an outstanding exact completed Build, disabled features, foreign origin with the correct proof, foreign workspace and revoked-session denial. This is an HTTP test, and it supplies neither WebKit bridge rendering nor independent Installer observation. |
 | Owner-native procedures failed on unsafe PostgreSQL scratch ancestry, display-name assumption, stale custody hashes/PID, and partial shutdown. Procedure corrections retained failed receipts and exact continuation. | Private owner scratch, actual workspace identity, current mapped executable/listener, exact marker and safe clean shutdown, no action before an explicit gate. | Existing native PostgreSQL and profile registrations cover product pieces. Package/continuation and failure-resumption procedure coverage is not permanent. Propose isolated fixture-only receipt mutation and recovery tests. |
 | Build fixture source selection, stale apply and transcript issues. Unsupported files are rejected, stale writes refuse, uppercase EXIT is treated as a command. | Explicit supported paths, freeze source, refuse intervening edits, no duplicate effects. Reconcile valid command results separately from local input errors. | V08 local/remote installed suites and V09 manual delivery plus stale HTTP 409. The next CLI candidate recognizes the interactive exit keyword without case sensitivity. Final installed transcript evidence and a registered check remain open. Actual installed replay and stale-source journey remains to be registered. |
-| macOS tar produced AppleDouble sidecars in the artifact restoration packet. Procedure selects portable artifact contents. A later review identified that the procedure omitted the candidate output directory. | Exact checksum, path and byte inventory for frozen sources and reviewed candidates. Reject missing review or diff, empty output inventory, duplicate or escaping paths, sidecars and links. | Additive `scripts/platform/v09-managed-artifact-custody-checks.py` (7), Python with system tar. Tests passed and a separate read-only copy of the previously accepted installed Build's exact source, candidate, review reference and diff survived a disposable archive round trip. Populated managed database and artifact restore passed separately. Installed native restart at the staged acknowledgement cut remains open. |
+| macOS tar produced AppleDouble sidecars in the artifact restoration packet. Procedure selects portable artifact contents. A later review identified that the procedure omitted the candidate output directory. | Exact checksum, path and byte inventory for frozen sources and reviewed candidates. Reject missing review or diff, empty output inventory, duplicate or escaping paths, sidecars and links. | Additive `scripts/platform/v09-managed-artifact-custody-checks.py` (7), Python with system tar. Tests passed and a separate read-only copy of the previously accepted installed Build's exact source, candidate, review reference and diff survived a disposable archive round trip. Populated managed database and artifact restore passed separately. The exact installed native restart at the staged acknowledgement cut passed and was independently reconciled. |
 
 ## Closure work
 
@@ -55,7 +55,7 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | L09-04 | Accepted dirty Git frozen provenance and stale apply refusal. |
 | L09-05 | Passed on installed d9cfee1c within its scope. Managed CLI/API passed both independent subjects, genuine pinned TLS Git acquisition, actual same- and different-repository global/provider overlap, cross-profile and requester denial, and moved-base refusal with unchanged candidate evidence. |
 | L09-06 | Passed on installed d9cfee1c within its scope. Protected integration passed with actual overlapping independent authors and review ordered after both settlements. The negative fixture failed protected checking and disclosed no candidate. The exact packaged executor scoped probe refused effective UID 0 and had no effective or permitted capabilities, no host or credential access, and no new privileges. |
-| L09-07 | Partial. Installed pre-dispatch cancellation, in-flight interruption and held-to-settled reconciliation passed without duplicate effect. The populated database and both artifact roots restored independently. A stopped/restarted installed native Worker at the staged-but-unacknowledged protected review boundary remains open. |
+| L09-07 | Closed for installed `d9cfee1c` with the accepted V08 bounded-pressure and scoped-cleanup predicates. Installed pre-dispatch and in-flight cancellation, held-to-settled reconciliation, populated database and both artifact restores, and the exact stopped/restarted Worker at the staged protected acknowledgement cut passed. Final payload lineage remains part of L09-08. |
 | L09-08 | Cumulative local installed verification and regression coverage incomplete. |
 
 ### Source replacement diagnostic custody
@@ -265,10 +265,29 @@ confirmed settlements, no outstanding holds and zero monetary or usage
 credit effects. All twelve table fingerprints and 48 artifact files matched.
 An additional verified negative Build was recorded separately after that cut.
 
-No cold interruption or restart was imposed on the running Worker. The
-staged acknowledgement restart predicate needs a separate disposable
-instance with native TLS attachment. The exact cumulative suite, final
-artifact and V09.1 provider qualification gates remain open.
+The accepted primary remained running. A separate disposable installed
+`d9cfee1c948de642fd6c908c98eb0a3fde5981ed` Worker was stopped at the
+staged, unacknowledged protected review cut and replaced by a new owned
+child using the same configuration, binary, verified TLS and database.
+The stop exited zero and the independent row fence rolled back while the
+original cut remained durable. The protected review moved from pending to
+verified for the exact original dispatch and candidate. The installed
+requester read returned HTTP 200 and the foreign requester returned 404.
+The native coordinator and the supplemental read-only VerifyFull check
+both exited zero. There is still one job, one attempt, one execution, one
+settlement and five released reservations. Execution and accounting match
+the pre-stop records. No SCM writes, monetary charges or credit
+consumption occurred. The staged cut SHA-256 is
+`768c4608bc100b44e9bfac7e382cd792da669d00443ac758f74cde1464611bdd`.
+
+AT11's previously accepted source-reserve and scoped scratch-cleanup
+checks remain applicable at their original revision. The source custody
+and scratch implementations, local runtime history implementation, and
+managed capacity-guard and scratch startup predicates were reconciled.
+The V09 payload updates include the separate exporter acknowledgement
+parser. The new exporter requires its own isolated receiver qualification.
+The exact cumulative suite, final artifact qualification and V09.1
+provider qualification remain open.
 
 ### Final-candidate presentation and CLI fixes
 
