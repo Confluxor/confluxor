@@ -443,3 +443,23 @@ accounting snapshots. The three completed disposable Workers remained
 stopped. The managed-only continuation fences the exact listener and
 rechecks the accounting before and after graceful replacement. Native
 private-key attachment and the strict readiness receipt remain pending.
+
+The managed-only native recovery exited 0. The original Worker exit
+was observed by the kernel, and the exact stock replacement answered
+readiness using strict HTTPS and the pinned reissued leaf. Independent
+readback verified all stock manifest bytes, the same two personal
+Worker PIDs, absence of the three disposable listeners, and exact
+pre-cutover versus post-recovery accounting on all six PostgreSQL
+VerifyFull scopes. This closes the final installation cutover lifecycle
+obligation. No repeat of installation or native hybrid is required.
+
+The separately executed exporter check used the exact installed Worker
+assembly, an isolated PostgreSQL 17 database with 40 packaged migrations,
+a real production workspace event, and an independent HTTPS receiver.
+The initial HTTP/1.0 receiver hit Network.framework socket teardown on
+replay after a malformed acknowledgement. The HTTP/1.1 fixture kept the
+connection alive and passed all nine checks, including three identical
+wire payloads, one acknowledged durable cursor advance, and a distinct
+quarantined destination which stayed unacknowledged after reconnect.
+The stock management host composition with its own isolated native
+listener remains a separate installed acceptance predicate.
