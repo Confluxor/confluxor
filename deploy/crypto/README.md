@@ -31,33 +31,6 @@ loading it. Check source signatures and the installed binary, review transitive
 licences, preserve original notices, and capture the platform SBOM/CBOM inputs.
 The solution build does not package native transport binaries.
 
-### ChatGPT OAuth certificate revocation
-
-The native macOS chain evaluator may return unknown revocation status for a
-CRL-only issuer even when ordinary TLS succeeds. Leave the default platform
-transport fail-closed. An authorized deployment can instead select the
-versioned native revocation profile for OAuth credential commands by pinning all
-four inputs:
-
-- `CONFLUXOR_CHATGPT_OAUTH_TRUST_ANCHOR_DER` and
-  `CONFLUXOR_CHATGPT_OAUTH_TRUST_ANCHOR_SHA256`
-- `CONFLUXOR_CHATGPT_OAUTH_CRL_BUNDLE_PEM` and
-  `CONFLUXOR_CHATGPT_OAUTH_CRL_BUNDLE_SHA256`
-
-Use one independently approved DER root and a current issuer-signed PEM CRL
-bundle covering the chain. Use canonical paths in operator-controlled custody.
-Refresh and independently pin the bundle before its earliest expiry and after
-the issuer changes chain. The process does not download trust inputs, change
-global trust, or continue after a missing export or failed check. Pin the
-reviewed hybrid library using the existing native library controls. A bridge
-without `ox_curl_transfer_revocation_v1` cannot serve this profile.
-
-The selected profile still checks the actual peer hostname and chain, TLS 1.3,
-X25519MLKEM768, and a fresh connection. OpenSSL verifies the CRLs in that
-connection's trust context. Unavailable, invalid, stale or revoked results
-fence transmission. Only the exact OpenAI OAuth endpoints are eligible.
-The profile does not change inference, work-source or database transports.
-
 ### Git branch transfer over supervised OpenSSH
 
 A trusted POSIX deployment can supply a per-repository `GitOpenSshProfile`

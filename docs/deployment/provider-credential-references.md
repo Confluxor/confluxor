@@ -40,3 +40,30 @@ dotnet Confluxor.Worker.dll provider-credential-version verify-active \
 ```
 
 This command tests file custody and cryptographic identity under the provider epoch lock. Successful verification prints `provider-custody-version-verified`. It never returns an envelope or commitment. The operator still stages replacement versions independently, requests the approved fence, obtains independent transition evidence and activates or rolls back using the established credential epoch procedure. Remote custody verification only observes the deployed private version. Rotation and upstream authentication retain their own authority. Provider-side sign-in, issuer revocation and upstream credential validity need their separately authorized operator procedures.
+
+## ChatGPT OAuth certificate revocation
+
+The native macOS chain evaluator may return unknown revocation status for a
+CRL-only issuer even when ordinary TLS succeeds. Leave the default platform
+transport fail-closed. An authorized deployment can instead select the
+versioned native revocation profile for OAuth credential commands by pinning all
+four inputs:
+
+- `CONFLUXOR_CHATGPT_OAUTH_TRUST_ANCHOR_DER` and
+  `CONFLUXOR_CHATGPT_OAUTH_TRUST_ANCHOR_SHA256`
+- `CONFLUXOR_CHATGPT_OAUTH_CRL_BUNDLE_PEM` and
+  `CONFLUXOR_CHATGPT_OAUTH_CRL_BUNDLE_SHA256`
+
+Use one independently approved DER root and a current issuer-signed PEM CRL
+bundle covering the chain. Use canonical paths in operator-controlled custody.
+Refresh and independently pin the bundle before its earliest expiry and after
+the issuer changes chain. The process does not download trust inputs, change
+global trust, or continue after a missing export or failed check. Pin the
+reviewed hybrid library using the existing native library controls. A bridge
+without `ox_curl_transfer_revocation_v1` cannot serve this profile.
+
+The selected profile still checks the actual peer hostname and chain, TLS 1.3,
+X25519MLKEM768, and a fresh connection. OpenSSL verifies the CRLs in that
+connection's trust context. Unavailable, invalid, stale or revoked results
+fence transmission. Only the exact OpenAI OAuth endpoints are eligible.
+The profile does not change inference, work-source or database transports.
