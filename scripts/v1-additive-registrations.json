@@ -547,5 +547,55 @@
     ],
     "dotnetPrivacy": true,
     "terminal": "PASS V03 qualified chat transport ({count} checks)"
+  },
+  {
+    "id": "v03-postgresql-stock-context-qualification",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V03StockContextQualification/V03StockContextQualification.csproj",
+    "assembly": "V03StockContextQualification.dll",
+    "tools": [
+      "git"
+    ],
+    "platform": "darwin-arm64",
+    "terminal": "PASS V03 stock context qualification (3 checks)"
+  },
+  {
+    "id": "v09-foreign-witness-command-rendering",
+    "count": 4,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "command": [
+      "scripts/platform/v09-foreign-witness-command-checks.py"
+    ]
+  },
+  {
+    "id": "v07-artifact-dependency-evidence",
+    "count": 3,
+    "mode": "python",
+    "platform": "posix64",
+    "tools": [
+      "git"
+    ],
+    "command": [
+      "tests/independent/distribution/v07_artifact_dependency_evidence.py",
+      "--cli",
+      "{CONFLUXOR_RELEASE_CLI_DIR}",
+      "--runtime",
+      "{CONFLUXOR_RELEASE_RUNTIME_DIR}",
+      "--cli-pin",
+      "{CONFLUXOR_RELEASE_CLI_MANIFEST_SHA256}",
+      "--runtime-pin",
+      "{CONFLUXOR_RELEASE_RUNTIME_MANIFEST_SHA256}",
+      "--source",
+      "{CONFLUXOR_RELEASE_PRODUCT_REVISION}"
+    ],
+    "envRequired": [
+      "CONFLUXOR_RELEASE_CLI_DIR",
+      "CONFLUXOR_RELEASE_RUNTIME_DIR",
+      "CONFLUXOR_RELEASE_CLI_MANIFEST_SHA256",
+      "CONFLUXOR_RELEASE_RUNTIME_MANIFEST_SHA256",
+      "CONFLUXOR_RELEASE_PRODUCT_REVISION"
+    ]
   }
 ]
