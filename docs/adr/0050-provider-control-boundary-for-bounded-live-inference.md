@@ -1,0 +1,83 @@
+# ADR 0050 — Provider control boundary for bounded live inference
+
+**Status:** Accepted for preventive boundary design. Provider and deployed
+boundary qualification remain open and this decision grants no live authority.
+
+The operator's one-request reference envelope is one upstream inference,
+4,096 input tokens, 1,024 output tokens and a 30-second dispatch window,
+with zero additional subscription credits and USD 0 for ChatGPT or USD
+0.025 total exposure for the Bedrock operation. Every bound must prevent an
+unauthorized effect. The product treats a lost acknowledgement as a held
+exposure for the original dispatch. It does not acquire a replacement
+mandate to find out what happened.
+
+## Decision
+
+The exact-intent grant and reservations bind authorization to the frozen
+source, opaque dispatch and attempt, qualified recipient, model, canonical
+request identity and operator limits. Dispatch can use either an
+independently qualified provider-enforced instrument, or an independent
+exclusive execution boundary that performs the provider request. This
+preserves the existing qualified gateway and native mandate distinctions.
+An ordinary reusable upstream credential passed back to the Worker is
+insufficient evidence of exclusive single use. The native instrument
+adapter remains eligible only where the upstream instrument proves the
+claimed restrictions.
+
+| Control | Preventive enforcement and evidence |
+|---|---|
+| Principal, entitlement, intent, deadline and exact request binding | Confluxor admits and reserves atomically under current authorization. The exclusive sender rechecks the current immutable permit, revocation and total request deadline before its first possible transmission, including any separately authorized input-count disclosure. The provider owns its actual entitlement and credential enforcement. |
+| Single inference, no retry, no fallback | The exclusive sender holds the sole route credential and permitted egress. Every potential send first durably consumes its one-use permit. After an ambiguous response, no send retry, lease reclaim, failover or newly minted permit may create a second upstream request. Reconciliation uses the original effect identity. Prove concurrent duplicate denial, crash before and after transmit, configuration withdrawal and absence of alternate credential or egress paths. |
+| Input ceiling | Count the exact effective provider input for the exact model and framing, using the provider's exact counter or a conservatively proven bound. The sender binds that result to the authorized canonical effective request before effect and rejects unknown limits or drift. A byte count or prompt hash alone is insufficient. |
+| Output ceiling and provider charging | Where upstream generates and bills tokens, only an upstream-supported generation cap or another demonstrably preventive upper bound can cap actual generated tokens. Client truncation, stream cutoff and receipt rejection do not do so. A trusted local inference runtime may instead enforce the generation bound itself when it controls actual generation. |
+| Monetary or subscription ceiling | Use an independently qualified provider spend instrument, or prove the sender's worst-case total exposure from exact qualified limits and authoritative effective pricing for every billable dimension. The financial hold is made before provider contact. A 30-second client window bounds authorized dispatch and does not promise upstream compute stops at timeout. Included subscription entitlement and prevention of additional credits are provider terms and controls. Disable metered fallback and any paid extras. |
+| Outcome and settlement | Independently bind upstream effect, scope, usage, and authoritative attributable debit or included usage to the original permit. Persist signed outcome and exact accounting once. Reconcile unknown or delayed effects read-only against that operation. Hold unresolved exposure. A computed estimate or self-asserted signed charge is not authoritative evidence. |
+
+Neither an AWS Budget alert nor a role session policy is a per-request
+spending cap. A role policy can still constrain the actions, models,
+principal and endpoint. The exclusive sender may use such credentials
+internally only if the deployed identity/egress boundary independently
+prevents bypass and repeated use for this operation, and the maximum
+effective tariff fits the reserved ceiling. The Worker never receives
+that sender's credential. Existing Core remains provider-, credential-
+and deployment-independent.
+
+## Provider disposition
+
+- **ChatGPT subscription preview.** The documented direct and Codex app-server
+  preview excludes the generation-cap parameter needed to enforce 1,024
+  upstream tokens. An exclusive sender protects invocation count, but cannot
+  impose a missing upstream generation cap or prove provider included usage.
+  Keep the exact preview route ineligible. A provider-supported capped,
+  included-subscription route could qualify under the same boundary. A
+  separately selected commercial capped API or governed local model is a
+  supported product alternative under its own funding authorization, and
+  does not pass this milestone's subscription acceptance. Changing that
+  acceptance envelope requires a separate explicit owner decision.
+- **Bedrock.** For the proposed Standard in-region Nova Lite Converse route,
+  use the exact provider-equivalent input with CountTokens and a Converse
+  generation cap once qualified. Prefer the existing signed metered gateway
+  route with an exclusive credential holder and atomic single-use authority.
+  Independently demonstrate the total exposure bound of USD 0.025 including
+  billable accessories, verified tariff and attribution, and deny any extra
+  feature, retry or route change. The native route can qualify if a genuinely
+  provider-enforced single-use instrument proves equivalent controls.
+  Standard STS alone does not implement that instrument. Scope and separately
+  authorize CountTokens disclosure, exact billing evidence and actual live
+  invocation before any such provider calls.
+- **Local inference.** A locally governed runtime under exclusive authority
+  can directly cap generation and avoid external recipient charges.
+  Qualify its actual model/runtime quota, containment, resource and
+  accounting evidence separately. It is not substitute live evidence for
+  either reference provider.
+
+The installed controls, signed synthetic receipts and offline PostgreSQL
+coverage retain their own scope. The successor can proceed to independently
+qualified external configuration only after the V09 acceptance dependency.
+No route is enabled by this decision. No provider login, inference, external
+token count, spend or cloud change is authorized.
+
+[OpenAI subscription preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+· [Bedrock CountTokens](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_CountTokens.html)
+· [Bedrock Converse inference limits](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InferenceConfiguration.html)
+· [AWS AssumeRole](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html)
