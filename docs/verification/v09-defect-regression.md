@@ -86,6 +86,24 @@ Bash nounset after creating the capsule. The corrected renderer is covered by
 prepared capsule passed checksum readback and correctly denied same-account
 execution. The distinct Standard account witness remains outstanding.
 
+### Reference-Mac cumulative failure reconciliation
+
+The exact `d57e926f` reference run completed 65 registered selectors.
+It passed 57 and retained eight failures. The receipt recorded stable inputs.
+The two stock TLS selectors and the guardrail-commit-custody selector passed
+natively. Preserve those receipts without repeating the batch.
+
+| Failing selector or case | Cause and disposition |
+| --- | --- |
+| V06 clarification-credit attribution | The failing body is the inherited source-proposal observer. A run projection returned HTTP 409 during an asynchronous state transition. Approval is required for the bounded bodyless-conflict test predicate. The clarification-credit assertions did not fail. |
+| V06 effect attribution | The atomic resolved receipt now records reconciliation stage 7. The protected test expected a null stage and would conflate the resulting resolved and replayed receipts. The proposed fixture distinguishes both outcomes and preserves exact attribution and multiplicity. |
+| V06 encrypted archive | The current archive fixture requested renamed source paths from an older pinned tree. Historical path, project and assembly references now use the original identities. The historical readers build. The native round trip remains open. |
+| V04.1 scheduling structure | The reference project predates the Confluxor rename. The benchmark now builds its historical project names from the pinned archive. Both reference and candidate probes build. The functional PostgreSQL comparison remains open. |
+| V06 installed trust | The fixture used the obsolete ingress header namespace. The corrected fixture sends the production header and keeps all response, revocation, audit and counter expectations. The exact Worker header predicate passed the focused legacy/current controls. |
+| V08 local directory delivery | Product review now reports exact guarded delivery completion. The fixture compares the full response before and after a real delivery, including the changing completion field. The proposed assertion verifies the false-to-true transition and keeps exact equality for every other field. |
+| V08 browser admission AT04 | Installing Playwright alone did not supply the selected checkout's locked TypeScript and Vite. The original build failed before launching the Worker. Restored locked dependencies build successfully. The registered prerequisite regression requires the correct local tools and fails closed if they are missing or replaced. |
+| V08 execution boundary AT10 | The expected Build returned 422. The persisted receipt withheld the scheduling reason and confirmed disposable state removal. The exact protected check passed in isolation on the product Docker backend. A focused native reproduction needs scoped durable-state observation before teardown. No authorization or containment predicate changed. |
+
 ### Source replacement diagnostic custody
 
 The first source-package replacement stopped before installation confirmation.
