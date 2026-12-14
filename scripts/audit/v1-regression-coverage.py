@@ -133,8 +133,9 @@ def compare_baseline(previous, summary, suites, requirements):
                ("registeredCommand", "expectedTestBodies", "expected", "withdrawal",
                 "platformPrerequisite", "tools", "postgres", "kind")):
             raise ValueError(f"baseline registration definition changed: {name}")
-        if "expectedSummaries" in prior and prior["expectedSummaries"] != candidate.get("expectedSummaries"):
-            raise ValueError(f"baseline registration definition changed: {name}")
+        for field in ("expectedSummaries", "approvedDefinition"):
+            if field in prior and prior[field] != candidate.get(field):
+                raise ValueError(f"baseline registration definition changed: {name}")
     missing_summary_bindings = sorted(name for name, prior in previous["suites"].items()
                                       if "registeredCommand" in prior and "expectedSummaries" not in prior)
     return dict(summary, baselineComparison="preserved", baseline=previous["summary"]["commit"],
