@@ -1,0 +1,484 @@
+[
+  {
+    "id": "v01-migration-history",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V01MigrationHistory/V01MigrationHistory.csproj"
+  },
+  {
+    "id": "v02-build-verification",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02BuildVerification/V02BuildVerification.csproj"
+  },
+  {
+    "id": "v028-source-verification",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V028SourceVerification/V028SourceVerification.csproj"
+  },
+  {
+    "id": "v03-knowledge-promotion",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03KnowledgePromotion/V03KnowledgePromotion.csproj"
+  },
+  {
+    "id": "v04-trace-correlation",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04TraceCorrelation/V04TraceCorrelation.csproj"
+  },
+  {
+    "id": "v041-poll-faults",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V041PollFaults/V041PollFaults.csproj"
+  },
+  {
+    "id": "v05-settlement-fence",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V05SettlementFence/V05SettlementFence.csproj"
+  },
+  {
+    "id": "v06-read-precision",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V06ReadPrecision/V06ReadPrecision.csproj"
+  },
+  {
+    "id": "v062-persisted-names",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V062PersistedNames/V062PersistedNames.csproj"
+  },
+  {
+    "id": "v08-source-custody",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V08SourceCustody/V08SourceCustody.csproj",
+    "platform": "posix64"
+  },
+  {
+    "id": "v09-managed-cli-callback",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ManagedCallback/V09ManagedCallback.csproj"
+  },
+  {
+    "id": "v02-mixed-tool-authority",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02MixedToolPolicy/V02MixedToolPolicy.csproj"
+  },
+  {
+    "id": "v02-accepted-review-custody",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02ReviewCustody/V02ReviewCustody.csproj",
+    "platform": "posix64"
+  },
+  {
+    "id": "v02-clarification-authority",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02ClarificationAuthority/V02ClarificationAuthority.csproj"
+  },
+  {
+    "id": "v03-pinned-git-blob-identity",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03GitBlobIdentity/V03GitBlobIdentity.csproj",
+    "tools": [
+      "git",
+      "python3"
+    ],
+    "platform": "posix64"
+  },
+  {
+    "id": "v04-telemetry-acknowledgement",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04TelemetryAcknowledgement/V04TelemetryAcknowledgement.csproj"
+  },
+  {
+    "id": "v04-financial-report-scope",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04FinancialReportScope/V04FinancialReportScope.csproj"
+  },
+  {
+    "id": "v05-draft-seal-compatibility",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V05DraftSealCompatibility/V05DraftSealCompatibility.csproj"
+  },
+  {
+    "id": "v06-telemetry-off-journal-lifecycle",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V06JournalLifecycle/V06JournalLifecycle.csproj"
+  },
+  {
+    "id": "v06-telemetry-export-authority",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V06TelemetryExportAuthority/V06TelemetryExportAuthority.csproj"
+  },
+  {
+    "id": "v08-single-file-delivery-recovery",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V08SingleFileDeliveryRecovery/V08SingleFileDeliveryRecovery.csproj",
+    "platform": "darwin-arm64"
+  },
+  {
+    "id": "v08-local-git-selection",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V08LocalGitSelection/V08LocalGitSelection.csproj",
+    "tools": [
+      "git",
+      "python3"
+    ],
+    "platform": "posix64"
+  },
+  {
+    "id": "v09-local-delivery-receipt-projection",
+    "count": 8,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09DeliveryReceiptProjection/V09DeliveryReceiptProjection.csproj",
+    "runOnly": true,
+    "platform": "darwin-arm64"
+  },
+  {
+    "id": "v09-managed-source-checkpoint",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/governance/V09ManagedSourceCheckpoint/V09ManagedSourceCheckpoint.csproj",
+    "runOnly": true,
+    "runOptions": [
+      "-p:UseSharedCompilation=false",
+      "-m:1"
+    ]
+  },
+  {
+    "id": "v09-imported-candidate-binding",
+    "count": 7,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ImportedCandidate/V09ImportedCandidate.csproj",
+    "debugAssembly": "Confluxor.Workflows.Tests.dll"
+  },
+  {
+    "id": "v02-postgresql-cancellation-ordering",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V02CancellationOrdering/V02CancellationOrdering.csproj",
+    "assembly": "V02CancellationOrdering.dll"
+  },
+  {
+    "id": "v03-postgresql-source-clarification-ordering",
+    "count": 2,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/SourceRevisionClarificationOrdering/SourceRevisionClarificationOrdering.csproj",
+    "assembly": "SourceRevisionClarificationOrdering.dll"
+  },
+  {
+    "id": "v041-postgresql-dispatch-handoff",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V041DispatchHandoff/V041DispatchHandoff.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll"
+  },
+  {
+    "id": "v05-multi-issuer-workspace-identity",
+    "count": 4,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V05MultiIssuerIdentity/V05MultiIssuerIdentity.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll"
+  },
+  {
+    "id": "v05-postgresql-membership-races",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/distribution/V05MembershipRaces/V05MembershipRaces.csproj",
+    "assembly": "V05MembershipRaces.dll"
+  },
+  {
+    "id": "v05-postgresql-mixed-settlement",
+    "count": 4,
+    "mode": "postgres",
+    "project": "tests/independent/distribution/V05MixedSettlement/V05MixedSettlement.csproj",
+    "assembly": "V05MixedSettlement.dll"
+  },
+  {
+    "id": "v05-postgresql-delegated-dispatch",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V05DelegatedDispatch/V05DelegatedDispatch.csproj",
+    "assembly": "V05DelegatedDispatch.dll"
+  },
+  {
+    "id": "v07-guardrail-history-handoff",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V07GuardrailHandoff/V07GuardrailHandoff.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll"
+  },
+  {
+    "id": "v061-stream-custody",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.retrospective.config.ts"
+    ]
+  },
+  {
+    "id": "v061-wire-validation",
+    "count": 4,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.retrospective-wire.config.ts"
+    ]
+  },
+  {
+    "id": "v07-portal-exception-history-custody",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.exception-history-custody.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-scoped-reads",
+    "count": 4,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.scoped-reads.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-project-settings",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.project-settings.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-project-members",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.project-members.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-delivery-and-activity-presentation",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "npm",
+      "test",
+      "--",
+      "activity-presentation.unit.tsx",
+      "delivered-run-presentation.unit.tsx"
+    ]
+  },
+  {
+    "id": "v09-imported-candidate-portal",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/imported-candidate.unit.tsx"
+    ]
+  },
+  {
+    "id": "v09-installed-personal-reporting",
+    "count": 2,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/playwright",
+      "test",
+      "--config",
+      "playwright.installed.config.ts"
+    ],
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_INSTALLED_REPORTING_FIXTURE",
+      "NODE_EXTRA_CA_CERTS"
+    ]
+  },
+  {
+    "id": "v09-managed-engineering-installed-browser",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/playwright",
+      "test",
+      "--config",
+      "playwright.managed-installed.config.ts"
+    ],
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE",
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE_SHA256"
+    ]
+  },
+  {
+    "id": "v07-installed-cli-refusals",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v07-installed-cli-refusals.py",
+      "--manifest-sha256",
+      "{CONFLUXOR_INSTALLED_CLI_MANIFEST_SHA256}"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "openssl"
+    ],
+    "envRequired": [
+      "CONFLUXOR_INSTALLED_CLI_MANIFEST_SHA256"
+    ]
+  },
+  {
+    "id": "v06-archive-publication-races",
+    "count": 3,
+    "mode": "python",
+    "command": [
+      "tests/independent/recovery/v06_archive_publication_races.py"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "openssl"
+    ],
+    "qualifiedArchive": true
+  },
+  {
+    "id": "v06-guardrail-commit-custody",
+    "count": 2,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v06-focused-suite.py",
+      "tests/independent/persistence",
+      "v06_guardrail_commit_postgresql.py"
+    ],
+    "platform": "posix64",
+    "tools": [
+      "dotnet",
+      "initdb",
+      "pg_ctl",
+      "psql"
+    ]
+  },
+  {
+    "id": "v06-exact-crypto-compiler",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v06-focused-suite.py",
+      "tests/independent/crypto",
+      "v06_exact_crypto_compiler.py"
+    ],
+    "tools": [
+      "dotnet"
+    ],
+    "dotnetPrivacy": true
+  },
+  {
+    "id": "v09-diagnostic-custody",
+    "count": 9,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v09-diagnostic-custody-checks.py"
+    ],
+    "platform": "darwin-arm64"
+  },
+  {
+    "id": "v09-installed-executor-privilege",
+    "count": 1,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-installed-executor-privilege.py",
+      "--runtime-manifest-sha256",
+      "{CONFLUXOR_EXECUTOR_RUNTIME_MANIFEST_SHA256}",
+      "--verification",
+      "{CONFLUXOR_EXECUTOR_VERIFICATION}",
+      "--verification-sha256",
+      "{CONFLUXOR_EXECUTOR_VERIFICATION_SHA256}"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "dotnet",
+      "docker"
+    ],
+    "envRequired": [
+      "CONFLUXOR_EXECUTOR_RUNTIME_MANIFEST_SHA256",
+      "CONFLUXOR_EXECUTOR_VERIFICATION",
+      "CONFLUXOR_EXECUTOR_VERIFICATION_SHA256"
+    ]
+  },
+  {
+    "id": "v1-regression-baseline-integrity",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "scripts/audit/v1-regression-coverage-checks.py"
+    ]
+  },
+  {
+    "id": "v09-managed-shell-compatibility",
+    "count": 10,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v09-managed-processes-checks.py"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "bash"
+    ]
+  },
+  {
+    "id": "v09-managed-artifact-custody",
+    "count": 7,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v09-managed-artifact-custody-checks.py",
+      "-v"
+    ],
+    "platform": "posix64",
+    "tools": [
+      "tar"
+    ]
+  },
+  {
+    "id": "v04-historical-sql-structure",
+    "count": 36,
+    "mode": "pglite",
+    "command": [
+      "tests/independent/persistence/v04-schema-check.mjs"
+    ]
+  }
+]
