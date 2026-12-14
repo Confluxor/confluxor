@@ -36,7 +36,7 @@ function useChoices<T extends Project>(path: string | null, field: 'projects' | 
       throw new ApiError(0, 'The selection page could not be verified.');
     }
     return { entries, after: uuid(page.after) ? id(page.after) : undefined };
-  }, { refetchOnMount: 'always' });
+  });
 }
 
 function ChoicePages({ label, cursors, after, move }: {

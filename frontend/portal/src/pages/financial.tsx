@@ -17,7 +17,7 @@ export function Finance({ personal = false, telemetry = true }: { personal?: boo
   const [pendingDimension,setPendingDimension] = useState('');
   const [dimension,setDimension] = useState('');
   const base = useWorkspace();
-  const balance = useRead(personal ? base + '/balance' : null, record, { refetchOnMount: 'always' });
+  const balance = useRead(personal ? base + '/balance' : null, record);
   const balancePending = !balance.isFetchedAfterMount || balance.isFetching;
   const result = useOperational(view, dates, { dimension: dimension || undefined }, telemetry === true);
   const envelope = result.error ? undefined : result.data;
