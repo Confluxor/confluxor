@@ -21,6 +21,12 @@ PG_IMAGE = "sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af
 PGLITE_ASSETS = {
     "index.js": "03bce0708dbe57ab154c75089ded04c47d0a9e713fe397dee33cd3912101cab5",
     "pglite.wasm": "8140392c5f70c5aecb40f514db242fce4223cfdd5f37a2b101dbdc30208dc49d",
+    "pglite.data": "4703ec26f5710abb62db42acad229478b75c51ef7f3bb037286bb2bac139a930",
+    "chunk-3WWIVTCY.js": "144a34c1e07ac2ed140606b6251cba8c1526d050d1c951c91bb38909e30d17b2",
+    "chunk-F2DQ4FIK.js": "659d29def262133c5ae937b73d3ba8fbd9a0c8749634a03d416662a3df223deb",
+    "chunk-F4GETNPB.js": "5ab11fd9fd74b259484f42a7855cd9569a5fe6ee1cf3c032238ac43a59511d97",
+    "chunk-QY3QWFKW.js": "bff6d3144dd6ea2689b00d9d0eea1ea2267b9cc14505fb9107b6194c1832bdea",
+    "chunk-VBDAOXYI.js": "484585558e9a3f852712b744f7c2c7601e339c7431b8e4f862c91ed59003e640",
 }
 MODES = {"dotnet", "postgres", "frontend", "python", "pglite"}
 
@@ -71,8 +77,11 @@ def run(command, cwd, env, evidence):
     return output
 
 
-def check_results(output, count, mode):
+def check_results(output, count, mode, approved_terminal=None):
     lines = [line.strip() for line in output.splitlines()]
+    if approved_terminal:
+        require(lines.count(approved_terminal.format(count=count)) == 1,
+                "The exact approved terminal result is missing or repeated.")
     require(not re.search(r"\b[1-9][0-9]*\s+(?:failed|skipped|pending|flaky|errors?)\b", output, re.I),
             "Fixture reported a failure, skip or flaky check.")
     if mode == "frontend":
@@ -172,7 +181,7 @@ def execute(row, evidence):
         pin = Path(env.get("CONFLUXOR_TEST_PGLITE_MODULE", "/missing")).resolve()
         prerequisite(pin.name == "index.js" and all(
             (pin.parent / name).is_file() and hashlib.sha256((pin.parent / name).read_bytes()).hexdigest() == digest
-            for name, digest in PGLITE_ASSETS.items()), "Pinned PGlite 0.3.14 module or WASM is unavailable.")
+            for name, digest in PGLITE_ASSETS.items()), "Pinned PGlite 0.3.14 runtime assets are unavailable.")
         output = run(["node", *row["command"], str(pin)], ROOT, env, evidence / "fixture.log")
     else:
         project = row["project"]
@@ -202,12 +211,12 @@ def execute(row, evidence):
                     require(inspect.returncode != 0 and
                             inspect.stderr.decode(errors="replace").strip().lower() == f"error: no such object: {ids[0]}",
                             "Owned PostgreSQL container absence is unconfirmed.")
-                    check_results(output, expected, mode)
+                    check_results(output, expected, mode, row.get("terminal"))
                 return
             options = [] if row.get("runOnly") else ["--no-build"]
             output = run(["dotnet", "run", "-c", "Release", *options, "--project", project,
                           *row.get("runOptions", ())], ROOT, env, evidence / "fixture.log")
-    check_results(output, count, mode)
+    check_results(output, count, mode, row.get("terminal"))
 
 
 def main():
