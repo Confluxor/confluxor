@@ -296,6 +296,7 @@ class LocalSourceDelivery(_StockLocalJourney, unittest.TestCase):
         self.assertNotIn("git", snapshot)
         self.assertFalse((self.source / ".git").exists())
         candidate = self.review(operation, sealed)
+        self.assertIs(candidate["deliveryCompleted"], False)
         self.assertEqual(self.before, self.editable.read_bytes())
         self.route("GET", route + "/candidate", 404, subject="outsider")
         digest = candidate["evidence"]["diffDigest"]
@@ -311,7 +312,8 @@ class LocalSourceDelivery(_StockLocalJourney, unittest.TestCase):
         self.runtime.stop()
         self.runtime.start_worker(engineering_env=config)
         self.assertEqual("AlreadyApplied", self.execute_intent(operation)["status"])
-        self.assertEqual(candidate, self.runtime.cli("run", "review-intent", operation))
+        delivered = self.runtime.cli("run", "review-intent", operation)
+        self.assertEqual(dict(candidate, deliveryCompleted=True), delivered)
         self.route("POST", target, 204)
         self.assertEqual([marker], list(self.artifacts.glob("delivery-*.complete")))
         self.assertEqual(receipt, marker.read_bytes())
