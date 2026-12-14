@@ -345,3 +345,13 @@ The historical V04 SQL fixture now has a permanent
 `v04-historical-sql-structure` registration and a retained 36-check pass
 in its tested scope. This does not supply native export from the final
 installed Worker.
+
+
+The additive R-CORE-006 selector `v02-third-issuer-api-custody` exercises
+three signed issuer adapters using production Workspace and Clarification
+handlers. It checks exact internal principal attribution, rejects a wrong
+audience, signature, transport requirement and foreign member, and proves
+the authorized third adapter resumes a paused task without bearer or
+external subject material in the durable handoff. The in-process fixture
+does not supply stock installed TLS or independent outbound executor
+capture. Keep that composed acceptance predicate open.
