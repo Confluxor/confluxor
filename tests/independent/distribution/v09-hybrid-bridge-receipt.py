@@ -1,13 +1,19 @@
 """Check approved reference bridge inputs reach the registered child namespace."""
 import hashlib
+import importlib.util
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
 import verification_receipts as receipts
+
+SPEC = importlib.util.spec_from_file_location("verification_runner", SCRIPTS / "verify-v02.py")
+runner = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(runner)
 
 
 class HybridBridgeReceipt(unittest.TestCase):
@@ -25,7 +31,8 @@ class HybridBridgeReceipt(unittest.TestCase):
             (receipts.CURRENT_HYBRID_LIBRARY, receipts.CURRENT_HYBRID_SHA256),
         ]:
             with self.subTest(library=library):
-                result = receipts.approved_hybrid_environment({library: str(self.bridge), digest: self.digest})
+                with patch.dict(runner.os.environ, {library: str(self.bridge), digest: self.digest}, clear=True):
+                    result = runner.native_hybrid_bridge()
                 self.assertEqual(result, {
                     receipts.CURRENT_HYBRID_LIBRARY: str(self.bridge),
                     receipts.CURRENT_HYBRID_SHA256: self.digest,
@@ -37,8 +44,10 @@ class HybridBridgeReceipt(unittest.TestCase):
         current = {receipts.CURRENT_HYBRID_LIBRARY: str(self.bridge),
                    receipts.CURRENT_HYBRID_SHA256: self.digest}
         for key, value in [(receipts.HYBRID_LIBRARY, "/other/https.dylib"), (receipts.HYBRID_SHA256, "0" * 64)]:
-            with self.subTest(key=key), self.assertRaisesRegex(receipts.ReceiptError, "Conflicting"):
-                receipts.approved_hybrid_environment({**current, key: value})
+            with self.subTest(key=key), patch.dict(runner.os.environ, {**current, key: value}, clear=True):
+                self.assertIsNone(runner.native_hybrid_bridge())
+        with patch.dict(runner.os.environ, {}, clear=True):
+            self.assertIsNone(runner.native_hybrid_bridge())
 
     def test_changed_bytes_and_writable_bridge_refuse(self):
         current = {receipts.CURRENT_HYBRID_LIBRARY: str(self.bridge),

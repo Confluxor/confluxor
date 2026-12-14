@@ -1001,6 +1001,17 @@ def input_digest():
     return digest.hexdigest()
 
 
+NATIVE_HYBRID_SELECTOR = "integrated-work-source-hybrid-native"
+
+
+def native_hybrid_bridge():
+    from verification_receipts import ReceiptError, approved_hybrid_environment
+    try:
+        return approved_hybrid_environment(os.environ)
+    except (OSError, ReceiptError):
+        return None
+
+
 def missing_prerequisites(suite):
     extra_pg = [tool for tool in suite.tools if tool in ("pg_dump", "pg_restore")]
     if extra_pg:
@@ -1181,10 +1192,14 @@ def main():
         elif s.postgres and postgres_blocker:
             result.update(status="unavailable", reason=postgres_blocker)
         elif missing := missing_prerequisites(s): result.update(status="unavailable",reason=missing)
+        elif s.name == NATIVE_HYBRID_SELECTOR and (bridge := native_hybrid_bridge()) is None:
+            result.update(status="unavailable", reason="Missing, conflicting, or unverified approved native hybrid bridge")
         else:
             path=out/(s.name+".log")
             announce("executing", time.time())
             env = browser_tools.environment() if uses_browser(s) else None
+            if s.name == NATIVE_HYBRID_SELECTOR:
+                env = {**os.environ, **bridge}
             with ExitStack() as stack:
                 if sys.platform == "darwin" and s.name in MACOS_PRIVATE_GIT_SCRATCH:
                     # These fixtures use Git's implicit scratch root. Give each suite its own
