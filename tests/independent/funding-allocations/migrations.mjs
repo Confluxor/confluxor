@@ -33,7 +33,7 @@ for (const migration of ['34__funding_allocations.sql', 'portable.1034__funding_
       ($3,2,'@workspace:example',null,1,'USD',null,60,0,7,10,null,null)`, [pool, account, other]);
     await db.query('INSERT INTO accounting.global_funding_ceilings VALUES ($1,1,90)', [pool]);
     await db.exec(`BEGIN; SELECT set_config('orchestrix.runtime_role','allocation_test_runtime',true);
-      ${read('Migrations/Sql/' + migration)} COMMIT;
+      ${readFileSync(new URL('../../../src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + migration, import.meta.url), 'utf8')} COMMIT;
       SET search_path=pg_catalog,pg_temp; SET ROLE allocation_test_runtime;`);
     assert.equal((await db.query('SELECT true ' + shape + ' AS valid')).rows[0].valid, true, migration + ' portable shape');
     for (const [version, operation, ceiling] of [[1, first, 82], [2, second, 78]]) {
