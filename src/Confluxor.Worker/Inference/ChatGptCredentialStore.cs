@@ -111,6 +111,9 @@ internal sealed class ChatGptCredentialStore
             var r = new NativeInferenceRoute(id, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
             r.Validate();
             var store = new ChatGptCredentialStore(directory, r);
+            stage = ChatGptOAuthStage.TransportConfiguration;
+            var transport = ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
+            stage = ChatGptOAuthStage.CredentialStore;
             var lockPath = Path.Combine(directory, ".registration.lock");
             if (new FileInfo(lockPath).LinkTarget != null) throw ChatGptRegistration.Invalid();
             using var exclusive = new FileStream(lockPath, new FileStreamOptions { Mode = FileMode.OpenOrCreate,
@@ -127,13 +130,13 @@ internal sealed class ChatGptCredentialStore
                 if (prior == null || DateTimeOffset.UtcNow < prior.ExpiresAt.AddMinutes(-2)) throw ChatGptRegistration.Invalid();
                 // If the process dies after a rotated grant is issued, a later refresh must not replay the old secret.
                 store.Write(pending, "pending"u8.ToArray(), false);
-                var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior);
+                var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior, transport);
                 session = await refresh.RefreshAsync(deadline.Token, Progress);
             }
             else
             {
                 var pendingClient = store.ReadPendingIssuedClient(host);
-                session = await Interactive(r, host, prior, pendingClient, deadline.Token, Progress,
+                session = await Interactive(r, host, prior, pendingClient, transport, deadline.Token, Progress,
                     client => store.RetainIssuedClient(host, client));
             }
             stage = ChatGptOAuthStage.CredentialPersistence;
@@ -145,7 +148,8 @@ internal sealed class ChatGptCredentialStore
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or
             CryptographicException or JsonException or ArgumentException or InvalidOperationException or FormatException or
-            KeyNotFoundException or System.ComponentModel.Win32Exception or NotSupportedException)
+            KeyNotFoundException or System.ComponentModel.Win32Exception or NotSupportedException or
+            DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
             Console.Error.WriteLine(FormatFailure(stage, error));
             return 1;
@@ -168,8 +172,8 @@ internal sealed class ChatGptCredentialStore
     }
 
     private static async Task<ChatGptRegistration.Session> Interactive(NativeInferenceRoute route, string host,
-        ChatGptRegistration.Session? prior, string? pendingClient, CancellationToken token,
-        Action<ChatGptOAuthStage> progress, Action<string> retainIssuedClient)
+        ChatGptRegistration.Session? prior, string? pendingClient, Func<Uri, HttpMessageHandler> transport,
+        CancellationToken token, Action<ChatGptOAuthStage> progress, Action<string> retainIssuedClient)
     {
         progress(ChatGptOAuthStage.CallbackListenerStart);
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
@@ -197,7 +201,7 @@ internal sealed class ChatGptCredentialStore
         });
         await listener.StartAsync(token);
         callback = new Uri(new Uri(listener.Urls.Single()), "/auth/callback");
-        var attempt = new ChatGptRegistration(route, callback, host, prior, pendingClient: pendingClient);
+        var attempt = new ChatGptRegistration(route, callback, host, prior, transport, pendingClient: pendingClient);
         progress(ChatGptOAuthStage.BrowserLaunch);
         using var browser = Process.Start(new ProcessStartInfo(attempt.Authorization.AbsoluteUri) { UseShellExecute = true });
         progress(ChatGptOAuthStage.CallbackWait);
@@ -211,6 +215,7 @@ internal sealed class ChatGptCredentialStore
 internal enum ChatGptOAuthStage
 {
     CredentialStore,
+    TransportConfiguration,
     CallbackListenerStart,
     BrowserLaunch,
     CallbackWait,

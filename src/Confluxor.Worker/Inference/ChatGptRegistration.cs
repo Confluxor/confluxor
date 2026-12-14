@@ -11,8 +11,8 @@ internal sealed class ChatGptRegistration
 {
     internal const string Issuer = "https://auth.openai.com";
     private const string Resource = "https://api.openai.com/v1";
-    private static readonly Uri TokenEndpoint = new(Issuer + "/api/accounts/oauth/token");
-    private static readonly Uri KeysEndpoint = new(Issuer + "/.well-known/jwks.json");
+    internal static readonly Uri TokenEndpoint = new(Issuer + "/api/accounts/oauth/token");
+    internal static readonly Uri KeysEndpoint = new(Issuer + "/.well-known/jwks.json");
     internal sealed record Session(string Provider, string Model, string HostId, string IssuedClientId, string Subject,
         string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt, string[] GrantedScopes)
     {

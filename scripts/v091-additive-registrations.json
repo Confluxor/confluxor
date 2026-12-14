@@ -135,5 +135,30 @@
     "platform": "posix64",
     "runOptions": ["--", "--chatgpt-oauth-diagnostics"],
     "terminal": "PASS ChatGPT OAuth stage, redaction and recovery checks (17 checks)"
+  },
+  {
+    "id": "v09.1-chatgpt-oauth-trust-configuration",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
+    "platform": "posix64",
+    "runOptions": ["--", "--chatgpt-oauth-trust-configuration"],
+    "terminal": "PASS ChatGPT OAuth trust configuration (4 checks)"
+  },
+  {
+    "id": "v09.1-chatgpt-native-tls-revocation",
+    "count": 10,
+    "mode": "dotnet",
+    "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "fixture": "chatgpt_revocation_fixture.py",
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_TEST_REVOCATION_OPENSSL",
+      "CONFLUXOR_TEST_REVOCATION_OPENSSL_SHA256",
+      "CONFLUXOR_HYBRID_CURL_LIBRARY",
+      "CONFLUXOR_HYBRID_CURL_SHA256"
+    ],
+    "terminal": "PASS ChatGPT native TLS revocation (10 checks)"
   }
 ]

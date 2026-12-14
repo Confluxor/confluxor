@@ -16,10 +16,11 @@ internal sealed class HybridCurlTransport
         Environment.GetEnvironmentVariable("CONFLUXOR_HYBRID_CURL_SHA256")));
 
     private readonly Transfer transfer;
+    private readonly RevocationTransfer? revocationTransfer;
     internal HybridCurlSource? Source { get; }
 
-    private HybridCurlTransport(Transfer transfer, HybridCurlSource? source) =>
-        (this.transfer, Source) = (transfer, source);
+    private HybridCurlTransport(Transfer transfer, HybridCurlSource? source, RevocationTransfer? revocationTransfer) =>
+        (this.transfer, Source, this.revocationTransfer) = (transfer, source, revocationTransfer);
 
     internal static HybridCurlTransport RequireConfigured() => Configured.Value;
 
@@ -49,7 +50,9 @@ internal sealed class HybridCurlTransport
             var transfer = Marshal.GetDelegateForFunctionPointer<Transfer>(NativeLibrary.GetExport(handle, "ox_curl_transfer"));
             if (initialize() != 1)
                 throw new InvalidOperationException("The native HTTPS library has an unsupported backend or version.");
-            return new(transfer, HybridCurlSource.TryLoad(handle));
+            var revocation = NativeLibrary.TryGetExport(handle, "ox_curl_transfer_revocation_v1", out var symbol)
+                ? Marshal.GetDelegateForFunctionPointer<RevocationTransfer>(symbol) : null;
+            return new(transfer, HybridCurlSource.TryLoad(handle), revocation);
         }
         catch
         {
@@ -70,6 +73,33 @@ internal sealed class HybridCurlTransport
             certificateSha256 is null ? null : Convert.FromHexString(certificateSha256), maximumResponse);
     }
 
+    internal void RequireRevocationSupport()
+    {
+        if (revocationTransfer is null)
+            throw new InvalidOperationException("The pinned HTTPS library lacks the required revocation profile.");
+    }
+
+    internal HttpMessageHandler HandlerWithRevocation(Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls)
+    {
+        RequireRevocationSupport();
+        if (crls.Length is <= 0 or > 8 * 1024 * 1024)
+            throw new InvalidOperationException("The revocation bundle is absent or exceeds its limit.");
+        using var root = X509CertificateLoader.LoadCertificate(trustAnchorDer);
+        byte[] rootPem = Encoding.ASCII.GetBytes(root.ExportCertificatePem());
+        return new HandlerImpl(TransferWithRevocation, permits, rootPem, null, 128 * 1024);
+
+        int TransferWithRevocation(string url, string method, byte[] headers, byte[]? body, int bodyLength,
+            byte[]? rootBytes, int rootLength, byte[]? pin, Receive receive, Cancel cancel, out int status)
+        {
+            var result = revocationTransfer!(url, method, headers, body, bodyLength, rootBytes, rootLength, pin, crls,
+                crls.Length, receive, cancel, out status);
+            // libcurl TLS connect, peer verification and CRL file errors. Keep provider data out of diagnostics.
+            if (result is 35 or 60 or 82)
+                throw new HttpRequestException(HttpRequestError.SecureConnectionError, "OAuth TLS verification failed.");
+            return result;
+        }
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Initialize();
 
@@ -77,6 +107,11 @@ internal sealed class HybridCurlTransport
     private delegate int Transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string url,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string method, byte[] headers, byte[]? body, int bodyLength,
         byte[]? root, int rootLength, byte[]? pin, Receive receive, Cancel cancel, out int status);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int RevocationTransfer([MarshalAs(UnmanagedType.LPUTF8Str)] string url,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string method, byte[] headers, byte[]? body, int bodyLength,
+        byte[]? root, int rootLength, byte[]? pin, byte[] crls, int crlLength, Receive receive, Cancel cancel, out int status);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Receive(IntPtr bytes, nuint length, int header);

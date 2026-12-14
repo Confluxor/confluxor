@@ -23,6 +23,21 @@ if (args is ["--qualified-https", var catalog, var authority, var endpoint])
     await QualifiedTlsJourney.RunAsync(catalog, authority, endpoint);
     return;
 }
+if (args is ["--chatgpt-oauth-trust-configuration"])
+{
+    ChatGptOAuthTrustChecks.Run();
+    return;
+}
+if (args is ["--chatgpt-oauth-public-discovery"])
+{
+    await ChatGptOAuthTrustChecks.PublicDiscovery();
+    return;
+}
+if (args is ["--chatgpt-oauth-revocation-fixture", var uri, var root, var crls, var expected])
+{
+    await ChatGptOAuthTrustChecks.Fixture(uri, root, crls, expected);
+    return;
+}
 if (args is ["--chatgpt-oauth-diagnostics"])
 {
     await ChatGptOAuthDiagnosticChecks.RunAsync();

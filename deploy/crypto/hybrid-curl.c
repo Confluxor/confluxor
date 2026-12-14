@@ -6,6 +6,7 @@
 #endif
 #include <curl/curl.h>
 #include <openssl/ssl.h>
+#include <openssl/pem.h>
 #include <openssl/x509.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -93,10 +94,49 @@ static int check_cancel(void *state, curl_off_t a, curl_off_t b, curl_off_t c, c
     return transfer->cancel();
 }
 
+struct revocation_bundle {
+    const unsigned char *pem;
+    int length;
+};
+
+static int no_pem_password(char *buffer, int size, int writing, void *data)
+{
+    (void)buffer;
+    (void)size;
+    (void)writing;
+    (void)data;
+    return 0;
+}
+
+static CURLcode require_revocation(CURL *easy, void *context, void *data)
+{
+    (void)easy;
+    const struct revocation_bundle *bundle = data;
+    SSL_CTX *ssl = context;
+    X509_STORE *store = SSL_CTX_get_cert_store(ssl);
+    BIO *input = BIO_new_mem_buf(bundle->pem, bundle->length);
+    if (!input)
+        return CURLE_OUT_OF_MEMORY;
+    STACK_OF(X509_INFO) *objects = PEM_X509_INFO_read_bio(input, NULL, no_pem_password, NULL);
+    BIO_free(input);
+    int count = objects ? sk_X509_INFO_num(objects) : 0;
+    int loaded = count > 0 && count <= 64 && store != NULL;
+    for (int i = 0; loaded && i < count; ++i) {
+        X509_INFO *info = sk_X509_INFO_value(objects, i);
+        loaded = info && !info->x509 && !info->x_pkey && info->crl &&
+            X509_STORE_add_crl(store, info->crl) == 1;
+    }
+    sk_X509_INFO_pop_free(objects, X509_INFO_free);
+    if (!loaded || X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL) != 1)
+        return CURLE_SSL_CRL_BADFILE;
+    return CURLE_OK;
+}
+
 /* The managed caller bounds all buffers. The easy handle owns exactly one transfer. */
-EXPORT int ox_curl_transfer(const char *url, const char *method, char *headers,
+static int transfer_request(const char *url, const char *method, char *headers,
     const unsigned char *body, int body_length, const unsigned char *root, int root_length,
-    const unsigned char *pin, receive_fn receive, cancel_fn cancel, int *status)
+    const unsigned char *pin, const struct revocation_bundle *revocation,
+    receive_fn receive, cancel_fn cancel, int *status)
 {
     if (getenv("SSLKEYLOGFILE"))
         return CURLE_SSL_CONNECT_ERROR;
@@ -133,6 +173,10 @@ EXPORT int ox_curl_transfer(const char *url, const char *method, char *headers,
     SET(CURLOPT_SSL_VERIFYHOST, 2L);
     if (root_length)
         SET(CURLOPT_CAINFO_BLOB, &ca);
+    if (revocation) {
+        SET(CURLOPT_SSL_CTX_FUNCTION, require_revocation);
+        SET(CURLOPT_SSL_CTX_DATA, (void *)revocation);
+    }
     SET(CURLOPT_SSL_SESSIONID_CACHE, 0L);
     SET(CURLOPT_FRESH_CONNECT, 1L);
     SET(CURLOPT_FORBID_REUSE, 1L);
@@ -174,6 +218,26 @@ done:
     return result;
 }
 #undef SET
+
+EXPORT int ox_curl_transfer(const char *url, const char *method, char *headers,
+    const unsigned char *body, int body_length, const unsigned char *root, int root_length,
+    const unsigned char *pin, receive_fn receive, cancel_fn cancel, int *status)
+{
+    return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
+        NULL, receive, cancel, status);
+}
+
+EXPORT int ox_curl_transfer_revocation_v1(const char *url, const char *method, char *headers,
+    const unsigned char *body, int body_length, const unsigned char *root, int root_length,
+    const unsigned char *pin, const unsigned char *crls, int crl_length,
+    receive_fn receive, cancel_fn cancel, int *status)
+{
+    if (!root || root_length <= 0 || !crls || crl_length <= 0 || crl_length > 8 * 1024 * 1024)
+        return CURLE_SSL_CRL_BADFILE;
+    struct revocation_bundle bundle = { crls, crl_length };
+    return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
+        &bundle, receive, cancel, status);
+}
 
 /* Separate ABI for a guarded, bodyless connector request. The caller owns
  * HTTP framing and retains this exact authenticated connection until close. */

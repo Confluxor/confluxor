@@ -1,5 +1,9 @@
 # Changelog
 
+## V09.1 ChatGPT OAuth certificate revocation
+
+- Allow a pinned native TLS profile for exact OAuth endpoints where the platform cannot establish CRL-only revocation. Require signed current chain revocation evidence before any HTTP transmission. Keep the strict platform transport as the default.
+
 ## V09.1 ChatGPT sign-in diagnostics
 
 - Report the failing sign-in stage and, when available, the OAuth HTTP status. Keep credentials, callback contents, provider payloads and exception messages out of diagnostics. Retain the state-validated issued client in the private store before token exchange so interrupted first-time sign-in can reuse it without creating another registration.
