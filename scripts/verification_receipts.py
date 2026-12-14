@@ -301,8 +301,18 @@ def require_group_exit(group):
         time.sleep(0.1)
 
 
+ADDITIVE_PREREQUISITE = re.compile(
+    r"unavailable-fixture=(?:requires-darwin-arm64|requires-posix64|homebrew-openssl|"
+    r"postgresql-image-(?:pin|unavailable)|postgresql-sandbox-restriction|locked-portal-dependencies|"
+    r"pglite-assets|child-prerequisite-unreported|missing-tools:[a-z0-9_-]+(?:,[a-z0-9_-]+)*|"
+    r"missing-inputs:[A-Z][A-Z0-9_]*(?:,[A-Z][A-Z0-9_]*)*)"
+)
+
+
 def safe_lines(suite, patterns, line):
-    if any(p.fullmatch(line) for p in patterns):
+    if suite.kind == "mandatory additive" and ADDITIVE_PREREQUISITE.fullmatch(line):
+        yield line
+    elif any(p.fullmatch(line) for p in patterns):
         yield line
     elif suite.expected_test_bodies is not None and (
             FOCUSED_RECEIPT.fullmatch(line) or FOCUSED_OBSERVATION.fullmatch(line)):

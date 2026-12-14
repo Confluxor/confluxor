@@ -34,6 +34,10 @@ MODES = {"dotnet", "postgres", "frontend", "python", "pglite"}
 class Unavailable(Exception):
     """A mandatory prerequisite cannot be established."""
 
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
 
 def registry():
     local = Path(__file__).with_name("v1-additive-registrations.json")
@@ -68,9 +72,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def prerequisite(condition, message):
+def prerequisite(condition, message, code):
     if not condition:
-        raise Unavailable(message)
+        raise Unavailable(message, code)
 
 
 def run(command, cwd, env, evidence):
@@ -79,7 +83,9 @@ def run(command, cwd, env, evidence):
     output = evidence.read_text(errors="replace")
     if result.returncode == 77 or (result.returncode and
             "PostgreSQL fixture prerequisite [sandbox-restriction]" in output):
-        raise Unavailable(f"Fixture prerequisite failed; see {evidence}.")
+        code = ("postgresql-sandbox-restriction" if "PostgreSQL fixture prerequisite [sandbox-restriction]" in output
+                else "child-prerequisite-unreported")
+        raise Unavailable(f"Fixture prerequisite failed; see {evidence}.", code)
     require(result.returncode == 0, f"Command exited {result.returncode}; see {evidence}.")
     return output
 
@@ -145,25 +151,27 @@ def prepare(row):
     profile = row.get("platform")
     machine = platform.machine()
     prerequisite(profile != "darwin-arm64" or (sys.platform == "darwin" and machine == "arm64"),
-                 "Requires the approved reference macOS ARM64 platform.")
+                 "Requires the approved reference macOS ARM64 platform.", "requires-darwin-arm64")
     prerequisite(profile != "posix64" or (sys.platform in ("darwin", "linux") and machine in ("arm64", "aarch64", "x86_64")),
-                 "Requires the approved 64-bit POSIX platform.")
-    prerequisite(all(shutil.which(tool) for tool in tools_for(row)), "A required tool is missing.")
-    prerequisite(all(os.environ.get(name) for name in row.get("envRequired", ())),
-                 "An exact private fixture input has not been supplied.")
+                 "Requires the approved 64-bit POSIX platform.", "requires-posix64")
+    missing_tools = [tool for tool in tools_for(row) if not shutil.which(tool)]
+    prerequisite(not missing_tools, "Required executables are missing.", "missing-tools:" + ",".join(missing_tools))
+    missing_inputs = [name for name in row.get("envRequired", ()) if not os.environ.get(name)]
+    prerequisite(not missing_inputs, "Exact private fixture inputs have not been supplied.",
+                 "missing-inputs:" + ",".join(missing_inputs))
     if row.get("qualifiedArchive"):
         prerequisite(shutil.which("openssl", path="/opt/homebrew/bin:/usr/bin:/bin") == "/opt/homebrew/bin/openssl",
-                     "Qualified Homebrew OpenSSL is unavailable.")
+                     "Qualified Homebrew OpenSSL is unavailable.", "homebrew-openssl")
 
 
 def postgres_image():
     expected = (PG_IMAGE if (sys.platform, platform.machine()) == ("darwin", "arm64")
                 else os.environ.get("CONFLUXOR_POSTGRES17_VERIFIED_IMAGE_SHA256", ""))
     prerequisite(re.fullmatch(r"sha256:[0-9a-f]{64}", expected) is not None,
-                 "An independently approved local PostgreSQL 17 image pin is required.")
+                 "An independently approved local PostgreSQL 17 image pin is required.", "postgresql-image-pin")
     image = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "postgres:17"],
                            text=True, capture_output=True)
-    prerequisite(image.returncode == 0 and image.stdout.strip() == expected, "Pinned PostgreSQL image unavailable.")
+    prerequisite(image.returncode == 0 and image.stdout.strip() == expected, "Pinned PostgreSQL image unavailable.", "postgresql-image-unavailable")
     return expected
 
 
@@ -179,7 +187,7 @@ def execute(row, evidence):
     if mode == "frontend":
         executable = row["command"][0]
         prerequisite(not executable.startswith("node_modules/") or (PORTAL / executable).is_file(),
-                     "Restore the exact locked portal dependencies before qualification.")
+                     "Restore the exact locked portal dependencies before qualification.", "locked-portal-dependencies")
         output = run(row["command"], PORTAL, env, evidence / "fixture.log")
     elif mode == "python":
         command = [part.format_map(env) if part.startswith("{") else part for part in row["command"]]
@@ -188,7 +196,7 @@ def execute(row, evidence):
         pin = Path(env.get("CONFLUXOR_TEST_PGLITE_MODULE", "/missing")).resolve()
         prerequisite(pin.name == "index.js" and all(
             (pin.parent / name).is_file() and hashlib.sha256((pin.parent / name).read_bytes()).hexdigest() == digest
-            for name, digest in PGLITE_ASSETS.items()), "Pinned PGlite 0.3.14 runtime assets are unavailable.")
+            for name, digest in PGLITE_ASSETS.items()), "Pinned PGlite 0.3.14 runtime assets are unavailable.", "pglite-assets")
         output = run(["node", *row["command"], str(pin)], ROOT, env, evidence / "fixture.log")
     else:
         project = row["project"]
@@ -245,6 +253,7 @@ def main():
     try:
         execute(row, evidence)
     except Unavailable as error:
+        print(f"unavailable-fixture={error.code}")
         print(f"UNAVAILABLE {error}")
         return 77
     except (OSError, ValueError, subprocess.SubprocessError) as error:

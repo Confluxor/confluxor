@@ -1064,6 +1064,22 @@ def observed_command(suite, path, env, progress):
         return result
 
 
+LOCAL_EXTERNAL_PLACEHOLDERS = {"strict-codex-live", "hosted-draft", "production-database"}
+
+
+def enforce_cumulative_dispositions(suites):
+    """A prerequisite label cannot remove an executable mandatory selector."""
+    for suite in suites:
+        if suite.withdrawal != V1_WITHDRAWALS.get(suite.name, ""):
+            raise ValueError(f"Unexpected cumulative withdrawal: {suite.name}")
+        if suite.prerequisite and not suite.withdrawal and (
+                suite.name not in LOCAL_EXTERNAL_PLACEHOLDERS or suite.kind != "live"
+                or suite.command or suite.summaries):
+            raise ValueError(f"Unauthorized cumulative prerequisite exclusion: {suite.name}")
+        if suite.name in LOCAL_EXTERNAL_PLACEHOLDERS and not suite.prerequisite:
+            raise ValueError(f"Lost external authorization prerequisite: {suite.name}")
+
+
 def cumulative_inventory(receipts=None):
     import v1_additive
 
@@ -1081,6 +1097,10 @@ def cumulative_inventory(receipts=None):
                             "mandatory additive"))
     if len(suites) != len({suite.name for suite in suites}):
         raise ValueError("Duplicate cumulative verification selector")
+    enforce_cumulative_dispositions(suites)
+    required_dispositions = LOCAL_EXTERNAL_PLACEHOLDERS | V1_WITHDRAWALS.keys()
+    if not required_dispositions <= {suite.name for suite in suites}:
+        raise ValueError("Incomplete cumulative disposition inventory")
     return suites
 
 
@@ -1175,7 +1195,11 @@ def main():
             output=path.read_text(errors="replace")
             try:
                 if s.kind == "mandatory additive" and result["exit"] == 77:
-                    result.update(status="unavailable", reason="Mandatory additive fixture prerequisite unavailable; see " + path.name)
+                    from verification_receipts import ADDITIVE_PREREQUISITE
+                    markers = [line for line in output.splitlines() if ADDITIVE_PREREQUISITE.fullmatch(line)]
+                    reason = (markers[0].split("=", 1)[1] if len(markers) == 1
+                              else "missing or ambiguous fixture prerequisite diagnostic")
+                    result.update(status="unavailable", reason=f"{reason}; see {path.name}")
                 elif result["exit"]: raise ValueError(f"process exit {result['exit']}")
                 else: result.update(counts=corroborate(s,output),status="passed")
             except ValueError as exc:
