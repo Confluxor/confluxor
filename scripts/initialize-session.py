@@ -44,7 +44,7 @@ def read_checkpoint(path, root):
     return document
 
 
-def read_instructions(repo):
+def read_instructions(repo, target):
     home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).resolve()
     config_path = home / "config.toml"
     config = tomllib.loads(config_path.read_text()) if config_path.is_file() else {}
@@ -60,6 +60,12 @@ def read_instructions(repo):
             "A root override or missing direct repository policy prevents verified discovery.")
     require(repository.stat().st_size < limit, "Repository instructions exceed the effective Codex project byte limit.")
     candidates = {"AGENTS.md", "AGENTS.override.md", *config.get("project_doc_fallback_filenames", [])}
+    require(target.is_dir() and target.is_relative_to(repo), "The instruction target is outside the checkout.")
+    for directory in (target, *target.parents):
+        if directory == repo:
+            break
+        require(not any((directory / name).exists() or (directory / name).is_symlink() for name in candidates),
+                "A nested instruction file needs explicit policy review before engineering.")
     tracked = command(repo, "git", "ls-files", "-z").split("\0")
     require(not any(Path(name).name in candidates and Path(name).parent != Path(".") for name in tracked),
             "A nested instruction file needs explicit policy review before engineering.")
@@ -90,6 +96,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--target-directory", type=Path, help="Instruction target if starting outside the checkout.")
     args = parser.parse_args()
     try:
         custody = os.environ.get("CONFLUXOR_ENGINEERING_CUSTODY")
@@ -97,7 +104,9 @@ def main():
         repo = args.checkout.resolve(strict=True)
         verification_checkout(repo)
         checkpoint = read_checkpoint(args.checkpoint, custody)
-        instructions = read_instructions(repo)
+        cwd = Path.cwd().resolve()
+        target = args.target_directory.resolve(strict=True) if args.target_directory else (cwd if cwd.is_relative_to(repo) else repo)
+        instructions = read_instructions(repo, target)
         human = Path(checkpoint["humanReadable"])
         verify(custody, [human, Path(checkpoint["worktree"])])
         require(human.is_file() and Path(checkpoint["worktree"]).resolve() == repo,
