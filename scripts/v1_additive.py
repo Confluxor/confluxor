@@ -33,7 +33,8 @@ def registry():
     local = Path(__file__).with_name("v1-additive-registrations.json")
     successor = Path(__file__).with_name("v091-additive-registrations.json")
     rows = json.loads(local.read_text())
-    if (ROOT / "tests/independent/distribution/QualifiedIntentGrant/QualifiedIntentGrant.csproj").is_file():
+    grant = ROOT / "tests/independent/distribution/QualifiedIntentGrant/QualifiedIntentGrant.csproj"
+    if successor.is_file() or grant.is_file():
         rows.extend(json.loads(successor.read_text()))
     indexed = {row["id"]: row for row in rows}
     if len(indexed) != len(rows):
@@ -134,13 +135,20 @@ def prepare(row):
     prerequisite(all(shutil.which(tool) for tool in tools_for(row)), "A required tool is missing.")
     prerequisite(all(os.environ.get(name) for name in row.get("envRequired", ())),
                  "An exact private fixture input has not been supplied.")
-    if row["mode"] == "postgres":
-        image = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "postgres:17"],
-                               text=True, capture_output=True)
-        prerequisite(image.returncode == 0 and image.stdout.strip() == PG_IMAGE, "Pinned PostgreSQL image unavailable.")
     if row.get("qualifiedArchive"):
         prerequisite(shutil.which("openssl", path="/opt/homebrew/bin:/usr/bin:/bin") == "/opt/homebrew/bin/openssl",
                      "Qualified Homebrew OpenSSL is unavailable.")
+
+
+def postgres_image():
+    expected = (PG_IMAGE if (sys.platform, platform.machine()) == ("darwin", "arm64")
+                else os.environ.get("CONFLUXOR_POSTGRES17_VERIFIED_IMAGE_SHA256", ""))
+    prerequisite(re.fullmatch(r"sha256:[0-9a-f]{64}", expected) is not None,
+                 "An independently approved local PostgreSQL 17 image pin is required.")
+    image = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", "postgres:17"],
+                           text=True, capture_output=True)
+    prerequisite(image.returncode == 0 and image.stdout.strip() == expected, "Pinned PostgreSQL image unavailable.")
+    return expected
 
 
 def execute(row, evidence):
@@ -177,6 +185,7 @@ def execute(row, evidence):
                 run(["dotnet", "build", "-c", "Release", "-m:1", *row.get("buildOptions", ()), project],
                     ROOT, env, evidence / "build.log")
             if mode == "postgres":
+                image = postgres_image()
                 assembly = ROOT / Path(project).parent / "bin/Release/net10.0" / row["assembly"]
                 for variant, expected in row.get("variants", {"default": count}).items():
                     fixture = evidence / variant
@@ -184,6 +193,8 @@ def execute(row, evidence):
                     scoped = {**env, "CONFLUXOR_QUALIFIED_INTENT_FIXTURE": variant} if "variants" in row else env
                     output = run(["/bin/bash", POSTGRES, str(fixture), str(assembly)], ROOT, scoped,
                                  evidence / f"{variant}.log")
+                    require((fixture / "postgres-image.txt").read_text().strip() == image,
+                            "Actual PostgreSQL fixture image differs from the verified pin.")
                     ids = (fixture / "docker-cleanup.log").read_text().splitlines()
                     require(len(ids) == 2 and ids[0] == ids[1] and re.fullmatch("[0-9a-f]{64}", ids[0]),
                             "Owned PostgreSQL cleanup receipt differs.")
