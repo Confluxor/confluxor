@@ -658,5 +658,13 @@
     "command": [
       "tests/independent/distribution/v1-prerequisite-disposition.py"
     ]
+  },
+  {
+    "id": "v09-hybrid-bridge-receipt",
+    "count": 3,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-hybrid-bridge-receipt.py"
+    ]
   }
 ]
