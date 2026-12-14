@@ -25,7 +25,7 @@ const receipt = statement(persist, 'INSERT INTO orchestration.team_workspace_cre
 const lookup = statement(persist, 'SELECT workspace_id,command_digest');
 const projection = statement(nameRead, 'SELECT c.workspace_id,n.display_name');
 const start = boundary.indexOf("AND (to_regclass('orchestration.team_workspace_creation') IS NULL OR (");
-const end = boundary.indexOf("AND (to_regclass('orchestration.workspace_name_events') IS NULL OR (", start);
+const end = boundary.indexOf("AND (projects.project_table IS NULL) = (projects.member_table IS NULL)", start);
 assert(start > 0 && end > start);
 const shape = 'SELECT ' + boundary.slice(start + 4, end).trim() + ' AS verified';
 const uuid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');

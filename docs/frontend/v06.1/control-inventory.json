@@ -6,7 +6,7 @@
       "id": "dbcbb7bf4378-1",
       "component": "Link",
       "source": "app.tsx",
-      "line": 31,
+      "line": 34,
       "element": "a",
       "labelHint": "<a href={to} onClick={click} className={className} aria-current={current ? 'page' : undefined}>",
       "capabilityIds": [
@@ -21,7 +21,7 @@
       "id": "76a17a18fdc4-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 47,
+      "line": 50,
       "element": "a",
       "labelHint": "<a className=\"skip\" href=\"#main-content\">",
       "capabilityIds": [
@@ -33,12 +33,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "9722998358a3-1",
+      "id": "7c9c35cf07f4-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 49,
+      "line": 52,
       "element": "Link",
-      "labelHint": "<Link className=\"brand\" to={href(current.mode, current.workspace)}>",
+      "labelHint": "<Link className=\"brand\" to={personal ? href('user') : href(current.mode, current.workspace)}>",
       "capabilityIds": [
         "navigation.shared"
       ],
@@ -51,7 +51,7 @@
       "id": "4debd98c68eb-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 51,
+      "line": 55,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"mobile-nav\" aria-controls=\"section-nav\" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>",
       "capabilityIds": [
@@ -66,7 +66,7 @@
       "id": "46a48a6d8470-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 54,
+      "line": 58,
       "element": "Link",
       "labelHint": "<Link key={page} to={href(current.mode, current.workspace, page)} current={current.page === page}>",
       "capabilityIds": [
@@ -81,7 +81,7 @@
       "id": "3a47193e5f5b-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 60,
+      "line": 65,
       "element": "Link",
       "labelHint": "<Link to={href(current.mode, current.workspace)}>",
       "capabilityIds": [
@@ -96,7 +96,7 @@
       "id": "ca4ae840c530-1",
       "component": "Shell",
       "source": "app.tsx",
-      "line": 63,
+      "line": 68,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"quiet\" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>",
       "capabilityIds": [
@@ -108,12 +108,121 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "eeb40e45fa62-1",
+      "component": "LocalWorkspace",
+      "source": "app.tsx",
+      "line": 118,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={reload}>",
+      "capabilityIds": [
+        "auth.session",
+        "workspace.personal-setup",
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "revocation clears workspace contents",
+        "personal-setup.unit.tsx; auth.unit.ts; test_integrated_personal_workspace_bootstrap",
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "2ca4da5f3b79-1",
+      "component": "LocalWorkspace",
+      "source": "app.tsx",
+      "line": 122,
+      "element": "button",
+      "labelHint": "<button type=\"button\" className=\"primary\" onClick={() => openEngineering(state.workspace!)}>",
+      "capabilityIds": [
+        "auth.session",
+        "workspace.personal-setup",
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "revocation clears workspace contents",
+        "personal-setup.unit.tsx; auth.unit.ts; test_integrated_personal_workspace_bootstrap",
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "5c2c22412e7b-1",
+      "component": "LocalWorkspace",
+      "source": "app.tsx",
+      "line": 126,
+      "element": "button",
+      "labelHint": "<button type=\"button\" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>",
+      "capabilityIds": [
+        "auth.session",
+        "workspace.personal-setup",
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "revocation clears workspace contents",
+        "personal-setup.unit.tsx; auth.unit.ts; test_integrated_personal_workspace_bootstrap",
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "ce9ae46aece8-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 128,
+      "line": 213,
       "element": "select",
       "labelHint": "<select value={current.workspace} onChange={event => navigate(href(current.mode, event.target.value))}>",
+      "capabilityIds": [
+        "auth.pkce",
+        "auth.session",
+        "workspace.select",
+        "navigation.shared",
+        "auth.mode-switch",
+        "platform.installation-health",
+        "platform.installation-configuration"
+      ],
+      "authoredScenarios": [
+        "engineer sign-in, search, literal evidence and sign-out",
+        "revocation clears workspace contents",
+        "checks current membership for each discovered workspace and drops withdrawn shortcuts",
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority",
+        "installation read authority opens independent of workspace and disappears on withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "18873bb69cc8-1",
+      "component": "Portal",
+      "source": "app.tsx",
+      "line": 220,
+      "element": "Link",
+      "labelHint": "<Link to={href('user')}>",
+      "capabilityIds": [
+        "auth.pkce",
+        "auth.session",
+        "workspace.select",
+        "navigation.shared",
+        "auth.mode-switch",
+        "platform.installation-health",
+        "platform.installation-configuration"
+      ],
+      "authoredScenarios": [
+        "engineer sign-in, search, literal evidence and sign-out",
+        "revocation clears workspace contents",
+        "checks current membership for each discovered workspace and drops withdrawn shortcuts",
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority",
+        "installation read authority opens independent of workspace and disappears on withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c2aefcc44777-1",
+      "component": "Portal",
+      "source": "app.tsx",
+      "line": 221,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => logout()}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
@@ -137,7 +246,7 @@
       "id": "a16e4a6f58e7-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 133,
+      "line": 223,
       "element": "Link",
       "labelHint": "<Link to={href('admin')}>",
       "capabilityIds": [
@@ -163,7 +272,7 @@
       "id": "c7cf2799f3fe-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 134,
+      "line": 224,
       "element": "Link",
       "labelHint": "<Link to={href(current.mode)}>",
       "capabilityIds": [
@@ -189,7 +298,7 @@
       "id": "ee598dc50c91-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 135,
+      "line": 225,
       "element": "Link",
       "labelHint": "<Link to={href('user', current.workspace)}>",
       "capabilityIds": [
@@ -215,7 +324,7 @@
       "id": "28d17d38b31a-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 136,
+      "line": 226,
       "element": "Link",
       "labelHint": "<Link to={href('admin', current.workspace)}>",
       "capabilityIds": [
@@ -241,7 +350,7 @@
       "id": "bef84b083bad-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 137,
+      "line": 227,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"quiet\" onClick={() => logout()}>",
       "capabilityIds": [
@@ -264,12 +373,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "7e3d445f72c7-1",
+      "id": "113ea5f04eed-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 139,
+      "line": 231,
       "element": "button",
-      "labelHint": "<button className=\"primary\" type=\"button\" disabled={login.busy} onClick={() => void authenticate()}>",
+      "labelHint": "<button type=\"button\" onClick={() => void authenticate()}>",
       "capabilityIds": [
         "auth.pkce",
         "auth.session",
@@ -290,10 +399,62 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "c2aefcc44777-1",
+      "id": "1dc6e935c40a-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 140,
+      "line": 234,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => { setProfileFailure(false); setProfileAttempt(previous => previous + 1); }}>",
+      "capabilityIds": [
+        "auth.pkce",
+        "auth.session",
+        "workspace.select",
+        "navigation.shared",
+        "auth.mode-switch",
+        "platform.installation-health",
+        "platform.installation-configuration"
+      ],
+      "authoredScenarios": [
+        "engineer sign-in, search, literal evidence and sign-out",
+        "revocation clears workspace contents",
+        "checks current membership for each discovered workspace and drops withdrawn shortcuts",
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority",
+        "installation read authority opens independent of workspace and disappears on withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "2238b6a5a088-1",
+      "component": "Portal",
+      "source": "app.tsx",
+      "line": 235,
+      "element": "button",
+      "labelHint": "<button className=\"primary\" type=\"button\" disabled={login.busy || native === null} onClick={() => void authenticate()}>",
+      "capabilityIds": [
+        "auth.pkce",
+        "auth.session",
+        "workspace.select",
+        "navigation.shared",
+        "auth.mode-switch",
+        "platform.installation-health",
+        "platform.installation-configuration"
+      ],
+      "authoredScenarios": [
+        "engineer sign-in, search, literal evidence and sign-out",
+        "revocation clears workspace contents",
+        "checks current membership for each discovered workspace and drops withdrawn shortcuts",
+        "keyboard, responsive reflow, dialog focus and dark theme",
+        "one sign-in changes modes and revalidates withdrawn Admin authority",
+        "installation read authority opens independent of workspace and disappears on withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c2aefcc44777-2",
+      "component": "Portal",
+      "source": "app.tsx",
+      "line": 236,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => logout()}>",
       "capabilityIds": [
@@ -319,7 +480,7 @@
       "id": "63237d3b6ef9-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 146,
+      "line": 244,
       "element": "input",
       "labelHint": "<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete=\"off\" spellCheck={false}/>",
       "capabilityIds": [
@@ -345,7 +506,7 @@
       "id": "152b416d51f2-1",
       "component": "Portal",
       "source": "app.tsx",
-      "line": 147,
+      "line": 245,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={!uuid(target.trim())}>",
       "capabilityIds": [
@@ -371,7 +532,7 @@
       "id": "a2fafa705cfc-1",
       "component": "MembershipGate",
       "source": "app.tsx",
-      "line": 232,
+      "line": 330,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => { setError(undefined); setReload(count => count + 1); }}>",
       "capabilityIds": [
@@ -392,7 +553,7 @@
       "id": "3e51f1d0d57e-1",
       "component": "MembershipGate",
       "source": "app.tsx",
-      "line": 235,
+      "line": 333,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={async event => { event.currentTarget.disabled = true; try { await boundary.scope.request(workspaceP",
       "capabilityIds": [
@@ -887,7 +1048,7 @@
       "id": "5ce1be3da884-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 37,
+      "line": 51,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -906,7 +1067,7 @@
       "id": "772fd99035ce-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 39,
+      "line": 54,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task.id)}>",
       "capabilityIds": [
@@ -925,7 +1086,7 @@
       "id": "d94e7410f3af-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 41,
+      "line": 56,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs')}>",
       "capabilityIds": [
@@ -944,7 +1105,7 @@
       "id": "f430c971a5ab-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 43,
+      "line": 58,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',run.task,run.id)}>",
       "capabilityIds": [
@@ -963,7 +1124,7 @@
       "id": "da339782c2ff-1",
       "component": "Overview",
       "source": "pages/engineer.tsx",
-      "line": 46,
+      "line": 61,
       "element": "Link",
       "labelHint": "<Link key={page} className=\"tile-link\" to={link(workspace, page!)}>",
       "capabilityIds": [
@@ -982,7 +1143,7 @@
       "id": "503fca7c9ff9-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 58,
+      "line": 76,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks')}>",
       "capabilityIds": [
@@ -997,7 +1158,7 @@
       "id": "672d5a9dadd7-1",
       "component": "Task",
       "source": "pages/engineer.tsx",
-      "line": 63,
+      "line": 81,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1012,7 +1173,7 @@
       "id": "da0dc2f33019-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 90,
+      "line": 110,
       "element": "select",
       "labelHint": "<select value={mode} onChange={event => setMode(event.target.value)} disabled={!!intent}>",
       "capabilityIds": [
@@ -1031,7 +1192,7 @@
       "id": "87afaaae058e-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 93,
+      "line": 113,
       "element": "Confirm",
       "labelHint": "<Confirm label={'Start ' + mode} disabled={!!intent || action.busy} action={start}>",
       "capabilityIds": [
@@ -1050,7 +1211,7 @@
       "id": "ebc74d200288-1",
       "component": "StartRun",
       "source": "pages/engineer.tsx",
-      "line": 95,
+      "line": 115,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',task,intent)}>",
       "capabilityIds": [
@@ -1069,7 +1230,7 @@
       "id": "dc3cc5781bb6-1",
       "component": "RunList",
       "source": "pages/engineer.tsx",
-      "line": 102,
+      "line": 122,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',id(row.task ?? task),row.id)}>",
       "capabilityIds": [
@@ -1084,7 +1245,7 @@
       "id": "85b674d3bd0c-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 117,
+      "line": 141,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',row.task,row.run)}>",
       "capabilityIds": [
@@ -1099,7 +1260,7 @@
       "id": "39533db8ed7a-1",
       "component": "RunSearch",
       "source": "pages/engineer.tsx",
-      "line": 119,
+      "line": 143,
       "element": "button",
       "labelHint": "<button disabled={!uuid(result.data.nextAfter)} type=\"button\" onClick={() => setAfter(text(result.data?.nextAfter))}>",
       "capabilityIds": [
@@ -1114,7 +1275,7 @@
       "id": "127efb18936a-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 134,
+      "line": 175,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task)}>",
       "capabilityIds": [
@@ -1137,7 +1298,7 @@
       "id": "e5cfc2d79c95-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 136,
+      "line": 177,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void status.refetch()}>",
       "capabilityIds": [
@@ -1160,7 +1321,7 @@
       "id": "987f9d542398-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 140,
+      "line": 181,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Continue run\" disabled={mutation.busy || binding.stale === true || /^(completed|cancelled|reconciliationrequired)$/i.test(text(binding",
       "capabilityIds": [
@@ -1183,7 +1344,7 @@
       "id": "ff5780bb096d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 143,
+      "line": 184,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Cancel run\" disabled={mutation.busy || /^(completed|cancelled)$/i.test(text(binding.state))} action={() => { void mutation.run(request",
       "capabilityIds": [
@@ -1206,7 +1367,7 @@
       "id": "c377a2d22cc7-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 146,
+      "line": 187,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'clarifications')}>",
       "capabilityIds": [
@@ -1229,7 +1390,7 @@
       "id": "c19c1fdac50d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 153,
+      "line": 197,
       "element": "button",
       "labelHint": "<button key={key} type=\"button\" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>",
       "capabilityIds": [
@@ -1252,7 +1413,7 @@
       "id": "4c2187789e0d-1",
       "component": "Clarifications",
       "source": "pages/engineer.tsx",
-      "line": 171,
+      "line": 215,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setSelected(row)}>",
       "capabilityIds": [
@@ -1267,7 +1428,7 @@
       "id": "f9185942a7ee-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 191,
+      "line": 235,
       "element": "textarea",
       "labelHint": "<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/>",
       "capabilityIds": [
@@ -1282,7 +1443,7 @@
       "id": "5d90ac967816-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 192,
+      "line": 236,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={attempted || !questions.length}>",
       "capabilityIds": [
@@ -1297,7 +1458,7 @@
       "id": "1757a19aac73-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 193,
+      "line": 237,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={close}>",
       "capabilityIds": [
@@ -1312,7 +1473,7 @@
       "id": "3ad59b4a1dec-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 193,
+      "line": 237,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',item.task,item.run)}>",
       "capabilityIds": [
@@ -1327,7 +1488,7 @@
       "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
-      "line": 215,
+      "line": 269,
       "element": "Link",
       "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
@@ -1431,10 +1592,250 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "ef707063d27e-1",
+      "component": "ChoicePages",
+      "source": "pages/engineering-intent.tsx",
+      "line": 47,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={!cursors.length} onClick={() => move(cursors.slice(0, -1))}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "e9a9f5e92075-1",
+      "component": "ChoicePages",
+      "source": "pages/engineering-intent.tsx",
+      "line": 48,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={!after} onClick={() => { if (after) move([...cursors, after]); }}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "a95d7630a182-1",
+      "component": "IntentBuild",
+      "source": "pages/engineering-intent.tsx",
+      "line": 164,
+      "element": "Confirm",
+      "labelHint": "<Confirm label={attempted ? `Retry ${buildName}` : remote ? 'Queue remote Build' : 'Execute local Build'} action={execute} disabled={busy}>",
+      "capabilityIds": [
+        "engineer.intent-build"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/candidate-review-binding.unit.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "8ce2dde900b9-1",
+      "component": "IntentBuild",
+      "source": "pages/engineering-intent.tsx",
+      "line": 172,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={loadReview} disabled={busy}>",
+      "capabilityIds": [
+        "engineer.intent-build"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/candidate-review-binding.unit.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "49718a7168a0-1",
+      "component": "IntentBuild",
+      "source": "pages/engineering-intent.tsx",
+      "line": 183,
+      "element": "summary",
+      "labelHint": "<summary>",
+      "capabilityIds": [
+        "engineer.intent-build"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/candidate-review-binding.unit.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "cdc3820eae0d-1",
+      "component": "IntentBuild",
+      "source": "pages/engineering-intent.tsx",
+      "line": 191,
+      "element": "input",
+      "labelHint": "<input className=\"narrow\" value={approval} onChange={event => setApproval(event.target.value)} maxLength={64} autoComplete=\"off\" spellCheck={false} di",
+      "capabilityIds": [
+        "engineer.intent-build"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/candidate-review-binding.unit.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "dfe83566b22f-1",
+      "component": "IntentBuild",
+      "source": "pages/engineering-intent.tsx",
+      "line": 194,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Apply exact local candidate\" disabled={!canApply} action={apply}>",
+      "capabilityIds": [
+        "engineer.intent-build"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/candidate-review-binding.unit.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ad4bc0efcc46-1",
+      "component": "EngineeringIntent",
+      "source": "pages/engineering-intent.tsx",
+      "line": 230,
+      "element": "button",
+      "labelHint": "<button type=\"button\" aria-expanded={open} aria-controls={section} onClick={() => { if (open) setProjectPages([]); setOpen(!open); }}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "e7ca72438320-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 317,
+      "element": "textarea",
+      "labelHint": "<textarea value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={promptLimit} required/>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "7813f3b35387-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 320,
+      "element": "select",
+      "labelHint": "<select style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetching} onChange={event =>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "aff0c809b364-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 325,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={projects}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "cd86d02dbbf2-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 332,
+      "element": "select",
+      "labelHint": "<select style={{ maxWidth: '100%' }} value={profile ? selectionKey(profile) : ''} disabled={!profiles.data || !!profiles.error || profiles.isFetching}",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "de8c88797e55-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 337,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={profiles}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "79fcc567b2de-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 344,
+      "element": "select",
+      "labelHint": "<select value={mode} onChange={event => { const next = modes.find(candidate => candidate === event.target.value); if (next) setMode(next); }}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "20f9d998ec20-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 348,
+      "element": "Confirm",
+      "labelHint": "<Confirm label={retry ? 'Retry intent request' : 'Record provisional intent'} disabled={!canSubmit} action={submit}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c6d5cd614680-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 358,
+      "element": "Confirm",
+      "labelHint": "<Confirm label={acquireLabel} disabled={source.busy} action={() => { const run = action.result?.run; if (!uuid(run)) return; void source.run(request =",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "7295dcfe0208-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 79,
+      "line": 94,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={refresh} disabled={review.busy || mutation.busy}>",
       "capabilityIds": [
@@ -1453,7 +1854,7 @@
       "id": "aaf30f0b7ba9-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 81,
+      "line": 96,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1472,7 +1873,7 @@
       "id": "aaf30f0b7ba9-2",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 84,
+      "line": 99,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1491,7 +1892,7 @@
       "id": "aaf30f0b7ba9-3",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 89,
+      "line": 104,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1510,7 +1911,7 @@
       "id": "b23caf3894ba-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 90,
+      "line": 105,
       "element": "input",
       "labelHint": "<input type=\"checkbox\" checked={checked} onChange={event => setChecked(event.target.checked)} disabled={consumed}/>",
       "capabilityIds": [
@@ -1529,7 +1930,7 @@
       "id": "559a5b946c28-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 92,
+      "line": 107,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={approve} disabled={!checked || consumed || mutation.busy || publicationStarted}>",
       "capabilityIds": [
@@ -1548,7 +1949,7 @@
       "id": "603e18cd9472-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 93,
+      "line": 108,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Publish approved draft\" disabled={approval !== receipt.seal || mutation.busy || publicationStarted} action={publish}>",
       "capabilityIds": [
@@ -1567,7 +1968,7 @@
       "id": "aaf30f0b7ba9-4",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 99,
+      "line": 114,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1586,7 +1987,7 @@
       "id": "62da6ac8723e-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 104,
+      "line": 119,
       "element": "input",
       "labelHint": "<input value={prior} onChange={event => setPrior(event.target.value)} maxLength={64} spellCheck={false}/>",
       "capabilityIds": [
@@ -1605,7 +2006,7 @@
       "id": "8646529cb15a-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 105,
+      "line": 120,
       "element": "button",
       "labelHint": "<button disabled={!digest(prior) || recovery.busy}>",
       "capabilityIds": [
@@ -1689,6 +2090,66 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "aab6a18bf177-1",
+      "component": "ExceptionHistory",
+      "source": "pages/exception-history.tsx",
+      "line": 76,
+      "element": "input",
+      "labelHint": "<input value={grant} maxLength={36} autoComplete=\"off\" spellCheck={false} disabled={busy} onChange={event => { setGrant(event.target.value); setPage(u",
+      "capabilityIds": [
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c31d9d52edcf-1",
+      "component": "ExceptionHistory",
+      "source": "pages/exception-history.tsx",
+      "line": 78,
+      "element": "button",
+      "labelHint": "<button type=\"submit\" disabled={busy || !uuid(grant.trim())}>",
+      "capabilityIds": [
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "4e6d369dbfad-1",
+      "component": "ExceptionHistory",
+      "source": "pages/exception-history.tsx",
+      "line": 86,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => downloadGovernancePage('exception-history.json', page)}>",
+      "capabilityIds": [
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "6008c2314a10-1",
+      "component": "ExceptionHistory",
+      "source": "pages/exception-history.tsx",
+      "line": 87,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => void load(page.nextAfter ?? undefined)}>",
+      "capabilityIds": [
+        "local.exception-history"
+      ],
+      "authoredScenarios": [
+        "tests/exception-history.unit.tsx; tests/v07-exception-history-custody.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "9e1852093605-1",
       "component": "StageGraph",
       "source": "pages/execution.tsx",
@@ -1752,7 +2213,7 @@
       "id": "d9066ab75df0-1",
       "component": "Finance",
       "source": "pages/financial.tsx",
-      "line": 30,
+      "line": 32,
       "element": "select",
       "labelHint": "<select value={pendingDimension} onChange={event => setPendingDimension(event.target.value)}>",
       "capabilityIds": [
@@ -1761,6 +2222,63 @@
       ],
       "authoredScenarios": [
         "financial and weekly charts preserve units",
+        "workspace allowance and versioned incident policy"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "9aa0ef5a3afe-1",
+      "component": "Usage",
+      "source": "pages/financial.tsx",
+      "line": 78,
+      "element": "summary",
+      "labelHint": "<summary>",
+      "capabilityIds": [
+        "engineer.cost",
+        "workspace.member-usage",
+        "workspace.funds"
+      ],
+      "authoredScenarios": [
+        "financial and weekly charts preserve units",
+        "member usage stays anchored",
+        "workspace allowance and versioned incident policy"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "9aa0ef5a3afe-2",
+      "component": "Usage",
+      "source": "pages/financial.tsx",
+      "line": 85,
+      "element": "summary",
+      "labelHint": "<summary>",
+      "capabilityIds": [
+        "engineer.cost",
+        "workspace.member-usage",
+        "workspace.funds"
+      ],
+      "authoredScenarios": [
+        "financial and weekly charts preserve units",
+        "member usage stays anchored",
+        "workspace allowance and versioned incident policy"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "9aa0ef5a3afe-3",
+      "component": "Usage",
+      "source": "pages/financial.tsx",
+      "line": 92,
+      "element": "summary",
+      "labelHint": "<summary>",
+      "capabilityIds": [
+        "engineer.cost",
+        "workspace.member-usage",
+        "workspace.funds"
+      ],
+      "authoredScenarios": [
+        "financial and weekly charts preserve units",
+        "member usage stays anchored",
         "workspace allowance and versioned incident policy"
       ],
       "verification": "control-level execution pending"
@@ -1934,7 +2452,7 @@
       "id": "fb6b94e10178-1",
       "component": "FoundationalRules",
       "source": "pages/installation-governance.tsx",
-      "line": 40,
+      "line": 45,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={()=>void view.refetch()}>",
       "capabilityIds": [
@@ -1949,9 +2467,54 @@
       "id": "d00dbd9c2da1-1",
       "component": "InstallationGovernance",
       "source": "pages/installation-governance.tsx",
-      "line": 51,
+      "line": 58,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
+      "capabilityIds": [
+        "platform.installation-governance"
+      ],
+      "authoredScenarios": [
+        "installation-governance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "458417c3f479-1",
+      "component": "InstallationGovernance",
+      "source": "pages/installation-governance.tsx",
+      "line": 66,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={view.isFetching} onClick={() => downloadGovernancePage('installation-governance.json', { decisions:data.entries,hasMor",
+      "capabilityIds": [
+        "platform.installation-governance"
+      ],
+      "authoredScenarios": [
+        "installation-governance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "6ad9a7498c74-1",
+      "component": "InstallationGovernance",
+      "source": "pages/installation-governance.tsx",
+      "line": 69,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => setBefore(undefined)}>",
+      "capabilityIds": [
+        "platform.installation-governance"
+      ],
+      "authoredScenarios": [
+        "installation-governance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ee4786b7a617-1",
+      "component": "InstallationGovernance",
+      "source": "pages/installation-governance.tsx",
+      "line": 70,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => setBefore(data.nextBefore)}>",
       "capabilityIds": [
         "platform.installation-governance"
       ],
@@ -2237,9 +2800,24 @@
       "id": "ff72b968497b-1",
       "component": "PersonalGovernance",
       "source": "pages/personal-governance.tsx",
-      "line": 33,
+      "line": 34,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void result.refetch()}>",
+      "capabilityIds": [
+        "engineer.personal-governance"
+      ],
+      "authoredScenarios": [
+        "personal-governance.unit.tsx, journeys.browser.ts and test_individual_workflow"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "07d6850ac297-1",
+      "component": "PersonalGovernance",
+      "source": "pages/personal-governance.tsx",
+      "line": 41,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={result.isFetching} onClick={() => downloadGovernancePage('run-governance.json', { workspace,task,run,rows:page.entries",
       "capabilityIds": [
         "engineer.personal-governance"
       ],
@@ -2252,7 +2830,7 @@
       "id": "efb016dccd5e-1",
       "component": "PersonalGovernance",
       "source": "pages/personal-governance.tsx",
-      "line": 40,
+      "line": 45,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!after} onClick={() => setAfter(undefined)}>",
       "capabilityIds": [
@@ -2267,7 +2845,7 @@
       "id": "ad93dffd2616-1",
       "component": "PersonalGovernance",
       "source": "pages/personal-governance.tsx",
-      "line": 41,
+      "line": 46,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!page.next} onClick={() => { if (page.next) setAfter(page.next); }}>",
       "capabilityIds": [
@@ -2297,7 +2875,52 @@
       "id": "550af6f3982e-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 85,
+      "line": 91,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => open(status.workspace)}>",
+      "capabilityIds": [
+        "workspace.personal-setup"
+      ],
+      "authoredScenarios": [
+        "personal-setup.unit.tsx; auth.unit.ts; test_integrated_personal_workspace_bootstrap"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "865192817e5a-1",
+      "component": "PersonalSetup",
+      "source": "pages/personal-setup.tsx",
+      "line": 93,
+      "element": "input",
+      "labelHint": "<input required aria-describedby=\"personal-workspace-name\" maxLength={128} value={name} disabled={busy || !!intent} onChange={event => setName(event.t",
+      "capabilityIds": [
+        "workspace.personal-setup"
+      ],
+      "authoredScenarios": [
+        "personal-setup.unit.tsx; auth.unit.ts; test_integrated_personal_workspace_bootstrap"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "f29d9efe80f3-1",
+      "component": "PersonalSetup",
+      "source": "pages/personal-setup.tsx",
+      "line": 96,
+      "element": "button",
+      "labelHint": "<button className=\"primary\" type=\"submit\" disabled={busy || !setupName(name)}>",
+      "capabilityIds": [
+        "workspace.personal-setup"
+      ],
+      "authoredScenarios": [
+        "personal-setup.unit.tsx; auth.unit.ts; test_integrated_personal_workspace_bootstrap"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "550af6f3982e-2",
+      "component": "PersonalSetup",
+      "source": "pages/personal-setup.tsx",
+      "line": 103,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => open(status.workspace)}>",
       "capabilityIds": [
@@ -2312,7 +2935,7 @@
       "id": "7d53ff568499-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 87,
+      "line": 105,
       "element": "input",
       "labelHint": "<input required maxLength={128} value={name} disabled={busy || !!intent} onChange={event => setName(event.target.value)}/>",
       "capabilityIds": [
@@ -2327,7 +2950,7 @@
       "id": "e48d5954373c-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 88,
+      "line": 106,
       "element": "button",
       "labelHint": "<button type=\"submit\" disabled={busy || !setupName(name)}>",
       "capabilityIds": [
@@ -2342,7 +2965,7 @@
       "id": "4f3c193fc32a-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 89,
+      "line": 107,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={busy} onClick={() => void check(false)}>",
       "capabilityIds": [
@@ -2493,6 +3116,340 @@
         "headless machine credential scopes still separate observation and queue effects"
       ],
       "verification": "retained component pending canonical installation authority"
+    },
+    {
+      "id": "44a80297ea91-1",
+      "component": "PageButtons",
+      "source": "pages/project-settings.tsx",
+      "line": 52,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={busy || pages.length === 0} onClick={() => move(pages.slice(0, -1))}>",
+      "capabilityIds": [
+        "workspace.project-members",
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx",
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "a0d0c412112a-1",
+      "component": "PageButtons",
+      "source": "pages/project-settings.tsx",
+      "line": 53,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={busy || !after} onClick={() => { if (after) move([...pages, after]); }}>",
+      "capabilityIds": [
+        "workspace.project-members",
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx",
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "34522f2c3cce-1",
+      "component": "ProjectMembers",
+      "source": "pages/project-settings.tsx",
+      "line": 99,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={result}>",
+      "capabilityIds": [
+        "workspace.project-members"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "1b8e5b2e1ef5-1",
+      "component": "ProjectMembers",
+      "source": "pages/project-settings.tsx",
+      "line": 107,
+      "element": "Confirm",
+      "labelHint": "<Confirm key={`${row.principal}:${row.revision}:${row.active}`} label={label} disabled={busy || row.revision >= Number.MAX_SAFE_INTEGER} action={() =>",
+      "capabilityIds": [
+        "workspace.project-members"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "662d5ebc0cea-1",
+      "component": "ProjectMembers",
+      "source": "pages/project-settings.tsx",
+      "line": 116,
+      "element": "input",
+      "labelHint": "<input maxLength={36} value={principal} onChange={event => setPrincipal(event.target.value)}/>",
+      "capabilityIds": [
+        "workspace.project-members"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c7275a74e157-1",
+      "component": "ProjectMembers",
+      "source": "pages/project-settings.tsx",
+      "line": 118,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Add project member\" disabled={!uuid(principal) || duplicate} action={() => change(principal, 0, true)}>",
+      "capabilityIds": [
+        "workspace.project-members"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "3b8a4963d6e8-1",
+      "component": "ProjectMembers",
+      "source": "pages/project-settings.tsx",
+      "line": 125,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => setPages([])}>",
+      "capabilityIds": [
+        "workspace.project-members"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-members.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0e35c20fa30f-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 167,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={result}>",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "693eec004bcc-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 174,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={busy} aria-label={`Edit code profile ${row.name}`} aria-pressed={sameId(row.id, current?.id)} onClick={() => choose(ro",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "bb4f4c766af4-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 181,
+      "element": "input",
+      "labelHint": "<input maxLength={120} value={name} onChange={event => setName(event.target.value)}/>",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "87cf5222d238-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 182,
+      "element": "input",
+      "labelHint": "<input maxLength={36} value={policy} onChange={event => setPolicy(event.target.value)}/>",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ef6f94e2b8b7-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 184,
+      "element": "Confirm",
+      "labelHint": "<Confirm label={editing ? 'Save code profile' : 'Create code profile'} disabled={!canSave} action={save}>",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "86bffea62dae-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 187,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => choose()}>",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "d0d17c4214d6-1",
+      "component": "CodeProfiles",
+      "source": "pages/project-settings.tsx",
+      "line": 193,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => { choose(); setPages([]); }}>",
+      "capabilityIds": [
+        "workspace.code-profiles"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ffdcf80464fc-1",
+      "component": "Projects",
+      "source": "pages/projects.tsx",
+      "line": 58,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={result}>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "7815aac41533-1",
+      "component": "Projects",
+      "source": "pages/projects.tsx",
+      "line": 62,
+      "element": "button",
+      "labelHint": "<button type=\"button\" aria-label={`Settings for ${String(row.name)}`} aria-pressed={sameId(row.id, selected?.id)} onClick={() => selectProject(sameId(",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "a1b025f99141-1",
+      "component": "Projects",
+      "source": "pages/projects.tsx",
+      "line": 67,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={pages.length === 0} onClick={() => page(pages.slice(0, -1))}>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "1488af753562-1",
+      "component": "Projects",
+      "source": "pages/projects.tsx",
+      "line": 68,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={!data.after} onClick={() => { const next = data.after; if (next) page([...pages, next]); }}>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "e541df62c929-1",
+      "component": "Projects",
+      "source": "pages/projects.tsx",
+      "line": 72,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => page([])}>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "b6eaebe1885a-1",
+      "component": "CreateProject",
+      "source": "pages/projects.tsx",
+      "line": 126,
+      "element": "input",
+      "labelHint": "<input maxLength={120} value={name} onChange={event => setName(event.target.value)}/>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "32b1a29e0874-1",
+      "component": "CreateProject",
+      "source": "pages/projects.tsx",
+      "line": 128,
+      "element": "select",
+      "labelHint": "<select value={visibility} onChange={event => setVisibility(event.target.value === 'shared' ? 'shared' : 'personal')}>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "777480b3f406-1",
+      "component": "CreateProject",
+      "source": "pages/projects.tsx",
+      "line": 132,
+      "element": "Confirm",
+      "labelHint": "<Confirm label={existing ? 'Retry project creation' : 'Create project'} disabled={!canCreate || busy} action={create}>",
+      "capabilityIds": [
+        "workspace.projects"
+      ],
+      "authoredScenarios": [
+        "tests/v09-project-settings.retrospective.tsx"
+      ],
+      "verification": "control-level execution pending"
     },
     {
       "id": "7b24fab25541-1",
