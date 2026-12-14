@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -73,6 +74,18 @@ def read_instructions(repo, target):
     return {str(p): sha256(p.read_bytes()).hexdigest() for p in (global_path, repository, canonical)}
 
 
+def verify_bundle_restore(repo, bundle, expected):
+    # Only this independently reproducible readback is scratch. The bundle
+    # remains retained and verified under the owner's custody directory.
+    with tempfile.TemporaryDirectory(prefix="confluxor-bundle-readback-") as directory:
+        restored = Path(directory) / "source.git"
+        command(repo, "git", "clone", "--mirror", "--", str(bundle), str(restored))
+        commit = expected["commit"]
+        tree = command(restored, "git", "--no-replace-objects", "rev-parse", f"{commit}^{{tree}}")
+        require(tree == expected["tree"], "Restored bundle tree does not match the candidate.")
+        command(restored, "git", "--no-replace-objects", "fsck", "--full", "--no-reflogs")
+
+
 def verify_backup(repo, custody, context):
     backup = context["backups"]
     bundle = Path(backup["bundle"])
@@ -88,6 +101,7 @@ def verify_backup(repo, custody, context):
     advertised = command(repo, "git", "bundle", "list-heads", str(bundle))
     commit = context["candidate"]["commit"]
     require(any(line.split()[0] == commit for line in advertised.splitlines()), "Backup bundle lacks the exact candidate ref.")
+    verify_bundle_restore(repo, bundle, context["candidate"])
     ref = backup["privateRef"]
     require(re.fullmatch(r"refs/heads/[A-Za-z0-9][A-Za-z0-9/_-]*", ref) and ref != "refs/heads/main",
             "The private backup ref is invalid.")

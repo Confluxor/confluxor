@@ -50,6 +50,25 @@ class EngineeringCustody(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("durable milestone checkpoint is absent", result.stderr)
 
+    def test_bundle_is_restored_into_an_independent_object_store(self):
+        import runpy
+
+        module = runpy.run_path(str(CHECKOUT / "scripts/initialize-session.py"))
+        repo = self.root / "repository"
+        repo.mkdir()
+        git = module["command"]
+        git(repo, "git", "init", "--quiet")
+        (repo / "fixture").write_text("source bytes")
+        git(repo, "git", "add", "fixture")
+        git(repo, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+            "commit", "--quiet", "-m", "Fixture")
+        commit, tree = git(repo, "git", "rev-parse", "HEAD", "HEAD^{tree}").splitlines()
+        bundle = self.root / "backup.bundle"
+        git(repo, "git", "bundle", "create", str(bundle), "--all")
+        module["verify_bundle_restore"](repo, bundle, {"commit": commit, "tree": tree})
+        with self.assertRaisesRegex(CustodyError, "Restored bundle tree"):
+            module["verify_bundle_restore"](repo, bundle, {"commit": commit, "tree": "0" * 40})
+
     def test_ready_checkpoint_cannot_hide_interrupted_operations(self):
         import runpy
 
