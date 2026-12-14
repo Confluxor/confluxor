@@ -375,3 +375,12 @@ This advances R-OBS-005 and R-OBS-023, and the rendered portion of
 R-OUT-009. The CLI/chart parity, revoked in-flight scope, quality/drift
 and keyboard clarification predicates remain separate. Type checking
 and discovery of both bodies do not count as the native installed pass.
+
+
+The R-SCL-008 selector `v041-postgresql-shared-member-capacity` races
+claims over real independent PostgreSQL runtime connections with
+VerifyFull, across global, provider and member ceilings. It checks
+cancel/replay, reopening and reuse of exactly released holds, and complete
+accounting conservation with no dispatch or settlement. The installed
+service interruption and separately reconciled retained live holds remain
+independent acceptance predicates.
