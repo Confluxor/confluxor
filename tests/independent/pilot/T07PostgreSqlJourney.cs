@@ -287,19 +287,25 @@ static void PrepareArchiveExpectation(string fixtureRoot)
 
     var snapshot = JsonSerializer.Deserialize(legacy, RehearsalJson.Default.SchedulingSnapshot) ??
         throw new InvalidDataException("Missing historical snapshot.");
-    if (!snapshot.DraftContinuations.IsDefaultOrEmpty || !snapshot.ProviderPolicies.IsDefaultOrEmpty ||
+    if (snapshot.CurrentRemoteDraftEvidence is { IsEmpty: false } || !snapshot.DraftContinuations.IsDefaultOrEmpty ||
+        !snapshot.ProviderPolicies.IsDefaultOrEmpty ||
         snapshot.Accounts.Any(account => account.ManagedCeiling is not null) ||
         snapshot.Clarifications.Any(clarification => clarification.ProviderDispatch is not null))
         throw new InvalidDataException("Historical source cannot provide authority from later migrations.");
 
     var clock = DateTimeOffset.Parse(File.ReadAllText(Path.Combine(fixtureRoot, "anchor.txt")));
-    var expected = EncodeSnapshot(snapshot with { DraftContinuations = [], ProviderPolicies = [] }, clock);
+    var expected = EncodeSnapshot(snapshot with
+    {
+        CurrentRemoteDraftEvidence = ImmutableDictionary<Guid, string>.Empty,
+        DraftContinuations = [],
+        ProviderPolicies = []
+    }, clock);
     using var current = JsonDocument.Parse(expected, new JsonDocumentOptions { AllowDuplicateProperties = false });
     var currentFields = current.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
-    if (currentFields.Count != expectedFields.Length + 2 ||
+    if (currentFields.Count != expectedFields.Length + 3 ||
         expectedFields.Any(name => !currentFields.TryGetValue(name, out var value) ||
             !JsonElement.DeepEquals(historicalFields[name], value)) ||
-        !EmptyArray("DraftContinuations") || !EmptyArray("ProviderPolicies"))
+        !EmptyRemoteDraftEvidence() || !EmptyArray("DraftContinuations") || !EmptyArray("ProviderPolicies"))
         throw new InvalidDataException("Cross-version projection did not preserve the complete historical state.");
 
     using var evidence = new FileStream(Path.Combine(fixtureRoot, "archive-evidence", "source-current.json"), new FileStreamOptions
@@ -309,6 +315,9 @@ static void PrepareArchiveExpectation(string fixtureRoot)
     });
     evidence.Write(expected);
     evidence.Flush(flushToDisk: true);
+
+    bool EmptyRemoteDraftEvidence() => currentFields.TryGetValue("CurrentRemoteDraftEvidence", out var value) &&
+        value.ValueKind == JsonValueKind.Object && !value.EnumerateObject().Any();
 
     bool EmptyArray(string name) => currentFields.TryGetValue(name, out var value) &&
         value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 0;

@@ -650,5 +650,13 @@
     "command": [
       "scripts/platform/v09-portal-prerequisite-checks.py"
     ]
+  },
+  {
+    "id": "v09-verification-prerequisite-disposition",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v1-prerequisite-disposition.py"
+    ]
   }
 ]
