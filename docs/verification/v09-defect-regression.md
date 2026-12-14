@@ -58,6 +58,34 @@ V09.1 remain open. Reconcile every further defect here before closure.
 | L09-07 | Closed for installed `d9cfee1c` with the accepted V08 bounded-pressure and scoped-cleanup predicates. Installed pre-dispatch and in-flight cancellation, held-to-settled reconciliation, populated database and both artifact restores, and the exact stopped/restarted Worker at the staged protected acknowledgement cut passed. Final payload lineage remains part of L09-08. |
 | L09-08 | Cumulative local installed verification and regression coverage incomplete. |
 
+### Sealed payload and browser distinctions
+
+The sealed Apple Silicon payload source is
+`645119830b48cb2f938fd18049b8de39015766b5`, tree
+`c8245654bb8350e417b6ae8199353bd251a4a2b3`. Later V09 verification and
+documentation changes leave the production payload unchanged. The sealed
+CLI and runtime passed independent inventory and manifest verification.
+The portal compressed transfer is 145,133 bytes against the original
+150,000-byte limit. The exact packaged Worker assembly passed six OTLP
+acknowledgement checks with a private TLS receiver. Native export from the
+final installed Worker still requires qualification.
+
+Historical `browser-PortalBrowserChecks` and
+`browser-ReportingPortalBrowserChecks` corroborated 23 and 14 passing
+assertions respectively on the pinned Linux ARM64 Chromium runtime with
+network disabled. The earlier macOS sandbox failures remain preserved.
+These selectors use synthetic transport by design. They do not qualify
+the installed managed portal. Its separate registered Playwright journey
+requires a fresh disposable public S256 client on the exact test origin,
+current scoped source and membership, and native browser access.
+
+The original foreign-account witness preparer failed while printing its
+command. Unquoted nesting expanded an absent positional parameter under
+Bash nounset after creating the capsule. The corrected renderer is covered by
+`v09-foreign-witness-command-rendering` on stock macOS Bash and zsh. The
+prepared capsule passed checksum readback and correctly denied same-account
+execution. The distinct Standard account witness remains outstanding.
+
 ### Source replacement diagnostic custody
 
 The first source-package replacement stopped before installation confirmation.

@@ -147,7 +147,7 @@ Use the following dispositions in semantic review. **Registered and executed** r
 | V08 | [V08 qualification](../../milestones/milestone-v08-execution.md) and explicit AT01–AT12 runner suites | Retain installed and fixture scope distinctions and isolate publication, containment and restore predicates. |
 | V09 and V09.1 | [Defect-to-regression reconciliation](../verification/v09-defect-regression.md), V09 acceptance ledger and provider preparation | Installed client end-to-end, exact scope, source, provider-grant and funding transitions, and urgent automation gaps. |
 
-Do not use a test-count subtotal or passing historical aggregate as a coverage determination. Treat this join as the starting inventory for retrospective semantic review. Before V09 closes, reconcile each linked requirement, mandatory journey and demonstrated defect, publish any still-uncovered predicates, and obtain exact approval for new mandatory registrations, protected changes or eligible noncritical deferrals.
+Do not use a test-count subtotal or passing historical aggregate as a coverage determination. Treat this join as the starting inventory for retrospective semantic review. Before V09 closes, reconcile each linked requirement, mandatory journey and demonstrated defect, publish any still-uncovered predicates, and reconcile all applicable mandatory registrations. Additive registrations are authorized under the final V09/V09.1 mandate. Material changes to protected behavioral predicates and noncritical deferrals still require exact owner approval.
 
 ### Approved cumulative execution
 
@@ -165,6 +165,22 @@ inventory for the approved four-case exact compiler, resolved dependencies,
 artifact provenance and redaction regression. The registered compiler slice
 does not expand qualification to scanner release policy or unexercised
 native targets.
+
+### Additional executable coverage
+
+| Requirements or defect | Mandatory selector | Actual evidence and residual scope |
+| --- | --- | --- |
+| R-RUN-027 and R-SEC-025 | `v03-qualified-chat-loopback-transport` (3) | Qualified local Chat Completions through the production adapter over real TLS. Wrong target, wrong pin and method-preserving redirect deliver no prompt to the denied receiver. Installed third-party model acceptance retains its own scope. |
+| R-RUN-043 and R-RUN-044 | `v03-postgresql-stock-context-qualification` (3) | Stock context qualification over sealed Git and VerifyFull PostgreSQL, stable order and stable exact receipt on recreation. Committed source revision changes provenance and recipient or source mismatch denies context. Live provider and tokenizer qualification remain distinct. |
+| R-OBS-001 and R-OBS-006 | `v06-postgresql-process-trace` (3) | Persisted trace lineage across separate continuation processes, exact workspace separation and no new dispatch or settlement effects. Native exporter qualification remains separate. |
+| R-SEC-048 and R-T07-003 | `v06-postgresql-recovered-membership-atomicity` (3) | Concurrent exact recovery, acknowledgement failure rollback and stale recovery refusal, checked against independent production PostgreSQL readback. |
+| R-DST-005 | `v07-artifact-dependency-evidence` (3) | Manifest-pinned payload graph reconciliation for the CLI, Worker, host and database operations. Portal checks the exact committed production npm lock and shipped notice bytes. This checks the published graph and unresolved NuGet audit diagnostics. V10/V11 retain complete signed SBOM, vulnerability adjudication and release review. |
+| V09 foreign-account procedure | `v09-foreign-witness-command-rendering` (4) | Actual macOS Bash and zsh run the guarded witness command on a disposable capsule. Verify quoting, manifest and witness tamper refusal, and propagation of nonzero witness exit. The foreign-account isolation witness still requires a distinct graphical account. |
+
+Run any row with `python3 -I -B scripts/verify-v02.py --cumulative --only ID`.
+The JSON registration declares prerequisites and counts. The artifact suite
+requires independently pinned manifests on the two expanded payloads and
+their source revision. It reads the supplied payloads without altering them.
 
 ### Semantic findings from the first no-reference review
 
