@@ -858,7 +858,7 @@ def reference_inventory():
     path = Path(ENGINEERING_CUSTODY)
     yield Suite("v1-engineering-custody", PYTHON + ["scripts/platform/v06-focused-suite.py",
                 path.parent.as_posix(), path.name], {}, tools=("git",), unit="test bodies",
-                expected_test_bodies=6)
+                expected_test_bodies=7)
     for suite in inventory():
         if suite.name not in V1_WITHDRAWALS:
             yield suite
@@ -1031,9 +1031,11 @@ def main():
     if args.historical_native and not (args.resume_native or args.evaluate_native):
         parser.error("--historical-native requires a native mode")
     if not args.list:
-        from engineering_custody import CustodyError, verification_checkout
+        from engineering_custody import CustodyError, verification_checkout, verify
         try:
             verification_checkout(ROOT)
+            evidence = ROOT / "diagnostics" / ("registered" if args.resume_native or args.evaluate_native else "v02")
+            verify(os.environ["CONFLUXOR_ENGINEERING_CUSTODY"], [evidence])
         except (OSError, CustodyError, subprocess.SubprocessError) as error:
             parser.exit(1, f"Engineering custody rejected: {error}\n")
     if args.resume_native or args.evaluate_native:

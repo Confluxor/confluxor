@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 
@@ -112,6 +113,19 @@ def main():
         return 2
     directory, pattern = sys.argv[1:3]
     out = Observations()
+    # Installer tests call the real installer CLI. Put their disposable outputs
+    # inside the private root so the same custody validation remains in force.
+    if (Path(directory) / pattern).resolve() == ROOT / "tests/independent/distribution/test_installers.py":
+        from engineering_custody import CustodyError, verification_checkout, verify
+        try:
+            verification_checkout(ROOT)
+            custody = os.environ["CONFLUXOR_ENGINEERING_CUSTODY"]
+            temp_root = verify(custody, [ROOT / "diagnostics/installer-tests"])[0]
+            temp_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tempfile.tempdir = str(temp_root)
+        except (OSError, CustodyError) as error:
+            print(f"Installer fixture custody rejected: {error}", file=sys.stderr)
+            return 1
     with suppress_child_stdio(), redirect_stdout(out), redirect_stderr(out):
         # Discovery ignores filenames containing a hyphen, even for an exact filename.
         source = Path(directory) / pattern

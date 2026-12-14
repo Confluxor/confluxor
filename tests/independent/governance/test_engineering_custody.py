@@ -9,7 +9,7 @@ import unittest
 CHECKOUT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(CHECKOUT / "scripts"))
 from engineering_custody import CustodyError, _volatile_mount, verify
-from verification_receipts import atomic
+from verification_receipts import atomic, native_environment
 
 
 class EngineeringCustody(unittest.TestCase):
@@ -49,6 +49,15 @@ class EngineeringCustody(unittest.TestCase):
                                 capture_output=True, text=True, env={**os.environ, "CONFLUXOR_ENGINEERING_CUSTODY": custody})
         self.assertEqual(result.returncode, 1)
         self.assertIn("durable milestone checkpoint is absent", result.stderr)
+
+    def test_native_child_preserves_custody_and_filters_unrelated_secrets(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"CONFLUXOR_ENGINEERING_CUSTODY": str(self.root),
+                                     "CUSTODY_TEST_SECRET": "fixture-only"}):
+            env = native_environment(CHECKOUT)
+        self.assertEqual(env["CONFLUXOR_ENGINEERING_CUSTODY"], str(self.root))
+        self.assertNotIn("CUSTODY_TEST_SECRET", env)
 
     def test_kill_during_receipt_publication_preserves_previous_result(self):
         receipt = self.root / "summary.json"

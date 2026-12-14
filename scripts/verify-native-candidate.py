@@ -325,9 +325,10 @@ def main():
     parser.add_argument("--browser-tools", type=Path, default=os.environ.get("CONFLUXOR_BROWSER_TOOLS",
                                                 Path.home() / "Documents/Confluxor/diagnostics/browser-tools"))
     args = parser.parse_args()
-    from engineering_custody import CustodyError, verification_checkout
+    from engineering_custody import CustodyError, verification_checkout, verify as verify_custody
     try:
         verification_checkout(ROOT)
+        verify_custody(os.environ["CONFLUXOR_ENGINEERING_CUSTODY"], [ROOT / "diagnostics/native-candidates"])
     except (OSError, CustodyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Engineering custody rejected: {error}\n")
     return verify(args)

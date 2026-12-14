@@ -171,7 +171,8 @@ def native_environment(root):
     # Explicit child environment keeps ephemeral terminal state, access tokens and
     # unrelated provider overrides out of both process inputs and durable receipts.
     allowed = {"HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "SHELL", "LANG", "LC_ALL", "TZ", "DEVELOPER_DIR",
-               "DOTNET_ROOT", "NUGET_PACKAGES", "PLAYWRIGHT_MODULE", "PLAYWRIGHT_BROWSERS_PATH"}
+               "DOTNET_ROOT", "NUGET_PACKAGES", "PLAYWRIGHT_MODULE", "PLAYWRIGHT_BROWSERS_PATH",
+               "CONFLUXOR_ENGINEERING_CUSTODY"}
     env = {k: v for k, v in os.environ.items() if k in allowed}
     env.update(DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
                DOTNET_USE_POLLING_FILE_WATCHER="1", MSBUILDDISABLENODEREUSE="1", UseSharedCompilation="false",
