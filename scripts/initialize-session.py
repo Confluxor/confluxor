@@ -86,6 +86,13 @@ def verify_bundle_restore(repo, bundle, expected):
         command(restored, "git", "--no-replace-objects", "fsck", "--full", "--no-reflogs")
 
 
+def verify_private_ref(repo, ref):
+    require(re.fullmatch(r"refs/heads/[A-Za-z0-9][A-Za-z0-9/_.-]*", ref) and ref != "refs/heads/main",
+            "The private backup ref is invalid.")
+    result = subprocess.run(["git", "check-ref-format", ref], cwd=repo, capture_output=True, timeout=30)
+    require(result.returncode == 0, "The private backup ref is malformed.")
+
+
 def verify_backup(repo, custody, context):
     backup = context["backups"]
     bundle = Path(backup["bundle"])
@@ -103,8 +110,7 @@ def verify_backup(repo, custody, context):
     require(any(line.split()[0] == commit for line in advertised.splitlines()), "Backup bundle lacks the exact candidate ref.")
     verify_bundle_restore(repo, bundle, context["candidate"])
     ref = backup["privateRef"]
-    require(re.fullmatch(r"refs/heads/[A-Za-z0-9][A-Za-z0-9/_-]*", ref) and ref != "refs/heads/main",
-            "The private backup ref is invalid.")
+    verify_private_ref(repo, ref)
     remote = command(repo, "git", "remote", "get-url", "origin")
     require(remote == "https://github.com/mmeshref/confluxor.git", "The backup remote is not the authorized repository.")
     privacy = command(repo, "gh", "api", "repos/mmeshref/confluxor", "--jq", ".private")

@@ -40,6 +40,7 @@ PORTABLE = ("CoreApiIdentity CoreClarification CoreScheduledExecution CoreStepIn
             "MilestoneBDatabase MilestoneBDispatch MilestoneC MilestoneG MilestoneP2 T01Identity "
             "T01Membership T05BuildReview T05DraftPublisher T05ExactApproval").split()
 ENGINEERING_CUSTODY = "tests/independent/governance/test_engineering_custody.py"
+SESSION_BACKUP_REF = "tests/independent/governance/test_session_backup_ref.py"
 PY_SOURCES = """governance/tests/test_first_version_owner_signoff.py
 tests/independent/clients/test_cli.py
 tests/independent/clients/test_t06_journey.py
@@ -183,7 +184,8 @@ def inventory():
                        [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in PORTABLE])
     for root in ("governance/tests", "tests/independent"):
         check_registration(root + "/**/test_*.py",
-                           [p for p in (*PY_SOURCES, *V07_PYTHON, V08_JOURNEYS, V08_REGISTRATION, ENGINEERING_CUSTODY) if p.startswith(root)])
+                           [p for p in (*PY_SOURCES, *V07_PYTHON, V08_JOURNEYS, V08_REGISTRATION, ENGINEERING_CUSTODY,
+                                        SESSION_BACKUP_REF) if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
     for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
         if not (ROOT / file).is_file():
@@ -869,6 +871,10 @@ def reference_inventory():
     yield Suite("v1-engineering-custody", PYTHON + ["scripts/platform/v06-focused-suite.py",
                 path.parent.as_posix(), path.name], {}, tools=("git",), unit="test bodies",
                 expected_test_bodies=9)
+    path = Path(SESSION_BACKUP_REF)
+    yield Suite("v1-session-backup-ref", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name], {}, tools=("git",), unit="test bodies",
+                expected_test_bodies=2)
     for suite in inventory():
         if suite.name not in V1_WITHDRAWALS:
             yield suite
