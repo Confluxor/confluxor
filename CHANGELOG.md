@@ -18,6 +18,7 @@
 
 ## V09 final-candidate client corrections
 
+- Bring the production portal within the existing transfer budget with view-scoped reads. Preserve exact decoders, authority cancellation, bounded polling, and confirmed refresh before editing.
 - Present readable named-mode activity tables and show exact local delivery completion from its guarded receipt.
 - Show the exact protected candidate to the requester on current imported Build run details. Reading the candidate does not require publication scope.
 - Accept case-insensitive interactive CLI exit and add fixed troubleshooting hints for client-side failures.
