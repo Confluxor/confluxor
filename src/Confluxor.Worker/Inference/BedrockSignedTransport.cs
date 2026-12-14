@@ -39,7 +39,8 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
             route.Authentication == "ec2-imdsv2" && identity.SessionToken == null ||
             (identity.SessionToken != null && identity.Expiration == null) ||
             (mandateDeadline is { } exactDeadline
-                ? now >= exactDeadline || identity.Expiration < exactDeadline
+                ? identity.SessionToken is null || identity.Expiration is not { } expires ||
+                    now >= exactDeadline || expires < exactDeadline
                 : identity.Expiration <= now.AddSeconds(route.TimeoutSeconds)))
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         var content = await message.Content.ReadAsByteArrayAsync(token);

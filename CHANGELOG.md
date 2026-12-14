@@ -11,6 +11,7 @@
 
 ## V09.1 native funding authorizations
 
+- Require a temporary AWS session credential with an explicit expiration for every v4 Bedrock mandate before signing the exact inference request.
 - Bind the qualified byte and token ceilings and single-request limit into signed native funding authorizations for V09.1.
 - Refuse qualified subscription routing when the current entitlement window cannot cover the full scheduled request.
 - Reject metered and prepaid gateway invocation ceilings finer than the scheduler’s USD precision before issuer contact.
