@@ -33,6 +33,8 @@ HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", "integrated-w
 REFERENCE_MAC_HYBRID_SHA256 = "f550624019ad2d75476943efc99fed547982b7c36c4ec0f05fb182109711b03e"
 HYBRID_LIBRARY = "ORCHESTRIX_HYBRID_CURL_LIBRARY"
 HYBRID_SHA256 = "ORCHESTRIX_HYBRID_CURL_SHA256"
+CURRENT_HYBRID_LIBRARY = "CONFLUXOR_HYBRID_CURL_LIBRARY"
+CURRENT_HYBRID_SHA256 = "CONFLUXOR_HYBRID_CURL_SHA256"
 
 BENCHMARKS = {"v04-paired-runtime": ("v04/paired", 2), "v04-1-scheduling-growth": ("v041/growth", 1),
               "tests-independent-persistence-test_v05_crash_postgresql": ("v05/crash", 1),
@@ -180,13 +182,19 @@ def native_environment(root):
 
 
 def approved_hybrid_environment(environment):
-    path = Path(environment.get(HYBRID_LIBRARY, ""))
-    require(environment.get(HYBRID_SHA256) == REFERENCE_MAC_HYBRID_SHA256 and path.is_absolute()
+    library = environment.get(CURRENT_HYBRID_LIBRARY) or environment.get(HYBRID_LIBRARY, "")
+    digest = environment.get(CURRENT_HYBRID_SHA256) or environment.get(HYBRID_SHA256, "")
+    require(all(environment.get(name, library) == library for name in (HYBRID_LIBRARY, CURRENT_HYBRID_LIBRARY))
+            and all(environment.get(name, digest) == digest for name in (HYBRID_SHA256, CURRENT_HYBRID_SHA256)),
+            "Conflicting reference hybrid fixture inputs")
+    path = Path(library)
+    require(digest == REFERENCE_MAC_HYBRID_SHA256 and path.is_absolute()
             and path.resolve(strict=True) == path, "Reference hybrid fixture requires the reviewed bridge")
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o022 and sha(path) == REFERENCE_MAC_HYBRID_SHA256,
             "Reference hybrid fixture bridge differs")
-    return {HYBRID_LIBRARY: str(path), HYBRID_SHA256: REFERENCE_MAC_HYBRID_SHA256}
+    return {HYBRID_LIBRARY: str(path), CURRENT_HYBRID_LIBRARY: str(path),
+            HYBRID_SHA256: digest, CURRENT_HYBRID_SHA256: digest}
 
 
 def tree_hash(path):

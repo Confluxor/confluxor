@@ -86,6 +86,28 @@ Bash nounset after creating the capsule. The corrected renderer is covered by
 prepared capsule passed checksum readback and correctly denied same-account
 execution. The distinct Standard account witness remains outstanding.
 
+### Native follow-up evidence
+
+The archive restore and scheduling structure each passed once with exit 0 at
+`1c3eb1fed5d82a2d2dfb76a7ce6607287e24ccf9`, tree
+`a11d0c07b4d9a2708fadbadc65bdecb263e7aea8`. Both isolated PostgreSQL instances
+stopped, their scratch directories were removed, and IPC allocation remained
+13 before and after. The independently reconciled native receipt
+`verification-upy6nrgb/summary.json` has SHA-256
+`62da7f25e5f08c8f0933497906d3323f7d53260b3b0764e03ed44a847777d1c1`.
+Together with the prior targeted pass receipts, all eight failures in the
+original 65-selector batch now have scoped passing follow-ups. Final installed,
+hybrid source transport and external obligations keep their separate acceptance status.
+
+The exact approved hybrid fixture bridge was recovered from the retained
+protected C42 input and its recorded SHA-256 was corroborated. The native receipt
+driver previously forwarded the legacy environment names only, so the renamed
+transport fixture could not load the reviewed bridge. The driver now forwards
+both supported spellings after validating the original pin, and rejects conflicting
+inputs, writable bridges and changed bytes. `v09-hybrid-bridge-receipt` exercises
+these three checks. Its source-level result leaves the actual native PostgreSQL
+hybrid selector pending.
+
 ### Reference-Mac cumulative failure reconciliation
 
 The exact `d57e926f` reference run completed 65 registered selectors.
@@ -97,8 +119,8 @@ natively. Preserve those receipts without repeating the batch.
 | --- | --- |
 | V06 clarification-credit attribution | The failing body is the inherited source-proposal observer. A run projection returned HTTP 409 during an asynchronous state transition. Approval is required for the bounded bodyless-conflict test predicate. The clarification-credit assertions did not fail. |
 | V06 effect attribution | The atomic resolved receipt now records reconciliation stage 7. The protected test expected a null stage and would conflate the resulting resolved and replayed receipts. The proposed fixture distinguishes both outcomes and preserves exact attribution and multiplicity. |
-| V06 encrypted archive | The current archive fixture requested renamed source paths from an older pinned tree. Historical path, project and assembly references now use the original identities. The historical readers build. The native round trip remains open. |
-| V04.1 scheduling structure | The reference project predates the Confluxor rename. The benchmark now builds its historical project names from the pinned archive. Both reference and candidate probes build. The functional PostgreSQL comparison remains open. |
+| V06 encrypted archive | The current archive fixture requested renamed source paths from an older pinned tree. Historical path, project and assembly references now use the original identities. The approved protected projection now requires the later remote-draft evidence field to be empty while preserving all legacy digest and field checks. The exact native encrypted round trip passed. |
+| V04.1 scheduling structure | The reference project predates the Confluxor rename. The benchmark now builds its historical project names from the pinned archive. The classifier recognizes the exact bounded remote-review existence query and retains the scoped SQL, row-lock and mutation assertions. The native 100-history structural check passed. |
 | V06 installed trust | The fixture used the obsolete ingress header namespace. The corrected fixture sends the production header and keeps all response, revocation, audit and counter expectations. The exact Worker header predicate passed the focused legacy/current controls. |
 | V08 local directory delivery | Product review now reports exact guarded delivery completion. The fixture compares the full response before and after a real delivery, including the changing completion field. The proposed assertion verifies the false-to-true transition and keeps exact equality for every other field. |
 | V08 browser admission AT04 | Installing Playwright alone did not supply the selected checkout's locked TypeScript and Vite. The original build failed before launching the Worker. Restored locked dependencies build successfully. The registered prerequisite regression requires the correct local tools and fails closed if they are missing or replaced. |
