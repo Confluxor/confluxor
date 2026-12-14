@@ -317,7 +317,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
         <label>Engineering prompt<textarea value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={promptLimit} required/></label>}
       {!validSource && (imported || !!prompt) && <Feedback empty={imported ? 'The source revision is unavailable.' : 'Enter a prompt of up to 8,192 UTF-8 bytes without null characters.'}/>}
       <div className="filters">
-        <label>Project<select style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetching}
+        <label>Project<select aria-label="Project" style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetching}
           onChange={event => selectProject(event.target.value)}>
           <option value="">Choose a project</option>
           {projects.data && !projects.error && projects.data.entries.map(row =>

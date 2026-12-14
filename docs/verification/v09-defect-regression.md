@@ -483,3 +483,15 @@ existing keyboard navigation, API correlation, strict TLS and authorization
 assertions remain unchanged. Native acceptance of the three affected cases
 remains necessary. The two individual browser passes retain their original
 installed scope.
+
+After the route correction, both managed dashboard cases passed on the
+expanded sealed Worker. The provisional case authenticated and opened the
+Projects page, then stalled before sending an admission request. Native
+WebKit reproduced the stall with the original locator and data read from
+the actual authenticated Worker. The wrapping select label included the
+loaded option text in Playwright's label lookup, so the exact Project
+label could not be resolved. Give the selector a stable accessible name
+matching its visible label. The native WebKit diagnostic passed through
+confirmation and its isolated synthetic receipt after this change. The
+registered browser case still requires real provisionally accepted
+direct and imported intents from the installed management API.
