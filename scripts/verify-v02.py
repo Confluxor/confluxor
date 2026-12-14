@@ -1000,13 +1000,18 @@ def input_digest():
     return digest.hexdigest()
 
 
-NATIVE_HYBRID_SELECTOR = "integrated-work-source-hybrid-native"
-
-
 def native_hybrid_bridge():
     from verification_receipts import ReceiptError, approved_hybrid_environment
     try:
         return approved_hybrid_environment(os.environ)
+    except (OSError, ReceiptError):
+        return None
+
+
+def native_hybrid_scratch():
+    from verification_receipts import ReceiptError, physical_hybrid_scratch
+    try:
+        return physical_hybrid_scratch(os.environ)
     except (OSError, ReceiptError):
         return None
 
@@ -1116,6 +1121,8 @@ def cumulative_inventory(receipts=None):
 
 
 def main():
+    from verification_receipts import NATIVE_HYBRID_SELECTOR
+
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only",action="append",default=[],help="exact suite name; repeatable")
     parser.add_argument("--list",action="store_true")
@@ -1193,12 +1200,14 @@ def main():
         elif missing := missing_prerequisites(s): result.update(status="unavailable",reason=missing)
         elif s.name == NATIVE_HYBRID_SELECTOR and (bridge := native_hybrid_bridge()) is None:
             result.update(status="unavailable", reason="Missing, conflicting, or unverified approved native hybrid bridge")
+        elif s.name == NATIVE_HYBRID_SELECTOR and (scratch := native_hybrid_scratch()) is None:
+            result.update(status="unavailable", reason="Native hybrid scratch directory cannot be resolved")
         else:
             path=out/(s.name+".log")
             announce("executing", time.time())
             env = browser_tools.environment() if uses_browser(s) else None
             if s.name == NATIVE_HYBRID_SELECTOR:
-                env = {**os.environ, **bridge}
+                env = {**os.environ, **bridge, **scratch}
             with ExitStack() as stack:
                 if sys.platform == "darwin" and s.name in MACOS_PRIVATE_GIT_SCRATCH:
                     # These fixtures use Git's implicit scratch root. Give each suite its own

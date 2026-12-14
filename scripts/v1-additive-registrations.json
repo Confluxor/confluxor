@@ -666,5 +666,14 @@
     "command": [
       "tests/independent/distribution/v09-hybrid-bridge-receipt.py"
     ]
+  },
+  {
+    "id": "v09-hybrid-native-scratch",
+    "count": 2,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-hybrid-native-scratch.py"
+    ],
+    "platform": "posix64"
   }
 ]
