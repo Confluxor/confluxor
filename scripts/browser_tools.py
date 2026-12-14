@@ -30,6 +30,28 @@ def inspect(env, root=ROOT):
     return json.loads(probe.stdout)
 
 
+def inspect_portal_build(root=ROOT):
+    """Check the build tools used by AT04 separately from Chromium."""
+    portal = root / "frontend/portal"
+    modules = portal / "node_modules"
+    lock = json.loads((portal / "package-lock.json").read_text())["packages"]
+    for package, program in (("typescript", "tsc"), ("vite", "vite")):
+        installed = modules / package
+        launcher = modules / ".bin" / program
+        try:
+            metadata = json.loads((installed / "package.json").read_text())
+            expected = lock[f"node_modules/{package}"]
+            entry = (installed / metadata["bin"][program]).resolve(strict=True)
+            valid = (metadata["name"] == package and metadata["version"] == expected["version"] and
+                     launcher.resolve(strict=True) == entry and
+                     entry.is_relative_to(installed.resolve(strict=True)) and
+                     os.access(launcher, os.X_OK))
+        except (KeyError, OSError, TypeError, ValueError):
+            valid = False
+        if not valid:
+            raise ValueError(f"Locked portal build dependency {package} is unavailable in this checkout.")
+
+
 def bootstrap():
     env = environment()
     try:

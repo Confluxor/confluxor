@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Confluxor.Core.Scheduling;
-using Confluxor.Persistence.PostgreSql;
-using Confluxor.Persistence.PostgreSql.Migrations;
+using Orchestrix.Core.Scheduling;
+using Orchestrix.Persistence.PostgreSql;
+using Orchestrix.Persistence.PostgreSql.Migrations;
 
 // Compiled against the pinned V05 product and its extracted RehearsalJson context.
 if (args is not [var portText, var root] || !int.TryParse(portText, out var port) ||

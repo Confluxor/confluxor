@@ -42,13 +42,14 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
             raise pilot.HELPERS.diag.FixtureCommandFailure("dotnet", 0, result.returncode, result.stdout)
 
     fixture_source = "tests/Confluxor.Workflows.Tests/WorkflowFixtures.cs"
+    prior_fixture_source = "tests/Orchestrix.Workflows.Tests/WorkflowFixtures.cs"
     journey_source = "tests/independent/pilot/T07PostgreSqlJourney.cs"
 
     @classmethod
-    def build_journey(cls, source_root, driver, label, *sources):
+    def build_journey(cls, source_root, driver, label, *sources, product="Confluxor"):
         driver.mkdir(mode=0o700)
         project = driver / "Journey.csproj"
-        worker = source_root / "src/Confluxor.Worker/Confluxor.Worker.csproj"
+        worker = source_root / "src" / f"{product}.Worker" / f"{product}.Worker.csproj"
         if not sources:
             sources = (source_root / cls.fixture_source, source_root / cls.journey_source)
         source_items = "".join(f'<Compile Include="{escape(str(path))}" />' for path in sources)
@@ -62,8 +63,8 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         cls.build_artifact(label, "build", str(project), "--disable-build-servers", "-m:1")
         result = driver / "bin/Debug/net10.0/Journey.dll"
         for path in (*sources, result,
-                     result.with_name("Confluxor.Core.dll"), result.with_name("Confluxor.Persistence.PostgreSql.dll"),
-                     result.with_name("Confluxor.Worker.dll"), result.with_suffix(".runtimeconfig.json")):
+                     result.with_name(f"{product}.Core.dll"), result.with_name(f"{product}.Persistence.PostgreSql.dll"),
+                     result.with_name(f"{product}.Worker.dll"), result.with_suffix(".runtimeconfig.json")):
             print(f"{label} {path.name} SHA-256 {archive.digest(path)}", flush=True)
         return result
 
@@ -79,20 +80,21 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         previous.mkdir(mode=0o700)
         source = previous / "source.tar"
         cls.command("git", "-C", str(pilot.ROOT), "archive", "--output", str(source), cls.prior_revision,
-                    "src", "global.json", "Directory.Build.targets", cls.fixture_source, cls.journey_source)
+                    "src", "global.json", "Directory.Build.targets", cls.prior_fixture_source, cls.journey_source)
         with tarfile.open(source, "r") as tar:
             tar.extractall(previous, filter="data")
-        cls.prior_dll = cls.build_journey(previous, cls.root / "prior-driver", "pinned V05 journey")
+        cls.prior_dll = cls.build_journey(previous, cls.root / "prior-driver", "pinned V05 journey",
+                                          previous / cls.prior_fixture_source, previous / cls.journey_source, product="Orchestrix")
         serializer = previous / "HistoricalRehearsalJson.cs"
         context = ("[JsonSerializable(typeof(SchedulingSnapshot))]\n"
                    "internal partial class RehearsalJson : JsonSerializerContext;")
         historical_journey = (previous / cls.journey_source).read_text()
         if historical_journey.count(context) != 1:
             raise ValueError("Could not extract the exact pinned historical snapshot serializer.")
-        serializer.write_text("using System.Text.Json.Serialization;\nusing Confluxor.Core.Scheduling;\n" + context + "\n")
+        serializer.write_text("using System.Text.Json.Serialization;\nusing Orchestrix.Core.Scheduling;\n" + context + "\n")
         capture_source = pilot.ROOT / "tests/independent/pilot/T07HistoricalSnapshot.cs"
         cls.historical_dll = cls.build_journey(previous, cls.root / "historical-reader",
-                                               "pinned V05 historical snapshot", capture_source, serializer)
+                                               "pinned V05 historical snapshot", capture_source, serializer, product="Orchestrix")
         operations = cls.root / "database-operations"
         cls.build_artifact("current database CLI", "publish", str(pilot.ROOT / "tools/ConfluxorHost/DatabaseOperations.cs"),
                     "-c", "Release", "--no-self-contained", "--disable-build-servers",

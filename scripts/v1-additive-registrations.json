@@ -641,5 +641,14 @@
     ],
     "dotnetPrivacy": true,
     "terminal": "PASS V09 scoped issuer transport ({count} checks)"
+  },
+  {
+    "id": "v09-portal-build-prerequisite",
+    "count": 3,
+    "mode": "python",
+    "platform": "posix64",
+    "command": [
+      "scripts/platform/v09-portal-prerequisite-checks.py"
+    ]
   }
 ]

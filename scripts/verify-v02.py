@@ -1016,6 +1016,11 @@ def missing_prerequisites(suite):
             browser_tools.inspect(browser_tools.environment())
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             return f"{error}. Run python3 -I -B scripts/browser_tools.py --install"
+    if suite.name == "v08-admission":
+        try:
+            browser_tools.inspect_portal_build()
+        except (KeyError, ValueError, OSError) as error:
+            return f"{error} Restore the exact portal lock with npm ci --ignore-scripts in frontend/portal."
     return ""
 
 
