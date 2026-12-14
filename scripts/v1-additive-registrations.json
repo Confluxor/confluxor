@@ -687,5 +687,11 @@
     "count": 3,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V02ThirdIssuerApi/V02ThirdIssuerApi.csproj"
+  },
+  {
+    "id": "v03-verification-policy-authority",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03VerificationAuthority/V03VerificationAuthority.csproj"
   }
 ]
