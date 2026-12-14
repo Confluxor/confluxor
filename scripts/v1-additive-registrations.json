@@ -744,5 +744,13 @@
     ],
     "platform": "darwin-arm64",
     "tools": ["openssl"]
+  },
+  {
+    "id": "v09-delayed-reporting-admission",
+    "count": 1,
+    "mode": "python",
+    "command": ["tests/independent/reporting/postgres/v09_delayed_reporting.py"],
+    "platform": "darwin-arm64",
+    "tools": ["dotnet", "git", "openssl", "initdb", "postgres", "psql"]
   }
 ]

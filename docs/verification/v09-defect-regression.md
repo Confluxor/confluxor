@@ -507,3 +507,23 @@ and repository, matching dispatch, exact protected receipt, required
 checks and current disclosure authority. It does not require a current
 SCM credential to count a previously verified result. Acquisition,
 execution and delivery retain their current-source checks.
+
+### Delayed reporting and mandatory clarification
+
+The installed reference runtime held the scheduler write fence while a
+report request waited to prune its reporting table. An authorized Analyze
+request then timed out behind maintenance on the reporting table. Acquire
+the reporting-table write-intent lock before the scheduler fence in the
+prune path. The transaction still prunes complete expired chains and
+advances the scheduling version only when rows change.
+
+The additive `v09-delayed-reporting-admission` check uses PostgreSQL 17
+VerifyFull and the production management listener. It observes the report
+waiting in PostgreSQL, admits an authorized run, answers its required
+clarification and observes terminal success while the report still waits.
+It requires the stale report to return an empty conflict and a fresh read
+to succeed, and retains foreign-workspace denial. Run it on the native
+Apple Silicon reference host with
+`python3 -I -B scripts/verify-v02.py --cumulative --only v09-delayed-reporting-admission`.
+The gate requires one passing case. Missing database or native prerequisites
+leave the gate outstanding.

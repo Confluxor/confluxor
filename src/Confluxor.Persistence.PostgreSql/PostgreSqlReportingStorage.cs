@@ -111,6 +111,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReportingEvide
         {
             await using var transaction = await connection.BeginTransactionAsync(cancellation);
             var db = new Session(connection, transaction);
+            // Wait for reporting-table maintenance before taking the shared scheduler write fence.
+            await db.ExecuteAsync("LOCK TABLE observability.reporting_events IN ROW EXCLUSIVE MODE", cancellation);
             await CheckSchedulingFormatAsync(db, true, cancellation);
             // Expire a whole correction chain when its oldest record expires; never retain expired payloads or orphan correction links.
             var count = await db.ExecuteAsync("""
