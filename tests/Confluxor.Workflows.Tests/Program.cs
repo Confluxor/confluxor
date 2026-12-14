@@ -23,6 +23,11 @@ if (args is ["--qualified-https", var catalog, var authority, var endpoint])
     await QualifiedTlsJourney.RunAsync(catalog, authority, endpoint);
     return;
 }
+if (args is ["--chatgpt-oauth-diagnostics"])
+{
+    await ChatGptOAuthDiagnosticChecks.RunAsync();
+    return;
+}
 if (args is ["--native-provider-contracts"])
 {
     await QualifiedGatewayChecks.RunAsync();

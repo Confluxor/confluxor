@@ -59,14 +59,21 @@ internal sealed class ChatGptRegistration
         Authorization = new(QueryHelpers.AddQueryString(Issuer + "/api/accounts/authorize", parameters));
     }
 
-    internal async Task<Session> CompleteAsync(Uri returned, CancellationToken token)
+    internal async Task<Session> CompleteAsync(Uri returned, CancellationToken token,
+        Action<ChatGptOAuthStage>? progress = null)
     {
+        progress?.Invoke(ChatGptOAuthStage.CallbackValidation);
         if (Interlocked.Exchange(ref consumed, 1) != 0 || clock.GetUtcNow() >= expires ||
             returned.GetLeftPart(UriPartial.Path) != callback.AbsoluteUri || returned.Fragment.Length != 0 ||
             returned.Query.Length > 8192) throw Invalid();
         var query = QueryHelpers.ParseQuery(returned.Query);
-        if (query.Values.Any(values => values.Count != 1) || query.ContainsKey("error") ||
+        if (query.Values.Any(values => values.Count != 1) ||
             !Same(query.GetValueOrDefault("state").ToString(), state)) throw Invalid();
+        if (query.ContainsKey("error"))
+        {
+            progress?.Invoke(ChatGptOAuthStage.AuthorizationResponse);
+            throw Invalid();
+        }
         string code = query.GetValueOrDefault("code").ToString();
         string? client = query.TryGetValue("client_id", out var id) ? id.ToString() : prior?.IssuedClientId;
         if (string.IsNullOrWhiteSpace(code) || code.Length > 4096 || !Label(client) || client == "dynamic_agent_client" ||
@@ -76,18 +83,23 @@ internal sealed class ChatGptRegistration
             Content = new FormUrlEncodedContent(new Dictionary<string,string> { ["grant_type"] = "authorization_code",
                 ["client_id"] = client!, ["code"] = code, ["redirect_uri"] = callback.AbsoluteUri, ["resource"] = Resource, ["code_verifier"] = verifier })
         };
+        progress?.Invoke(ChatGptOAuthStage.TokenExchange);
         using var tokens = await Fetch(request, token);
+        progress?.Invoke(ChatGptOAuthStage.IdentityToken);
         var result = tokens.RootElement;
         var identity = result.GetProperty("id_token").GetString();
         if (identity is not { Length: > 0 and <= 16384 }) throw Invalid();
         using var get = new HttpRequestMessage(HttpMethod.Get, KeysEndpoint);
+        progress?.Invoke(ChatGptOAuthStage.SigningKeys);
         using var keys = await Fetch(get, token);
+        progress?.Invoke(ChatGptOAuthStage.IdentityToken);
         var subject = VerifyIdentity(identity, client!, keys.RootElement);
         if (prior != null && subject != prior.Subject) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.GrantedPermissions);
         return ReadSession(result, client!, subject);
     }
 
-    internal async Task<Session> RefreshAsync(CancellationToken token)
+    internal async Task<Session> RefreshAsync(CancellationToken token, Action<ChatGptOAuthStage>? progress = null)
     {
         if (prior == null || Interlocked.Exchange(ref consumed, 1) != 0 || clock.GetUtcNow() < prior.ExpiresAt.AddMinutes(-2)) throw Invalid();
         using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
@@ -95,7 +107,9 @@ internal sealed class ChatGptRegistration
             Content = new FormUrlEncodedContent(new Dictionary<string,string> { ["grant_type"] = "refresh_token",
                 ["client_id"] = prior.IssuedClientId, ["refresh_token"] = prior.RefreshToken, ["resource"] = Resource })
         };
+        progress?.Invoke(ChatGptOAuthStage.TokenRefresh);
         using var tokens = await Fetch(request, token);
+        progress?.Invoke(ChatGptOAuthStage.GrantedPermissions);
         var next = ReadSession(tokens.RootElement, prior.IssuedClientId, prior.Subject);
         if (next.RefreshToken == prior.RefreshToken) throw Invalid();
         return next;
@@ -149,7 +163,9 @@ internal sealed class ChatGptRegistration
     {
         using var client = new HttpClient(transport(message.RequestUri!)) { MaxResponseContentBufferSize = 131072, Timeout = TimeSpan.FromSeconds(10) };
         using var response = await client.SendAsync(message, token);
-        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json") throw Invalid();
+        if (response.StatusCode != HttpStatusCode.OK)
+            throw new HttpRequestException("The OAuth endpoint returned a non-success response.", null, response.StatusCode);
+        if (response.Content.Headers.ContentType?.MediaType != "application/json") throw Invalid();
         return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token), Strict);
     }
 

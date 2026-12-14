@@ -1,5 +1,9 @@
 # Changelog
 
+## V09.1 ChatGPT sign-in diagnostics
+
+- Report the failing sign-in stage and, when available, the OAuth HTTP status. Keep credentials, callback contents, provider payloads and exception messages out of diagnostics.
+
 ## V09.1 ChatGPT subscription preview output limits
 
 - Report generated-output limits separately from local output acceptance. Reject oversized preview results before use and preserve measured usage. The upstream generation limit for this subscription preview is deferred under issue #19. Metered generation caps and all financial controls remain mandatory.

@@ -126,5 +126,14 @@
     "project": "tests/independent/distribution/V091SubscriptionOutputLimits/V091SubscriptionOutputLimits.csproj",
     "platform": "posix64",
     "terminal": "PASS V09.1 subscription output limits (4 checks)"
+  },
+  {
+    "id": "v09.1-chatgpt-oauth-diagnostics",
+    "count": 11,
+    "mode": "dotnet",
+    "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
+    "platform": "posix64",
+    "runOptions": ["--", "--chatgpt-oauth-diagnostics"],
+    "terminal": "PASS 11 ChatGPT OAuth stage and credential-redaction checks"
   }
 ]
