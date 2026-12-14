@@ -355,3 +355,11 @@ the authorized third adapter resumes a paused task without bearer or
 external subject material in the durable handoff. The in-process fixture
 does not supply stock installed TLS or independent outbound executor
 capture. Keep that composed acceptance predicate open.
+
+
+The R-RUN-056 selector `v03-verification-policy-authority` covers changed
+review policy over an identical diff, contradictory protected results,
+and effect-time withdrawal during the verifier. The direct replay
+receives no new verifier call after authority withdrawal. The installed
+escalation journey with independently authenticated, non-conflicted human
+reviewers remains separate.
