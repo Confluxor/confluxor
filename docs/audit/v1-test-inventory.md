@@ -316,13 +316,12 @@ requirement cannot be counted toward closure.
 [V09 defect regression](../verification/v09-defect-regression.md) ·
 [V09.1 provider preparation](../verification/v09.1-provider-preparation.md)
 
-The retained V04 SQL suite fails before testing subsequent SQL predicates.
-The independently reproduced PostgreSQL parser error is caused by a literal
-format placeholder from its protected fixture. Obtain exact fixture approval
-and run all existing assertions before assigning a permanent registration
-count. The exact installed browser and stock native TLS prerequisites, final
-portal transfer budget, and protected suite inventory corrections also remain
-required. Use retained exact evidence for unaffected scopes.
+The first V04 SQL attempt failed before subsequent SQL predicates because
+of a literal format placeholder in its protected fixture. The approved
+correction, permanent selector and subsequent 36-check pass supersede that
+failing disposition in their tested scope. The final sealed portal is within
+its existing transfer budget. Stock TLS source-level passes remain distinct
+from the installed managed browser and native export gates.
 
 
 ### Final V09 scoped verification updates
