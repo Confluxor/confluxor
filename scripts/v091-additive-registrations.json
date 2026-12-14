@@ -134,6 +134,6 @@
     "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
     "platform": "posix64",
     "runOptions": ["--", "--chatgpt-oauth-diagnostics"],
-    "terminal": "PASS 11 ChatGPT OAuth stage and credential-redaction checks"
+    "terminal": "PASS ChatGPT OAuth stage and credential-redaction checks (11 checks)"
   }
 ]

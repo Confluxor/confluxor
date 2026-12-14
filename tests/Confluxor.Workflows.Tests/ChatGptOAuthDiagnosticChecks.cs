@@ -19,8 +19,12 @@ internal static class ChatGptOAuthDiagnosticChecks
         await Check("invalid-identity", ChatGptOAuthStage.IdentityToken, "operation rejected", 2);
 
         AssertMessage(ChatGptOAuthStage.CallbackWait, new OperationCanceledException(Secret), "timed out or canceled");
+        Console.WriteLine("PASS callback wait timeout diagnostic");
         AssertMessage(ChatGptOAuthStage.CredentialPersistence, new IOException(Secret), "operation rejected");
+        Console.WriteLine("PASS credential persistence diagnostic");
         AssertMessage(ChatGptOAuthStage.TokenRefresh, new HttpRequestException(Secret), "HTTPS request failed");
+
+        Console.WriteLine("PASS token refresh HTTPS diagnostic");
 
         using var stderr = new StringWriter();
         var original = Console.Error;
@@ -32,7 +36,8 @@ internal static class ChatGptOAuthDiagnosticChecks
                 throw new Exception("The Worker command did not report credential custody failure safely.");
         }
         finally { Console.SetError(original); }
-        Console.WriteLine("PASS 11 ChatGPT OAuth stage and credential-redaction checks");
+        Console.WriteLine("PASS Worker custody rejection diagnostic");
+        Console.WriteLine("PASS ChatGPT OAuth stage and credential-redaction checks (11 checks)");
     }
 
     private static async Task Check(string scenario, ChatGptOAuthStage expectedStage, string expectedReason, int expectedRequests)
@@ -73,6 +78,7 @@ internal static class ChatGptOAuthDiagnosticChecks
             if (stage != expectedStage || requests != expectedRequests)
                 throw new Exception($"Unexpected registration stage or request count for {scenario}.");
             AssertMessage(stage, error, expectedReason);
+            Console.WriteLine($"PASS OAuth {scenario} diagnostic");
             return;
         }
         throw new Exception($"The OAuth failure fixture {scenario} succeeded unexpectedly.");
