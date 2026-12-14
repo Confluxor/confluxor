@@ -695,6 +695,14 @@
     "project": "tests/independent/distribution/V03VerificationAuthority/V03VerificationAuthority.csproj"
   },
   {
+    "id": "v09-console-project-deep-link",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ConsoleProjectRoute/V09ConsoleProjectRoute.csproj",
+    "platform": "posix64",
+    "dotnetPrivacy": true
+  },
+  {
     "id": "v09-installed-managed-dashboard",
     "count": 2,
     "mode": "frontend",

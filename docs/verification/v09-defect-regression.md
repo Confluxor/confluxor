@@ -463,3 +463,23 @@ wire payloads, one acknowledged durable cursor advance, and a distinct
 quarantined destination which stayed unacknowledged after reconnect.
 The stock management host composition with its own isolated native
 listener remains a separate installed acceptance predicate.
+
+
+### Managed browser acceptance follow-up
+
+The installed managed browser passed protected direct and imported candidate
+readback and genuine foreign-subject denial. The provisional admission case
+stopped before authentication at the Projects deep link. The server shell
+allowlist omitted Projects even though the navigation and client route exposed
+it. The correction adds only that engineering page to the exact HTTPS shell
+allowlist. Workspace membership, project authority and admission remain checked
+by the existing APIs. The additive console route regression exercises both
+engineering namespaces, unrelated paths and mismatched HTTPS authority.
+
+Both dashboard cases timed out before their results could be credited. Their
+keyboard helper can press Enter while local identity detection still disables
+Sign in. Wait for the actual control to be enabled before pressing Enter. The
+existing keyboard navigation, API correlation, strict TLS and authorization
+assertions remain unchanged. Native acceptance of the three affected cases
+remains necessary. The two individual browser passes retain their original
+installed scope.
