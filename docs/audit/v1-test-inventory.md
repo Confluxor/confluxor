@@ -363,3 +363,15 @@ and effect-time withdrawal during the verifier. The direct replay
 receives no new verifier call after authority withdrawal. The installed
 escalation journey with independently authenticated, non-conflicted human
 reviewers remains separate.
+
+
+The additive installed WebKit selector `v09-installed-managed-dashboard`
+adds the first live-response-to-rendered overview and usage assertions
+for this managed fixture. It compares the real run count to the dashboard,
+opens an exact reviewed run through keyboard navigation, and compares the
+visible per-mode outcome cells to the actual activity response. Disabled
+telemetry must be visible while the activity table remains available.
+This advances R-OBS-005 and R-OBS-023, and the rendered portion of
+R-OUT-009. The CLI/chart parity, revoked in-flight scope, quality/drift
+and keyboard clarification predicates remain separate. Type checking
+and discovery of both bodies do not count as the native installed pass.
