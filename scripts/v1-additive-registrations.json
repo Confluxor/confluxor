@@ -512,5 +512,40 @@
     "command": [
       "tests/independent/persistence/v04-schema-check.mjs"
     ]
+  },
+  {
+    "id": "v06-postgresql-process-trace",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V06ProcessTrace/V06ProcessTrace.csproj",
+    "assembly": "V06ProcessTrace.dll",
+    "platform": "posix64",
+    "tools": [
+      "uuidgen"
+    ],
+    "terminal": "PASS V06 PostgreSQL process trace continuity ({count} checks)"
+  },
+  {
+    "id": "v06-postgresql-recovered-membership-atomicity",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V06RecoveredMembershipAtomicity/V06RecoveredMembershipAtomicity.csproj",
+    "assembly": "V06RecoveredMembershipAtomicity.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS Stale recovery refuses restored access and preserves workspace-specific authority"
+  },
+  {
+    "id": "v03-qualified-chat-loopback-transport",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03QualifiedChatTransport/V03QualifiedChatTransport.csproj",
+    "assembly": "V03QualifiedChatTransport.dll",
+    "fixture": "run-fixture.py",
+    "platform": "posix64",
+    "tools": [
+      "openssl"
+    ],
+    "dotnetPrivacy": true,
+    "terminal": "PASS V03 qualified chat transport ({count} checks)"
   }
 ]
