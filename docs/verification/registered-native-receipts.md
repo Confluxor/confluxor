@@ -1,5 +1,7 @@
 # Registered native suite receipts
 
+Start verification under the [durable engineering custody rule](../operating-rules.md#durable-engineering-custody). Use a persistent worktree and verify the common Git directory. Preserve each completed receipt and referenced log before continuing.
+
 Use the native candidate gate for acceptance. Its child command `python3 -I -B scripts/verify-v02.py --resume-native` runs the complete ordered registration. Its evaluator `--evaluate-native` recomputes the decision without executing any suite. Both use the exact native PostgreSQL and browser environment supplied by the candidate gate. A partial `--only` run and legacy native receipts remain diagnostic evidence. Neither can supply a reusable suite pass.
 
 ## Provenance and recovery

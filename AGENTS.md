@@ -1,5 +1,26 @@
 # Confluxor agent instructions
 
+Apply [durable engineering custody](docs/operating-rules.md#durable-engineering-custody) before creating a checkout, delegating work, packaging or running acceptance. Persist and verify each retained result before proceeding.
+
+## Mandatory initialization
+
+Read [canonical operating rules](docs/operating-rules.md) before any engineering
+action. Run the [session initialization procedure](docs/development/session-initialization.md)
+before substantial work, including in resumed sessions, alternate worktrees
+and subordinate agents. Record the active milestone and its durable checkpoint.
+
+DURABLE_ENGINEERING_CUSTODY_V1 applies throughout this repository. Never keep
+sole engineering copies in temporary paths, caches, container writable layers
+or ephemeral agent storage. Keep persistent owner-only source, checkpoint and
+evidence custody, and verify exact private backups. Stop substantial work when
+the initialization gate fails. Record completed receipts immediately.
+
+Preserve authentication, containment, authorization, credential custody,
+financial limits, protected verification and immutable migrations. Independent
+approval remains necessary for spending and live effects. Changes to protected
+assertions require their exact applicable authority. A backup never joins main.
+Nested instructions may tighten these controls. They cannot weaken them.
+
 ## Implementation and real-world acceptance
 
 Complete V08 implementation and deterministic verification, then V09 installed local acceptance before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V09.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V09.2 exercises the full EC2 system including remote engineer CLI access. V09.3 remediates real-world defects before V10 repository and supply-chain cleanup. V11 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](docs/verification/v03-live-acceptance-register.md)

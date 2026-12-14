@@ -1,5 +1,7 @@
 # Architecture overview
 
+Source, recovery material and accepted engineering evidence use a [persistent custody boundary](../operating-rules.md#durable-engineering-custody) independent of execution scratch and deployment state.
+
 A local owner activation and database fence authorize initial personal-workspace provisioning. Lifecycle changes use the existing scheduler lock, operation receipts and per-operation installation grants. An enrolled engineering generation selects a preapproved stock catalog at restart. A managed ceiling can tighten an existing global USD capacity account while retaining reported spending and reservations. [Funding controls](../deployment/managed-global-funding.md) · [Credential and transport choices](../deployment/v06-approved-mechanisms.md)
 
 The provider-specific registration operation seals consent and uses the same generation transaction as catalog activation. Startup independently loads the selected signed catalogs and registry. [Provider registration authority](../frontend/v06.1/provider-registration.md)

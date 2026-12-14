@@ -1,5 +1,7 @@
 # V11 - Strict Governance Restoration and Exact Release-Candidate Freeze
 
+Exercise [durable engineering custody](../docs/operating-rules.md#durable-engineering-custody) on the actual verifier, including physical path resolution, the backing store, interrupted receipt publishing and independently verified backups.
+
 **Former identifier:** V10.  
 **Predecessor:** [V10](milestone-v10-execution.md), with accepted V08–V09.3 functional/target qualification.  
 **Successor:** [V12](milestone-v12-execution.md) - independent cybersecurity assurance and remediation/reverification.  

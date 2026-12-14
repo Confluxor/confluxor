@@ -1025,6 +1025,12 @@ def main():
     args=parser.parse_args()
     if args.historical_native and not (args.resume_native or args.evaluate_native):
         parser.error("--historical-native requires a native mode")
+    if not args.list:
+        from engineering_custody import CustodyError, verification_checkout
+        try:
+            verification_checkout(ROOT)
+        except (OSError, CustodyError, subprocess.SubprocessError) as error:
+            parser.exit(1, f"Engineering custody rejected: {error}\n")
     if args.resume_native or args.evaluate_native:
         if args.only or args.list:
             parser.error("native acceptance requires the entire registered inventory")
@@ -1052,10 +1058,11 @@ def main():
     destination.mkdir(parents=True,exist_ok=True)
     out=Path(tempfile.mkdtemp(dir=destination,prefix="verification-"))
     print(out.relative_to(ROOT),flush=True)
-    head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    from verification_receipts import atomic
+    head, tree = subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=ROOT, text=True).splitlines()
     dirty=bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT))
     initial_digest=input_digest()
-    report={"revision":head,"input_sha256":initial_digest,"uncommitted_inputs":dirty,"platform":platform.platform(),"suites":[]}
+    report={"revision":head,"tree":tree,"input_sha256":initial_digest,"uncommitted_inputs":dirty,"platform":platform.platform(),"suites":[]}
     postgres_blocker = ""
     if any(s.postgres and not s.prerequisite and not s.withdrawal for s in suites):
         preflight = postgres_fixture.run_preflight()
@@ -1092,6 +1099,9 @@ def main():
                         prefix="confluxor-verify-", dir="/private/tmp"))
                     env = {**(os.environ if env is None else env), "TMPDIR": scratch}
                 result["exit"] = observed_command(s, path, env, announce)
+            with path.open("rb") as evidence:
+                os.fsync(evidence.fileno())
+                result["log_sha256"] = hashlib.file_digest(evidence, "sha256").hexdigest()
             output=path.read_text(errors="replace")
             try:
                 if result["exit"]: raise ValueError(f"process exit {result['exit']}")
@@ -1107,12 +1117,12 @@ def main():
         passed += result["status"] == "passed"
         failed += result["status"] in ("unavailable", "failed")
         report["suites"].append(result)
-        (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+        atomic(out/"summary.json", report, replace=True)
         print(s.name,result["status"],result.get("counts",result.get("reason")),flush=True)
     report["stable_inputs"] = initial_digest == input_digest()
     report["complete"] = (len(report["suites"]) == len(suites) and report["stable_inputs"] and
                           all(r["status"] in ("passed","excluded","withdrawn") for r in report["suites"]))
-    (out/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+    atomic(out/"summary.json", report, replace=True)
     if not report["stable_inputs"]:
         print("Working tree changed during verification; see revision and input digest.",flush=True)
     print(json.dumps({"complete": report["complete"], "receipt": str((out/"summary.json").relative_to(ROOT)),

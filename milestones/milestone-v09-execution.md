@@ -1,5 +1,7 @@
 # V09 - Integrated Installed Local Acceptance
 
+Apply [durable engineering custody](../docs/operating-rules.md#durable-engineering-custody) to the candidate, approval ledger, packages, native procedures and every verification receipt.
+
 **Former identifier:** V08.  
 **Predecessor:** [V08](milestone-v08-execution.md) - architecture and deterministic integration candidate accepted.  
 **Successor:** [V09.1](milestone-v09.1-execution.md) - live ChatGPT subscription and Bedrock.  

@@ -1,5 +1,7 @@
 # V09.1 - Live AI Provider and Funding Acceptance
 
+Apply [durable engineering custody](../docs/operating-rules.md#durable-engineering-custody) to candidate and recovery artifacts, native and provider evidence, and each independent verification receipt.
+
 **Former identifier:** V08.1.  
 **Predecessor:** [V09](milestone-v09-execution.md) - exact installed local deterministic acceptance.  
 **Successor:** [V09.2](milestone-v09.2-execution.md) - actual EC2 deployment and end-to-end acceptance.  

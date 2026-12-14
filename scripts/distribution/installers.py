@@ -540,6 +540,10 @@ def main():
     apt.set_defaults(handler=apt_index)
     args = parser.parse_args()
     try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from engineering_custody import verification_checkout, verify
+        verification_checkout(ROOT)
+        verify(os.environ["CONFLUXOR_ENGINEERING_CUSTODY"], [value.absolute() for name, value in vars(args).items() if name in {"payload", "packages", "output", "repository"}])
         args.handler(args)
     except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as failure:
         parser.exit(1, f"error: {failure}\n")

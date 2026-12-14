@@ -1,0 +1,36 @@
+# Session initialization and recovery
+
+Set `CONFLUXOR_ENGINEERING_CUSTODY` to a private, persistent directory.
+From the selected persistent worktree run the same gate at every new session,
+resumption or subordinate handoff, before substantial engineering.
+
+    python3 -I -B scripts/initialize-session.py --checkout "$PWD" --checkpoint "$CONFLUXOR_MILESTONE_CHECKPOINT"
+
+Read the [operating rules](../operating-rules.md) and the checkpoint's Markdown
+companion. The gate checks physical custody including the common Git directory,
+effective global and repository instruction files, actual clean commit/tree,
+bundle content, private GitHub visibility and exact backup ref. Where the
+checkpoint lists runtime listeners it compares those observations read-only.
+A stopped service, interrupted execution or uncertain charge requires separate
+effect reconciliation. A passing source check cannot clear an effect hold.
+
+The version 1 JSON checkpoint fields are `schema`, `state`, `milestone`,
+`approvedScope`, `candidate` (commit/tree), `worktree`, `backups` (bundle,
+bundle SHA-256 and private ref), `completedRequirements`,
+`outstandingRequirements`, `decisions`, `verification`, `approvals`,
+`limitations`, `interruptedOperations`, `runtime`, `humanReadable` and
+`nextActions`. A recovery-only checkpoint keeps substantial engineering
+blocked. Record missing identities and backups explicitly. Persist a new
+checkpoint after each meaningful change or verified result.
+
+Review any nested or override instruction before enabling it. Install the
+[global policy](global-agents-policy.md) under the effective Codex home, while
+preserving existing instructions. Inspect the selected override and byte
+budget. Use `codex debug prompt-input` for a model-free fresh discovery probe
+and record the active policy marker. Alternate worktrees and agents use
+the same checkpoint gate before operating on their own worktree.
+
+Candidate setup, native acceptance, packaging, backup and restore procedures
+must run the documented [custody preflight](../operating-rules.md#durable-engineering-custody)
+for every retained destination before creating it. Record source and receipt
+identities outside Git and use independent destination readback.

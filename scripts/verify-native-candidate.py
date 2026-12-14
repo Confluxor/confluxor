@@ -324,7 +324,13 @@ def main():
                                                                           "/opt/homebrew/opt/postgresql@17/bin"))
     parser.add_argument("--browser-tools", type=Path, default=os.environ.get("CONFLUXOR_BROWSER_TOOLS",
                                                 Path.home() / "Documents/Confluxor/diagnostics/browser-tools"))
-    return verify(parser.parse_args())
+    args = parser.parse_args()
+    from engineering_custody import CustodyError, verification_checkout
+    try:
+        verification_checkout(ROOT)
+    except (OSError, CustodyError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Engineering custody rejected: {error}\n")
+    return verify(args)
 
 
 if __name__ == "__main__":

@@ -419,6 +419,10 @@ def main():
     if not VERSION.fullmatch(args.version) or leading_zero:
         parser.error("Supply a version in MAJOR.MINOR.PATCH[-PRERELEASE] form.")
     try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from engineering_custody import verification_checkout, verify
+        verification_checkout(ROOT)
+        verify(os.environ["CONFLUXOR_ENGINEERING_CUSTODY"], [args.output.absolute()])
         build(args)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Distribution build failed: {error}\n")

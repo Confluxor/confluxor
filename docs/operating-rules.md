@@ -24,6 +24,40 @@ At milestone closure run full applicable cumulative correctness regression, veri
 
 For V04.1/V05 private integration only, the owner permits a noncritical resource or throughput failure when functional, security, financial, tenant, data, delivery, recovery, memory and latency checks all pass. Review availability, practical usability and scalability for material defects. Preserve failed measurements and register each risk with an owner, target, measurable criterion and mandatory release blocker. Use the disposition “Integrated for private development - mandatory performance qualification outstanding” only after actual integration. All other mandatory failures block integration. Historical failed benchmark decisions retain their original status.
 
+## Durable engineering custody
+
+Keep the sole copy of retained engineering work in persistent, owner-private
+storage. This includes source and Git object stores, uncommitted patches,
+verification logs and receipts, architecture and approval records, milestone
+checkpoints, build and installed artifact manifests, backup archives, recovery
+scripts and agent handoffs. Temporary directories, OS caches, container
+writable layers and ephemeral agent filesystems are for disposable,
+reproducible scratch. Loss of scratch must leave source and evidence intact.
+
+Set `CONFLUXOR_ENGINEERING_CUSTODY` to the owner-private persistent root.
+Keep candidate worktrees, their common Git directory and retained verification
+outputs beneath that root. Run the preflight for packaging destinations,
+exported database backups, native evidence and each agent checkpoint before
+using those paths. The guard evaluates resolved physical paths and filesystem
+type where available. Verify the actual backing and retention policy on every
+host, volume or agent whose storage lifetime is controlled externally.
+
+    python3 -I -B scripts/engineering_custody.py --root "$CONFLUXOR_ENGINEERING_CUSTODY" --path "$retained_path"
+
+Commit completed changes incrementally. Persist approved uncommitted work
+and checkpoints before handoff. Store each test result with its exact source,
+definition, relevant environment, outcome, counts and artifact hashes as soon
+as it finishes. Commit receipt replacements atomically with durable readback
+before continuing the batch. Keep evidence, credentials and confidential
+backups outside Git. Back up candidate source to approved private refs and
+verify exact commit and tree at the destination. Preserve local recovery
+bundles, manifest hashes and restoration instructions independently.
+
+Reconcile original receipts, corroborated historical evidence, equivalent
+inputs, insufficient evidence, material invalidation and incomplete
+verification separately after interruption. Apply the proportional
+verification rule before scheduling any rerun.
+
 ## Active development profile: private V1 autonomous
 
 The repository owner granted **standing authorization on 4 December 2026** for
