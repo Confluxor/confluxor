@@ -53,6 +53,13 @@ def registry():
             raise ValueError("Incorrect parameterized verification count.")
         if row["mode"] in ("dotnet", "postgres") and not (ROOT / row["project"]).is_file():
             raise ValueError(f"Missing exact test project: {name}")
+        if "fixture" in row:
+            fixture = Path(row["fixture"])
+            if (row["mode"] != "dotnet" or row.get("runOnly") or row.get("debugAssembly") or
+                    fixture.name != row["fixture"] or fixture.suffix != ".py" or
+                    Path(row["assembly"]).name != row["assembly"] or
+                    not (ROOT / Path(row["project"]).parent / fixture).is_file()):
+                raise ValueError(f"Invalid exact assembly fixture: {name}")
     return indexed
 
 
@@ -213,9 +220,15 @@ def execute(row, evidence):
                             "Owned PostgreSQL container absence is unconfirmed.")
                     check_results(output, expected, mode, row.get("terminal"))
                 return
-            options = [] if row.get("runOnly") else ["--no-build"]
-            output = run(["dotnet", "run", "-c", "Release", *options, "--project", project,
-                          *row.get("runOptions", ())], ROOT, env, evidence / "fixture.log")
+            if "fixture" in row:
+                folder = ROOT / Path(project).parent
+                assembly = folder / "bin/Release/net10.0" / row["assembly"]
+                output = run([sys.executable, "-I", "-B", str(folder / row["fixture"]), str(assembly)],
+                             ROOT, env, evidence / "fixture.log")
+            else:
+                options = [] if row.get("runOnly") else ["--no-build"]
+                output = run(["dotnet", "run", "-c", "Release", *options, "--project", project,
+                              *row.get("runOptions", ())], ROOT, env, evidence / "fixture.log")
     check_results(output, count, mode, row.get("terminal"))
 
 
