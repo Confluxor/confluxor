@@ -597,5 +597,14 @@
       "CONFLUXOR_RELEASE_RUNTIME_MANIFEST_SHA256",
       "CONFLUXOR_RELEASE_PRODUCT_REVISION"
     ]
+  },
+  {
+    "id": "v041-postgresql-bounded-financial-transitions",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V041BoundedFinancialTransitions/V041BoundedFinancialTransitions.csproj",
+    "assembly": "V041BoundedFinancialTransitions.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS V04.1 bounded PostgreSQL financial transitions (3 checks)"
   }
 ]
