@@ -105,8 +105,26 @@ driver previously forwarded the legacy environment names only, so the renamed
 transport fixture could not load the reviewed bridge. The driver now forwards
 both supported spellings after validating the original pin, and rejects conflicting
 inputs, writable bridges and changed bytes. `v09-hybrid-bridge-receipt` exercises
-these three checks. Its source-level result leaves the actual native PostgreSQL
-hybrid selector pending.
+these three checks.
+
+The first native hybrid run then reached both protected bodies and completed
+PostgreSQL setup and teardown. Both bodies timed out waiting for the first
+HTTPS connection. Independent reproduction found that each child aborted on
+the rotation lock before TLS when the stock Terminal passed the `/var` alias
+in `TMPDIR`. The production no-follow custody policy correctly refused the
+alias. The Python listener had hidden the earlier child error behind its
+accept timeout. The two native verification entry points now supply the
+physical spelling of the same scratch directory for this selector. Neither
+the security policy nor the protected wire assertions changed.
+`v09-hybrid-native-scratch` covers alias resolution and invalid-path denial.
+
+A controlled replay with the exact native-built driver and reviewed bridge,
+using an owned disposable PostgreSQL 17 container, passed both original
+protected test bodies. The six legacy/portable cases completed, with eight
+observed connections negotiating TLS 1.3 and X25519MLKEM768 in the separate
+transport-observed replay. The container was removed. The failed native
+receipt `verification-jiliery9/summary.json` is preserved. Native hybrid
+qualification remains open for the consolidated installed session.
 
 ### Reference-Mac cumulative failure reconciliation
 

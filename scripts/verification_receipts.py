@@ -27,7 +27,8 @@ LIFETIME = 7 * 24 * 60 * 60
 EXCLUSIONS = {"strict-codex-live", "hosted-draft", "production-database", "target-platform-matrix",
               "docker-containment", "operational-benchmark"}
 PERFORMANCE = {"v04-paired-runtime", "v04-1-scheduling-growth"}
-HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", "integrated-work-source-hybrid-native",
+NATIVE_HYBRID_SELECTOR = "integrated-work-source-hybrid-native"
+HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", NATIVE_HYBRID_SELECTOR,
                          "integrated-provider-runtime-withdrawal"}
 # Reviewed installed-wire bridge for the reference Mac fixtures. Rotation requires a reviewed input.
 REFERENCE_MAC_HYBRID_SHA256 = "f550624019ad2d75476943efc99fed547982b7c36c4ec0f05fb182109711b03e"
@@ -195,6 +196,15 @@ def approved_hybrid_environment(environment):
             "Reference hybrid fixture bridge differs")
     return {HYBRID_LIBRARY: str(path), CURRENT_HYBRID_LIBRARY: str(path),
             HYBRID_SHA256: digest, CURRENT_HYBRID_SHA256: digest}
+
+
+def physical_hybrid_scratch(environment):
+    # Darwin exports /var/folders, while the driver walks the physical path with O_NOFOLLOW.
+    directory = Path(environment.get("TMPDIR") or tempfile.gettempdir())
+    require(directory.is_absolute(), "Native hybrid scratch path is not absolute")
+    physical = directory.resolve(strict=True)
+    require(physical.is_dir(), "Native hybrid scratch is not a directory")
+    return {"TMPDIR": str(physical)}
 
 
 def tree_hash(path):
@@ -616,6 +626,8 @@ def run_registered(root, suites, context, env, store, directory, corroborate, ex
         child_env = env
         if hybrid_environment and suite.name in HYBRID_LOCAL_FIXTURES:
             child_env = env | approved_hybrid_environment(hybrid_environment)
+            if suite.name == NATIVE_HYBRID_SELECTOR:
+                child_env |= physical_hybrid_scratch(env)
         record = execute(root, suite, store, directory, context, child_env, preflight, corroborate, tick, check_inputs)
         if record["status"] != "passed":
             received.append({"id": suite.name, "status": record["status"], "exit": record["exit"],
