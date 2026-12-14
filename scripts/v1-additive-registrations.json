@@ -695,6 +695,14 @@
     "project": "tests/independent/distribution/V03VerificationAuthority/V03VerificationAuthority.csproj"
   },
   {
+    "id": "v09-historical-source-activity",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09HistoricalSourceActivity/V09HistoricalSourceActivity.csproj",
+    "platform": "posix64",
+    "dotnetPrivacy": true
+  },
+  {
     "id": "v09-console-project-deep-link",
     "count": 3,
     "mode": "dotnet",

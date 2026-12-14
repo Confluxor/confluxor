@@ -98,12 +98,21 @@ internal sealed partial class LocalDirectorySourceCapture
     }
 
     [UnsupportedOSPlatform("windows")]
-    internal bool RemotePolicyCurrent(EngineeringRunIntent intent, bool allowLoopbackFixture)
+    internal bool RemotePolicyCurrent(EngineeringRunIntent intent, bool allowLoopbackFixture) =>
+        MatchesRemotePolicy(intent, allowLoopbackFixture, requireUnexpiredCredential: true);
+
+    [UnsupportedOSPlatform("windows")]
+    internal bool MatchesRecordedRemotePolicy(EngineeringRunIntent intent, bool allowLoopbackFixture) =>
+        MatchesRemotePolicy(intent, allowLoopbackFixture, requireUnexpiredCredential: false);
+
+    [UnsupportedOSPlatform("windows")]
+    private bool MatchesRemotePolicy(EngineeringRunIntent intent, bool allowLoopbackFixture, bool requireUnexpiredCredential)
     {
         try
         {
             if (intent.Policy.SourceKind != "remote-git") return false;
-            _ = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
+            _ = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture,
+                requireUnexpiredCredential);
             return true;
         }
         catch (Exception error) when (RemoteUnavailable(error)) { return false; }
@@ -177,7 +186,8 @@ internal sealed partial class LocalDirectorySourceCapture
     }
 
     [UnsupportedOSPlatform("windows")]
-    private RemotePolicy ReadRemotePolicy(string pin, Guid repository, Guid principal, bool allowLoopbackFixture)
+    private RemotePolicy ReadRemotePolicy(string pin, Guid repository, Guid principal, bool allowLoopbackFixture,
+        bool requireUnexpiredCredential = true)
     {
         if (!EngineeringGenerationInventory.Digest(pin)) throw new InvalidDataException("Invalid remote source policy pin.");
         using var input = PosixPrivateStorage.OpenDeploymentFile(Path.Combine(policyDirectory, pin + ".json"));
@@ -194,7 +204,8 @@ internal sealed partial class LocalDirectorySourceCapture
             !ValidSelection(policy.Files.Concat(policy.AbsentPaths ?? [])) || !Path.IsPathFullyQualified(policy.GitExecutable) ||
             !CredentialPath(policy.ApiCredential) || !CredentialPath(policy.GitCredential) ||
             policy.ApiCredential == policy.GitCredential || policy.CredentialExpiresAt.Offset != TimeSpan.Zero ||
-            policy.CredentialExpiresAt <= DateTimeOffset.UtcNow || policy.GitPublicKeyPin is not { Length: 52 } ||
+            (requireUnexpiredCredential && policy.CredentialExpiresAt <= DateTimeOffset.UtcNow) ||
+            policy.GitPublicKeyPin is not { Length: 52 } ||
             (policy.FixtureApiOrigin is not null || policy.FixtureGitOrigin is not null || policy.FixtureCa is not null || policy.FixtureCaSha256 is not null) &&
                 (!allowLoopbackFixture || !FixtureOrigin(policy.FixtureApiOrigin) || !FixtureOrigin(policy.FixtureGitOrigin) ||
                  policy.FixtureCa is null || !CredentialPath(policy.FixtureCa) ||

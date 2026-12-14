@@ -495,3 +495,15 @@ matching its visible label. The native WebKit diagnostic passed through
 confirmation and its isolated synthetic receipt after this change. The
 registered browser case still requires real provisionally accepted
 direct and imported intents from the installed management API.
+
+### Historical activity after remote grant expiry
+
+A native installed CLI request and an independently verified HTTPS API
+request returned the same activity projection but reported zero completed
+Builds for two durable reviewed runs after the remote source grant expired.
+Historical activity selected the effect-time source credential check.
+The historical lookup still checks the pinned policy, recorded requester
+and repository, matching dispatch, exact protected receipt, required
+checks and current disclosure authority. It does not require a current
+SCM credential to count a previously verified result. Acquisition,
+execution and delivery retain their current-source checks.
