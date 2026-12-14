@@ -35,7 +35,7 @@ class InstalledTrust(fixture.InstalledEngineeringWorker):
     def fetch(self, path, bearer=None, ingress=False):
         headers = {"Authorization": "Bearer " + bearer} if bearer else {}
         if ingress:
-            headers["X-Orchestrix-Ingress-Version"] = "1"
+            headers["X-Confluxor-Ingress-Version"] = "1"
         conn = http.client.HTTPSConnection("127.0.0.1", self.web_port, context=self.tls, timeout=6)
         try:
             conn.connect()
