@@ -90,6 +90,8 @@ def read_requirements(suites):
                 raise ValueError(f"invalid or duplicate matrix requirement: {requirement}")
             seen.add(requirement)
             commands = {key: val for key, val in row.items() if key.endswith("_command") and val}
+            if ONLY.search(row.get("tests", "")):
+                commands["tests"] = row["tests"]
             references = {suite for val in commands.values() for suite in ONLY.findall(val)}
             known = sorted(references & suites.keys())
             missing = sorted(references - suites.keys())
