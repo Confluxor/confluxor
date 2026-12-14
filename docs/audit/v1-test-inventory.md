@@ -170,6 +170,7 @@ native targets.
 
 | Requirements or defect | Mandatory selector | Actual evidence and residual scope |
 | --- | --- | --- |
+| R-CORE-002 | `v02-postgresql-paused-trigger-convergence` (3) | Authenticated CLI and operator requests converge on one durable prerequisite, deny foreign and stale answers after host recreation, and produce one resumed execution and zero-dollar settlement. The stock signed webhook Build supplies its prerequisite automatically and retains separate replay coverage. |
 | R-RUN-027 and R-SEC-025 | `v03-qualified-chat-loopback-transport` (3) | Qualified local Chat Completions through the production adapter over real TLS. Wrong target, wrong pin and method-preserving redirect deliver no prompt to the denied receiver. Installed third-party model acceptance retains its own scope. |
 | R-RUN-043 and R-RUN-044 | `v03-postgresql-stock-context-qualification` (3) | Stock context qualification over sealed Git and VerifyFull PostgreSQL, stable order and stable exact receipt on recreation. Committed source revision changes provenance and recipient or source mismatch denies context. Live provider and tokenizer qualification remain distinct. |
 | R-SCL-001 and R-SCL-002 | `v041-postgresql-bounded-financial-transitions` (3) | Exact lease renewal, settlement and cancellation with an unrelated history decoder fault. The full VerifyFull PostgreSQL readback confirms conserved accounting and preserved history after recovery. |

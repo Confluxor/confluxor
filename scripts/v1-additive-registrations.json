@@ -615,5 +615,31 @@
     "assembly": "V06WorkSourceMembershipFence.dll",
     "platform": "darwin-arm64",
     "terminal": "PASS V06 PostgreSQL work-source membership fence (3 checks)"
+  },
+  {
+    "id": "v02-postgresql-paused-trigger-convergence",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V02PausedReplayConvergence/V02PausedReplayConvergence.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "tools": [
+      "git"
+    ],
+    "platform": "darwin-arm64",
+    "terminal": "PASS V02 paused trigger convergence (3 checks)"
+  },
+  {
+    "id": "v09-private-issuer-transport",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ScopedIssuerTransport/V09ScopedIssuerTransport.csproj",
+    "assembly": "V09ScopedIssuerTransport.dll",
+    "fixture": "run-fixture.py",
+    "platform": "posix64",
+    "tools": [
+      "openssl"
+    ],
+    "dotnetPrivacy": true,
+    "terminal": "PASS V09 scoped issuer transport ({count} checks)"
   }
 ]
