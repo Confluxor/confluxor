@@ -718,5 +718,15 @@
     "assembly": "V041SharedMemberCapacity.dll",
     "platform": "darwin-arm64",
     "terminal": "PASS V04.1 PostgreSQL shared member capacity (3 checks)"
+  },
+  {
+    "id": "v09-strict-listener-certificate",
+    "count": 3,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-strict-listener-certificate.py"
+    ],
+    "platform": "darwin-arm64",
+    "tools": ["openssl"]
   }
 ]

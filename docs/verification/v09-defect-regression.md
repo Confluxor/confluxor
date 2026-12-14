@@ -418,3 +418,28 @@ a currently authorized refreshed disposable source and the exact project
 and reviewed run. Preserve the historical successful Build and never
 redispatch it for a browser read. Additive C# projector and portal tests
 prove the exact scope and the fail-closed behavior before packaging.
+
+### Final native cutover and strict listener certificate
+
+The official native hybrid selector passed both assertions at
+`8a5d444940eb5e1519fbf0c4ff8f07147a1ed568`. The sealed CLI and Worker
+packages built at `645119830b48cb2f938fd18049b8de39015766b5` were installed
+and byte-verified. Both personal Workers resumed. The installed CLI
+refusals, executor privilege refusal and personal reporting passed all
+seven checks across three selectors (exit 0).
+
+The managed Worker bound port 58441 with the expected loopback SAN and
+approved fixture CA. Its staged leaf lacked the Authority Key Identifier
+extension. The original non-strict certificate check accepted that
+leaf, but the readiness client failed with OpenSSL verification code 85.
+A same-key reissue under the same CA passed strict server-purpose and
+IP-address verification and a real loopback HTTPS handshake. The
+original leaf and wrong-address requests were rejected. The additive
+`v09-strict-listener-certificate` selector reproduces the fixture defect
+and requires those three outcomes.
+
+Read-only PostgreSQL VerifyFull queries matched all six pre-cutover
+accounting snapshots. The three completed disposable Workers remained
+stopped. The managed-only continuation fences the exact listener and
+rechecks the accounting before and after graceful replacement. Native
+private-key attachment and the strict readiness receipt remain pending.
