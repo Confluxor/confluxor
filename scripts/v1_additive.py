@@ -62,10 +62,12 @@ def prerequisite(condition, message):
 def run(command, cwd, env, evidence):
     with evidence.open("xb") as stream:
         result = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode == 77:
+    output = evidence.read_text(errors="replace")
+    if result.returncode == 77 or (result.returncode and
+            "PostgreSQL fixture prerequisite [sandbox-restriction]" in output):
         raise Unavailable(f"Fixture prerequisite failed; see {evidence}.")
     require(result.returncode == 0, f"Command exited {result.returncode}; see {evidence}.")
-    return evidence.read_text(errors="replace")
+    return output
 
 
 def check_results(output, count, mode):
@@ -186,7 +188,8 @@ def execute(row, evidence):
                     require(len(ids) == 2 and ids[0] == ids[1] and re.fullmatch("[0-9a-f]{64}", ids[0]),
                             "Owned PostgreSQL cleanup receipt differs.")
                     inspect = subprocess.run(["docker", "inspect", ids[0]], capture_output=True)
-                    require(inspect.returncode != 0 and b"No such" in inspect.stderr,
+                    require(inspect.returncode != 0 and
+                            inspect.stderr.decode(errors="replace").strip().lower() == f"error: no such object: {ids[0]}",
                             "Owned PostgreSQL container absence is unconfirmed.")
                     check_results(output, expected, mode)
                 return

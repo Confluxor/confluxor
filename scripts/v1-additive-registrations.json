@@ -189,7 +189,7 @@
     "count": 3,
     "mode": "postgres",
     "project": "tests/independent/persistence/V041DispatchHandoff/V041DispatchHandoff.csproj",
-    "assembly": "Confluxor.Workflows.Tests.dll"
+    "assembly": "V041DispatchHandoff.dll"
   },
   {
     "id": "v05-multi-issuer-workspace-identity",
