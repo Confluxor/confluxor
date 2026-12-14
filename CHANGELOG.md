@@ -2,7 +2,7 @@
 
 ## V09.1 ChatGPT sign-in diagnostics
 
-- Report the failing sign-in stage and, when available, the OAuth HTTP status. Keep credentials, callback contents, provider payloads and exception messages out of diagnostics.
+- Report the failing sign-in stage and, when available, the OAuth HTTP status. Keep credentials, callback contents, provider payloads and exception messages out of diagnostics. Retain the state-validated issued client in the private store before token exchange so interrupted first-time sign-in can reuse it without creating another registration.
 
 ## V09.1 ChatGPT subscription preview output limits
 

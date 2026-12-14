@@ -14,6 +14,8 @@ internal sealed class ChatGptCredentialStore
     private readonly string root;
     private readonly NativeInferenceRoute route;
     private string SessionPath => Path.Combine(root, route.CredentialVariable + ".json");
+    private string PendingClientPath => SessionPath + ".issued-client-pending";
+    private sealed record PendingClient(string Host, string Client);
 
     internal ChatGptCredentialStore(string directory, NativeInferenceRoute route)
     {
@@ -53,6 +55,20 @@ internal sealed class ChatGptCredentialStore
         if (current != null && (session.IssuedClientId != current.IssuedClientId || session.Subject != current.Subject ||
             session.HostId != current.HostId)) throw ChatGptRegistration.Invalid();
         Write(SessionPath, JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json), current != null);
+    }
+
+    internal void RetainIssuedClient(string host, string client)
+    {
+        if (!ChatGptRegistration.IsIssuedClient(client)) throw ChatGptRegistration.Invalid();
+        Write(PendingClientPath, JsonSerializer.SerializeToUtf8Bytes(new PendingClient(host, client)), replace: false);
+    }
+
+    internal string? ReadPendingIssuedClient(string host)
+    {
+        if (!File.Exists(PendingClientPath) && new FileInfo(PendingClientPath).LinkTarget == null) return null;
+        var pending = JsonSerializer.Deserialize<PendingClient>(Read(PendingClientPath, 1024));
+        return pending != null && pending.Host == host && ChatGptRegistration.IsIssuedClient(pending.Client)
+            ? pending.Client : throw ChatGptRegistration.Invalid();
     }
 
     private byte[] Read(string path, int limit)
@@ -114,10 +130,16 @@ internal sealed class ChatGptCredentialStore
                 var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior);
                 session = await refresh.RefreshAsync(deadline.Token, Progress);
             }
-            else session = await Interactive(r, host, prior, deadline.Token, Progress);
+            else
+            {
+                var pendingClient = store.ReadPendingIssuedClient(host);
+                session = await Interactive(r, host, prior, pendingClient, deadline.Token, Progress,
+                    client => store.RetainIssuedClient(host, client));
+            }
             stage = ChatGptOAuthStage.CredentialPersistence;
             store.Replace(session);
             File.Delete(pending);
+            File.Delete(store.PendingClientPath);
             Console.WriteLine("Saved scoped subscription credentials in the operator credential directory.");
             return 0;
         }
@@ -135,6 +157,7 @@ internal sealed class ChatGptCredentialStore
         var reason = error switch
         {
             HttpRequestException { StatusCode: { } status } => $"endpoint HTTP {(int)status}",
+            HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => "verified TLS connection failed",
             HttpRequestException => "HTTPS request failed",
             OperationCanceledException => "timed out or canceled",
             _ when stage == ChatGptOAuthStage.AuthorizationResponse => "authorization was declined or returned an error",
@@ -145,7 +168,8 @@ internal sealed class ChatGptCredentialStore
     }
 
     private static async Task<ChatGptRegistration.Session> Interactive(NativeInferenceRoute route, string host,
-        ChatGptRegistration.Session? prior, CancellationToken token, Action<ChatGptOAuthStage> progress)
+        ChatGptRegistration.Session? prior, string? pendingClient, CancellationToken token,
+        Action<ChatGptOAuthStage> progress, Action<string> retainIssuedClient)
     {
         progress(ChatGptOAuthStage.CallbackListenerStart);
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
@@ -173,14 +197,14 @@ internal sealed class ChatGptCredentialStore
         });
         await listener.StartAsync(token);
         callback = new Uri(new Uri(listener.Urls.Single()), "/auth/callback");
-        var attempt = new ChatGptRegistration(route, callback, host, prior);
+        var attempt = new ChatGptRegistration(route, callback, host, prior, pendingClient: pendingClient);
         progress(ChatGptOAuthStage.BrowserLaunch);
         using var browser = Process.Start(new ProcessStartInfo(attempt.Authorization.AbsoluteUri) { UseShellExecute = true });
         progress(ChatGptOAuthStage.CallbackWait);
         var redirect = await returned.Task.WaitAsync(token);
         progress(ChatGptOAuthStage.CallbackListenerStop);
         await listener.StopAsync(token);
-        return await attempt.CompleteAsync(redirect, token, progress);
+        return await attempt.CompleteAsync(redirect, token, progress, retainIssuedClient);
     }
 }
 
@@ -192,6 +216,7 @@ internal enum ChatGptOAuthStage
     CallbackWait,
     CallbackListenerStop,
     CallbackValidation,
+    RegistrationCustody,
     AuthorizationResponse,
     TokenExchange,
     TokenRefresh,

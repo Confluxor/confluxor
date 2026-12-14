@@ -24,20 +24,23 @@ internal sealed class ChatGptRegistration
     private readonly Uri callback;
     private readonly string provider, model, host, state, nonce, verifier;
     private readonly Session? prior;
+    private readonly string? issuedClient;
     private readonly DateTimeOffset expires;
     private int consumed;
     internal Uri Authorization { get; }
 
     internal ChatGptRegistration(NativeInferenceRoute route, Uri callback, string host, Session? prior,
-        Func<Uri, HttpMessageHandler>? transport = null, TimeProvider? clock = null)
+        Func<Uri, HttpMessageHandler>? transport = null, TimeProvider? clock = null, string? pendingClient = null)
     {
         route.Validate();
         if (route.Protocol != NativeInferenceRoute.ChatGpt || callback.Scheme != "http" || callback.Host != "127.0.0.1" ||
             callback.Port <= 0 || callback.AbsolutePath != "/auth/callback" || callback.Query.Length + callback.Fragment.Length + callback.UserInfo.Length != 0 ||
             !host.StartsWith("urn:uuid:", StringComparison.Ordinal) || !Guid.TryParseExact(host[9..], "D", out _) ||
-            prior != null && (prior.HostId != host || prior.Model != route.Model || prior.Provider != route.Id))
+            prior != null && (prior.HostId != host || prior.Model != route.Model || prior.Provider != route.Id) ||
+            pendingClient != null && (!IsIssuedClient(pendingClient) || prior != null && prior.IssuedClientId != pendingClient))
             throw Invalid();
         this.prior = prior;
+        issuedClient = prior?.IssuedClientId ?? pendingClient;
         this.callback = callback;
         this.host = host;
         this.clock = clock ?? TimeProvider.System;
@@ -50,17 +53,17 @@ internal sealed class ChatGptRegistration
         verifier = Random();
         var parameters = new Dictionary<string, string?>
         {
-            ["client_id"] = prior?.IssuedClientId ?? "dynamic_agent_client", ["response_type"] = "code",
+            ["client_id"] = issuedClient ?? "dynamic_agent_client", ["response_type"] = "code",
             ["code_challenge_method"] = "S256", ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
             ["redirect_uri"] = callback.AbsoluteUri, ["ext_agent_host_id"] = host, ["resource"] = Resource,
             ["scope"] = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct", ["state"] = state, ["nonce"] = nonce
         };
-        if (prior == null) parameters["agent_name_hint"] = "Confluxor";
+        if (issuedClient == null) parameters["agent_name_hint"] = "Confluxor";
         Authorization = new(QueryHelpers.AddQueryString(Issuer + "/api/accounts/authorize", parameters));
     }
 
     internal async Task<Session> CompleteAsync(Uri returned, CancellationToken token,
-        Action<ChatGptOAuthStage>? progress = null)
+        Action<ChatGptOAuthStage>? progress = null, Action<string>? retainIssuedClient = null)
     {
         progress?.Invoke(ChatGptOAuthStage.CallbackValidation);
         if (Interlocked.Exchange(ref consumed, 1) != 0 || clock.GetUtcNow() >= expires ||
@@ -75,9 +78,14 @@ internal sealed class ChatGptRegistration
             throw Invalid();
         }
         string code = query.GetValueOrDefault("code").ToString();
-        string? client = query.TryGetValue("client_id", out var id) ? id.ToString() : prior?.IssuedClientId;
-        if (string.IsNullOrWhiteSpace(code) || code.Length > 4096 || !Label(client) || client == "dynamic_agent_client" ||
-            prior != null && prior.IssuedClientId != client) throw Invalid();
+        string? client = query.TryGetValue("client_id", out var id) ? id.ToString() : issuedClient;
+        if (string.IsNullOrWhiteSpace(code) || code.Length > 4096 || !IsIssuedClient(client) ||
+            issuedClient != null && issuedClient != client) throw Invalid();
+        if (issuedClient == null && retainIssuedClient != null)
+        {
+            progress?.Invoke(ChatGptOAuthStage.RegistrationCustody);
+            retainIssuedClient(client!);
+        }
         using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
         {
             Content = new FormUrlEncodedContent(new Dictionary<string,string> { ["grant_type"] = "authorization_code",
@@ -170,6 +178,7 @@ internal sealed class ChatGptRegistration
     }
 
     private static string Random() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+    internal static bool IsIssuedClient(string? value) => Label(value) && value != "dynamic_agent_client";
     private static bool Label(string? s) => s is { Length: > 0 and <= 256 } && !s.Any(c => char.IsControl(c) || char.IsWhiteSpace(c));
     private static bool Opaque(string? s) => s is { Length: > 0 and <= 16384 } && s.All(c => c is >= '!' and <= '~');
     private static bool Same(string? a, string b) => a != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));

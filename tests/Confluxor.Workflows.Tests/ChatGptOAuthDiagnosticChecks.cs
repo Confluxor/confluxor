@@ -37,7 +37,87 @@ internal static class ChatGptOAuthDiagnosticChecks
         }
         finally { Console.SetError(original); }
         Console.WriteLine("PASS Worker custody rejection diagnostic");
-        Console.WriteLine("PASS ChatGPT OAuth stage and credential-redaction checks (11 checks)");
+        await CheckRecovery();
+        Console.WriteLine("PASS ChatGPT OAuth stage, redaction and recovery checks (17 checks)");
+    }
+
+    private static async Task CheckRecovery()
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var directory = Directory.CreateTempSubdirectory("confluxor-oauth-recovery-");
+        try
+        {
+            var route = new NativeInferenceRoute("synthetic", NativeInferenceRoute.ChatGpt, "fixture-model", "registered-oauth", 4096, 100, 5);
+            string path = directory.FullName;
+            if (OperatingSystem.IsMacOS() && path.StartsWith("/var/", StringComparison.Ordinal)) path = "/private" + path;
+            var store = new ChatGptCredentialStore(path, route);
+            var host = "urn:uuid:" + Guid.NewGuid().ToString("D");
+            const string issued = "fixture-issued-client";
+            var requests = 0;
+            HttpMessageHandler Fixture(Uri _) => new Handler(_ =>
+            {
+                if (new ChatGptCredentialStore(path, route).ReadPendingIssuedClient(host) != issued)
+                    throw new Exception("Issued client was not retained before the HTTP request.");
+                requests++;
+                throw new HttpRequestException(Secret, null, null);
+            });
+
+            var initial = new ChatGptRegistration(route, Callback, host, null, Fixture);
+            await Refused(() => initial.CompleteAsync(Returned(initial, issued), default,
+                retainIssuedClient: client => store.RetainIssuedClient(host, client)));
+            if (requests != 1 || store.ReadSession() != null) throw new Exception("Failed exchange stored a usable grant.");
+            Console.WriteLine("PASS retain issued client before a failed exchange without activating a grant");
+
+            string pendingPath = Directory.GetFiles(path).Single();
+            if (File.GetUnixFileMode(pendingPath) != (UnixFileMode.UserRead | UnixFileMode.UserWrite) ||
+                File.ReadAllText(pendingPath).Contains(Secret, StringComparison.Ordinal))
+                throw new Exception("Pending client custody or redaction failed.");
+            Console.WriteLine("PASS pending client is private and excludes the authorization code");
+
+            var recovered = new ChatGptCredentialStore(path, route).ReadPendingIssuedClient(host);
+            var returning = new ChatGptRegistration(route, Callback, host, null, Fixture, pendingClient: recovered);
+            var auth = QueryHelpers.ParseQuery(returning.Authorization.Query);
+            if (auth["client_id"] != issued || auth.ContainsKey("agent_name_hint"))
+                throw new Exception("The returning flow tried to register a new client.");
+            await Refused(() => returning.CompleteAsync(Returned(returning, null), default));
+            if (requests != 2) throw new Exception("A valid returning callback did not make exactly one exchange.");
+            Console.WriteLine("PASS returning flow reuses issued client when the callback omits it");
+
+            var foreign = new ChatGptRegistration(route, Callback, host, null, Fixture, pendingClient: recovered);
+            await Refused(() => foreign.CompleteAsync(Returned(foreign, "foreign-client"), default));
+            if (requests != 2) throw new Exception("The returning flow exchanged a foreign client.");
+            Console.WriteLine("PASS foreign returning client is denied before HTTP");
+
+            try
+            {
+                _ = store.ReadPendingIssuedClient("urn:uuid:" + Guid.NewGuid().ToString("D"));
+                throw new Exception("The pending client crossed host custody.");
+            }
+            catch (InvalidDataException) { }
+            Console.WriteLine("PASS pending client bound to the original host");
+
+            var failedWrite = new ChatGptRegistration(route, Callback, host, null, Fixture);
+            await Refused(() => failedWrite.CompleteAsync(Returned(failedWrite, issued), default,
+                retainIssuedClient: _ => throw new IOException(Secret)));
+            if (requests != 2) throw new Exception("The Worker exchanged a code after custody failed.");
+            Console.WriteLine("PASS failed checkpoint write fences the token exchange");
+        }
+        finally { directory.Delete(true); }
+    }
+
+    private static Uri Returned(ChatGptRegistration registration, string? client)
+    {
+        var state = QueryHelpers.ParseQuery(registration.Authorization.Query)["state"].ToString();
+        var query = new Dictionary<string, string?> { ["state"] = state, ["code"] = Secret };
+        if (client != null) query["client_id"] = client;
+        return new Uri(QueryHelpers.AddQueryString(Callback.AbsoluteUri, query));
+    }
+
+    private static async Task Refused(Func<Task<ChatGptRegistration.Session>> action)
+    {
+        try { await action(); }
+        catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException) { return; }
+        throw new Exception("The recovery denial was accepted.");
     }
 
     private static async Task Check(string scenario, ChatGptOAuthStage expectedStage, string expectedReason, int expectedRequests)
