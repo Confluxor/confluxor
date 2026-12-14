@@ -92,11 +92,13 @@ approval for destructive data removal.
 ## Maintainer build and channels
 
 Use a clean checkout of the exact private candidate and a new output
-directory. The package build requires Git, Python and .NET SDK 10. Node and npm
-are build dependencies only when including the optional portal.
+directory under the owner-private persistent custody root. Run the
+[session initialization gate](../development/session-initialization.md) first.
+The package build requires Git, Python and .NET SDK 10. Node and npm are build
+dependencies only when including the optional portal.
 
 ```sh
-python3 -I -B scripts/distribution/build.py --version 0.7.0 --output /tmp/confluxor-v07-output \
+python3 -I -B scripts/distribution/build.py --version 0.7.0 --output "$CONFLUXOR_ENGINEERING_CUSTODY/confluxor-v07-output" \
   --rid osx-arm64 --rid osx-x64 --rid linux-arm64 --rid linux-x64 --rid win-arm64 --rid win-x64
 ```
 

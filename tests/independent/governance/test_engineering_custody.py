@@ -50,6 +50,17 @@ class EngineeringCustody(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("durable milestone checkpoint is absent", result.stderr)
 
+    def test_ready_checkpoint_cannot_hide_interrupted_operations(self):
+        import runpy
+
+        module = runpy.run_path(str(CHECKOUT / "scripts/initialize-session.py"))
+        checkpoint = {key: None for key in module["REQUIRED"]}
+        checkpoint.update(schema=1, state="ready", interruptedOperations=["settlement not reconciled"])
+        path = self.root / "checkpoint.json"
+        path.write_text(json.dumps(checkpoint))
+        with self.assertRaisesRegex(CustodyError, "Reconcile interrupted operations"):
+            module["read_checkpoint"](path, self.root)
+
     def test_native_child_preserves_custody_and_filters_unrelated_secrets(self):
         from unittest.mock import patch
 

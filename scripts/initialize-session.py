@@ -39,6 +39,7 @@ def read_checkpoint(path, root):
     require(isinstance(document, dict) and document.get("schema") == 1 and all(key in document for key in REQUIRED),
             "The checkpoint is missing required context fields.")
     require(document.get("state") == "ready", "The checkpoint is recovery-only or otherwise blocked.")
+    require(document["interruptedOperations"] == [], "Reconcile interrupted operations before engineering.")
     require(bool(document["milestone"]) and bool(document["approvedScope"]) and bool(document["nextActions"]),
             "The milestone scope or next actions are unspecified.")
     return document
@@ -77,6 +78,12 @@ def verify_backup(repo, custody, context):
     bundle = Path(backup["bundle"])
     verify(custody, [bundle])
     require(sha256(bundle.read_bytes()).hexdigest() == backup["bundleSha256"], "Recovery bundle digest differs.")
+    with bundle.open("rb") as stream:
+        lines = iter(stream.readline, b"")
+        for line in lines:
+            if line == b"\n":
+                break
+            require(not line.startswith(b"-"), "The recovery bundle requires objects from another repository.")
     command(repo, "git", "bundle", "verify", str(bundle))
     advertised = command(repo, "git", "bundle", "list-heads", str(bundle))
     commit = context["candidate"]["commit"]
@@ -90,6 +97,8 @@ def verify_backup(repo, custody, context):
     require(privacy == "true", "Private repository visibility was not established.")
     remote_head = command(repo, "git", "ls-remote", "--exit-code", "origin", ref)
     require(remote_head.split() == [commit, ref], "Private backup ref does not match the candidate.")
+    remote_tree = command(repo, "gh", "api", f"repos/mmeshref/confluxor/git/commits/{commit}", "--jq", ".tree.sha")
+    require(remote_tree == context["candidate"]["tree"], "Private backup tree does not match the candidate.")
 
 
 def main():
