@@ -180,6 +180,27 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             ? System.Text.Encoding.UTF8.GetString(bytes) : null;
     }
 
+    internal async Task StageNativeOutcomeAsync(Guid dispatch, ReadOnlyMemory<byte> evidence, CancellationToken token)
+    {
+        var digest = Convert.ToHexString(SHA256.HashData(evidence.Span));
+        await WriteImmutableAsync(Path.Combine(directory, digest + ".native-outcome"), evidence,
+            dispatch, "stage-native-outcome", token);
+        await WriteImmutableAsync(NativeOutcomeReference(dispatch), System.Text.Encoding.ASCII.GetBytes(digest),
+            dispatch, "stage-native-outcome-reference", token);
+    }
+
+    internal async Task<byte[]?> ReadNativeOutcomeAsync(Guid dispatch, CancellationToken token)
+    {
+        var reference = await ReadArtifactAsync(NativeOutcomeReference(dispatch), 64, 64, token);
+        if (reference is null) return null;
+        var digest = System.Text.Encoding.ASCII.GetString(reference);
+        if (!digest.All(char.IsAsciiHexDigitUpper)) return null;
+        var evidence = await ReadArtifactAsync(Path.Combine(directory, digest + ".native-outcome"), 1, 65536, token);
+        return evidence is not null && Convert.ToHexString(SHA256.HashData(evidence)) == digest ? evidence : null;
+    }
+
+    private string NativeOutcomeReference(Guid dispatch) => Path.Combine(directory, $"{dispatch:N}.native-outcome-ref");
+
     private string DiffPath(EngineeringCandidate candidate) =>
         Path.Combine(directory, $"{candidate.Run:N}-{candidate.DiffDigest}.diff");
 

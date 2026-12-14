@@ -18,7 +18,7 @@ The worker composes registrations from the engineering catalog. A qualified rout
 | R-RUN-039 | Remote self-hosted | The stock runtime supports signed local-funding Chat Completions inside the organizational deployment boundary and qualified external gateways. Physical co-location is optional. |
 | R-RUN-040 | Custom providers | The provider registry supports trusted composition. Isolated services may implement the versioned gateway contract. Dynamic third-party code loading has no stock implementation. |
 | Additional inventory | LM Studio, Apple Foundation Models | LM Studio is eligible for the same qualified compatible-chat path. The Apple helper retains its own model variant, device occupancy and cancellation gates. Neither runtime was contacted. |
-| Additional inventory | Direct ChatGPT subscription | Distinct streaming Responses wire adapter. Requires a purpose-bound OAuth credential from an authorized registration. The preview lacks an upstream output bound. The worker disables direct acquisition. |
+| Additional inventory | Direct ChatGPT subscription | Distinct streaming Responses wire adapter. Requires a purpose-bound OAuth credential from an authorized registration. The preview lacks an upstream generation ceiling and enforces its output limit locally. [ADR 0050](../adr/0050-provider-control-boundary-for-bounded-live-inference.md) defers that subscription-only ceiling until after V1. Direct acquisition remains disabled without independently qualified plan-only authority and the other preventive controls. |
 
 ## Wire contracts
 

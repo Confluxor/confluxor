@@ -180,7 +180,7 @@ public sealed class ScheduledExecution(
             try
             {
                 result = await coordinator.ExecuteAsync(
-                    request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope },
+                    request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope, DurableProviderDispatch = committedBinding },
                         StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit,
                         ObserveLateResponse = committedBinding is null ? null : ObserveLateResponseAsync },
                     inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null && CheckSourceAuthority is null

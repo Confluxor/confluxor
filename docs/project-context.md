@@ -142,6 +142,14 @@ Assigned-run provider evidence links a retained attributed dispatch event to its
 
 ## Current roadmap authority
 
+V09.1 retains live ChatGPT subscription and Bedrock acceptance with distinct
+funding controls. The owner deferred only the ChatGPT subscription preview
+upstream output generation ceiling until after public V1. Acceptable
+output remains locally bounded, and preventive zero additional charges
+and paid-credit use remain required for this route. Refer to
+[ADR 0050](adr/0050-provider-control-boundary-for-bounded-live-inference.md)
+and [issue #19](https://github.com/mmeshref/confluxor/issues/19).
+
 The 227-row V05 planning baseline is reconciled to 248 unique requirements. All original IDs remain. V06–V10 implementation, independent qualification, private integration and release authority are separate decisions. Review covered ADRs 0016, 0020 and 0040–0042, the architecture overview, release gates, operating rules, historical milestone evidence and distribution guidance. This planning change introduces no provider or platform dependency and preserves the configurable subscription-first reference workflow. [Milestone scopes and acceptance criteria](audit/v1-qualification-contracts.md) · [Performance evidence](verification/overnight-performance.md)
 
 V04.1 and V05 closure uses [exact native suite evaluation](verification/native-closure.md). The prior V04.1 gate recorded 60/61 mandatory passes. Its two successful growth receipts and the failed ON-first throughput comparison remain preserved. The latest V05 stack retains the separate replay audit requirement. Native acceptance, private integration and external qualification each require their own evidence.

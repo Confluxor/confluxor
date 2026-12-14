@@ -142,11 +142,15 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
         if (action.Mode == WorkflowMode.Build && (build?.ContainmentApproved != true ||
             !build.SupportsChecks(action.Checks) || (action.InferenceFunding is null && action.Egress.Count != 0)))
             return scheduling.DenyAdmissionAsync(SecurityDecision.ContainmentDenied, SchedulingReason.PolicyDenied, token);
+        // Direct intents verify the parsed patch in the pinned Build backend.
+        // Generated backlog builds keep the pure-source verifier and local parent funding.
+        bool sourceBoundDirect = intent is { Intent.Imported: false } && step.StageGraph is null &&
+            action.Mode == WorkflowMode.Build && action.InferenceFunding == work.Funding;
         if (work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
             !DisclosureAllows(registration.Capabilities, action) ||
             (action.Mode == WorkflowMode.Build && action.InferenceFunding is not null
-                ? work.Funding != ExecutionFunding.Local || build is not IPureSourceBuildVerifier
+                ? !sourceBoundDirect && (work.Funding != ExecutionFunding.Local || build is not IPureSourceBuildVerifier)
                 : registration.Capabilities.Funding != work.Funding) ||
             !step.Allows(action, registration.Capabilities) ||
             work.Resources.IsDefault ||

@@ -924,6 +924,7 @@ def v09_installed_inventory():
         ("v09-managed-work-source-transport", 3, "reference-mac"),
         ("v09-workspace-run-projection", 8, "dotnet"),
         ("v09-member-build-activity", 16, "dotnet"),
+        ("v09.1-personal-metered-capacity", 7, "reference-mac"),
     )
 
 

@@ -9,7 +9,7 @@ namespace Confluxor.Worker.Inference;
 
 internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimeProvider clock,
     Func<string, string?> readEnvironment, Func<Uri, HttpMessageHandler> transport,
-    ExecutionRequest? dispatch = null, QualifiedGateway? gateway = null) : HttpMessageHandler
+    ExecutionRequest? dispatch = null, QualifiedGateway? gateway = null, DateTimeOffset? mandateDeadline = null) : HttpMessageHandler
 {
     internal sealed record Credential(string AccessKeyId, string SecretAccessKey, string? SessionToken,
         DateTimeOffset? Expiration)
@@ -33,16 +33,20 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
             or InvalidOperationException or FormatException)
         { identity = null; }
 
+        var now = clock.GetUtcNow();
         if (identity == null || !Safe(identity.AccessKeyId, 128) || !Safe(identity.SecretAccessKey, 256) ||
             identity.SessionToken is { } session && !Safe(session, 8192) ||
             route.Authentication == "ec2-imdsv2" && identity.SessionToken == null ||
             (identity.SessionToken != null && identity.Expiration == null) ||
-            identity.Expiration <= clock.GetUtcNow().AddSeconds(route.TimeoutSeconds))
+            (mandateDeadline is { } exactDeadline
+                ? identity.SessionToken is null || identity.Expiration is not { } expires ||
+                    now >= exactDeadline || expires < exactDeadline
+                : identity.Expiration <= now.AddSeconds(route.TimeoutSeconds)))
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         var content = await message.Content.ReadAsByteArrayAsync(token);
         using var signed = new HttpRequestMessage(HttpMethod.Post, route.Endpoint) { Content = new ByteArrayContent(content) };
         signed.Content.Headers.ContentType = new("application/json");
-        Sign(signed, content, route.Region!, identity, clock.GetUtcNow());
+        Sign(signed, content, route.Region!, identity, now);
         using var client = new HttpClient(transport(route.Endpoint)) { MaxResponseContentBufferSize = 262144, Timeout = Timeout.InfiniteTimeSpan };
         return await StartAsync(ct => client.SendAsync(signed, ct), token);
     }

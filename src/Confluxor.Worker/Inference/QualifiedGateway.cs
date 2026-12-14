@@ -83,6 +83,7 @@ public sealed class QualifiedGateway
 
     private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
+    internal bool ReconciliationCurrent => BaseCurrent;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
     internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
     internal bool RequiresIndependentReview => modelQualification is not null;
@@ -225,7 +226,8 @@ public sealed class QualifiedGateway
 
     public void Register(ProviderRegistry registry) => Register(registry, null);
 
-    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody)
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
+        Workflows.FileEngineeringCandidateStore? artifacts = null)
     {
         if (!BaseCurrent) throw Invalid();
         var yes = CapabilitySupport.Supported;
@@ -240,16 +242,21 @@ public sealed class QualifiedGateway
                 .Add(ToolIsolationGuarantee.BlocksExternalSideEffects, yes))
         {
             StructuredOutput = Evidence.Native?.OutputSchema == null ? CapabilitySupport.Unknown : yes,
+            GeneratedOutputTokenLimit = Evidence.Native?.Descriptor.GeneratedOutputTokenLimit ?? CapabilitySupport.Unknown,
+            AcceptedOutputTokenLimit = yes,
             Funding = Funding, InferenceLocation = Location, PolicyBoundExecution = yes,
             PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription ? yes : CapabilitySupport.Unknown,
             PerInvocationMonetaryLimit = monetary ? yes : no
         };
+        var outcomes = Evidence.Native is not null && artifacts is not null ? new NativeOutcomeJournal(this, artifacts) : null;
         registry.Register(capabilities, true, ct =>
         {
             ct.ThrowIfCancellationRequested();
             if (!Current) throw Invalid();
-            return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities) { EpochCredentials = custody });
-        }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null);
+            return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
+                { EpochCredentials = custody, OutcomeJournal = outcomes });
+        }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
+            outcomeAuthority: outcomes);
     }
 
     internal static bool Identifier(string? value) => value is { Length: > 0 and <= 128 } && char.IsAsciiLetterOrDigit(value[0])

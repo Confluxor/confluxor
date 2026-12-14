@@ -15,11 +15,12 @@ public interface IAuthenticatedWorkspaceReconciliation
         Func<bool> hasCurrentIdentity, CancellationToken token);
 }
 
-/// <summary>Review outstanding effects and apply only terminal evidence already persisted by the coordinator.</summary>
+/// <summary>Review outstanding effects using terminal evidence already held in trusted runtime custody.</summary>
 public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
     Func<Guid, CancellationToken, Task<ExecutionRecord?>> readExecution, TimeProvider clock) : IAuthenticatedWorkspaceReconciliation
 {
     public IWorkspaceResponseDelivery? ResponseDelivery => storage as IWorkspaceResponseDelivery;
+    public ProviderRegistry? Providers { get; init; }
 
     public Task<ImmutableArray<ReconciliationCase>?> ListAsync(Guid workspace, Guid actor, Guid after, int limit,
         Func<bool> currentIdentity, CancellationToken token) =>
@@ -75,7 +76,22 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
         if (result.Status == SchedulingStatus.Applied)
         {
             var receipt = hasCurrentIdentity() ? await readExecution(dispatch, token) : null;
-            result = (await DecideAsync(decision with { Phase = ReconciliationPhase.Settlement }, receipt)).Resolution;
+            AuthoritativeProviderOutcome? outcome = null;
+            if (Providers is { } providers && hasCurrentIdentity() &&
+                (receipt?.FinishedAt is null || receipt.Completion?.State == PersistedExecutionState.Interrupted))
+            {
+                var checkpoint = await new DurableScheduling(storage).ReadCheckpointAsync(job, 0, token);
+                if (checkpoint is { Job: { State: ScheduledState.ReconciliationRequired } scheduled,
+                        Current.ProviderDispatch: { } binding } &&
+                    scheduled.Version == version && scheduled.DispatchId == dispatch &&
+                    scheduled.Lease?.Epoch == binding.LeaseEpoch && binding.Workspace == workspace &&
+                    binding.Job == job && binding.Dispatch == dispatch && hasCurrentIdentity() &&
+                    providers.FindRegistration(binding.Provider)?.OutcomeAuthority is { } provider &&
+                    provider.Qualification == binding.Qualification)
+                    outcome = await provider.LookupAsync(binding, token);
+            }
+            result = (await DecideAsync(decision with { Phase = ReconciliationPhase.Settlement, ProviderOutcome = outcome },
+                outcome is null ? receipt : null)).Resolution;
         }
         if (result.Status is SchedulingStatus.NotFound or SchedulingStatus.Denied) return new(SchedulingStatus.NotFound);
         var disclosure = await DecideAsync(decision with { Phase = ReconciliationPhase.ResultDisclosure }, null);
@@ -159,6 +175,28 @@ public sealed partial class SchedulingTransaction
         });
         return new(result.Status, result.Job?.State);
     }
+    internal ReceiptResolution ApplyProviderReceipt(Guid workspace, Guid actor, Guid id, Guid dispatch, long version,
+        AuthoritativeProviderOutcome outcome, Guid request)
+    {
+        var check = CheckResolution(workspace, actor, id, dispatch, version);
+        if (check.Status != SchedulingStatus.Applied) return check;
+        var job = jobs[id];
+        var binding = outcome.Dispatch;
+        if (binding.Job != id || binding.Workspace != workspace || binding.Dispatch != dispatch ||
+            outcome.Receipt != dispatch || ProviderCostKind(job.Work.Funding) is null ||
+            !DurableScheduling.ValidProviderObservation(binding, outcome) || !MatchesProviderDispatch(job, binding) ||
+            job.Work.Resources.Any(demand => !Occupancy(demand.Resource.Kind) &&
+                !outcome.Observations.Any(value => value.Resource == demand.Resource && value.Amount.HasValue)))
+            return new(SchedulingStatus.Conflict, job.State);
+        // Resolves accounting only. Exact candidate and protected review still need their own recorded artifacts.
+        var result = Reconcile(new SettlementEvidence(dispatch, id, true, outcome.Observations,
+            ResolutionReference(dispatch, version) + actor.ToString("N"))
+        {
+            Governance = new(GovernanceRule.FinancialAuthority, GovernanceOutcome.Resolved, request, actor)
+        });
+        return new(result.Status, result.Job?.State);
+    }
+
     private static string ResolutionReference(Guid dispatch, long version) =>
         FormattableString.Invariant($"resolution:{dispatch:N}:{version}:");
 }

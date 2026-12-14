@@ -11,6 +11,7 @@ public sealed record EngineeringGatewaySettings(string[] EvidenceFiles, Engineer
     public Dictionary<string, EngineeringConcurrency>? Capacity { get; init; }
     public EngineeringOutcomeFixture[]? ReviewedAuthorFixtures { get; init; }
     public EngineeringRoutePreference? Routing { get; init; }
+    public bool DirectIntents { get; init; }
 }
 
 /// <summary>Versioned deployment settings. Optional constructor parameters retain defaults in generated JSON metadata.</summary>
@@ -40,9 +41,13 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
     internal RoutingDecision? Decision { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
 
-    internal bool Current(DateTimeOffset now) =>
-        Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt && now + TimeSpan.FromSeconds(30) <= Service.ExpiresAt &&
-        now + TimeSpan.FromSeconds(30) <= Grant.ExpiresAt;
+    internal bool Current(DateTimeOffset now)
+    {
+        var deadline = now + TimeSpan.FromSeconds(30);
+        return Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
+            deadline <= Service.ExpiresAt && deadline <= Grant.ExpiresAt &&
+            (Service.Funding != ExecutionFunding.Subscription || deadline <= Service.StatusExpiresAt);
+    }
 
     internal ImmutableArray<ResourceQuantity> Resources(bool localVerifier)
     {
@@ -119,8 +124,9 @@ internal sealed class EngineeringGatewayRoutes
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
         Func<bool>? credentialEpoch = null, string? trustKeyDigest = null)
     {
-        if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: > 0 and <= 128 })
-            throw new InvalidDataException("Bounded gateway qualifications and run grants are required.");
+        if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: <= 128 } ||
+            settings.Runs.Length == 0 && !settings.DirectIntents)
+            throw new InvalidDataException("Gateway qualifications and a bounded grant inventory are required.");
         this.trustKey = trustKey;
         this.trustKeyDigest = trustKeyDigest;
         preferences = settings.Routing?.ToPreferences();
@@ -207,10 +213,10 @@ internal sealed class EngineeringGatewayRoutes
     }
 
 
-    internal bool RegistrationCurrent(string provider, DateTimeOffset now)
+    internal bool RegistrationCurrent(string provider, DateTimeOffset now, bool hasDirectPolicy = false)
     {
         if (!services.TryGetValue(provider, out var service) || !service.Current || now >= service.StatusExpiresAt ||
-            !grants.Values.SelectMany(choices => choices).Any(choice => choice.Service == service)) return false;
+            !hasDirectPolicy && !grants.Values.SelectMany(choices => choices).Any(choice => choice.Service == service)) return false;
         try
         {
             var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock, null, trustKeyDigest);
@@ -274,10 +280,11 @@ internal sealed class EngineeringGatewayRoutes
             Authorized(c, actor, parent.HasValue ? WorkflowMode.Build : mode, now));
     }
 
-    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody = null)
+    internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody = null,
+        FileEngineeringCandidateStore? artifacts = null)
     {
         custody?.RequireCoverage(services.Values);
-        foreach (var service in services.Values) service.Register(registry, custody);
+        foreach (var service in services.Values) service.Register(registry, custody, artifacts);
     }
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)

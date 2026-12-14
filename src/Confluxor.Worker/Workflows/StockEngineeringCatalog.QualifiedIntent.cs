@@ -1,0 +1,164 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using Confluxor.Core;
+using Confluxor.Core.Context;
+using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
+using Confluxor.Worker.Inference;
+
+namespace Confluxor.Worker.Workflows;
+
+public sealed partial class StockEngineeringCatalog
+{
+    private const string DirectBuildResponseContract =
+        """
+        Return one JSON object with exactly version (integer 3), baseRevision, policy, and edits. Copy the supplied baseRevision
+        and policy unchanged. Each edit contains path, beforeSha256, and utf8 (complete replacement or new contents; null deletes),
+        or path, beforeSha256, and renameTo. Use only the listed writable paths. Copy the exact beforeSha256; null is only for a
+        listed absent path. Return 1 to 32 distinct edits, no markdown and no extra fields.
+        """;
+
+    private sealed record IssuedIntentGrant(GrantedEngineeringGateway Gateway, string Revision);
+
+    private IEnumerable<LocalBuildConfiguration> DirectMeteredRoutes => local.Values.Select(entry => entry.Configuration)
+        .Where(config => config.Version == 3 && config.Funding == nameof(ExecutionFunding.MeteredMonetary));
+
+    internal bool HasDirectMeteredRoute => DirectMeteredRoutes.Any();
+
+    internal int DirectOutputTokensRequired(string provider) =>
+        local.Values.Any(entry => entry.Configuration.Version == 3 && entry.Configuration.Recipient == provider)
+            ? gateways?.FindService(provider)?.OutputTokens ?? int.MaxValue : 0;
+
+    internal bool DirectMeteredFundingFits(PersonalExecutionProvisioning plan) =>
+        DirectMeteredRoutes.All(config => plan.WorkspaceMeteredCapacity?.Limit >= config.MaximumUsd &&
+            plan.MeteredCapacity.Any(account => account.Scope == CapacityScope.Provider &&
+                account.ScopeId == config.Recipient && account.Limit >= config.MaximumUsd));
+
+    private static bool QualifiedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
+        gateway is { RequiresIndependentReview: true } && gateway.Route.ProviderId == config.Recipient &&
+        gateway.Route.Model == config.Model && gateway.EvidenceDigest == config.QualifiedEvidence &&
+        gateway.Funding is ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary &&
+        gateway.Funding.ToString() == config.Funding && gateway.MaximumUsd == config.MaximumUsd &&
+        config.GrantExpiresAt is { Offset: var offset } expires && offset == TimeSpan.Zero &&
+        expires > gateway.VerifiedAt && expires <= gateway.ExpiresAt &&
+        (gateway.Funding != ExecutionFunding.MeteredMonetary || gateway.Evidence.Native is not null);
+
+    private static bool ExactIntentSource(EngineeringRunIntent intent, EngineeringSourceBaseline source) =>
+        source.Valid && source.Workspace == intent.Workspace && source.Run == intent.Run &&
+        source.Repository == intent.Policy.Repository && source.SourcePolicy == intent.Policy.SourcePolicy;
+
+    // Materialize authority only from the current pinned deployment policy and the server-minted
+    // intent. Admission persists the resulting revision with the source, route and ceiling.
+    private IssuedIntentGrant? IssueQualifiedIntent(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, DateTimeOffset now)
+    {
+        var policy = execution.Configuration;
+        var gateway = gateways?.FindService(policy.Recipient);
+        if (policy.Version != 3 || intent.Imported || intent.TaskRevision != intent.RequestDigest ||
+            !WorkspaceProviderPolicy.ValidRevision(intent.TaskRevision) || !ExactIntentSource(intent, source) ||
+            !QualifiedPolicyMatches(policy, gateway) || gateway is null || !Controls.MayDispatch(policy.Recipient) ||
+            gateways?.RegistrationCurrent(policy.Recipient, now, hasDirectPolicy: true) != true)
+            return null;
+
+        var grant = new EngineeringRunGrant(intent.Run, intent.Principal, intent.Task, intent.TaskRevision,
+            nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(), gateway.Recipient,
+            gateway.EvidenceDigest, gateway.MaximumUsd, policy.GrantExpiresAt!.Value);
+        var exact = new GrantedEngineeringGateway(gateway, grant);
+        if (!exact.Current(now)) return null;
+
+        return new(exact, QualifiedGrantRevision(execution, intent, source, gateway));
+    }
+
+    private static string QualifiedGrantRevision(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, QualifiedGateway gateway)
+    {
+        // All variable-width untrusted text is already sealed in the stored intent request digest.
+        var binding = FormattableString.Invariant(
+            $"qualified-direct-intent-v1|{execution.Pin}|{intent.Workspace:D}|{intent.Principal:D}|{intent.Operation:D}|{intent.Run:D}|{intent.Project:D}|{intent.Profile:D}|{intent.ProfileRevision}|{intent.Task:D}|{intent.RequestDigest}|{intent.Policy.Binding.Policy:D}|{intent.Policy.Binding.Revision}|{source.Repository:D}|{source.SourcePolicy}|{source.Digest}|{gateway.EvidenceDigest}");
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(binding)));
+    }
+
+    private async Task<EngineeringIntentPlan?> PrepareQualifiedIntentAsync(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, StepInputAuthority authority, (GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt) build,
+        CancellationToken token)
+    {
+        var now = clock.GetUtcNow();
+        if (IssueQualifiedIntent(execution, intent, source, now) is not { } grant ||
+            await ReadIntentInstructionAsync(execution, intent, source, token) is not { } instruction ||
+            QualifiedPrompt(grant.Gateway.Service, build.Policy, source, instruction) is null)
+            return null;
+
+        var service = grant.Gateway.Service;
+        var work = new ScheduledWork(intent.Run, service.Route.ProviderId, authority.Scope.Task, intent.Project.ToString("D"),
+            QualifiedIntentReference + execution.Pin, intent.TaskRevision, service.Funding, grant.Gateway.Resources(localVerifier: false),
+            new DateTimeOffset(build.CapturedAt.Ticks - build.CapturedAt.Ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero));
+        var decision = EvidenceRouter.Evaluate(execution.Registry, grant.Gateway.RoutingFor(work, intent.Workspace, now));
+        if (decision.ProposedRoute != service.Route) return null;
+
+        var repository = source.Repository.ToString("D");
+        var requirement = new StepInputRequirement("source-baseline", "Authorized source baseline", TimeSpan.FromDays(30),
+            [new(ContextOrigin.Repository, repository)], [source.Digest]);
+        var definition = new StepInputDefinition(1, execution.Pin, "qualified-author", WorkflowMode.Build,
+            [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry, WorkflowBoundary.Resume], [requirement]);
+        var checks = build.Policy.Baseline.Checks;
+        ImmutableHashSet<string> egress = service.Location == InferenceLocation.OutsideDeployment ? [service.Route.ProviderId] : [];
+        var step = new EngineeringWorkflowStep(definition, [repository], [], [service.Route.ProviderId],
+            [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
+                ToolIsolationGuarantee.BlocksExternalSideEffects], service.OutputTokens, service.MaximumUsd, checks)
+        {
+            RoutingEvidence = decision,
+            Capacity = gateways!.Capacity(service.Route.ProviderId),
+            AllowedEgress = egress
+        };
+        var action = new EngineeringWorkflowAction(WorkflowMode.Build, service.Route.ProviderId, ExecutionMode.PureInference,
+            [repository], [], checks, service.OutputTokens, true, false)
+        {
+            BuildInputDigest = build.Policy.Digest(), Egress = egress, InferenceFunding = service.Funding
+        };
+        var input = new StepInputEvidence(authority.Scope, requirement.Key, source.Digest,
+            new(ContextOrigin.Repository, repository, build.CapturedAt, source.Digest));
+        return new(new(work, step, action, [input]), grant.Revision, service.MaximumUsd);
+    }
+
+    private EngineeringInferencePlan? ResolveQualifiedIntent(LocalExecution execution, EngineeringIntentExecution admission,
+        ScheduledWork work, EngineeringSubmissionPlan plan, GeneratedBuildPolicy policy, string instruction)
+    {
+        var now = clock.GetUtcNow();
+        if (IssueQualifiedIntent(execution, admission.Intent, admission.Source, now) is not { } grant ||
+            grant.Revision != admission.GrantRevision || work.ProviderId != grant.Gateway.Service.Route.ProviderId ||
+            work.Funding != grant.Gateway.Service.Funding ||
+            QualifiedPrompt(grant.Gateway.Service, policy, admission.Source, instruction) is not { } payload)
+            return null;
+
+        var resolved = grant.Gateway.Plan(plan, work, payload.Prompt, admission.Intent.Workspace, now);
+        return resolved with
+        {
+            Routing = resolved.Routing with { ProjectId = work.ProjectId },
+            Execution = resolved.Execution with
+            {
+                ProjectId = work.ProjectId,
+                Execution = resolved.Execution.Execution with
+                {
+                    ContextBudget = payload.Budget,
+                    ContextReceipt = IntentReceipt(admission, plan, payload.Prompt, payload.Budget)
+                }
+            }
+        };
+    }
+
+    private static (string Prompt, ExecutionContextBudget Budget)? QualifiedPrompt(QualifiedGateway route,
+        GeneratedBuildPolicy policy, EngineeringSourceBaseline source, string instruction)
+    {
+        if (ContextDisclosure.ContainsCredential(instruction)) return null;
+        try
+        {
+            if (policy.Baseline.BaseFiles.Values.Any(bytes => ContextDisclosure.ContainsCredential(LocalUtf8.GetString(bytes.AsSpan()))))
+                return null;
+            var prompt = BuildIntentPrompt(policy, source, instruction, DirectBuildResponseContract);
+            var budget = new ExecutionContextBudget(route.InputBytes, route.InputTokens, route.OutputTokens, 256);
+            return budget.Fits(prompt) ? (prompt, budget) : null;
+        }
+        catch (DecoderFallbackException) { return null; }
+    }
+}

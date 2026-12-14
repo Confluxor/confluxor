@@ -1,0 +1,122 @@
+[
+  {
+    "id": "v09.1-subscription-admission-window",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/SubscriptionAdmissionWindow/SubscriptionAdmissionWindow.csproj",
+    "platform": "darwin-arm64",
+    "terminal": "Subscription admission window: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-mandate-wire",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/NativeMandateChecks/NativeMandateChecks.csproj",
+    "platform": "darwin-arm64",
+    "terminal": "Native mandate wire checks: 3 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-mandate-withdrawal",
+    "count": 2,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/NativeMandateWithdrawal/NativeMandateWithdrawal.csproj",
+    "platform": "posix64",
+    "terminal": "Native mandate withdrawal: 2 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-reconciliation-transport",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/NativeReconciliationTransport/NativeReconciliationTransport.csproj",
+    "runOnly": true,
+    "runOptions": [
+      "-p:UseSharedCompilation=false",
+      "-m:1"
+    ],
+    "platform": "posix64",
+    "terminal": "Native reconciliation transport: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-bedrock-mandate-deadline",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/NativeBedrockMandateDeadline/NativeBedrockMandateDeadline.csproj",
+    "buildOptions": [
+      "-p:UseSharedCompilation=false"
+    ],
+    "platform": "posix64",
+    "terminal": "Native Bedrock mandate deadline: 3 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-final-accounting-boundary",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/NativeFinalAccountingBoundary/NativeFinalAccountingBoundary.csproj",
+    "buildOptions": [
+      "-p:UseSharedCompilation=false"
+    ],
+    "platform": "posix64",
+    "terminal": "Native final accounting boundary: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-final-debit",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091NativeFinalDebit/V091NativeFinalDebit.csproj",
+    "platform": "posix64",
+    "terminal": "PASS V09.1 native final debit (5 checks)"
+  },
+  {
+    "id": "v09.1-bedrock-scoped-credentials",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091BedrockScopedCredential/V091BedrockScopedCredential.csproj",
+    "platform": "posix64",
+    "buildOptions": [
+      "--disable-build-servers",
+      "-p:NuGetAudit=false",
+      "-p:RestoreSources=/private/tmp"
+    ],
+    "runOptions": [
+      "--no-restore"
+    ],
+    "terminal": "V09.1 Bedrock scoped credentials: 5 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-qualified-direct-intent-grant",
+    "count": 44,
+    "mode": "postgres",
+    "project": "tests/independent/distribution/QualifiedIntentGrant/QualifiedIntentGrant.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "platform": "darwin-arm64",
+    "variants": {
+      "subscription": 8,
+      "metered-legacy": 9,
+      "metered": 14,
+      "metered-uncertain": 13
+    },
+    "terminal": "Qualified direct intent grant: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-native-outcome-recovery",
+    "count": 9,
+    "mode": "postgres",
+    "project": "tests/independent/distribution/V091NativeOutcome/V091NativeOutcome.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "platform": "darwin-arm64",
+    "buildOptions": [
+      "--disable-build-servers",
+      "-p:NuGetAudit=false",
+      "-p:RestoreSources=/private/tmp"
+    ],
+    "terminal": "V09.1 durable native outcome PostgreSQL VerifyFull: 9 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-subscription-output-limits",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091SubscriptionOutputLimits/V091SubscriptionOutputLimits.csproj",
+    "platform": "posix64",
+    "terminal": "PASS V09.1 subscription output limits (4 checks)"
+  }
+]

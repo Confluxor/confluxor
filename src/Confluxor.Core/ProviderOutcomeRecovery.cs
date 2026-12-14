@@ -53,16 +53,19 @@ public sealed partial class DurableScheduling
         AuthoritativeProviderOutcome? observed)
     {
         if (observed is null) return SchedulingStatus.Deferred;
-        if (observed.Dispatch != original || observed.Receipt == Guid.Empty || !Enum.IsDefined(observed.Outcome) ||
-            observed.Observations.IsDefault || observed.Observations.Length > 32 ||
-            observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
-                row.Resource == SchedulingTransaction.MemberAllowanceUsd) ||
-            observed.Observations.Select(row => row.Resource).Distinct().Count() != observed.Observations.Length)
+        if (!ValidProviderObservation(original, observed))
             return SchedulingStatus.Conflict;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         return (await ApplyAsync(new SchedulingMutation.RecordProviderOutcome(observed), deadline.Token)
             .ConfigureAwait(false)).Status;
     }
+
+    internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
+        observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
+        !observed.Observations.IsDefault && observed.Observations.Length <= 32 &&
+        !observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
+            row.Resource == SchedulingTransaction.MemberAllowanceUsd) &&
+        observed.Observations.Select(row => row.Resource).Distinct().Count() == observed.Observations.Length;
 }
 
 public sealed partial class SchedulingTransaction
@@ -82,14 +85,15 @@ public sealed partial class SchedulingTransaction
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    private bool MatchesProviderDispatch(ScheduledJob job, ProviderDispatchBinding binding) =>
+        job.DispatchId == binding.Dispatch && job.Lease is { } lease && lease.Epoch == binding.LeaseEpoch &&
+        clarifications.LastOrDefault(e => e.JobId == binding.Job && e.Kind == ClarificationEventKind.Dispatched)
+            ?.ProviderDispatch == binding && ReservationDigest(lease) == binding.ReservationDigest;
+
     internal SchedulingResult RecordProviderOutcome(AuthoritativeProviderOutcome observation)
     {
         var binding = observation.Dispatch;
-        if (!jobs.TryGetValue(binding.Job, out var job) || job.DispatchId != binding.Dispatch ||
-            job.Lease is not { } lease || lease.Epoch != binding.LeaseEpoch ||
-            clarifications.LastOrDefault(e => e.JobId == binding.Job && e.Kind == ClarificationEventKind.Dispatched)
-                ?.ProviderDispatch != binding ||
-            ReservationDigest(lease) != binding.ReservationDigest)
+        if (!jobs.TryGetValue(binding.Job, out var job) || !MatchesProviderDispatch(job, binding))
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
         var prefix = $"late-provider:{binding.Dispatch:N}:";
         var reference = prefix + (int)observation.Outcome;

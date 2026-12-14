@@ -11,11 +11,40 @@ public sealed record PersonalProviderFunding(string Id, ExecutionFunding Funding
 public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspace, Guid Owner,
     decimal MemberUsd, ImmutableArray<PersonalProviderFunding> Providers, ImmutableArray<CapacityDefinition> Capacity)
 {
+    public ImmutableArray<CapacityDefinition> MeteredCapacity { get; init; } = [];
+    public CapacityDefinition? WorkspaceMeteredCapacity { get; init; }
+
     public bool Valid => Operation != Guid.Empty && Workspace != Guid.Empty && Owner != Guid.Empty &&
         SchedulingTransaction.IsAllowanceUsd(MemberUsd) &&
         ExecutionComputeProvisioning.Valid(Providers, Capacity) &&
         (MemberUsd == 0 || Providers.Any(provider => provider.Funding != ExecutionFunding.Local)) &&
-        Capacity.All(account => account.Id != Operation);
+        Capacity.All(account => account.Id != Operation) && ValidMeteredCapacity() && ValidWorkspaceMeteredCapacity();
+
+    private bool ValidMeteredCapacity()
+    {
+        if (MeteredCapacity.IsDefault) return false;
+        if (MeteredCapacity.IsEmpty) return true;
+        var metered = Providers.Where(provider => provider.Funding == ExecutionFunding.MeteredMonetary)
+            .Select(provider => provider.Id).ToHashSet(StringComparer.Ordinal);
+        return MemberUsd > 0 && metered.Count > 0 && MeteredCapacity.Length == metered.Count + 1 &&
+            MeteredCapacity.Select(account => account?.ScopeId).Distinct(StringComparer.Ordinal).Count() == MeteredCapacity.Length &&
+            MeteredCapacity.Select(account => account?.Id).Distinct().Count() == MeteredCapacity.Length &&
+            MeteredCapacity.Count(account => account?.Scope == CapacityScope.Global) == 1 &&
+            MeteredCapacity.All(account => account is { Id: var id, Limit: > 0, InitialConsumed: 0, StartsAt: null, EndsAt: null,
+                TaskProjectId: null, Resource: { Kind: ResourceKind.MonetarySpend, Currency: "USD", QuotaWindow: null } } &&
+                account.Limit <= MemberUsd && SchedulingTransaction.IsAllowanceUsd(account.Limit) &&
+                id != Guid.Empty && id != Operation && Capacity.All(compute => compute.Id != id) &&
+                (account.Scope == CapacityScope.Global && account.ScopeId is null ||
+                 account.Scope == CapacityScope.Provider && account.ScopeId is { } provider && metered.Contains(provider)));
+    }
+
+    private bool ValidWorkspaceMeteredCapacity() => WorkspaceMeteredCapacity is not { } workspace ||
+        !MeteredCapacity.IsDefaultOrEmpty &&
+        workspace == CapacityDefinition.WorkspaceFunding(workspace.Id, Workspace, new(ResourceKind.MonetarySpend, "USD"), workspace.Limit) &&
+        workspace.Id != Guid.Empty && workspace.Id != Operation && workspace.Limit > 0 && workspace.Limit <= MemberUsd &&
+        SchedulingTransaction.IsAllowanceUsd(workspace.Limit) &&
+        MeteredCapacity.Any(account => account.Scope == CapacityScope.Global && account.Limit >= workspace.Limit) &&
+        !MeteredCapacity.Any(account => account.Id == workspace.Id) && !Capacity.Any(account => account.Id == workspace.Id);
 
     private string ApprovalDigest()
     {
@@ -41,6 +70,24 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
                 writer.Write((int)account.Resource.Kind);
                 writer.Write(account.Limit.ToString("G29", CultureInfo.InvariantCulture));
             }
+            if (!MeteredCapacity.IsEmpty)
+            {
+                writer.Write("metered-usd/v1");
+                writer.Write(MeteredCapacity.Length);
+                foreach (var account in MeteredCapacity.OrderBy(account => account.Id))
+                {
+                    writer.Write(account.Id.ToByteArray());
+                    writer.Write((int)account.Scope);
+                    writer.Write(account.ScopeId ?? "");
+                    writer.Write(account.Limit.ToString("G29", CultureInfo.InvariantCulture));
+                }
+            }
+            if (WorkspaceMeteredCapacity is { } workspace)
+            {
+                writer.Write("workspace-metered-usd/v1");
+                writer.Write(workspace.Id.ToByteArray());
+                writer.Write(workspace.Limit.ToString("G29", CultureInfo.InvariantCulture));
+            }
         }
         return Convert.ToHexStringLower(SHA256.HashData(data.GetBuffer().AsSpan(0, (int)data.Length)));
     }
@@ -61,14 +108,18 @@ public sealed record PersonalExecutionProvisioning(Guid Operation, Guid Workspac
         if (MemberUsd == 0 && snapshot.MemberCreditEvents.Any(entry => entry.Workspace == Workspace && entry.Member == Owner &&
             entry.Command is { Change: MemberCreditChange.TopUp, Usd: > 0 }))
             return SchedulingStatus.Conflict;
-        if (ExecutionComputeProvisioning.Conflicts(snapshot, Capacity))
+        var funding = WorkspaceMeteredCapacity is { } workspace ? MeteredCapacity.Add(workspace) : MeteredCapacity;
+        var accounts = Capacity.AddRange(funding);
+        if (ExecutionComputeProvisioning.Conflicts(snapshot, accounts) ||
+            funding.Any(desired => !snapshot.Accounts.Any(account => account.Definition == desired)) &&
+            snapshot.Jobs.Any(job => job.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
             return SchedulingStatus.Conflict;
         // Check the enrolment identity before applying any part of the plan.
         if (enrolment is null && snapshot.Accounts.Any(account => account.Definition.Id == Operation))
             return SchedulingStatus.Conflict;
         var credit = transaction.ChangeMemberCredit(Workspace, Owner, Owner, command);
         if (credit is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return credit;
-        var compute = ExecutionComputeProvisioning.Apply(transaction, Capacity);
-        return compute == SchedulingStatus.AlreadyApplied ? credit : compute;
+        var provisioned = ExecutionComputeProvisioning.Apply(transaction, accounts);
+        return provisioned == SchedulingStatus.AlreadyApplied ? credit : provisioned;
     }
 }

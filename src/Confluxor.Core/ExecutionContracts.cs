@@ -46,6 +46,8 @@ public sealed record ExecutionRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ScheduledProviderScope? ScheduledScope { get; internal init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Scheduling.ProviderDispatchBinding? DurableProviderDispatch { get; internal init; }
     /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTimeOffset? AuthorityExpiresAt { get; init; }

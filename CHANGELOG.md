@@ -1,5 +1,25 @@
 # Changelog
 
+## V09.1 ChatGPT subscription preview output limits
+
+- Report generated-output limits separately from local output acceptance. Reject oversized preview results before use and preserve measured usage. The upstream generation limit for this subscription preview is deferred under issue #19. Metered generation caps and all financial controls remain mandatory.
+
+## V09.1 exact-intent grant issuance
+
+- Issue and revalidate source-bound single-author provider grants from explicit pinned management policy. Preserve subscription and metered funding separation and existing protected verification.
+
+## V09.1 native charge reconciliation
+
+- Recover already observed native token usage and signed final debit after coordinator interruption using the original dispatch fence and existing authorized reconciliation. Preserve all holds when the required terminal evidence is missing.
+- Preserve exact-dispatch final-charge lookup after model qualification is withdrawn while the issuer's credentials and receipt remain current. Keep new inference fenced and require independently signed final-charge evidence.
+
+## V09.1 native funding authorizations
+
+- Require a temporary AWS session credential with an explicit expiration for every v4 Bedrock mandate before signing the exact inference request.
+- Bind the qualified byte and token ceilings and single-request limit into signed native funding authorizations for V09.1.
+- Refuse qualified subscription routing when the current entitlement window cannot cover the full scheduled request.
+- Reject metered and prepaid gateway invocation ceilings finer than the scheduler’s USD precision before issuer contact.
+
 ## V09 final-candidate client corrections
 
 - Bring the production portal within the existing transfer budget with view-scoped reads. Preserve exact decoders, authority cancellation, bounded polling, and confirmed refresh before editing.

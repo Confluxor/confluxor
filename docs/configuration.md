@@ -55,7 +55,13 @@ configure only host logging.
 
 ## Execution and spending
 
-The qualified-inference catalog binds an exact run and member to a signed deployment, model, recipient and funding. Distinct grants can select different services in one installation. Its durable monetary branch requires a current matching tariff, upstream hard cap and actual charge attribution. No Codex CLI, account or subscription settings participate in a commercial-only or local-only grant. [Deployment](../deploy/engineering/README.md) · [Financial enforcement](verification/v02-8-financial-boundaries.md)
+The qualified-inference catalog binds an exact run and member to a signed deployment, model, recipient and funding. Distinct grants can select different services in one installation. Its durable monetary branch requires a current matching tariff, upstream hard cap and actual charge attribution. No Codex CLI, account or subscription settings participate in a commercial-only or local-only grant.
+For direct ChatGPT subscription, the configured output-token limit bounds
+accepted results. The current preview may generate and count additional
+tokens against the included plan. V1 qualification still requires
+independently verified provider settings that prevent both paid-credit
+use and additional purchases for the exact app, with no paid fallback.
+[Provider boundary](adr/0050-provider-control-boundary-for-bounded-live-inference.md) [Deployment](../deploy/engineering/README.md) · [Financial enforcement](verification/v02-8-financial-boundaries.md)
 
 | Contract | Defaults and enforcement |
 | --- | --- |

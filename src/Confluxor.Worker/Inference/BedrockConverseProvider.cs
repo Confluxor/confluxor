@@ -53,7 +53,11 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
             ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
             ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty
                 .Add(ToolIsolationGuarantee.BlocksAllToolExecution, CapabilitySupport.Supported))
-            { Funding = ExecutionFunding.MeteredMonetary };
+            {
+                Funding = ExecutionFunding.MeteredMonetary,
+                GeneratedOutputTokenLimit = CapabilitySupport.Supported,
+                AcceptedOutputTokenLimit = CapabilitySupport.Supported
+            };
         if (schema != null && (!schema.Valid() || schema.BudgetBytes >= inputBytes)) throw new ArgumentException("Invalid Converse schema.");
         this.schema = schema;
         this.model = model;
