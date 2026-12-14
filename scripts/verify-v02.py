@@ -27,6 +27,7 @@ PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
 MACOS_PRIVATE_GIT_SCRATCH = {
+    "v09-managed-work-source-transport",
     "portable-T05DraftPublisher",
     "portable-T05ExactApproval",
     "tests-independent-clients-test_t06_journey",
@@ -163,8 +164,7 @@ class Suite:
 
 
 def uses_browser(suite):
-    return suite.name.startswith("browser-") or suite.name in {"v09-installed-personal-reporting",
-        "v09-managed-engineering-installed-browser", "v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
+    return suite.name.startswith("browser-") or suite.name in {"v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
         "tests-independent-engineering-test_v06_pilot_postgresql",
         "tests-independent-engineering-v06_joined_pilot_refusals_postgresql"}
 
