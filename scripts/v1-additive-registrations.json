@@ -693,5 +693,21 @@
     "count": 3,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V03VerificationAuthority/V03VerificationAuthority.csproj"
+  },
+  {
+    "id": "v09-installed-managed-dashboard",
+    "count": 2,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/playwright",
+      "test",
+      "--config",
+      "playwright.managed-dashboard.config.ts"
+    ],
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE",
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE_SHA256"
+    ]
   }
 ]
