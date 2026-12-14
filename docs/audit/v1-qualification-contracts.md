@@ -22,6 +22,14 @@ Record the workload, revision, actual outcome, failures, limitations and decisio
 
 These planning contracts apply prospectively from the 227-requirement V05 stack at `0050e2cd5a3f61189488068c6f11128716dc6408`. The matrix retains the IDs, gap IDs and historical evidence for all 227. The four original release requirements R-SEC-035, R-SEC-041, R-SEC-042 and R-TST-005 now close at V11. No requirement is retired. The earlier restricted list of V07 distribution channels are superseded. The matrix now contains 248 unique requirements (21 additions). Registration supplies no implementation or verification credit. [Requirements matrix](v1-requirements-matrix.csv) · [Milestone plan](v1-completion-plan.md)
 
+## Independent verification audit disposition
+
+Following independent review of the V1 verification audit packet, the owner reaffirmed exactly these six selector withdrawals: `v04-qualified-runtime-probe`, `v04-paired-runtime`, `v04-1-scheduling-growth`, `target-platform-matrix`, `docker-containment` and `operational-benchmark`. The packet SHA-256 was `705778765447064f49b9273c014e1a146d79994c4e98f65ab0d919279ff07df0`. Continue to disclose withdrawn controlled performance and additional platform campaigns with their historical revisions, outcomes and limitations. Withdrawal supplies no passing result. Retain functional, security, containment, financial, compatibility and bounded-resource obligations, including selected-target verification.
+
+The owner accepted `strict-codex-live`, `hosted-draft` and `production-database` as excluded from local execution only. The applicable successor obligations remain mandatory. The nine originally unavailable checks remain mandatory where applicable. Four subsequent native checks passed in the scope of their receipts: `v09-personal-account-boundary` (35), `v09-native-listener-import` (20), `v09-native-rehearsal-postgresql` (12) and `v09-named-profile-boundary` (10). The other five have no waiver. Missing prerequisites must remain visible and cannot be counted as passes.
+
+V11 must independently authenticate reviewer and verification evidence provenance, establish actual remote enforcement and reconcile every applicable mandatory release obligation. Distinct identity strings and self-asserted receipt fields are insufficient. The [V11 execution contract](../../milestones/milestone-v11-execution.md#3-v11-b---restore-strict-enforcement-and-required-verification-controls) specifies the positive and denial evidence required before freeze.
+
 ## V06 architecture and preventive prerequisites
 
 **Platform acceptance amendment, 9 December 2026.** For R-PLT-001–008 and platform portions of other V1 gates, the owner accepts the accumulated evidence and residual regression risk through public V1 acceptance. The historical target allocations below describe compatibility and earlier work. The reference-Mac cumulative run and practical V09.1 and V09.2 deployments retain their existing scope. Apply this amendment to later milestone gates that refer to the original target list. [Binding acceptance disposition](../verification/platform-acceptance.md#v1-owner-disposition-9-december-2026)
@@ -100,6 +108,11 @@ historical tree. Test registrations and detailed requirement dispositions are
 settled at the V08 contract gate.
 
 ## V09 integrated installed local acceptance and live gates
+
+V09 applies [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md). R-DST-001–002, R-DST-006, R-DST-009–010 and R-DOC-001 keep their existing IDs and require corrected personal first use, protected sessions without interactive or network-dependent identity establishment, private installation and data preservation. R-T06-001/002/004 cover transparent CLI and portal parity, denial and revocation. R-T01-001/002/004 retain explicit managed identity, separate principals and authorization. R-RUN-001/004/005/006, R-GOV-002–005 and R-SEC-036/044 retain ordinary execution, exact authority, protected custody and independent safeguards, including an unprivileged executor and scoped or refused privileged operations.
+
+V07 prompt-assisted identity and diagnostic refusal remain accepted at their historical revisions. R-DST-009's deferral of advanced fully offline packaging does not extend to personal identity establishment. R-GOV-003 still requires separate fresh owner proof and exact approval for an exception. Managed owner reauthentication remains explicit. An ordinary personal session grants no exception or OS elevation.
+
 
 V09 reconciles applicable earlier requirements with retained evidence and
 independent installed reference-Mac checks using deterministic fixtures.

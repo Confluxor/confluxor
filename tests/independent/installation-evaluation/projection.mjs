@@ -23,7 +23,7 @@ for (const portable of [false, true]) {
     await db.exec(`SET ROLE orchestrator_test_owner; CREATE SCHEMA observability;
       GRANT USAGE ON SCHEMA observability TO orchestrator_test;
       BEGIN; SELECT set_config('orchestrix.runtime_role','orchestrator_test',true);
-      ${read('Migrations/Sql/' + (portable ? 'portable.1012__operational_incidents.sql' : '12__operational_incidents.sql'))}
+      ${read('../Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + (portable ? 'portable.1012__operational_incidents.sql' : '12__operational_incidents.sql'))}
       COMMIT; RESET ROLE; SET ROLE orchestrator_test; SET search_path=pg_catalog,pg_temp;`);
     const readRow = (version, fence) => db.query(projection.replace('{lockRow}', fence ? 'FOR KEY SHARE OF a' : ''),
       [workspace, rule, version]).then(result => result.rows);

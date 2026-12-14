@@ -1,7 +1,7 @@
 import { deferredPanel } from './pages/deferred-panel';
-import { createContext, Suspense, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, Suspense, useContext, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
-import { isLocalIdentityOrigin, localIdentityAvailable, membership, principal, signIn, type Membership } from './auth';
+import { accountSessionBridge, isLocalIdentityOrigin, localIdentityProfile, membership, principal, signIn, type Membership } from './auth';
 import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
@@ -80,8 +80,10 @@ function LocalHistory({ user, workspace }: { user: User; workspace: string }) {
   return <DataScope scope={boundary.scope}><ExceptionHistory workspace={workspace}/></DataScope>;
 }
 
-function LocalWorkspace({ user, expired }: { user: User; expired: () => void }) {
-  const [state, setState] = useState<{ workspace?: string; name?: string; error?: Error } | null>(null);
+function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
+  user: User; expired: () => void; accountBacked: boolean; openEngineering: (workspace: string) => void;
+}) {
+  const [state, setState] = useState<{ workspace?: string; name?: string; engineering?: boolean; error?: Error } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const onExpired = useRef(expired);
@@ -99,20 +101,28 @@ function LocalWorkspace({ user, expired }: { user: User; expired: () => void }) 
       const grant = await read(workspacePath(personal) + '/membership', value => membership(value, personal, user.principal!));
       if (!grant.active) throw new ApiError(403, 'Your account no longer has access to this personal workspace.');
       const name = page.workspaces.find(entry => entry.workspace === grant.workspace)?.label;
-      setState({ workspace: grant.workspace, name: name !== grant.workspace ? name : undefined });
+      const engineering = accountBacked && await read('/api/v1/local-identity/engineering', value => record(value).available === true)
+        .catch(error => {
+          if (error instanceof ApiError && error.status === 404) return false;
+          throw error;
+        });
+      if (!signal.aborted) setState({ workspace: grant.workspace, name: name !== grant.workspace ? name : undefined, engineering });
     }).catch(error => {
       if (!signal.aborted) setState({ error: error instanceof Error ? error : new Error('The personal workspace could not be loaded.') });
     });
     return () => controller.abort();
-  }, [attempt, user]);
+  }, [attempt, user, accountBacked]);
   const reload = () => { setState(null); setAttempt(previous => previous + 1); };
   if (!state) return <Feedback pending />;
   if (state.error) return <><Heading title="Personal workspace unavailable"/><Feedback error={state.error}/>
     <button type="button" onClick={reload}>Try loading the workspace again</button></>;
   if (!state.workspace) return <><Heading title="Set up your personal workspace"/>
-    <PersonalSetup local principal={user.principal!} lifetime={user.life.signal} open={reload}/></>;
+    <PersonalSetup local accountBacked={accountBacked} principal={user.principal!} lifetime={user.life.signal} open={reload}/></>;
   return <><Heading title={state.name ?? 'Personal workspace'} description="Your personal workspace is ready on this Mac."/>
-    <Panel title="Execution and funding"><p>No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.</p></Panel>
+    {state.engineering ? <button type="button" className="primary" onClick={() => openEngineering(state.workspace!)}>Open engineering workspace</button> :
+      <Panel title="Execution and funding"><p>{accountBacked
+        ? 'To run engineering work, use Local Setup with a pinned catalog and approved member allowance and compute limits.'
+        : 'No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.'}</p></Panel>}
     <button type="button" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide restricted history' : 'Review restricted history'}</button>
     {showHistory && <LocalHistory user={user} workspace={state.workspace}/>}
   </>;
@@ -124,6 +134,8 @@ function Directory({ user, open, expired }: { user: User; open: (workspace: stri
 function Portal({ current }: { current: Route }) {
   const [user, setUser] = useState<User | null>(null);
   const [known, setKnown] = useState<string[]>([]);
+  const [personalEngineering, setPersonalEngineering] = useState<string>();
+  const [accountBacked, setAccountBacked] = useState(false);
   const [native, setNative] = useState<boolean | null>(() => isLocalIdentityOrigin() ? null : false);
   const installation = useInstallation(native === false ? user : null);
   const [profileFailure, setProfileFailure] = useState(false);
@@ -140,22 +152,26 @@ function Portal({ current }: { current: Route }) {
     setActiveGrant(null);
     setTarget('');
   }
-  const logout = (message?: string) => {
+  const logout = useCallback((message?: string) => {
     holder.current?.abort();
     holder.current = null;
     void revoke.current?.();
     revoke.current = undefined;
     setKnown([]);
+    setPersonalEngineering(undefined);
     setActiveGrant(null);
     setTarget('');
     setUser(null);
     setLogin({ busy: false, error: message ? new Error(message) : undefined });
-  };
+  }, []);
   useEffect(() => {
     if (!isLocalIdentityOrigin()) return;
     const profile = new AbortController();
-    void localIdentityAvailable(profile.signal).then(value => {
-      if (!profile.signal.aborted) setNative(value);
+    void localIdentityProfile(profile.signal).then(value => {
+      if (!profile.signal.aborted) {
+        setNative(value !== null);
+        setAccountBacked(value === 'account');
+      }
     }).catch(() => {
       if (!profile.signal.aborted) setProfileFailure(true);
     });
@@ -168,11 +184,11 @@ function Portal({ current }: { current: Route }) {
   }, []);
   useEffect(() => {
     if (!user?.expires) return;
-    const expiration = setTimeout(() => logout('Session expired. Sign in again.'), Math.max(0, user.expires - Date.now()));
+    const expiration = setTimeout(() => logout(accountBacked ? undefined : 'Session expired. Sign in again.'), Math.max(0, user.expires - Date.now()));
     return () => clearTimeout(expiration);
-  }, [user]);
-  async function authenticate() {
-    if (native === null || holder.current && !holder.current.signal.aborted) return;
+  }, [user, accountBacked, logout]);
+  const authenticate = useCallback(async () => {
+    if (native === null || holder.current && !holder.current.signal.aborted || accountBacked && !accountSessionBridge()) return;
     const life = new AbortController();
     holder.current = life;
     setLogin({ busy: true });
@@ -187,7 +203,10 @@ function Portal({ current }: { current: Route }) {
     } catch (error) {
       if (!life.signal.aborted) logout(error instanceof Error ? error.message : 'Sign-in unavailable.');
     }
-  }
+  }, [native, accountBacked, logout]);
+  useEffect(() => {
+    if (accountBacked && !user && !login.busy && !login.error) void authenticate();
+  }, [accountBacked, user, login.busy, login.error, authenticate]);
 
   const currentGrant = activeGrant?.workspace === current.workspace && activeGrant.mode === current.mode ? activeGrant : null;
   const allowed = !!(user && currentGrant && (current.mode === 'user' || currentGrant.admin));
@@ -195,18 +214,28 @@ function Portal({ current }: { current: Route }) {
     <option value="">Choose a workspace</option>
     {known.map(item => <option key={item} value={item}>{item.slice(0, 8)}…</option>)}
   </select></label>;
-  return <Shell current={current} personal={native === true} allowed={allowed} actions={<>{!native && <>{shortcuts}
+  const engineeringActive = native === true && !!user && current.mode === 'user' && !!personalEngineering &&
+    current.workspace === personalEngineering;
+  return <Shell current={current} personal={native === true && !engineeringActive} allowed={allowed} actions={<>{engineeringActive && <>
+    <Link to={href('user')}>Personal workspace</Link>
+    {!accountBacked && <button type="button" onClick={() => logout()}>Sign out</button>}
+  </>}{!native && <>{shortcuts}
       {installation && (current.workspace || current.mode !== 'admin') && <Link to={href('admin')}>Installation administration</Link>}
       {user && current.workspace && <Link to={href(current.mode)}>Switch workspace</Link>}
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
       {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}</>}
-      {user && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
-    {!user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description={native ? "macOS will ask you to confirm your identity on this Mac." : "Use the identity provider configured for this installation."} />
+      {user && !accountBacked && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
+    {!user && accountBacked ? <div className="sign-in"><Heading title="Personal installation"/>
+      {!accountSessionBridge() ? <p>Open the personal portal from Local Setup to use this Mac’s protected session.</p> :
+        <><Feedback error={login.error} pending={!login.error}/>
+        {login.error && <button type="button" onClick={() => void authenticate()}>Retry connection</button>}</>}
+    </div> : !user ? <div className="sign-in"><Heading title="Sign in to Confluxor" description={native ? "macOS will ask you to confirm your identity on this Mac." : "Use the identity provider configured for this installation."} />
       <Panel title="Confluxor sign-in"><Feedback error={profileFailure ? new Error('The local identity service could not be verified. Check Local status in the Confluxor setup helper, then retry.') : login.error} pending={login.busy || native === null && !profileFailure} />
         {profileFailure ? <button type="button" onClick={() => { setProfileFailure(false); setProfileAttempt(previous => previous + 1); }}>Retry identity check</button> :
           <button className="primary" type="button" disabled={login.busy || native === null} onClick={() => void authenticate()}>Sign in</button>}
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
-    </div> : native ? <LocalWorkspace user={user} expired={() => logout('This Mac’s session is no longer valid. Sign in with your Mac account to reopen your personal workspace.')}/> :
+    </div> : native && !engineeringActive ? <LocalWorkspace user={user} accountBacked={accountBacked} expired={() =>
+      logout(accountBacked ? undefined : 'This Mac’s session is no longer valid. Sign in with your Mac account to reopen your personal workspace.')} openEngineering={workspace => { setPersonalEngineering(workspace); navigate(href('user', workspace)); }}/> :
       !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
       <Suspense fallback={<Feedback pending/>}>{current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}
       {user.canReadIdentity && user.principal && <PersonalSetup key={user.principal} principal={user.principal} lifetime={user.life.signal} open={workspace => navigate(href(current.mode, workspace))}/>}
@@ -215,7 +244,7 @@ function Portal({ current }: { current: Route }) {
         <label>Workspace ID<input value={target} onChange={event => setTarget(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false}/></label>
         <button className="primary" disabled={!uuid(target.trim())}>Open workspace</button>
       </form></Panel></> :
-      <BillingAuthority.Provider value={current.mode==='admin' && installation?.grants.has(billingGrant)?installation.boundary.scope:null}><MembershipGate key={current.mode + ':' + current.workspace} user={user} current={current} onExpired={() => logout('Session expired or credentials rejected. Sign in again.')} onGrant={grant => {
+      <BillingAuthority.Provider value={current.mode==='admin' && installation?.grants.has(billingGrant)?installation.boundary.scope:null}><MembershipGate key={current.mode + ':' + current.workspace} user={user} current={current} onExpired={() => logout(accountBacked ? undefined : 'Session expired or credentials rejected. Sign in again.')} onGrant={grant => {
         setActiveGrant(grant.active ? { workspace: grant.workspace, mode: current.mode, admin: grant.administrator } : null);
         setKnown(previous => previous.includes(grant.workspace) ? previous : [...previous, grant.workspace]);
       }} onDenied={() => {

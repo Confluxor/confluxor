@@ -201,6 +201,20 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
 
 internal static class WorkSourceConfiguration
 {
+    internal static bool SelectMacTlsBackend(Func<string, string?> environment)
+    {
+        var selection = environment("CONFLUXOR_MANAGEMENT_WORK_SOURCE_TLS_BACKEND");
+        if (selection is null) return true;
+        if (selection != "platform" || !OperatingSystem.IsMacOS() ||
+            string.IsNullOrWhiteSpace(environment("CONFLUXOR_MANAGEMENT_WORK_SOURCES")) ||
+            environment("CONFLUXOR_WORK_SOURCE_HTTPS_POLICY") is not (null or "compatible"))
+            return false;
+        // Select before initializing either the source TLS connection or PostgreSQL.
+        // The guarded source write calls the database before emitting request bytes.
+        AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", false);
+        return true;
+    }
+
     internal static HttpClient CreateClient() => Environment.GetEnvironmentVariable("CONFLUXOR_WORK_SOURCE_HTTPS_POLICY") switch
     {
         null or "compatible" => new WorkSourceTransport.CompatibleClient(CreateClassicalHandler()),

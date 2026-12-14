@@ -17,14 +17,25 @@ public static class WorkspaceClientApi
         Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: false);
 
     internal static void MapHosted(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport) => MapCore(app, storage, identity, transport, requireDurableMembership: true);
+        Func<HttpContext, CryptoEvidence> transport, bool workSources = true, bool telemetry = true) =>
+        MapCore(app, storage, identity, transport, requireDurableMembership: true, workSources, telemetry);
 
     private static void MapCore(WebApplication app, IAtomicSchedulingStorage storage, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport, bool requireDurableMembership)
+        Func<HttpContext, CryptoEvidence> transport, bool requireDurableMembership, bool workSources = true, bool telemetry = true)
     {
         const string root = "/api/v1/workspaces/{workspace:guid}";
         var memberships = new WorkspaceMembershipReads(storage);
         var requireDurable = storage is IWorkspaceMembersPageReader;
+        app.MapGet(root + "/engineering-features", async (HttpContext context, Guid workspace) =>
+        {
+            const string scope = "workspace:read";
+            if (Actor(context, scope) is not { } actor) return Results.Unauthorized();
+            var member = await memberships.ReadMembershipAsync(workspace, actor.PrincipalId, context.RequestAborted);
+            context.Response.Headers.CacheControl = "no-store";
+            return member is { Status: MembershipStatus.Active } && CurrentActor(context, scope) == actor
+                ? Results.Json(new ClientEngineeringFeatures(workSources, telemetry), ClientApiJson.Default.ClientEngineeringFeatures)
+                : Results.NotFound();
+        });
         app.MapGet(root + "/members", async (HttpContext context, Guid workspace, Guid? after, int? limit) =>
         {
             if (Actor(context, "workspace:admin") is not { } actor) return Results.Unauthorized();
@@ -215,7 +226,9 @@ public static class WorkspaceClientApi
             bool Current()=>CurrentActor(context,"workflow:run")==actor;
             if (!history)
                 return Project(observed.Status) is { } row
-                    ? await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,row,ClientApiJson.Default.ClientRun)
+                    ? await WorkspaceResponse.Write(context, storage, actor.PrincipalId, scope, Current,
+                        row with { ImportedCandidate = ImportedCandidateBinding(observed.Status, actor.PrincipalId) },
+                        ClientApiJson.Default.ClientRun)
                     : Results.NotFound();
             var events=observed.Events.Select(e=>new ClientRunEvent(e.Id,e.Version,e.Kind.ToString(),e.RecordedAt,e.Actor,e.Revision)).ToImmutableArray();
             return await WorkspaceResponse.Write(context,storage,actor.PrincipalId,scope,Current,events,ClientApiJson.Default.ImmutableArrayClientRunEvent);
@@ -228,7 +241,8 @@ public static class WorkspaceClientApi
             var cursor = after ?? Guid.Empty;
             var pageSize = limit ?? 50;
             bool Allowed(SchedulingTransaction tx) => tx.IsActiveMember(workspace, actor.PrincipalId) &&
-                (!task.HasValue || tx.ReadBacklogItem(workspace, actor.PrincipalId, task.Value) is not null);
+                (!task.HasValue || tx.ReadBacklogItem(workspace, actor.PrincipalId, task.Value) is not null ||
+                    VisibleRuns(tx, workspace, actor.PrincipalId, task).Any());
             if (!ValidPage(limit)) return Allowed(await Read(context)) ? Results.BadRequest() : Results.NotFound();
             return await WorkspaceResourceResponse.Read(context, storage, actor.PrincipalId, requireDurable, TimeProvider.System,
                 () => CurrentActor(context, scope) == actor, tx =>
@@ -273,10 +287,13 @@ public static class WorkspaceClientApi
             if (exactRun.HasValue && job.Work.Id != exactRun.Value) continue;
             var input = histories[job.Work.Id].FirstOrDefault()?.Inputs;
             if (input?.Definition is null || !Guid.TryParse(input.Authority.Scope.Workspace, out var scope) || scope != workspace ||
-                !Guid.TryParse(input.Authority.Scope.Task, out var taskId) || task.HasValue && taskId != task.Value ||
-                tx.ReadBacklogItem(workspace, actor, taskId) is not { Issue: not null } item)
+                !Guid.TryParse(input.Authority.Scope.Task, out var taskId) || task.HasValue && taskId != task.Value)
                 continue;
             if (job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)) continue;
+            var direct = input.EngineeringIntent is { Intent.Imported: false };
+            var item = direct ? null : tx.ReadBacklogItem(workspace, actor, taskId);
+            if (direct ? !WorkspaceRunEvidence.MatchesDirect(workspace, taskId, actor, job, input) : item?.Issue is null)
+                continue;
             var invalidOutput = job.State == ScheduledState.Completed && snapshot.Settlements.Any(s =>
                 s.Evidence.JobId == job.Work.Id && s.Evidence.EvidenceReference.StartsWith("v02-invalid-output:", StringComparison.Ordinal));
             var failedVerification = job.State == ScheduledState.Completed && job.Reason == SchedulingReason.WorkUnavailable &&
@@ -290,13 +307,32 @@ public static class WorkspaceClientApi
     private static ClientRun? Project(WorkspaceRunEvidence? evidence)
     {
         if (evidence?.Inputs.Definition is not { } definition) return null;
-        var (job, inputs, item, invalidOutput, failedVerification) = evidence;
+        var (job, inputs, _, invalidOutput, failedVerification) = evidence;
         var failed = invalidOutput || failedVerification;
-        return new(job.Work.Id, item.Id, inputs.Authority.Scope.Revision, inputs.Authority.Requester,
+        return new(job.Work.Id, Guid.Parse(inputs.Authority.Scope.Task), inputs.Authority.Scope.Revision, inputs.Authority.Requester,
             definition.Mode.ToString(), failed ? "Failed" : job.State.ToString(),
             invalidOutput ? "InvalidEngineeringOutput" : failedVerification ? "VerificationFailed" : job.Reason.ToString(),
-            job.Version, job.EnqueuedAt, item.Revision != inputs.Authority.Scope.Revision ||
-                item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
+            job.Version, job.EnqueuedAt, evidence.Stale)
+        {
+            Direct = evidence.VisibleTask is null && inputs.EngineeringIntent is { Intent: { } intent, Source: { } source }
+                ? new(intent.Operation, source.Repository, source.Digest) : null
+        };
+    }
+
+    internal static ClientDirectRun? ImportedCandidateBinding(WorkspaceRunEvidence evidence, Guid actor)
+    {
+        var (job, inputs, task, invalidOutput, failedVerification) = evidence;
+        if (!evidence.ImportedCandidateAuthorized || task?.Issue is null || evidence.Stale || invalidOutput || failedVerification ||
+            job is not { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true } ||
+            inputs.EngineeringIntent is not { Intent: { Imported: true } intent, Source: { Valid: true } source } ||
+            intent.Mode != WorkflowMode.Build || intent.Operation == Guid.Empty || intent.Principal != actor ||
+            inputs.Authority.Requester != actor || inputs.MembershipRevision is not > 0 ||
+            intent.Run != job.Work.Id || intent.Task != task.Id || intent.Workspace != task.Source.Workspace ||
+            intent.TaskRevision != task.Revision || source.Run != intent.Run || source.Workspace != intent.Workspace ||
+            source.Repository != intent.Policy.Repository || source.SourcePolicy != intent.Policy.SourcePolicy)
+            return null;
+
+        return new(intent.Operation, source.Repository, source.Digest);
     }
 
     private static CreditMutationResult Adjust(SchedulingTransaction tx, Guid workspace, Guid actor, Guid member,
@@ -331,7 +367,16 @@ public static class WorkspaceClientApi
 
 public sealed record ClientBalance(long Version, MemberCreditBalance? Balance);
 public sealed record ClientRun(Guid Id, Guid Task, string Revision, Guid Requester, string Mode, string State,
-    string Reason, long Version, DateTimeOffset EnqueuedAt, bool Stale);
+    string Reason, long Version, DateTimeOffset EnqueuedAt, bool Stale)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClientDirectRun? Direct { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClientDirectRun? ImportedCandidate { get; init; }
+}
+public sealed record ClientDirectRun(Guid Operation, Guid Repository, string Digest);
+internal sealed record ClientEngineeringFeatures(bool WorkSources, bool Telemetry);
 public sealed record ClientRunEvent(Guid Id, long Version, string Kind, DateTimeOffset RecordedAt, Guid? Actor, string Revision);
 public sealed record ClientQuestion(Guid Run, Guid Task, StepInputScope Scope, Guid Id, long Version, ImmutableArray<StepInputGap> Gaps);
 public sealed record ClientSource(Guid Connection, string Container, bool Enabled, long Version, long MappingVersion,
@@ -343,6 +388,7 @@ public sealed record ClientCreditReceipt(long Version, MemberCreditBalance? Befo
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(ImmutableArray<WorkspaceMembership>))]
 [JsonSerializable(typeof(ClientBalance))]
+[JsonSerializable(typeof(ClientEngineeringFeatures))]
 [JsonSerializable(typeof(ClientRun))]
 [JsonSerializable(typeof(ImmutableArray<ClientRun>))]
 [JsonSerializable(typeof(ImmutableArray<ClientRunEvent>))]

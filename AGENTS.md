@@ -21,11 +21,17 @@ approval remains necessary for spending and live effects. Changes to protected
 assertions require their exact applicable authority. A backup never joins main.
 Nested instructions may tighten these controls. They cannot weaken them.
 
+## Local-first personal identity
+
+[ADR 0049](docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) is binding. For ordinary local personal use, establish a durable principal from the verified OS account and obtain protected CLI and portal sessions transparently. Use ordinary user privileges and default to a private listener. Explicitly authenticate shared and remote access. Reserve native administrator authorization for individually approved operations that require it. Keep credentials within the OS authorization boundary and preserve the shared engineering and independent effect controls.
+
 ## Implementation and real-world acceptance
 
 Complete V08 implementation and deterministic verification, then V09 installed local acceptance before live inference or deployment acceptance. Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment and release eligibility independently. V09.1 exercises a native 24 GB Apple Silicon Mac mini control plane with explicitly authorized ChatGPT subscription and Bedrock remote inference. V09.2 exercises the full EC2 system including remote engineer CLI access. V09.3 remediates real-world defects before V10 repository and supply-chain cleanup. V11 independently qualifies deterministic governance and the exact release candidate. Both use the same authorization, accounting, scheduling and execution contracts. Live effects and spending require separate operator authority. [Acceptance register](docs/verification/v03-live-acceptance-register.md)
 
 Apply the [proportional verification rule](docs/operating-rules.md#proportional-engineering-verification) during implementation and at milestone closure. Preserve independent evidence and exact-candidate integrity.
+
+Apply the [owner-native procedure readiness gate](docs/operating-rules.md#owner-native-procedure-readiness) before every owner handoff. Preserve independent runtime and durable-state evidence and limit owner interaction to demonstrated native operations.
 
 ## Active development profile: private V1 autonomous
 
@@ -182,6 +188,8 @@ session-specific restrictions on live checks and test database changes.
 - Use least-privilege access for all integrations.
 
 ## Testing
+
+Preserve the applicable cumulative V1 regression baseline in every milestone. Link each demonstrated product or material integration defect to permanent repeatable coverage and its approved registration before closing acceptance. Reconcile exact suite membership, current results, superseded requirements, blocked prerequisites, and justified manual checks. Keep historical evidence at its tested revision. New mandatory registrations and protected assertion changes follow the applicable approval rules. [Baseline and audit](docs/audit/v1-test-inventory.md#cumulative-v1-regression-baseline)
 
 - Treat existing tests, fixtures, mocks, registration and execution infrastructure as protected behavioural contracts. Under the strict profile, only exact changes explicitly approved by the operator may be applied; the active private V1 profile uses standing authorization. Count-based regression verification and Git-based integrity verification are separate acceptance requirements.
 - Under the strict profile, if any previously passing existing test fails after an implementation change, stop implementation immediately. Under the active private V1 profile, investigate and repair it autonomously; the rest of this strict approval procedure is suspended. Do not modify the test, bypass the failure, or continue unrelated implementation. Require explicit operator permission before proceeding.

@@ -189,7 +189,10 @@ def summarize_plans(logs, application):
                     node.get("Rows Removed by Filter", 0) + node.get("Rows Removed by Index Recheck", 0))
         if not relations:
             continue
-        probe = sql.startswith("select exists (select from orchestration.scheduled_jobs ") and "from orchestration.scheduler_state" in sql
+        probe = (sql.startswith("select exists (select from orchestration.scheduled_jobs ")
+                 and "from orchestration.scheduler_state" in sql) or sql == (
+            "select exists (select from orchestration.remote_build_verification "
+            "where verified is null and next_attempt_at <= statement_timestamp())")
         # A complete history transfer or a new query shape is visible even if wall time improves.
         # Hash the parameterized query shape. Raw statements and parameters stay private.
         examined = Counter()
@@ -351,15 +354,26 @@ def build_probe(dotnet, scratch, reference=False):
         build_root = scratch / "v04"
         build_root.mkdir()
         archive = scratch / "v04.tar"
+        reference_names = {
+            "Confluxor.Core": "Orchestrix.Core",
+            "Confluxor.Persistence.PostgreSql": "Orchestrix.Persistence.PostgreSql",
+        }
         subprocess.run(["git","-C",str(ROOT),"archive","--format=tar","-o",str(archive),REFERENCE,
-                        "src/Confluxor.Core","src/Confluxor.Persistence.PostgreSql","Directory.Build.targets",
+                        *(f"src/{name}" for name in reference_names.values()), "Directory.Build.targets",
                         "global.json"],check=True)
         with tarfile.open(archive) as tree:
             tree.extractall(build_root, filter="data")
         project = build_root / "benchmarks/SchedulingGrowth"
         project.mkdir(parents=True)
-        for name in ("Program.cs","SchedulingGrowth.csproj"):
-            shutil.copyfile(ROOT / "benchmarks/SchedulingGrowth" / name, project / name)
+        probe = ROOT / "benchmarks/SchedulingGrowth"
+        source = (probe / "Program.cs").read_text(encoding="utf-8")
+        references = (probe / "SchedulingGrowth.csproj").read_text(encoding="utf-8")
+        # The immutable reference predates rebranding. Adapt only the copied probe's imports and references.
+        for current, historical in reference_names.items():
+            source = source.replace(f"using {current}", f"using {historical}")
+            references = references.replace(f"/{current}/{current}.csproj", f"/{historical}/{historical}.csproj")
+        (project / "Program.cs").write_text(source, encoding="utf-8")
+        (project / "SchedulingGrowth.csproj").write_text(references, encoding="utf-8")
     artifacts = scratch / ("reference-artifacts" if reference else "candidate-artifacts")
     cmd = [dotnet,"build",str(build_root / "benchmarks/SchedulingGrowth/SchedulingGrowth.csproj"),"-c","Release",
            "--artifacts-path",str(artifacts),"--disable-build-servers","-m:1",

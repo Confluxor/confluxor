@@ -98,11 +98,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         }, token);
 
     private static async Task<bool> HasCompletedLocalBuildAsync(Session db, EngineeringRunIntent intent,
-        EngineeringSourceBaseline baseline, CancellationToken token)
+        EngineeringSourceBaseline baseline, CancellationToken token, bool requireRemoteVerification = false)
     {
         var result = await ReadEngineeringRunAsync(db, intent.Run, token);
         return result is { HasConflictingReceipt: false, Job: { State: ScheduledState.Completed, TerminalConfirmed: true } } &&
-            (result.HasExactReceipt || result.AcceptedIntegratedCandidate is not null) &&
+            (result.AcceptedIntegratedCandidate is not null || result.HasExactReceipt &&
+                (!requireRemoteVerification || result.Job.DispatchId is { } dispatch &&
+                    await ReadRemoteDraftReferenceAsync(db, intent.Run, dispatch, token) is not null)) &&
             result.Current?.Inputs.EngineeringIntent is { } binding && binding.Intent == intent && binding.Source == baseline &&
             await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == baseline;
     }

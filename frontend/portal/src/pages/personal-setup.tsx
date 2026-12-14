@@ -26,8 +26,8 @@ export function setupName(raw: string): string | null {
 }
 
 type Intent = { operation: string; displayName: string; expectedRevision: 0; expectedOwner: string };
-export function PersonalSetup({ principal, lifetime, open, local = false }: {
-  principal: string; lifetime: AbortSignal; open: (workspace: string) => void; local?: boolean;
+export function PersonalSetup({ principal, lifetime, open, local = false, accountBacked = false }: {
+  principal: string; lifetime: AbortSignal; open: (workspace: string) => void; local?: boolean; accountBacked?: boolean;
 }) {
   const [available,setAvailable] = useState<boolean | null>(local ? true : null);
   const [status,setStatus] = useState<Status | null>(null);
@@ -91,7 +91,8 @@ export function PersonalSetup({ principal, lifetime, open, local = false }: {
       status?.state === 'claimed' ? <button type="button" onClick={() => open(status.workspace)}>Open personal workspace</button> :
       <form className="stack narrow" onSubmit={event => { event.preventDefault(); if (setupName(name)) void check(true); }}>
         <label>Workspace name<input required aria-describedby="personal-workspace-name" maxLength={128} value={name} disabled={busy || !!intent} onChange={event => setName(event.target.value)}/></label>
-        <p id="personal-workspace-name">Keep the suggested name or choose a label. macOS will ask you to confirm that you own this installation.</p>
+        <p id="personal-workspace-name">{accountBacked ? 'Choose a name for this workspace.' :
+          'Keep the suggested name or choose a label. macOS will ask you to confirm that you own this installation.'}</p>
         <button className="primary" type="submit" disabled={busy || !setupName(name)}>{intent ? 'Verify and retry creation' : 'Create personal workspace'}</button>
       </form>}
   </Panel>;

@@ -517,11 +517,17 @@ END; $barrier$;
         self.assertEqual(204, self.api("POST", f"/api/v1/runs/{run}/clarification/answer", answer)[0])
         for _ in range(150):
             status, job = self.api("GET", path)
+            if status == 409:
+                self.assertIsNone(job, "A changed run projection must withhold its response body.")
+                time.sleep(.1)
+                continue
             if status != 200:
                 raise self.http_failure("source-proposal-run-poll", 200, status)
             if job["state"] in ("Completed", "Failed", "Interrupted", "Cancelled"):
                 break
             time.sleep(.1)
+        else:
+            self.fail("The source-proposal run did not reach a stable terminal observation.")
         self.assertEqual("Completed", job["state"], job["reason"])
         self.assertIn("dispatches=2", self.state(run))
         status, graph = self.api("GET", path+"/graph")

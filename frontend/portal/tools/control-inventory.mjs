@@ -8,6 +8,11 @@ const target = new URL('../../../docs/frontend/v06.1/control-inventory.json', im
 const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import.meta.url);
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','Refresh','summary']);
 const bindings = {
+  LocalWorkspace:['auth.session','workspace.personal-setup','local.exception-history'],
+  ChoicePages:['engineer.intent-record'], EngineeringIntent:['engineer.intent-record'], IntentForm:['engineer.intent-record'],
+  IntentBuild:['engineer.intent-build'], ExceptionHistory:['local.exception-history'],
+  Projects:['workspace.projects'], CreateProject:['workspace.projects'], ProjectMembers:['workspace.project-members'],
+  CodeProfiles:['workspace.code-profiles'], PageButtons:['workspace.project-members','workspace.code-profiles'],
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
   WorkspaceDelegatedPolicies:['workspace.delegated-policies'], RoutingRestrictions:['workspace.delegated-policies'],
   GovernanceEvidence:['workspace.delegated-policies'], GovernanceAdministration:['workspace.delegated-policies'],

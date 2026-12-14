@@ -1,5 +1,6 @@
 using Confluxor.Worker;
 using Confluxor.Worker.Management;
+using Confluxor.Worker.WorkSources;
 
 if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-refresh")
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
@@ -44,7 +45,14 @@ if (args.Length > 0 && args[0] == "cutoff-windows")
 }
 
 if (args is ["manage"])
+{
+    if (!WorkSourceConfiguration.SelectMacTlsBackend(Environment.GetEnvironmentVariable))
+    {
+        Console.Error.WriteLine("The work-source TLS backend selection requires a macOS compatible work-source configuration.");
+        return 2;
+    }
     return await ManagementHost.RunAsync();
+}
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddHostedService<Worker>();

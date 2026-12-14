@@ -31,3 +31,7 @@ server exposes the unchanged v1 report digest as additive review metadata. A mis
 requires fresh review before the client can request approval; the server independently
 rechecks publication eligibility. This protects the human review between separate
 read responses without duplicating authorization or changing the seal format.
+
+## V09 identity and privilege clarification
+
+The issuer and PKCE requirements in this record apply to explicitly authenticated shared and remote clients. Personal CLI and portal clients use protected transparent sessions on the same management API and remain independently installable. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)

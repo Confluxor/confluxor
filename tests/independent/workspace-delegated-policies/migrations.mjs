@@ -20,7 +20,7 @@ for (const [legacy, current] of [['29', '33'], ['portable.1029', 'portable.1033'
     for (const name of [legacy + '__workspace_provider_policy', current + '__workspace_delegated_policies']) {
       await db.transaction(async tx => {
         await tx.query("SELECT set_config('orchestrix.runtime_role','fixture_runtime',true)");
-        await tx.exec(await readFile(new URL('Sql/' + name + '.sql', root), 'utf8'));
+        await tx.exec(await readFile(new URL('../../Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + name + '.sql', root), 'utf8'));
       });
     }
     for (const name of ['workspace_routing_policy_limits','workspace_governance_delegations']) {

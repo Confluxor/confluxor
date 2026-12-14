@@ -53,3 +53,22 @@ management panels after the corresponding authorized view first renders.
 The static production build and all deferred assets count toward the
 150,000-byte compressed total limit. The initial document, stylesheet and
 entry script retain the 105,000-byte compressed limit.
+
+
+## V09 scoped portal reads
+
+The V09 portal replaces TanStack Query Core with the narrower read lifecycle
+used by the shipped application. Each mounted view owns its decoder,
+snapshot and current request. Two views of the same URL may issue separate
+bounded GETs. They cannot consume each other's differently decoded response.
+Scope revocation hides prior data synchronously. A successful action
+cancels all active reads before refreshing them, and an exact refresh
+failure leaves the existing delegation recovery receipt intact.
+Polling remains bounded with permission-denial, hidden-tab, offline and
+unmount stops. A paused initial read can resume when connectivity returns.
+
+The production verifier continues to count every asset with the original
+gzip calculation. React, CSP, browser targets, render controls and the
+historical dependency inventory are unchanged. The current redistribution
+notice describes the smaller dependency graph. Final installed browser
+qualification is tracked separately from the deterministic tests.

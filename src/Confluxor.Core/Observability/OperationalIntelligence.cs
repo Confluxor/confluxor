@@ -75,7 +75,8 @@ public static partial class OperationalIntelligence
 
     public static OperationalIntelligenceReport Project(SchedulingSnapshot snapshot, Guid workspace,
         DateTimeOffset from, DateTimeOffset until, Guid? task = null, Guid? requester = null,
-        IReadOnlyDictionary<Guid, ExecutionRecord>? executions = null, IReadOnlyList<OperationalReviewEvidence>? reviews = null)
+        IReadOnlyDictionary<Guid, ExecutionRecord>? executions = null, IReadOnlyList<OperationalReviewEvidence>? reviews = null,
+        IReadOnlyDictionary<Guid, bool>? intentVerification = null)
     {
         if (workspace == Guid.Empty || task == Guid.Empty || requester == Guid.Empty || until <= from ||
             until - from > TimeSpan.FromDays(93) || from.Offset != TimeSpan.Zero || until.Offset != TimeSpan.Zero)
@@ -182,11 +183,17 @@ public static partial class OperationalIntelligence
                 s.Evidence.EvidenceReference.StartsWith("v02-verification-failed:", StringComparison.Ordinal)) ? false :
                 w.Receipts.Any(s => s.Evidence.TerminalConfirmed &&
                 s.Evidence.EvidenceReference.StartsWith("t04-candidate:", StringComparison.Ordinal)) ? true : null;
+            var directFailure = false;
+            if (intentVerification is not null && intentVerification.TryGetValue(w.Run, out var protectedResult))
+            {
+                verified = protectedResult;
+                directFailure = !protectedResult;
+            }
             var publication = snapshot.DraftIntents.Any(i => i.Manifest.Workspace == workspace && i.Manifest.Task == w.Task &&
                 i.Manifest.Run == w.Run && snapshot.DraftEvents.Any(e => e.Digest == i.Digest && e.Receipt is not null));
             return new Build(w, generated, verified, children.Any(e => e.Work.Role == "author-revision" && e.Effect.Dispatch.HasValue),
                 verified.HasValue, children.Any(e => e.Work.Question), children.Any(e => e.Work.Answered),
-                w.Job.State == ScheduledState.Rejected || w.Job.State == ScheduledState.Completed && w.Job.Reason != SchedulingReason.None, publication);
+                directFailure || w.Job.State == ScheduledState.Rejected || w.Job.State == ScheduledState.Completed && w.Job.Reason != SchedulingReason.None, publication);
         }).ToArray();
         var effects = entries.Select(e => e.Effect).ToArray();
         var limits = requester is null && task is null ? snapshot.Accounts.Where(a => a.Definition.WorkspaceFundingOwner == workspace)
@@ -282,22 +289,22 @@ public static partial class OperationalIntelligence
              Review("review-acceptance","accept"),Review("review-rejection","reject"),Review("review-requested-revision","revise"),
              Ratio("invalid-review-reply",reviewRows.Count(r=>r.Disposition=="invalid"),reviewRows.Length,reviewAttempts,reviewAttempts-reviewRows.Length,
              "Explicit invalid parsed replies / recorded review replies"),
-             Rate("candidate-evidence",verifications,builds.Length,builds.Length-verifications,"Generated build runs with committed candidate check receipts / all admitted Build runs"),
-             Rate("required-checks-pass",builds.Count(b=>b.Verified==true),verifications,builds.Length-verifications,"All required checks passed / generated candidates with committed verification"),
-             Rate("first-pass-verified",builds.Count(b=>b.Verified==true && !b.Revised),builds.Length,builds.Length-verifications,"First proposal independently reviewed and verified / all admitted Build runs"),
+             Rate("candidate-evidence",verifications,builds.Length,builds.Length-verifications,"Build runs with committed candidate check receipts / all admitted Build runs"),
+             Rate("required-checks-pass",builds.Count(b=>b.Verified==true),verifications,builds.Length-verifications,"All required checks passed / candidates with committed verification"),
+             Rate("first-pass-verified",builds.Count(b=>b.Generated && b.Verified==true && !b.Revised),builds.Length,builds.Length-verifications,"First proposal independently reviewed and verified / all admitted Build runs"),
              Rate("revision-dispatch",builds.Count(b=>b.Revised),builds.Length,0,"Runs with an actual revision dispatch / all admitted Build runs"),
              Rate("clarification",builds.Count(b=>b.Question),builds.Length,0,"Runs with a durable opened question / all admitted Build runs"),
              Rate("answered-clarification",builds.Count(b=>b.Answered),builds.Length,0,"Runs with a durable answer / all admitted Build runs"),
              Rate("failed",builds.Count(b=>b.Failed),builds.Length,0,"Runs explicitly rejected or terminal with a failure reason / all admitted Build runs"),
              Rate("cancelled",builds.Count(b=>b.Parent.Job.State==ScheduledState.Cancelled),builds.Length,0,"Cancelled parent / all admitted Build runs"),
-             Rate("unobserved-verification",builds.Length-verifications,builds.Length,0,"No qualifying generated verification receipt / all admitted Build runs"),
+             Rate("unobserved-verification",builds.Length-verifications,builds.Length,0,"No qualifying verification receipt / all admitted Build runs"),
              Rate("draft-publication",builds.Count(b=>b.Published),builds.Length,0,"Runs with a confirmed draft publication receipt / all admitted Build runs")])
         {
             Trends = suppressed ? [] : builds.GroupBy(b => DateOnly.FromDateTime(b.Parent.Job.EnqueuedAt.UtcDateTime)).OrderBy(g => g.Key)
                 .Select(g => task is null && (g.Select(b => b.Parent.Requester).Distinct().Count() < 3 || g.Select(b => b.Parent.Task).Distinct().Count() < 5)
                     ? new OperationalQualityDay(g.Key, true, null, null, null, null, null, null, null)
                     : new OperationalQualityDay(g.Key, false, g.Count(), g.Count(b => b.Verified == true), g.Count(b => b.Verified == false),
-                        g.Count(b => b.Verified is null), g.Count(b => b.Verified == true && !b.Revised), g.Count(b => b.Revised), g.Count(b => b.Question))).ToImmutableArray(),
+                        g.Count(b => b.Verified is null), g.Count(b => b.Generated && b.Verified == true && !b.Revised), g.Count(b => b.Revised), g.Count(b => b.Question))).ToImmutableArray(),
             InfoFindings = suppressed || reviewRows.Length == 0 ? null : reviewRows.Sum(r => r.Info),
             WarningFindings = suppressed || reviewRows.Length == 0 ? null : reviewRows.Sum(r => r.Warnings),
             ErrorFindings = suppressed || reviewRows.Length == 0 ? null : reviewRows.Sum(r => r.Errors)
@@ -307,7 +314,8 @@ public static partial class OperationalIntelligence
 
     public static async Task<OperationalIntelligenceReport> ProjectAsync(SchedulingSnapshot snapshot,
         IOrchestrationPersistence history, Guid workspace, DateTimeOffset from, DateTimeOffset until, Guid? task,
-        Guid? requester, CancellationToken token)
+        Guid? requester, CancellationToken token,
+        Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview = null)
     {
         var scope = snapshot.Clarifications.Where(e => e.Kind == ClarificationEventKind.Registered &&
             e.Inputs.MembershipRevision.HasValue && e.Inputs.EngineeringPolicyDigest is not null && e.Inputs.Authority.Scope.Workspace == workspace.ToString("D") &&
@@ -316,26 +324,44 @@ public static partial class OperationalIntelligence
         var jobs = snapshot.Jobs.Where(j => scope.Contains(j.Work.Id)).ToArray();
         var parents = jobs.Where(j => j.EnqueuedAt >= from && j.EnqueuedAt < until &&
             !j.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)).Select(j => j.Work.Id).ToHashSet();
-        var tasks = jobs.Where(j => parents.Contains(j.Work.Id)).Select(j => j.Work.TaskId).Distinct().ToArray();
+        var tasks = jobs.Where(j => parents.Contains(j.Work.Id)).Select(j => (j.Work.TaskId, j.Work.ProjectId)).Distinct().ToArray();
         if (tasks.Length > 256) throw new InvalidOperationException("Narrow the operational report window.");
         var executions = new Dictionary<Guid, ExecutionRecord>();
-        var dispatches = jobs.Where(j => j.DispatchId.HasValue).Select(j => j.DispatchId!.Value).ToHashSet();
+        var dispatches = jobs.Where(j => j.DispatchId.HasValue).ToDictionary(j => j.DispatchId!.Value);
         var pages = 0;
-        foreach (var taskId in tasks)
+        foreach (var (taskId, projectId) in tasks)
         {
             HistoryCursor? cursor = null;
             do
             {
                 if (++pages > 256) throw new InvalidOperationException("Narrow the operational report window.");
-                var page = await history.ReadExecutionHistoryAsync(taskId, workspace.ToString("D"), new(200, cursor), token);
+                var page = await history.ReadExecutionHistoryAsync(taskId, projectId, new(200, cursor), token);
                 foreach (var row in page.Items)
-                    if (dispatches.Contains(row.ExecutionId)) executions[row.ExecutionId] = row;
+                    if (dispatches.TryGetValue(row.ExecutionId, out var job) && row.TaskId == job.Work.TaskId &&
+                        row.ProjectId == job.Work.ProjectId && row.ProviderId == job.Work.ProviderId)
+                        executions[row.ExecutionId] = row;
                 cursor = page.Items.Any(row => row.CreatedAt < from) ? null : page.Next;
             } while (cursor is not null);
         }
         var reviews = history is IOperationalReviewStore decisions
             ? await decisions.ReadReviewsAsync(workspace, parents.ToArray(), token) : ImmutableArray<OperationalReviewEvidence>.Empty;
-        return Project(snapshot, workspace, from, until, task, requester, executions, reviews);
+        var verification = new Dictionary<Guid, bool>();
+        if (protectedReview is not null)
+        {
+            var checkpoints = snapshot.Clarifications.ToLookup(row => row.JobId);
+            var settlements = snapshot.Settlements.ToLookup(row => row.Evidence.JobId);
+            foreach (var job in jobs.Where(job => parents.Contains(job.Work.Id)))
+            {
+                var events = checkpoints[job.Work.Id];
+                if (job.DispatchId is { } dispatch && IntentBuildActivity.CompletedAuthor(job, executions.GetValueOrDefault(dispatch)) &&
+                    events.FirstOrDefault(row => row.Kind == ClarificationEventKind.Registered)?.Inputs is { } registered &&
+                    await IntentBuildActivity.ReadVerificationAsync(job, registered,
+                        events.LastOrDefault(row => row.Kind == ClarificationEventKind.Dispatched),
+                        settlements[job.Work.Id], protectedReview, token) is { } passed)
+                    verification.Add(job.Work.Id, passed);
+            }
+        }
+        return Project(snapshot, workspace, from, until, task, requester, executions, reviews, verification);
     }
 
     private static OperationalRatio Ratio(string metric, decimal? n, int d, int eligible, int unknown, string basis) =>

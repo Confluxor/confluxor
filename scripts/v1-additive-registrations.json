@@ -1,0 +1,732 @@
+[
+  {
+    "id": "v01-migration-history",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V01MigrationHistory/V01MigrationHistory.csproj",
+    "terminal": "V01 migration history: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v02-build-verification",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02BuildVerification/V02BuildVerification.csproj",
+    "terminal": "V02 Build verification: 5 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v028-source-verification",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V028SourceVerification/V028SourceVerification.csproj",
+    "terminal": "V02.8 source verification: 5 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v03-knowledge-promotion",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03KnowledgePromotion/V03KnowledgePromotion.csproj",
+    "terminal": "V03 knowledge promotion: 3 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v04-trace-correlation",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04TraceCorrelation/V04TraceCorrelation.csproj",
+    "terminal": "V04 trace correlation: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v041-poll-faults",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V041PollFaults/V041PollFaults.csproj",
+    "terminal": "V04.1 combined poll faults: 3 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v05-settlement-fence",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V05SettlementFence/V05SettlementFence.csproj",
+    "terminal": "V05 settlement fence: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v06-read-precision",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V06ReadPrecision/V06ReadPrecision.csproj",
+    "terminal": "V06 snapshot read precision: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v062-persisted-names",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V062PersistedNames/V062PersistedNames.csproj",
+    "terminal": "V06.2 persisted names: 3 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v08-source-custody",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V08SourceCustody/V08SourceCustody.csproj",
+    "platform": "posix64",
+    "terminal": "PASS V08 source custody (5 checks)"
+  },
+  {
+    "id": "v09-managed-cli-callback",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ManagedCallback/V09ManagedCallback.csproj",
+    "terminal": "PASS V09 managed CLI callback custody (5 checks)"
+  },
+  {
+    "id": "v02-mixed-tool-authority",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02MixedToolPolicy/V02MixedToolPolicy.csproj",
+    "terminal": "PASS V02 mixed tool authority (5 checks)"
+  },
+  {
+    "id": "v02-accepted-review-custody",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02ReviewCustody/V02ReviewCustody.csproj",
+    "platform": "posix64",
+    "terminal": "V02 accepted review custody: 5 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v02-clarification-authority",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02ClarificationAuthority/V02ClarificationAuthority.csproj",
+    "terminal": "PASS V02 clarification authority and follow-up (3 checks)"
+  },
+  {
+    "id": "v03-pinned-git-blob-identity",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03GitBlobIdentity/V03GitBlobIdentity.csproj",
+    "tools": [
+      "git",
+      "python3"
+    ],
+    "platform": "posix64",
+    "terminal": "V03 pinned Git blob context: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v04-telemetry-acknowledgement",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04TelemetryAcknowledgement/V04TelemetryAcknowledgement.csproj",
+    "terminal": "V04 telemetry acknowledgement: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v04-financial-report-scope",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04FinancialReportScope/V04FinancialReportScope.csproj",
+    "terminal": "PASS V04 engineering financial report scope (3 checks)"
+  },
+  {
+    "id": "v05-draft-seal-compatibility",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V05DraftSealCompatibility/V05DraftSealCompatibility.csproj",
+    "terminal": "V05 draft seal compatibility: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v06-telemetry-off-journal-lifecycle",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V06JournalLifecycle/V06JournalLifecycle.csproj",
+    "terminal": "V06 journal lifecycle: 6 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v06-telemetry-export-authority",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V06TelemetryExportAuthority/V06TelemetryExportAuthority.csproj",
+    "terminal": "PASS V06 telemetry effect-time authority (4 checks)"
+  },
+  {
+    "id": "v08-single-file-delivery-recovery",
+    "count": 5,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V08SingleFileDeliveryRecovery/V08SingleFileDeliveryRecovery.csproj",
+    "platform": "darwin-arm64",
+    "terminal": "V08 single-file delivery recovery: 5 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v08-local-git-selection",
+    "count": 4,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V08LocalGitSelection/V08LocalGitSelection.csproj",
+    "tools": [
+      "git",
+      "python3"
+    ],
+    "platform": "posix64",
+    "terminal": "PASS V08 local Git selection (4 checks)"
+  },
+  {
+    "id": "v09-local-delivery-receipt-projection",
+    "count": 8,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09DeliveryReceiptProjection/V09DeliveryReceiptProjection.csproj",
+    "runOnly": true,
+    "platform": "darwin-arm64",
+    "terminal": "Delivery completion projection: 8 passed."
+  },
+  {
+    "id": "v09-managed-source-checkpoint",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/governance/V09ManagedSourceCheckpoint/V09ManagedSourceCheckpoint.csproj",
+    "runOnly": true,
+    "runOptions": [
+      "-p:UseSharedCompilation=false",
+      "-m:1"
+    ],
+    "terminal": "Managed source checkpoint: 6 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09-imported-candidate-binding",
+    "count": 7,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ImportedCandidate/V09ImportedCandidate.csproj",
+    "debugAssembly": "Confluxor.Workflows.Tests.dll"
+  },
+  {
+    "id": "v02-postgresql-cancellation-ordering",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V02CancellationOrdering/V02CancellationOrdering.csproj",
+    "assembly": "V02CancellationOrdering.dll",
+    "terminal": "PASS V02 PostgreSQL cancellation ordering (3 checks)"
+  },
+  {
+    "id": "v03-postgresql-source-clarification-ordering",
+    "count": 2,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/SourceRevisionClarificationOrdering/SourceRevisionClarificationOrdering.csproj",
+    "assembly": "SourceRevisionClarificationOrdering.dll",
+    "terminal": "PASS V03 PostgreSQL source revision clarification ordering (2 checks)"
+  },
+  {
+    "id": "v041-postgresql-dispatch-handoff",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V041DispatchHandoff/V041DispatchHandoff.csproj",
+    "assembly": "V041DispatchHandoff.dll",
+    "terminal": "PASS V04.1 PostgreSQL dispatch authority handoff (3 checks)"
+  },
+  {
+    "id": "v05-multi-issuer-workspace-identity",
+    "count": 4,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V05MultiIssuerIdentity/V05MultiIssuerIdentity.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "terminal": "PASS V05 multi-issuer workspace identity (4 checks)"
+  },
+  {
+    "id": "v05-postgresql-membership-races",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/distribution/V05MembershipRaces/V05MembershipRaces.csproj",
+    "assembly": "V05MembershipRaces.dll",
+    "terminal": "V05 native membership races: 3 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v05-postgresql-mixed-settlement",
+    "count": 4,
+    "mode": "postgres",
+    "project": "tests/independent/distribution/V05MixedSettlement/V05MixedSettlement.csproj",
+    "assembly": "V05MixedSettlement.dll",
+    "terminal": "V05 mixed settlement: 4 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v05-postgresql-delegated-dispatch",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V05DelegatedDispatch/V05DelegatedDispatch.csproj",
+    "assembly": "V05DelegatedDispatch.dll",
+    "terminal": "PASS V05 PostgreSQL delegated dispatch authority (3 checks)"
+  },
+  {
+    "id": "v07-guardrail-history-handoff",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V07GuardrailHandoff/V07GuardrailHandoff.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "terminal": "PASS V07 guardrail history disclosure handoff (3 checks)"
+  },
+  {
+    "id": "v061-stream-custody",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.retrospective.config.ts"
+    ]
+  },
+  {
+    "id": "v061-wire-validation",
+    "count": 4,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.retrospective-wire.config.ts"
+    ]
+  },
+  {
+    "id": "v07-portal-exception-history-custody",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.exception-history-custody.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-scoped-reads",
+    "count": 4,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.scoped-reads.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-project-settings",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.project-settings.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-project-members",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "--config",
+      "vitest.project-members.config.ts"
+    ]
+  },
+  {
+    "id": "v09-portal-delivery-and-activity-presentation",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "npm",
+      "test",
+      "--",
+      "activity-presentation.unit.tsx",
+      "delivered-run-presentation.unit.tsx"
+    ]
+  },
+  {
+    "id": "v09-imported-candidate-portal",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/imported-candidate.unit.tsx"
+    ]
+  },
+  {
+    "id": "v09-installed-personal-reporting",
+    "count": 2,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/playwright",
+      "test",
+      "--config",
+      "playwright.installed.config.ts"
+    ],
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_INSTALLED_REPORTING_FIXTURE",
+      "NODE_EXTRA_CA_CERTS"
+    ]
+  },
+  {
+    "id": "v09-managed-engineering-installed-browser",
+    "count": 3,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/playwright",
+      "test",
+      "--config",
+      "playwright.managed-installed.config.ts"
+    ],
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE",
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE_SHA256"
+    ]
+  },
+  {
+    "id": "v07-installed-cli-refusals",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v07-installed-cli-refusals.py",
+      "--manifest-sha256",
+      "{CONFLUXOR_INSTALLED_CLI_MANIFEST_SHA256}"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "openssl"
+    ],
+    "envRequired": [
+      "CONFLUXOR_INSTALLED_CLI_MANIFEST_SHA256"
+    ]
+  },
+  {
+    "id": "v06-archive-publication-races",
+    "count": 3,
+    "mode": "python",
+    "command": [
+      "tests/independent/recovery/v06_archive_publication_races.py"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "openssl"
+    ],
+    "qualifiedArchive": true
+  },
+  {
+    "id": "v06-guardrail-commit-custody",
+    "count": 2,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v06-focused-suite.py",
+      "tests/independent/persistence",
+      "v06_guardrail_commit_postgresql.py"
+    ],
+    "platform": "posix64",
+    "tools": [
+      "dotnet",
+      "initdb",
+      "pg_ctl",
+      "psql"
+    ]
+  },
+  {
+    "id": "v06-exact-crypto-compiler",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v06-focused-suite.py",
+      "tests/independent/crypto",
+      "v06_exact_crypto_compiler.py"
+    ],
+    "tools": [
+      "dotnet"
+    ],
+    "dotnetPrivacy": true
+  },
+  {
+    "id": "v09-diagnostic-custody",
+    "count": 9,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v09-diagnostic-custody-checks.py"
+    ],
+    "platform": "darwin-arm64"
+  },
+  {
+    "id": "v09-installed-executor-privilege",
+    "count": 1,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-installed-executor-privilege.py",
+      "--runtime-manifest-sha256",
+      "{CONFLUXOR_EXECUTOR_RUNTIME_MANIFEST_SHA256}",
+      "--verification",
+      "{CONFLUXOR_EXECUTOR_VERIFICATION}",
+      "--verification-sha256",
+      "{CONFLUXOR_EXECUTOR_VERIFICATION_SHA256}"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "dotnet",
+      "docker"
+    ],
+    "envRequired": [
+      "CONFLUXOR_EXECUTOR_RUNTIME_MANIFEST_SHA256",
+      "CONFLUXOR_EXECUTOR_VERIFICATION",
+      "CONFLUXOR_EXECUTOR_VERIFICATION_SHA256"
+    ]
+  },
+  {
+    "id": "v1-regression-baseline-integrity",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "scripts/audit/v1-regression-coverage-checks.py"
+    ]
+  },
+  {
+    "id": "v09-managed-shell-compatibility",
+    "count": 10,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v09-managed-processes-checks.py"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "bash"
+    ]
+  },
+  {
+    "id": "v09-managed-artifact-custody",
+    "count": 7,
+    "mode": "python",
+    "command": [
+      "scripts/platform/v09-managed-artifact-custody-checks.py",
+      "-v"
+    ],
+    "platform": "posix64",
+    "tools": [
+      "tar"
+    ]
+  },
+  {
+    "id": "v04-historical-sql-structure",
+    "count": 36,
+    "mode": "pglite",
+    "command": [
+      "tests/independent/persistence/v04-schema-check.mjs"
+    ]
+  },
+  {
+    "id": "v06-postgresql-process-trace",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V06ProcessTrace/V06ProcessTrace.csproj",
+    "assembly": "V06ProcessTrace.dll",
+    "platform": "posix64",
+    "tools": [
+      "uuidgen"
+    ],
+    "terminal": "PASS V06 PostgreSQL process trace continuity ({count} checks)"
+  },
+  {
+    "id": "v06-postgresql-recovered-membership-atomicity",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V06RecoveredMembershipAtomicity/V06RecoveredMembershipAtomicity.csproj",
+    "assembly": "V06RecoveredMembershipAtomicity.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS Stale recovery refuses restored access and preserves workspace-specific authority"
+  },
+  {
+    "id": "v03-qualified-chat-loopback-transport",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03QualifiedChatTransport/V03QualifiedChatTransport.csproj",
+    "assembly": "V03QualifiedChatTransport.dll",
+    "fixture": "run-fixture.py",
+    "platform": "posix64",
+    "tools": [
+      "openssl"
+    ],
+    "dotnetPrivacy": true,
+    "terminal": "PASS V03 qualified chat transport ({count} checks)"
+  },
+  {
+    "id": "v03-postgresql-stock-context-qualification",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V03StockContextQualification/V03StockContextQualification.csproj",
+    "assembly": "V03StockContextQualification.dll",
+    "tools": [
+      "git"
+    ],
+    "platform": "darwin-arm64",
+    "terminal": "PASS V03 stock context qualification (3 checks)"
+  },
+  {
+    "id": "v09-foreign-witness-command-rendering",
+    "count": 4,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "command": [
+      "scripts/platform/v09-foreign-witness-command-checks.py"
+    ]
+  },
+  {
+    "id": "v07-artifact-dependency-evidence",
+    "count": 3,
+    "mode": "python",
+    "platform": "posix64",
+    "tools": [
+      "git"
+    ],
+    "command": [
+      "tests/independent/distribution/v07_artifact_dependency_evidence.py",
+      "--cli",
+      "{CONFLUXOR_RELEASE_CLI_DIR}",
+      "--runtime",
+      "{CONFLUXOR_RELEASE_RUNTIME_DIR}",
+      "--cli-pin",
+      "{CONFLUXOR_RELEASE_CLI_MANIFEST_SHA256}",
+      "--runtime-pin",
+      "{CONFLUXOR_RELEASE_RUNTIME_MANIFEST_SHA256}",
+      "--source",
+      "{CONFLUXOR_RELEASE_PRODUCT_REVISION}"
+    ],
+    "envRequired": [
+      "CONFLUXOR_RELEASE_CLI_DIR",
+      "CONFLUXOR_RELEASE_RUNTIME_DIR",
+      "CONFLUXOR_RELEASE_CLI_MANIFEST_SHA256",
+      "CONFLUXOR_RELEASE_RUNTIME_MANIFEST_SHA256",
+      "CONFLUXOR_RELEASE_PRODUCT_REVISION"
+    ]
+  },
+  {
+    "id": "v041-postgresql-bounded-financial-transitions",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V041BoundedFinancialTransitions/V041BoundedFinancialTransitions.csproj",
+    "assembly": "V041BoundedFinancialTransitions.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS V04.1 bounded PostgreSQL financial transitions (3 checks)"
+  },
+  {
+    "id": "v06-postgresql-work-source-membership-fence",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V06WorkSourceMembershipFence/V06WorkSourceMembershipFence.csproj",
+    "assembly": "V06WorkSourceMembershipFence.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS V06 PostgreSQL work-source membership fence (3 checks)"
+  },
+  {
+    "id": "v02-postgresql-paused-trigger-convergence",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V02PausedReplayConvergence/V02PausedReplayConvergence.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "tools": [
+      "git"
+    ],
+    "platform": "darwin-arm64",
+    "terminal": "PASS V02 paused trigger convergence (3 checks)"
+  },
+  {
+    "id": "v09-private-issuer-transport",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V09ScopedIssuerTransport/V09ScopedIssuerTransport.csproj",
+    "assembly": "V09ScopedIssuerTransport.dll",
+    "fixture": "run-fixture.py",
+    "platform": "posix64",
+    "tools": [
+      "openssl"
+    ],
+    "dotnetPrivacy": true,
+    "terminal": "PASS V09 scoped issuer transport ({count} checks)"
+  },
+  {
+    "id": "v09-portal-build-prerequisite",
+    "count": 3,
+    "mode": "python",
+    "platform": "posix64",
+    "command": [
+      "scripts/platform/v09-portal-prerequisite-checks.py"
+    ]
+  },
+  {
+    "id": "v09-verification-prerequisite-disposition",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v1-prerequisite-disposition.py"
+    ]
+  },
+  {
+    "id": "v09-hybrid-bridge-receipt",
+    "count": 3,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-hybrid-bridge-receipt.py"
+    ]
+  },
+  {
+    "id": "v09-hybrid-native-scratch",
+    "count": 2,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-hybrid-native-scratch.py"
+    ],
+    "platform": "posix64"
+  },
+  {
+    "id": "v04-member-retry-projection",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V04MemberRetryProjection/V04MemberRetryProjection.csproj"
+  },
+  {
+    "id": "v02-third-issuer-api-custody",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V02ThirdIssuerApi/V02ThirdIssuerApi.csproj"
+  },
+  {
+    "id": "v03-verification-policy-authority",
+    "count": 3,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V03VerificationAuthority/V03VerificationAuthority.csproj"
+  },
+  {
+    "id": "v09-installed-managed-dashboard",
+    "count": 2,
+    "mode": "frontend",
+    "command": [
+      "node_modules/.bin/playwright",
+      "test",
+      "--config",
+      "playwright.managed-dashboard.config.ts"
+    ],
+    "platform": "darwin-arm64",
+    "envRequired": [
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE",
+      "CONFLUXOR_MANAGED_BROWSER_FIXTURE_SHA256"
+    ]
+  },
+  {
+    "id": "v041-postgresql-shared-member-capacity",
+    "count": 3,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V041SharedMemberCapacity/V041SharedMemberCapacity.csproj",
+    "assembly": "V041SharedMemberCapacity.dll",
+    "platform": "darwin-arm64",
+    "terminal": "PASS V04.1 PostgreSQL shared member capacity (3 checks)"
+  },
+  {
+    "id": "v09-strict-listener-certificate",
+    "count": 3,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/v09-strict-listener-certificate.py"
+    ],
+    "platform": "darwin-arm64",
+    "tools": ["openssl"]
+  }
+]

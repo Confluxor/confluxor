@@ -359,6 +359,7 @@ it.each([false,true])('summarizes only the authenticated user projections and cl
   const {fetch} = open(<Engineer principal={principal} route={{mode:'user',workspace,page:'overview',args:[]}}/>, url => {
     if (url.pathname === '/console/exception-owner-registration') return response({},404);
     if (denied) return response({},403);
+    if (url.pathname.endsWith('/engineering-features')) return response({workSources:true,telemetry:true});
     if (url.pathname.endsWith('/backlog')) return response([{id:task,issue:{key:'ENG-7',title:'My retained task'}},{id:null}]);
     if (url.pathname.endsWith('/runs')) return response([{id:run,task,mode:'Analyze',state:'Running'},{id:run,task:'invalid'},{id:'invalid'}]);
     if (url.pathname.endsWith('/balance')) return response({balance:{availableUsd:3.25}});
@@ -386,5 +387,5 @@ it.each([false,true])('summarizes only the authenticated user projections and cl
   const projections = calls.filter(call => call.authorization !== null);
   expect(projections.every(call => call.authorization === 'Bearer local-fixture' && call.method === 'GET')).toBe(true);
   expect(new Set(projections.map(call => call.path))).toEqual(new Set(
-    ['backlog','runs','balance','questions'].map(suffix => base+'/'+suffix)));
+    ['backlog','runs','balance','questions','engineering-features'].map(suffix => base+'/'+suffix)));
 });

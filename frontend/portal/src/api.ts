@@ -61,6 +61,10 @@ export async function bounded(url: string | URL, init: RequestInit = {}, maxByte
   });
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined);
+    if (response.status === 422 && init.method === 'POST' &&
+        /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname) &&
+        response.headers.get('X-Confluxor-Engineering') === 'capacity-required')
+      throw new ApiError(422, 'Verify the workspace member allowance and the deployment’s concurrency and token limits before trying again.');
     throw new ApiError(response.status);
   }
   if (Number(response.headers.get('content-length')) > maxBytes) {

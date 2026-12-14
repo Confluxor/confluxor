@@ -126,3 +126,7 @@ Envoy image contract. Native guest SSH provides a separate versioned evidence
 input. No PostgreSQL driver changed. Git and indirect network recipients
 retain separate qualification obligations. [Distribution inputs](../../deploy/crypto/README.md)
 · [Peer boundary coverage](../deployment/v06-approved-mechanisms.md)
+
+## V09 personal session target
+
+Track the implemented local session proof, storage, transport, expiry, withdrawal and origin binding for the exact corrected candidate. [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) approves the trust boundary, without claiming a particular cryptographic implementation or post-quantum assurance. Keep the historical Secure Enclave registration evidence at its tested packages.

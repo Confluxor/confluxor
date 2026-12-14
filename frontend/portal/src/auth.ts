@@ -63,29 +63,47 @@ export type SignInResult = { secret: string; expires: number | null; canReadIden
 const localIdentityPath = '/api/v1/local-identity';
 export const isLocalIdentityOrigin = () => location.protocol === 'https:' && location.hostname === '127.0.0.1';
 
-export async function localIdentityAvailable(signal: AbortSignal) {
-  if (!isLocalIdentityOrigin()) return false;
+export function accountSessionBridge() {
+  const nativeWindow = window as Window & {
+    webkit?: { messageHandlers?: { confluxorAccount?: { postMessage(purpose: string): Promise<unknown> } } }
+  };
+  return isLocalIdentityOrigin() ? nativeWindow.webkit?.messageHandlers?.confluxorAccount : undefined;
+}
+
+export async function localIdentityProfile(signal: AbortSignal): Promise<'account' | 'presence' | null> {
+  if (!isLocalIdentityOrigin()) return null;
   try {
     const {body} = await bounded(localIdentityPath, { signal }, 1024);
     const profile = record(parse(body));
-    if (Object.keys(profile).length !== 1 || profile.available !== true)
-      throw new ApiError(0, 'The local identity profile could not be verified.');
-    return true;
+    const fields = Object.keys(profile);
+    if (profile.available === true && fields.length === 1) return 'presence';
+    if (profile.available === true && profile.account === true && fields.length === 2) return 'account';
+    throw new ApiError(0, 'The local identity profile could not be verified.');
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return false;
+    if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
 }
 
+export async function localIdentityAvailable(signal: AbortSignal) {
+  return (await localIdentityProfile(signal)) !== null;
+}
+
 async function localSignIn(signal: AbortSignal, purpose: SignInPurpose): Promise<SignInResult> {
   if (!isLocalIdentityOrigin()) throw new ApiError(0, 'Local sign-in requires a verified loopback connection.');
-  let body: string;
+  let response: unknown;
+  const bridge = accountSessionBridge();
   try {
-    ({ body } = await bounded(localIdentityPath, {
-      signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose }),
-    }, 16_384, 120_000));
+    if (bridge) response = await bridge.postMessage(purpose);
+    else {
+      const {body} = await bounded(localIdentityPath, {
+        signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose }),
+      }, 16_384, 120_000);
+      response = parse(body);
+    }
   } catch (error) {
     if (signal.aborted) throw error;
+    if (bridge) throw new ApiError(0, 'The personal session is unavailable. Check Local status and reopen the portal.');
     const status = error instanceof ApiError ? error.status : 0;
     const messages: Record<number, string> = {
       401: 'The Mac did not approve authentication. Try again and complete the macOS prompt with the account that enrolled Confluxor.',
@@ -95,7 +113,8 @@ async function localSignIn(signal: AbortSignal, purpose: SignInPurpose): Promise
     };
     throw new ApiError(status, messages[status] ?? 'The local authentication service did not respond. Check Local status and reopen the personal portal.');
   }
-  const credential = record(parse(body));
+  const credential = record(response);
+  signal.throwIfAborted();
   const { accessToken, expiresIn } = credential;
   if (Object.keys(credential).length !== 2 || typeof accessToken !== 'string' || accessToken.length > 8185 ||
       !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(accessToken) || !version(expiresIn) || expiresIn === 0 ||

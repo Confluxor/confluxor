@@ -19,7 +19,8 @@ public sealed record MemberActivityExecutionVersion(Guid Dispatch, long? Version
 public sealed record MemberActivityObservation(MemberActivityReport Report, ImmutableArray<MemberActivityExecutionVersion> Executions);
 
 /// <summary>Projects the durable B ledger and I execution evidence with current workspace authority.</summary>
-public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrchestrationPersistence? executions = null)
+public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrchestrationPersistence? executions = null,
+    Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview = null)
 {
     public async Task<MemberActivityReport?> ReadAsync(Guid workspace, Guid actor, Guid? member,
         DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token = default)
@@ -54,6 +55,7 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
         var accounts = snapshot.Accounts.ToDictionary(a => a.Definition.Id);
         var rows = snapshot.Reservations.ToLookup(r => r.JobId);
         var settlements = snapshot.Settlements.ToLookup(s => s.Evidence.JobId);
+        var dispatchCounts = snapshot.Jobs.Where(job => job.DispatchId.HasValue).ToLookup(job => job.DispatchId!.Value);
         var previouslyAttempted = new HashSet<(string? Project, string Task, WorkflowMode Mode)>();
         var activity = new List<Activity>();
         var observedExecutions = ImmutableArray.CreateBuilder<MemberActivityExecutionVersion>();
@@ -65,32 +67,46 @@ public sealed class MemberActivityReports(IAtomicSchedulingStorage storage, IOrc
             var inPeriod = job.EnqueuedAt >= fromUtc && job.EnqueuedAt < toUtc;
             var localBuild = mode == WorkflowMode.Build && job.Work.Funding == ExecutionFunding.Local &&
                 row.Events[0].Inputs.EngineeringPolicyDigest is not null;
+            var registered = row.Events[0].Inputs;
+            var dispatched = row.Events.LastOrDefault(e => e.Kind == ClarificationEventKind.Dispatched);
+            var intentBuild = localBuild && registered.EngineeringIntent is not null &&
+                registered.StageGraph is null && dispatched?.Inputs.StageGraph is null;
             ExecutionRecord? execution = null;
-            if (!localBuild && job.DispatchId is { } dispatch && executions is not null)
+            if ((!localBuild || intentBuild) && job.DispatchId is { } dispatch && executions is not null &&
+                dispatchCounts[dispatch].Count() == 1)
             {
                 execution = await executions.GetExecutionAsync(dispatch, token).ConfigureAwait(false);
                 observedExecutions.Add(new(dispatch, execution?.Version));
             }
-            if (execution is not null && (execution.TaskId != job.Work.TaskId ||
+            if (execution is not null && (execution.ExecutionId != job.DispatchId || execution.TaskId != job.Work.TaskId ||
                 execution.ProjectId != job.Work.ProjectId || execution.ProviderId != job.Work.ProviderId))
                 throw new InvalidOperationException("Execution does not match workspace work.");
             var completion = execution?.Completion;
             var observed = rows[job.Work.Id].Where(r => r.Epoch == job.Lease?.Epoch).ToArray();
-            var invoked = completion?.Consumption.Attempts ?? observed
-                .FirstOrDefault(r => accounts[r.AccountId].Definition.Resource.Kind == ResourceKind.Attempts)?.Actual;
+            decimal? invoked = completion?.Consumption.Attempts;
+            if (intentBuild && (execution?.Attempt is not { } attempt || attempt.ExecutionId != job.DispatchId))
+                invoked = null;
+            if (!intentBuild && invoked is null)
+                invoked = observed.FirstOrDefault(r =>
+                    accounts[r.AccountId].Definition.Resource.Kind == ResourceKind.Attempts)?.Actual;
             var retry = invoked == 1 && !previouslyAttempted.Add(item);
             if (!inPeriod) continue;
             var costs = observed.Where(r => accounts[r.AccountId].Definition.Resource is { Currency: "USD" } key &&
                 key.Kind == SchedulingTransaction.ProviderCostKind(job.Work.Funding)).Select(r => r.Actual).Distinct().ToArray();
             if (costs.Length > 1) throw new InvalidOperationException("Provider cost evidence disagrees.");
             var outcome = completion?.Outcome;
-            var build = localBuild ? BuildOutcome(job, settlements[job.Work.Id]) : null;
+            var build = localBuild && !intentBuild ? BuildOutcome(job, settlements[job.Work.Id]) : null;
+            bool? verified = intentBuild && IntentBuildActivity.CompletedAuthor(job, execution)
+                ? await IntentBuildActivity.ReadVerificationAsync(job, registered, dispatched, settlements[job.Work.Id], protectedReview, token).ConfigureAwait(false)
+                : null;
             // Generated inference stages remain visible as attempts. They are not separate engineering tasks.
             var taskRequest = !job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal);
-            var produced = build is not null || completion?.ProviderStatus == ExecutionStatus.Succeeded;
-            var completed = build?.Passed ?? outcome == CoordinatedExecutionOutcome.Succeeded;
-            var finished = build?.At ?? execution?.FinishedAt;
-            var known = build is not null || outcome.HasValue;
+            var produced = intentBuild ? verified == true : build is not null || completion?.ProviderStatus == ExecutionStatus.Succeeded;
+            var completed = intentBuild ? verified == true : build?.Passed ?? outcome == CoordinatedExecutionOutcome.Succeeded;
+            // The protected receipt has no verification timestamp. Author completion is not Build latency.
+            var finished = intentBuild ? null : build?.At ?? execution?.FinishedAt;
+            var known = intentBuild ? verified.HasValue || outcome is not (null or CoordinatedExecutionOutcome.Succeeded)
+                : build is not null || outcome.HasValue;
             activity.Add(new(item, job.Work.Funding, job.DispatchId is not null, invoked, retry,
                 taskRequest, produced, completed, known,
                 row.Events.Any(e => e.Kind is ClarificationEventKind.Opened or ClarificationEventKind.FollowUp),

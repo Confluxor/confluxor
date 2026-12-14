@@ -276,9 +276,17 @@ it('keeps named, personal and workspace activity on their separate API paths', a
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
   for (const name of ['Personal activity','Workspace activity','Member usage']) {
     const region = screen.getByRole('region', { name });
-    expect(await within(region).findByText('Analyze',{exact:true})).toBeTruthy();
-    expect(within(region).getAllByText('Other',{exact:true})).toHaveLength(2);
-    expect(within(region).getAllByText('Unavailable',{exact:true})).toHaveLength(2);
+    const outcomes = await within(region).findByRole('table', { name: 'Task outcomes by execution mode' });
+    const analyze = within(outcomes).getByRole('row', { name: /^Analyze/ });
+    const build = within(outcomes).getByRole('row', { name: /^Build/ });
+    const assist = within(outcomes).getByRole('row', { name: /^Assist/ });
+    const unknown = within(outcomes).getByRole('row', { name: /^Other/ });
+    expect(within(analyze).getByRole('cell', { name: /^4$/ })).toBeTruthy();
+    expect(within(build).getByRole('cell', { name: /^3$/ })).toBeTruthy();
+    expect(within(assist).getByRole('cell', { name: /^0$/ })).toBeTruthy();
+    const completedIndex = within(outcomes).getAllByRole('columnheader').findIndex(cell => cell.textContent === 'Completed');
+    expect(completedIndex).toBeGreaterThan(0);
+    expect(within(unknown).getAllByRole('cell')[completedIndex]?.textContent).toBe('Unavailable');
   }
   expect(new Set(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname))).toEqual(new Set([
     base + '/activity', base + '/activity/self', base + '/members/' + member + '/activity',

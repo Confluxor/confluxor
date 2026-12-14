@@ -8,6 +8,13 @@ namespace Confluxor.Worker.Management;
 
 internal static partial class EngineeringWorkflowApi
 {
+    private static IResult ExplainCapacity(HttpContext context, SchedulingResult result)
+    {
+        if (result is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.MissingCapacity })
+            context.Response.Headers["X-Confluxor-Engineering"] = "capacity-required";
+        return Reply(result);
+    }
+
     internal static void MapLocalExecution(WebApplication app, IEngineeringRunSourceStore store,
         EngineeringProfilePolicies policies, EngineeringWorkflowService workflow, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain, bool allowRemote = false)
@@ -35,14 +42,14 @@ internal static partial class EngineeringWorkflowApi
             var admission = await workflow.SubmitIntentAsync(intent, source, binding => Resolve(intent.Project, binding),
                 ScopedCurrent, effect.Token);
             if (admission.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied) ||
-                admission.Job?.Work.Id != intent.Run) return Reply(admission);
+                admission.Job?.Work.Id != intent.Run) return ExplainCapacity(context, admission);
             // Remote execution is owned by the existing engineering pump
             // once the source-bound admission transaction has committed.
             if (intent.Policy.SourceKind == "remote-git" && admission.Job.State != ScheduledState.Completed)
-                return ScopedCurrent() ? Reply(admission) : Results.NotFound();
+                return ScopedCurrent() ? ExplainCapacity(context, admission) : Results.NotFound();
             var (continued, _) = await workflow.ContinueAsync(workspace, intent.Task, actor.PrincipalId, intent.Run,
                 effect.Token, ScopedCurrent);
-            return ScopedCurrent() ? Reply(continued) : Results.NotFound();
+            return ScopedCurrent() ? ExplainCapacity(context, continued) : Results.NotFound();
 
             bool Loopback() => context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
                 context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);

@@ -43,11 +43,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                         allowed = await MatchesRegistrationsAsync(db, input, ct);
                     if (allowed)
                     {
-                        var targets = input.View == "run"
+                        var targets = input.View is "run" or "runs"
                             ? input.Runs
                             : input.Runs.DistinctBy(target => (target.Task, target.Revision));
                         foreach (var target in targets)
                         {
+                            if (input.View == "runs" &&
+                                (await ReadCheckpointEventAsync(db, target.Run, false, ct))?.Inputs.EngineeringIntent is { Intent.Imported: false })
+                            {
+                                if (await ReadRunStatusAsync(db, input.Workspace, target.Task, input.Actor, target.Run, ct) is
+                                        { VisibleTask: null } direct &&
+                                    direct.Inputs.Authority.Scope.Revision == target.Revision)
+                                    continue;
+                                allowed = false;
+                                break;
+                            }
                             var window = input.View == "run"
                                 ? await ReadEngineeringPresentationWindowAsync(db, input.Workspace, target.Task, input.Actor,
                                     target.Run, ct, allowLocalBuild: true)

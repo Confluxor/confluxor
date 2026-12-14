@@ -15,6 +15,8 @@ RUNNER = ROOT / "scripts/verify-v02.py"
 HISTORICAL_CHECKPOINT = "8a389296b3d590d43495633b24a71c92741564c0"
 HISTORICAL_RUNNER_SHA256 = "003708bd43c9f3c9d82b66fa4748de97f01966bc5913fca8b71a6ecf178c58b6"
 FIXTURES = "tests/independent/v08"
+V09_ARCHIVE_FILE = "tests/independent/pilot/test_v09_archive_output.py"
+V09_ARCHIVE_SUITE = "tests-independent-pilot-test_v09_archive_output"
 APPROVED = {
     "v08-local-source-delivery": ("LocalSourceDelivery", ("test_at01_local_directory_delivery", "test_at02_dirty_git_and_stale_apply")),
     "v08-remote-source-delivery": ("RemoteSourceDelivery", ("test_at03_managed_remote_draft", "test_at06_same_repository_concurrency")),
@@ -48,9 +50,11 @@ class RegistrationContract(unittest.TestCase):
         historical_check = baseline.check_registration
 
         def historical_paths(glob, expected):
-            # Only the new, explicitly registered contract file postdates this verifier.
+            # Only the two explicitly registered later files postdate this verifier.
             if glob == "tests/independent/**/test_*.py":
                 actual = {path.relative_to(ROOT).as_posix() for path in ROOT.glob(glob)}
+                self.assertIn(V09_ARCHIVE_FILE, actual)
+                actual.remove(V09_ARCHIVE_FILE)
                 actual.discard(FIXTURES + "/test_registration.py")
                 self.assertEqual(set(expected), actual)
             else:
@@ -62,11 +66,13 @@ class RegistrationContract(unittest.TestCase):
         historical = list(current.inventory())
         default = list(current.reference_inventory())
         retained = list(current.retained_v07_inventory())
-        self.assertEqual((252, 260, 262), (len(historical), len(default), len(default) + len(retained)))
+        self.assertEqual((253, 261, 263), (len(historical), len(default), len(default) + len(retained)))
+        self.assertEqual(1, sum(s.name == V09_ARCHIVE_SUITE for s in historical))
+        self.assertEqual(1, sum(s.name == V09_ARCHIVE_SUITE for s in default))
         self.assertEqual(len(default) + len(retained), len({suite.name for suite in (*default, *retained)}))
-        self.assertEqual(list(map(dataclasses.asdict, old_inventory)), list(map(dataclasses.asdict, historical)))
+        self.assertEqual(list(map(dataclasses.asdict, old_inventory)), [dataclasses.asdict(s) for s in historical if s.name != V09_ARCHIVE_SUITE])
         self.assertEqual([dataclasses.asdict(suite) for suite in old_default if suite.name not in APPROVED],
-                         [dataclasses.asdict(suite) for suite in default if suite.name not in APPROVED])
+                         [dataclasses.asdict(suite) for suite in default if suite.name not in APPROVED and suite.name != V09_ARCHIVE_SUITE])
         self.assertEqual(list(map(dataclasses.asdict, baseline.retained_v07_inventory())), list(map(dataclasses.asdict, retained)))
         self.assertTrue(set(suite.name for suite in retained).isdisjoint(suite.name for suite in default))
         self.assertEqual(2, len(retained))

@@ -16,6 +16,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 {
     private const string LocalBuildReference = "v08-local:";
     private const int LocalOutputLimit = 8192;
+    // One author/reviewer pair, at most one revision pair, and the verification lease.
+    internal int RehearsalTokenCapacity => 5 * LocalOutputLimit;
+    internal int PersonalBuildConcurrency => local.Values.Any(value => value.Configuration.ParallelAuthorPaths is { Length: > 0 }) ? 2 : 1;
+
     private static readonly UTF8Encoding LocalUtf8 = new(false, true);
     private (string File, string Pin)? localInventory;
     private bool allowLocalSources = true;
@@ -376,6 +380,21 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var reference = await selected.Artifacts.StageLocalReviewAsync(reviewed, dispatch, remote, token);
         return reviewed.Candidate.RequiredChecksPassed(candidate.Checks)
             ? new(new(SchedulingStatus.Applied), reference) : denied;
+    }
+
+    internal async Task<EngineeringCandidate?> ReadBuildActivityReviewAsync(
+        EngineeringIntentExecution binding, Guid dispatch, CancellationToken token)
+    {
+        if (SelectLocal(binding.Intent) is not { } selected || !ExactLocalGrant(selected, binding) ||
+            selected.Configuration.Verification.Checks is not { Count: > 0 } required)
+            return null;
+        var remote = binding.Intent.Policy.SourceKind == "remote-git";
+        if (await selected.Artifacts.ReadActivityReviewAsync(binding.Intent.Run, dispatch, remote, required.Keys, token) is not { } receipt ||
+            remote && (selected.Runs is not IRemoteBuildVerification verification ||
+                await verification.ReadRemoteBuildVerificationAsync(binding.Intent.Run, dispatch, token) != receipt.Reference) ||
+            !LocalPolicyFilesCurrent(selected))
+            return null;
+        return receipt.Candidate;
     }
 
     internal Task<ReviewedBuild?> ReadLocalVerifiedBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>

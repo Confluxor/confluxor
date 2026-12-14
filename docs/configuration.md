@@ -376,6 +376,10 @@ installation provider management grant and scopes. Grant recipients use
 `workspace:providers:read` and `workspace:read` for the narrower policy view.
 [Delegation configuration](frontend/v06.1/workspace-provider-delegations.md)
 
+## Personal local configuration target
+
+[ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) requires a protected account-backed session path in the personal installation. The issuer settings below apply to the managed deployment. Account-backed access must preserve the exact listener and database TLS policy, independent credential custody and current effect authorization. The legacy plaintext loopback rehearsal profile does not qualify for corrected personal acceptance. The corrected settings and installed commands remain pending.
+
 ## Workspace identity draft
 
 Set `CONFLUXOR_MANAGEMENT_WORKSPACES=enabled` with the CORE identity file and
@@ -386,6 +390,16 @@ Role and membership changes use the scoped management routes. See the
 [operator bootstrap, routes and client policy](implementation/milestone-t01.md).
 
 ## Work sources (T02 draft)
+
+On macOS, an installation using compatible HTTPS work sources can explicitly set
+`CONFLUXOR_MANAGEMENT_WORK_SOURCE_TLS_BACKEND=platform` before Worker startup.
+This selects the alternate .NET platform TLS backend for that Worker process.
+Use it if Network.framework stalls while a guarded source socket write waits
+for its verified PostgreSQL authorization check. The Worker rejects the
+selection with no work-source configuration, on other platforms, or with
+`hybrid-required`. Peer, hostname, pin, TLS floor and effect-time checks still
+apply. A backend that cannot meet a configured transport minimum refuses the
+connection. See [ADR 0044](adr/0044-macos-client-transport-initialization.md).
 
 Set `CONFLUXOR_MANAGEMENT_WORK_SOURCES` to a JSON array in the optional
 management worker profile. Enable T01 workspace management and use an atomic
@@ -509,6 +523,33 @@ token origins for issuer requests. Tokens remain in tab memory; closing/signing 
 clears them. No browser or CLI vendor credentials, direct database access or model
 configuration exists. The [standalone CLI](../tools/ConfluxorCli/README.md) needs
 only a public registration and the shared API; web assets are optional.
+
+### Private HTTPS issuer trust for the CLI
+
+The managed CLI uses platform TLS trust by default. When an operator selects a
+private issuer CA, supply one public CA certificate in a bounded PEM file at an
+absolute path under trusted custody. For example:
+
+```sh
+confluxor issuer-check /approved/client-registration.json --issuer-ca /approved/issuer-ca.pem
+confluxor login /approved/client-registration.json --issuer-ca /approved/issuer-ca.pem
+```
+
+`issuer-check` verifies HTTPS discovery and the pinned issuer, authorization
+endpoint, token endpoint and S256 support without starting a browser or signing
+in. The private CA applies only to the CLI's discovery GET and token POST.
+The issuer, discovery, authorization and token endpoints must share the exact
+HTTPS authority, including its port. These requests reject redirects and
+custom host overrides. TLS still checks server name, chain, validity and
+server authentication. The private CA does not alter the existing .NET issuer
+client's revocation mode or install trust into the operating system.
+
+The CLI's separate `--loopback-ca` option applies only to the management API.
+The browser must independently trust the issuer and, for a portal session, the
+management HTTPS origin. The portal uses browser TLS for discovery and code
+exchange. Its public registration does not accept a CLI CA file. Managed CLI
+and portal sessions keep only the short-lived access token and require a fresh
+sign-in when it expires. Neither client refreshes tokens.
 
 ## Optional T08 reporting
 

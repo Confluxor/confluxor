@@ -79,7 +79,7 @@ function ProjectMembers({ path }: { path: string }) {
   const { pages, setPages, cursor } = useSettingPages();
   const [principal, setPrincipal] = useState('');
   const result = useRead(path + query({ limit: pageSize, after: cursor }), value =>
-    settingPage(value, 'members', member, row => row.principal, cursor), { refetchOnMount: 'always' });
+    settingPage(value, 'members', member, row => row.principal, cursor));
   const data = result.error ? undefined : result.data;
   const action = useSettingMutation<Member>(path);
   const busy = result.isFetching || action.busy;
@@ -132,7 +132,7 @@ function CodeProfiles({ path, manage, validName }: { path: string; manage: boole
   const [name, setName] = useState('');
   const [policy, setPolicy] = useState('');
   const result = useRead(path + query({ limit: pageSize, after: cursor }), value =>
-    settingPage(value, 'profiles', raw => profile(raw, validName), row => row.id, cursor), { refetchOnMount: 'always' });
+    settingPage(value, 'profiles', raw => profile(raw, validName), row => row.id, cursor));
   const data = result.error ? undefined : result.data;
   const unavailable = result.error instanceof ApiError && result.error.status === 404;
   const action = useSettingMutation<Profile>(path);

@@ -13,6 +13,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 // embedded portable catalog, whose entries carry their approval-time SHA-256.
 export async function verifiedMigrationInventory(migrations, names, portable) {
     const catalog = await readFile(new URL('MigrationCatalog.cs', migrations), 'utf8');
+    const sql = new URL('../../Orchestrix.Persistence.PostgreSql/Migrations/Sql/', migrations);
     const rows = [...catalog.matchAll(/^\s*\[(1\d{3})\]\s*=\s*\("([a-z0-9_]+)", "([a-f0-9]{64})"\)/gm)];
     assert(rows.length >= 26);
     assert.equal(names.length, rows.length);
@@ -21,7 +22,7 @@ export async function verifiedMigrationInventory(migrations, names, portable) {
         assert.equal(Number(id), 1001 + i);
         const name = names[i];
         assert.equal(name, (portable ? 'portable.' + id : i + 1) + '__' + stem + '.sql');
-        const hash = digest(await readFile(new URL('Sql/' + name, migrations)));
+        const hash = digest(await readFile(new URL(name, sql)));
         if (portable) assert.equal(hash, approved);
         if (i < 26) prefix.push(name + ' ' + hash + '\n');
     }

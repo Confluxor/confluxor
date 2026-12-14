@@ -1,5 +1,14 @@
 # Confluxor project context
 
+The V09 personal engineering follow-up requires an explicitly pinned member
+allowance and compute plan before native admission or dispatch. The product
+uses the existing scheduler and PostgreSQL ledger. Follow the
+[V09 setup and evidence record](implementation/milestone-v09.md) for the
+deterministic TLS rehearsal. V09 and the two preserved installed attempts
+remain open at their recorded scopes.
+
+The owner adopted [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) as the binding V09 target. Ordinary personal use derives identity from the existing OS account without interactive Confluxor authentication. The installed personal CLI and portal must use protected local sessions and the shared engineering pipeline. The previous prompt-based and diagnostic-only defaults are superseded prospectively. V07 and V08 remain closed in their accepted scopes. Initial V09 artifact preparation is accepted for the original baseline only. The corrective candidate implements the protected account-backed path and scoped personal engineering composition. Focused tests and installed evidence retain independent status. [V09 implementation](implementation/milestone-v09.md)
+
 V06, V06.1 and V06.2 are formally accepted. The owner confirms that V07 is
 accepted, integrated and closed. Main at
 `d92fba253d40f572b744f7c01939f014d105e733` contains the accepted
@@ -7,9 +16,7 @@ provider-free native installation and lifecycle implementation. Its retained
 receipts identify the tested runtime and artifacts.
 [V07 owner-native evidence](verification/v07-owner-native.md#final-owner-native-acceptance)
 
-The active engineering sequence begins with
-[V08 architecture reconciliation and multi-project execution](../milestones/milestone-v08-execution.md).
-V09 is installed local acceptance. V09.1 carries actual provider authentication
+The closed [V08 architecture reconciliation and multi-project execution](../milestones/milestone-v08-execution.md) precedes active V09 installed local acceptance. V09.1 carries actual provider authentication
 and explicit funding selection from V07. V09.2 and V09.3 cover the authorised
 hosted exercise and targeted remediation. V10 owns README reconciliation.
 V11 freezes the strict candidate and V12 independently assesses it. Historical

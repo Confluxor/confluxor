@@ -27,6 +27,7 @@ PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
 MACOS_PRIVATE_GIT_SCRATCH = {
+    "v09-managed-work-source-transport",
     "portable-T05DraftPublisher",
     "portable-T05ExactApproval",
     "tests-independent-clients-test_t06_journey",
@@ -90,6 +91,7 @@ tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
 tests/independent/pilot/test_t07_postgresql.py
 tests/independent/pilot/test_v06_archive.py
+tests/independent/pilot/test_v09_archive_output.py
 tests/independent/pilot/test_governance_custody.py
 tests/independent/pilot/test_archive_recipient_rotation.py
 tests/independent/pilot/test_v06_archive_postgresql.py
@@ -231,6 +233,14 @@ def inventory():
     v05_pattern = "test_v05_*_postgresql.py"
     check_registration("tests/independent/persistence/" + v05_pattern, v05_modules)
     for file in PY_SOURCES:
+        if file == "tests/independent/pilot/test_v09_archive_output.py":
+            path = Path(file)
+            yield Suite(file.removesuffix(".py").replace("/", "-"),
+                        PYTHON + ["-m", "unittest", "discover", "-v", "-s", path.parent.as_posix(), "-p", path.name],
+                        {"unittest": r"Ran (1) test in [0-9.]+s", "result": "OK"},
+                        unit="test bodies", prerequisite="" if os.name == "posix" and sys.version_info >= (3, 11)
+                        else "Requires Python 3.11+ and POSIX executable scratch")
+            continue
         if file == "tests/independent/persistence/test_v05_checkout_postgresql.py":
             continue  # Discovered together with the required crash journal below.
         if file == "tests/independent/crypto/installed-envoy/test_preflight.py":
@@ -900,6 +910,42 @@ def reference_inventory():
                 tools=("git",), unit="test bodies", expected_test_bodies=1)
 
 
+
+def v09_installed_inventory():
+    """Mandatory V09 gates, kept separate from the preserved V08 inventory."""
+    return (
+        ("v09-personal-account-boundary", 35, "apple-silicon"),
+        ("v09-native-listener-import", 20, "reference-mac"),
+        ("v09-native-rehearsal-postgresql", 12, "reference-mac"),
+        ("v09-named-profile-boundary", 10, "apple-silicon"),
+        ("v09-personal-portal-session", 2, "node"),
+        ("v09-personal-execution-provisioning", 16, "reference-mac"),
+        ("v09-managed-execution-capacity", 12, "reference-mac"),
+        ("v09-managed-work-source-transport", 3, "reference-mac"),
+        ("v09-workspace-run-projection", 8, "dotnet"),
+        ("v09-member-build-activity", 16, "dotnet"),
+    )
+
+
+def verify_v09(args, parser):
+    inventory = v09_installed_inventory()
+    if set(args.only) - {entry[0] for entry in inventory}:
+        parser.error("unknown V09 verification suite")
+    if args.v09_receipts and args.list:
+        parser.error("--v09-receipts applies only to execution")
+    if args.list:
+        for name, count, platform_name in inventory:
+            if not args.only or name in args.only:
+                print(f"{name} {count} {platform_name}")
+        return 0
+    command = PYTHON + ["scripts/platform/v09-focused-suite.py"]
+    if args.v09_receipts:
+        command += ["--receipts", str(args.v09_receipts.resolve())]
+    selected = [name for name, _, _ in inventory if not args.only or name in args.only]
+    statuses = [subprocess.run(command + [name], cwd=ROOT).returncode for name in selected]
+    return int(any(statuses))
+
+
 def retained_v07_inventory():
     for fixture, count, tools, database in (
         (V07_INSTALLERS, 7, V07_PACKAGE_TOOLS, False),
@@ -959,6 +1005,22 @@ def input_digest():
     return digest.hexdigest()
 
 
+def native_hybrid_bridge():
+    from verification_receipts import ReceiptError, approved_hybrid_environment
+    try:
+        return approved_hybrid_environment(os.environ)
+    except (OSError, ReceiptError):
+        return None
+
+
+def native_hybrid_scratch():
+    from verification_receipts import ReceiptError, physical_hybrid_scratch
+    try:
+        return physical_hybrid_scratch(os.environ)
+    except (OSError, ReceiptError):
+        return None
+
+
 def missing_prerequisites(suite):
     extra_pg = [tool for tool in suite.tools if tool in ("pg_dump", "pg_restore")]
     if extra_pg:
@@ -974,6 +1036,11 @@ def missing_prerequisites(suite):
             browser_tools.inspect(browser_tools.environment())
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             return f"{error}. Run python3 -I -B scripts/browser_tools.py --install"
+    if suite.name == "v08-admission":
+        try:
+            browser_tools.inspect_portal_build()
+        except (KeyError, ValueError, OSError) as error:
+            return f"{error} Restore the exact portal lock with npm ci --ignore-scripts in frontend/portal."
     return ""
 
 
@@ -1018,16 +1085,67 @@ def observed_command(suite, path, env, progress):
         return result
 
 
+LOCAL_EXTERNAL_PLACEHOLDERS = {"strict-codex-live", "hosted-draft", "production-database"}
+
+
+def enforce_cumulative_dispositions(suites):
+    """A prerequisite label cannot remove an executable mandatory selector."""
+    for suite in suites:
+        if suite.withdrawal != V1_WITHDRAWALS.get(suite.name, ""):
+            raise ValueError(f"Unexpected cumulative withdrawal: {suite.name}")
+        if suite.prerequisite and not suite.withdrawal and (
+                suite.name not in LOCAL_EXTERNAL_PLACEHOLDERS or suite.kind != "live"
+                or suite.command or suite.summaries):
+            raise ValueError(f"Unauthorized cumulative prerequisite exclusion: {suite.name}")
+        if suite.name in LOCAL_EXTERNAL_PLACEHOLDERS and not suite.prerequisite:
+            raise ValueError(f"Lost external authorization prerequisite: {suite.name}")
+
+
+def cumulative_inventory(receipts=None):
+    import v1_additive
+
+    suites = [*reference_inventory(), *retained_v07_inventory()]
+    for name, count, applicability in v09_installed_inventory():
+        command = PYTHON + ["scripts/platform/v09-focused-suite.py", name]
+        if receipts:
+            command += ["--receipts", str(receipts.resolve())]
+        suites.append(Suite(name, command, {"checks": re.escape(name) + rf": passed \(({count})/{count}\); .+"},
+                            f"installed {applicability}"))
+    for name, row in v1_additive.registry().items():
+        count = row["count"]
+        suites.append(Suite(name, PYTHON + ["scripts/v1_additive.py", name],
+                            {"checks": rf"V1 additive {re.escape(name)}: ({count}) passed, 0 failed, 0 skipped\."},
+                            "mandatory additive"))
+    if len(suites) != len({suite.name for suite in suites}):
+        raise ValueError("Duplicate cumulative verification selector")
+    enforce_cumulative_dispositions(suites)
+    required_dispositions = LOCAL_EXTERNAL_PLACEHOLDERS | V1_WITHDRAWALS.keys()
+    if not required_dispositions <= {suite.name for suite in suites}:
+        raise ValueError("Incomplete cumulative disposition inventory")
+    return suites
+
+
 def main():
+    from verification_receipts import NATIVE_HYBRID_SELECTOR
+
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only",action="append",default=[],help="exact suite name; repeatable")
     parser.add_argument("--list",action="store_true")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--resume-native", action="store_true", help="execute or resume the exact registered native inventory")
+    modes.add_argument("--cumulative", action="store_true", help="verify all applicable V1 reference and approved additive suites")
+    modes.add_argument("--v09-required", action="store_true", help="select the mandatory V09 gate inventory")
     modes.add_argument("--evaluate-native", action="store_true", help="validate witnessed suites and regenerate the evaluation")
     parser.add_argument("--historical-native", action="store_true",
                         help="use the historical native inventory for an older milestone")
+    parser.add_argument("--v09-receipts", type=Path, help="private evidence directory for accepted V09 native receipts")
     args=parser.parse_args()
+    if args.v09_receipts and not (args.v09_required or args.cumulative):
+        parser.error("--v09-receipts requires --v09-required or --cumulative")
+    if args.v09_required:
+        if args.historical_native:
+            parser.error("--historical-native is separate from the V09 inventory")
+        return verify_v09(args, parser)
     if args.historical_native and not (args.resume_native or args.evaluate_native):
         parser.error("--historical-native requires a native mode")
     if not args.list:
@@ -1044,8 +1162,8 @@ def main():
         import verification_receipts
         return verification_receipts.native_main(ROOT, list(inventory() if args.historical_native else reference_inventory()),
                                                  input_digest, corroborate, args.resume_native)
-    suites=list(reference_inventory())
-    if args.list or args.only:
+    suites=cumulative_inventory(args.v09_receipts) if args.cumulative else list(reference_inventory())
+    if not args.cumulative and (args.list or args.only):
         suites.extend(suite for suite in retained_v07_inventory()
                       if args.list or suite.name in args.only)
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
@@ -1094,10 +1212,16 @@ def main():
         elif s.postgres and postgres_blocker:
             result.update(status="unavailable", reason=postgres_blocker)
         elif missing := missing_prerequisites(s): result.update(status="unavailable",reason=missing)
+        elif s.name == NATIVE_HYBRID_SELECTOR and (bridge := native_hybrid_bridge()) is None:
+            result.update(status="unavailable", reason="Missing, conflicting, or unverified approved native hybrid bridge")
+        elif s.name == NATIVE_HYBRID_SELECTOR and (scratch := native_hybrid_scratch()) is None:
+            result.update(status="unavailable", reason="Native hybrid scratch directory cannot be resolved")
         else:
             path=out/(s.name+".log")
             announce("executing", time.time())
             env = browser_tools.environment() if uses_browser(s) else None
+            if s.name == NATIVE_HYBRID_SELECTOR:
+                env = {**os.environ, **bridge, **scratch}
             with ExitStack() as stack:
                 if sys.platform == "darwin" and s.name in MACOS_PRIVATE_GIT_SCRATCH:
                     # These fixtures use Git's implicit scratch root. Give each suite its own
@@ -1111,8 +1235,14 @@ def main():
                 result["log_sha256"] = hashlib.file_digest(evidence, "sha256").hexdigest()
             output=path.read_text(errors="replace")
             try:
-                if result["exit"]: raise ValueError(f"process exit {result['exit']}")
-                result.update(counts=corroborate(s,output),status="passed")
+                if s.kind == "mandatory additive" and result["exit"] == 77:
+                    from verification_receipts import ADDITIVE_PREREQUISITE
+                    markers = [line for line in output.splitlines() if ADDITIVE_PREREQUISITE.fullmatch(line)]
+                    reason = (markers[0].split("=", 1)[1] if len(markers) == 1
+                              else "missing or ambiguous fixture prerequisite diagnostic")
+                    result.update(status="unavailable", reason=f"{reason}; see {path.name}")
+                elif result["exit"]: raise ValueError(f"process exit {result['exit']}")
+                else: result.update(counts=corroborate(s,output),status="passed")
             except ValueError as exc:
                 result.update(status="failed",reason=str(exc))
                 # A tagged exception originates at the fixture boundary. An assertion or budget

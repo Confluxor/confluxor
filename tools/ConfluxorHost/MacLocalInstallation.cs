@@ -14,10 +14,8 @@ using Confluxor.Persistence.PostgreSql;
 
 namespace Confluxor.Host;
 
-internal sealed class MacLocalInstallation(string root, string release, uint user)
+internal sealed class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
-    private const string WorkerLabel = "org.confluxor.local.management";
-    private const string DatabaseLabel = "org.confluxor.local.postgres";
     private const string Launchctl = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
@@ -26,8 +24,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private static readonly UTF8Encoding Utf8 = new(false);
 
     private string Domain => $"gui/{user}";
+    private string WorkerLabel => ServiceLabel("management", profileName);
+    private string DatabaseLabel => ServiceLabel("postgres", profileName);
     private string Worker => Path.Combine(release, "Confluxor.Worker");
-    private string Signer => Path.Combine(release, "local-identity-signer");
     private string Portal => Path.Combine(release, "local-portal");
     private string Profile => Path.Combine(root, "profile");
     private string Database => FilePath("postgres");
@@ -38,10 +37,14 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (arguments is [] or ["--help"])
         {
             Console.WriteLine("Usage: ConfluxorHost local prepare [--postgres-bin ABSOLUTE_DIRECTORY]");
-            Console.WriteLine("       ConfluxorHost local start  (enrolls the local macOS owner on first start)");
+            Console.WriteLine("       ConfluxorHost local --profile NAME prepare [--postgres-bin ABSOLUTE_DIRECTORY] --rehearsal");
+            Console.WriteLine("       ConfluxorHost local start --engineering-setup");
+            Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local start  (uses the current macOS account)");
             Console.WriteLine("       ConfluxorHost local start --identity-file ABSOLUTE_FILE [--cli-template ABSOLUTE_FILE]");
             Console.WriteLine("       ConfluxorHost local start --diagnostics  (nonbillable queue check only)");
             Console.WriteLine("       ConfluxorHost local diagnostic | portal | status | stop");
+            Console.WriteLine("       Add --profile NAME before any local command to select a separate named installation.");
             return 0;
         }
 
@@ -53,12 +56,21 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (user == 0)
                 throw new LocalSetupException("Local setup requires the intended Apple Silicon macOS user account.");
 
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var root = Path.Combine(home, ".confluxor-local");
+            string? profileName = null;
+            if (arguments[0] == "--profile")
+            {
+                if (arguments is not [_, var name, _, ..] || !ValidProfileName(name))
+                    throw new LocalSetupException("Select an explicit profile name using 1–32 lowercase ASCII letters, digits or single hyphens between them, starting with a letter. The default uses no selector.");
+                profileName = name;
+                arguments = arguments[2..];
+            }
+
+            var home = AccountHome(user);
+            var root = InstallationRoot(home, profileName);
             var release = Path.GetFullPath(Path.Combine(executableDirectory, ".."));
-            if (!Path.IsPathFullyQualified(home) || !PostgreSqlMountedCredential.ValidDirectory(root))
+            if (!PostgreSqlMountedCredential.ValidDirectory(root))
                 throw new LocalSetupException("Local setup requires a supported private home directory.");
-            var installation = new MacLocalInstallation(root, release, user);
+            var installation = new MacLocalInstallation(root, release, user, profileName);
             using var interrupted = new CancellationTokenSource();
             Console.CancelKeyPress += Cancel;
             try
@@ -98,39 +110,51 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     [SupportedOSPlatform("macos")]
     private async Task Run(string[] arguments, CancellationToken token)
     {
-        if (arguments is not (["prepare"] or ["prepare", "--postgres-bin", _] or ["start", "--identity-file", _]
+        if (arguments is not (["prepare"] or ["prepare", "--postgres-bin", _] or
+            ["prepare", "--rehearsal"] or ["prepare", "--postgres-bin", _, "--rehearsal"] or
+            ["start", "--engineering-setup"] or ["start", "--engineering-profile", _, "--sha256", _] or ["start", "--identity-file", _]
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
 
+        var rehearsalRequested = arguments[0] == "prepare" && arguments[^1] == "--rehearsal";
+        if (rehearsalRequested && profileName is null)
+            throw new LocalSetupException("Prepare a rehearsal database only in an explicitly named profile.");
+        if (profileName is not null)
+            await ValidateNamedDirectories(createContainer: arguments[0] == "prepare", token);
         if (arguments[0] == "prepare" && !Directory.Exists(root))
         {
             RequireDirectoryParent();
             Directory.CreateDirectory(root, PrivateDirectory);
-            WritePrivate(Path.Combine(root, "installation"), Guid.NewGuid().ToString("D"));
+            var markerPath = Path.Combine(root, "installation");
+            WritePrivate(markerPath, InstallationMarker(Guid.NewGuid(), profileName));
         }
         if (!Directory.Exists(root))
             throw new LocalSetupException("No local installation exists. Run local prepare first.");
         string marker;
         try { marker = PostgreSqlMountedCredential.Read(root, "installation", token); }
         catch (InvalidOperationException) { throw new LocalSetupException("The local directory lacks the verified private installation marker."); }
-        if (!Guid.TryParseExact(marker, "D", out var deployment) || deployment == Guid.Empty)
-            throw new LocalSetupException("The local installation marker is invalid.");
+        if (ReadInstallationMarker(marker, profileName) is not { } deployment)
+            throw new LocalSetupException("The local installation marker does not match the selected profile.");
         using var owned = new FileStream(Path.Combine(root, "installation"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         var configuration = ReadConfiguration();
         if (arguments[0] == "prepare")
         {
             if (configuration is null)
-                configuration = await Prepare(arguments.Length == 3 ? arguments[2] : null, token);
+                configuration = await Prepare(arguments.Length >= 3 ? arguments[2] : null, token, rehearsalRequested);
+            if (configuration.Value.Rehearsal != rehearsalRequested)
+                throw new LocalSetupException("The prepared profile has a different database purpose. Use the original prepare mode or a new profile.");
             Console.WriteLine($"The isolated PostgreSQL database is prepared in {Profile}.");
-            Console.WriteLine("Run local start to enroll the local macOS owner and start Confluxor. Admission, inference and publication start disabled.");
+            if (profileName is not null)
+                Console.WriteLine($"Engineering configuration installation identifier: {deployment:D}");
+            Console.WriteLine("Run local start to start Confluxor under the current macOS account. Admission, inference and publication start disabled.");
             return;
         }
         if (configuration is null)
             throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
 
-        var (bin, postgresPort, workerPort) = configuration.Value;
+        var (bin, postgresPort, workerPort, rehearsal) = configuration.Value;
         if (arguments[0] == "status")
         {
             var loaded = await JobLoaded(WorkerLabel, token);
@@ -177,14 +201,19 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
 
         var diagnostics = arguments is ["start", "--diagnostics"];
-        var identity = arguments.Length >= 3 ? arguments[2] : null;
+        var engineeringSetup = arguments is ["start", "--engineering-setup"];
+        var engineering = arguments is ["start", "--engineering-profile", var selection, "--sha256", var pin]
+            ? ReadEngineeringSettings(selection, pin, deployment) : null;
+        if (rehearsal && !engineeringSetup && engineering is null)
+            throw new LocalSetupException("The dedicated rehearsal database requires an explicit engineering setup or engineering profile.");
+        var identity = arguments.Length >= 3 && arguments[1] == "--identity-file" ? arguments[2] : null;
         if (identity is not null && (!Path.IsPathFullyQualified(identity) ||
             new FileInfo(identity) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 262144 }))
             throw new LocalSetupException("Select a readable absolute path to an approved identity profile.");
         if (!File.Exists(Worker) || new FileInfo(Worker).LinkTarget is not null)
             throw new LocalSetupException("The installed runtime Worker is missing.");
 
-        var registration = arguments.Length == 5 ? ReadLocalRegistration(arguments[4], workerPort) : null;
+        var registration = identity is not null && arguments.Length == 5 ? ReadLocalRegistration(arguments[4], workerPort) : null;
         var workerWasLoaded = await JobLoaded(WorkerLabel, token);
         if (workerWasLoaded)
             throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
@@ -195,7 +224,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (diagnostics)
             ConfirmDiagnostics();
         if (identity is null)
-            await EnsureLocalIdentity(token);
+            EnsureLocalAccount();
         var databaseProfile = WriteAgent(DatabaseLabel, [Path.Combine(bin, "postgres"), "-D", Database]);
         Dictionary<string, string> settings = new()
         {
@@ -208,7 +237,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["PORTAL"] = Directory.Exists(Path.Combine(release, "console")) && (identity is not null || Executable(Portal))
                 ? "operations" : "disabled",
             ["WORKSPACES"] = "enabled",
-            ["CLARIFICATION_DB"] = "portable",
+            ["CLARIFICATION_DB"] = rehearsal ? "portable-test-tls" : "portable",
             ["DB_HOST"] = Host,
             ["DB_PORT"] = postgresPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["DB_SECRET_DIRECTORY"] = FilePath("runtime"),
@@ -218,24 +247,33 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["DISPATCH"] = diagnostics ? "enabled" : "disabled",
             ["PUBLICATION"] = "disabled",
         };
+        if (engineeringSetup || engineering is not null)
+            settings["ENGINEERING_PROJECTS"] = "personal-and-shared";
+        if (engineering is not null)
+            foreach (var (key, value) in engineering)
+                settings[key] = value;
         if (diagnostics)
             settings["LOCAL_DIAGNOSTICS"] = "enabled";
         if (identity is null)
+        {
             settings["LOCAL_IDENTITY_DIRECTORY"] = Profile;
+            settings["LOCAL_IDENTITY_MODE"] = "account";
+        }
         else
             settings["IDENTITY_FILE"] = identity;
         if (settings["PORTAL"] != "disabled")
             settings["CONSOLE_ASSETS"] = Path.Combine(release, "console");
         var workerProfile = WriteAgent(WorkerLabel, [Worker, "manage"],
-            settings.ToDictionary(item => "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value),
+            settings.ToDictionary(item => item.Key == "ENGINEERING_GATEWAY_TRUST_KEY" ? "CONFLUXOR_" + item.Key :
+                "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value),
             FilePath("management.frames"));
         try
         {
             await Bootstrap(databaseProfile, "PostgreSQL", token);
             await MacLocalPostgreSql.WaitForPostmasterReady(Database, postgresPort, token);
-            await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true);
+            await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true, rehearsal: rehearsal);
             await Bootstrap(workerProfile, "Confluxor", token);
-            await WaitForWorker(workerPort, token);
+            await WaitForWorker(workerPort, token, engineering?.ContainsKey("LOCAL_PROVISIONING_FILE") == true);
             if (registration is not null)
                 PublishPrivate(FilePath("cli-registration.json"), registration);
         }
@@ -251,11 +289,11 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 $"login {ShellQuote(FilePath("cli-registration.json"))}");
         if (identity is null)
         {
-            Console.WriteLine($"Sign in with: confluxor --loopback-ca {ShellQuote(FilePath("management-ca.pem"))} " +
-                $"local-login https://{Host}:{workerPort}/");
+            var selector = profileName is null ? "" : " --profile " + profileName;
+            Console.WriteLine($"Open the local CLI with confluxor local{selector}.");
             if (settings["PORTAL"] != "disabled")
                 Console.WriteLine("To use the guided portal, choose Open the personal portal in local-setup.command.");
-            Console.WriteLine("For the first personal-workspace claim, add --owner bootstrap to that sign-in command.");
+            Console.WriteLine("For the first personal-workspace claim, add --owner bootstrap to the local command.");
             Console.WriteLine("Run bootstrap status, then bootstrap personal-workspace OPERATION OWNER DISPLAY_NAME in the CLI.");
         }
         else
@@ -264,7 +302,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
         if (diagnostics)
             Console.WriteLine("Diagnostic queue available through local diagnostic. Funding and publication are closed.");
-        Console.WriteLine("Inference remains disabled.");
+        if (engineering is null)
+            Console.WriteLine("Inference remains disabled.");
     }
 
     private bool ProfileSetting(string key, string expected)
@@ -368,6 +407,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         start.Environment["PATH"] = "/usr/bin:/bin";
         start.ArgumentList.Add(FormattableString.Invariant($"https://{Host}:{port}/"));
         start.ArgumentList.Add(FilePath("management-ca.pem"));
+        if (profileName is not null)
+            start.ArgumentList.Add(profileName);
         using var process = System.Diagnostics.Process.Start(start)
             ?? throw new LocalSetupException("The Confluxor local portal could not open.");
         try
@@ -384,54 +425,28 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     }
 
     [SupportedOSPlatform("macos")]
-    private async Task EnsureLocalIdentity(CancellationToken token)
+    private void EnsureLocalAccount()
     {
-        if (!Executable(Signer))
-            throw new LocalSetupException("The installed runtime is missing the native local identity signer.");
-
-        var publicKeyPath = FilePath("identity-public");
-        var blobPath = FilePath("identity-key");
-        var recordPath = FilePath("identity-enrolled");
-        if (Present(publicKeyPath) || Present(blobPath) || Present(recordPath))
+        if (Present(FilePath("identity-enrolled")) || Present(FilePath("identity-key")) || Present(FilePath("identity-public")))
+            throw new LocalSetupException("This profile retains a prior owner enrollment. Preserve it and select a fresh personal profile.");
+        var credential = FilePath(".confluxor-account-proof");
+        var enrolled = FilePath("local-account-enrolled");
+        if (!Present(credential) && !Present(enrolled))
         {
-            try
-            {
-                var key = PostgreSqlMountedCredential.Read(Profile, "identity-public", token);
-                var expected = PostgreSqlMountedCredential.Read(Profile, "identity-enrolled", token);
-                if (Fingerprint(key) != expected)
-                    throw new InvalidOperationException("Unexpected local enrollment record.");
-                VerifyPrivateFile(blobPath, 4096, text: false);
-            }
-            catch (Exception error) when (error is InvalidOperationException or CryptographicException)
-            {
-                throw new LocalSetupException("The local owner enrollment is incomplete or changed. Preserve the profile for recovery.");
-            }
+            var secret = RandomSecret();
+            WritePrivate(enrolled, Fingerprint(secret));
+            WritePrivate(credential, secret);
             return;
         }
-
-        var staging = FilePath("identity-enrollment-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(staging, PrivateDirectory);
-        var stagedBlob = Path.Combine(staging, "identity-key");
-        var stagedPublic = Path.Combine(staging, "identity-public");
-        Console.WriteLine("Approve the macOS prompt to enroll the local Confluxor owner.");
-        var result = await Process(Signer, ["enroll", stagedBlob], token);
-        if (result.Code != 0 || !TryReadNativePublicKey(result.Output, out var publicKey))
-            throw new LocalSetupException("macOS did not confirm local owner enrollment. Retry Start from the signed-in desktop session.");
-        VerifyPrivateFile(stagedBlob, 4096, text: false);
-        WritePrivate(stagedPublic, publicKey + "\n");
-        // Record enrollment before releasing either identity input. A partial or withdrawn identity
-        // cannot silently generate a replacement key under the existing installation identifier.
-        WritePrivate(recordPath, Fingerprint(publicKey));
-        File.Move(stagedBlob, blobPath);
-        File.Move(stagedPublic, publicKeyPath);
-        Directory.Delete(staging);
+        if (!Present(enrolled) || !Present(credential))
+            throw new LocalSetupException("The local account enrollment is incomplete. Preserve the profile for recovery.");
+        var current = VerifyPrivateFile(credential, 64);
+        if (current.Length != 64 || !current.All(char.IsAsciiHexDigitLower) ||
+            VerifyPrivateFile(enrolled, 64) != Fingerprint(current))
+            throw new LocalSetupException("The local account enrollment was withdrawn or changed. Preserve the profile for recovery.");
 
         static bool Present(string path) => File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
-
-        static string Fingerprint(string key) => TryReadNativePublicKey(key + "\n", out var canonical)
-            ? Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(canonical)))
-            : throw new InvalidOperationException("Invalid local owner key.");
-
+        static string Fingerprint(string secret) => Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(secret)));
     }
 
     private static string VerifyPrivateFile(string path, int maximumBytes, bool text = true)
@@ -495,19 +510,154 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         return JsonSerializer.Serialize(values);
     }
 
+    private Dictionary<string, string> ReadEngineeringSettings(string path, string pin, Guid deployment)
+    {
+        var directory = FilePath("engineering");
+        var selection = Path.Combine(directory, "selection.json");
+        if (path != selection)
+            throw new LocalSetupException("Select engineering/selection.json from the active Confluxor profile.");
+        using var document = JsonDocument.Parse(ReadPinnedEngineeringFile(path, pin, 8192),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var configuration = document.RootElement;
+        if (configuration.ValueKind != JsonValueKind.Object ||
+            configuration.EnumerateObject().Any(property => property.Name is not
+                ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or
+                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256")) ||
+            !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
+            !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
+            String("installation") != deployment.ToString("D"))
+            throw new LocalSetupException("The pinned engineering selection does not match this installation.");
+
+        var settings = new Dictionary<string, string>
+        {
+            ["LOCAL_ENGINEERING"] = "enabled",
+            ["ADMISSION"] = Flag("admission") ? "enabled" : "disabled",
+            ["DISPATCH"] = Flag("dispatch") ? "enabled" : "disabled",
+            ["ENGINEERING_FILE"] = Path.Combine(directory, "catalog.json"),
+            ["LOCAL_ENGINEERING_CATALOG_SHA256"] = RequiredPin("catalogSha256"),
+            ["PROFILE_POLICY_FILE"] = Path.Combine(directory, "profiles.json"),
+            ["PROFILE_POLICY_SHA256"] = RequiredPin("profilePolicySha256"),
+        };
+        if (String("provisioningSha256") is { } provisioningPin)
+        {
+            var provisioning = Path.Combine(directory, "provisioning.json");
+            _ = ReadPinnedEngineeringFile(provisioning, provisioningPin, 32768);
+            settings["LOCAL_PROVISIONING_FILE"] = provisioning;
+            settings["LOCAL_PROVISIONING_SHA256"] = provisioningPin;
+        }
+        else if (settings["ADMISSION"] == "enabled" || settings["DISPATCH"] == "enabled")
+            throw new LocalSetupException("Before opening engineering effects, supply a pinned engineering/provisioning.json with an explicit member allowance and bounded compute limits.");
+        if (String("localBuildSha256") is { } buildPin)
+        {
+            settings["LOCAL_SOURCE_POLICY_DIR"] = Path.Combine(directory, "sources");
+            settings["LOCAL_SOURCE_ARTIFACT_DIR"] = Path.Combine(directory, "artifacts");
+            settings["LOCAL_BUILD_FILE"] = Path.Combine(directory, "build.json");
+            settings["LOCAL_BUILD_SHA256"] = buildPin;
+        }
+        if (Flag("guardedApply"))
+        {
+            if (!settings.ContainsKey("LOCAL_BUILD_FILE"))
+                throw new LocalSetupException("Guarded apply requires a pinned local Build policy.");
+            settings["LOCAL_ENGINEERING_APPLY"] = "enabled";
+        }
+        if (String("gatewayTrustKeySha256") is { } trustPin)
+        {
+            settings["ENGINEERING_GATEWAY_TRUST_KEY"] = Path.Combine(directory, "gateway-public.der");
+            _ = ReadPinnedEngineeringFile(settings["ENGINEERING_GATEWAY_TRUST_KEY"], trustPin, 4096);
+            settings["LOCAL_ENGINEERING_GATEWAY_KEY_SHA256"] = trustPin;
+        }
+        return settings;
+
+        string? String(string field)
+        {
+            if (!configuration.TryGetProperty(field, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.String)
+                throw new LocalSetupException("Engineering selection field must be a string: " + field);
+            return value.GetString();
+        }
+
+        string RequiredPin(string field) => String(field) ??
+            throw new LocalSetupException("Engineering selection is missing a required pin: " + field);
+
+        bool Flag(string field)
+        {
+            if (!configuration.TryGetProperty(field, out var value)) return false;
+            if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new LocalSetupException("Engineering selection field must be a boolean: " + field);
+            return value.GetBoolean();
+        }
+    }
+
+    private static byte[] ReadPinnedEngineeringFile(string path, string digest, int maximumBytes)
+    {
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigitLower))
+            throw new LocalSetupException("An exact lowercase SHA-256 is required for the engineering selection.");
+        var bytes = new byte[maximumBytes + 1];
+        var length = PostgreSqlMountedCredential.ReadListenerKey(path, bytes);
+        if (length is <= 0 || length > maximumBytes ||
+            Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, length))) != digest)
+            throw new LocalSetupException("Engineering selection input does not match its approved SHA-256.");
+        return bytes[..length];
+    }
+
     private static string ShellQuote(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";
 
-    [SupportedOSPlatform("macos")]
-    private void RequireDirectoryParent()
+    internal static bool ValidProfileName(string name) =>
+        name is { Length: >= 1 and <= 32 } && char.IsAsciiLetterLower(name[0]) &&
+        char.IsAsciiLetterOrDigit(name[^1]) && name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') &&
+        !name.Contains("--", StringComparison.Ordinal) && name != "default";
+
+    internal static string InstallationRoot(string home, string? name) => name is null
+        ? Path.Combine(home, ".confluxor-local")
+        : Path.Combine(home, ".confluxor-local-profiles", name);
+
+    internal static string ServiceLabel(string service, string? name) => name is null
+        ? $"org.confluxor.local.{service}"
+        : $"org.confluxor.local.named.{name}.{service}";
+
+    internal static string InstallationMarker(Guid deployment, string? name) => name is null
+        ? deployment.ToString("D")
+        : $"named-v1:{name}:{deployment:D}";
+
+    internal static Guid? ReadInstallationMarker(string marker, string? name)
     {
-        var parent = new DirectoryInfo(Path.GetDirectoryName(root)!);
-        if (!parent.Exists || parent.LinkTarget is not null ||
-            (File.GetUnixFileMode(parent.FullName) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
-            throw new LocalSetupException("Local setup requires a home directory without shared write permissions.");
+        var prefix = name is null ? "" : $"named-v1:{name}:";
+        return marker.StartsWith(prefix, StringComparison.Ordinal) &&
+            Guid.TryParseExact(marker.AsSpan(prefix.Length), "D", out var deployment) && deployment != Guid.Empty
+            ? deployment : null;
     }
 
     [SupportedOSPlatform("macos")]
-    private async Task<(string Bin, int PostgresPort, int WorkerPort)> Prepare(string? postgresBin, CancellationToken token)
+    private async Task ValidateNamedDirectories(bool createContainer, CancellationToken token)
+    {
+        var container = new DirectoryInfo(Path.GetDirectoryName(root)!);
+        RequirePrivateParent(container.Parent!);
+        if (createContainer && !container.Exists && container.LinkTarget is null)
+            Directory.CreateDirectory(container.FullName, PrivateDirectory);
+        container.Refresh();
+        foreach (var directory in new[] { container, new DirectoryInfo(root), new DirectoryInfo(Profile) })
+        {
+            if (!directory.Exists && directory.LinkTarget is null) continue;
+            RequirePrivateParent(directory);
+            var ownership = await Process("/usr/bin/stat", ["-f", "%u:%Lp", directory.FullName], token);
+            if (ownership.Code != 0 || ownership.Output.TrimEnd() != FormattableString.Invariant($"{user}:700"))
+                throw new LocalSetupException("Named installation directories must belong to the current macOS account and have mode 0700.");
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static void RequirePrivateParent(DirectoryInfo parent)
+    {
+        if (!parent.Exists || parent.LinkTarget is not null ||
+            (File.GetUnixFileMode(parent.FullName) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+            throw new LocalSetupException("Local setup requires a real parent directory without shared write permissions.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private void RequireDirectoryParent() => RequirePrivateParent(new DirectoryInfo(Path.GetDirectoryName(root)!));
+
+    [SupportedOSPlatform("macos")]
+    private async Task<(string Bin, int PostgresPort, int WorkerPort, bool Rehearsal)> Prepare(string? postgresBin, CancellationToken token, bool rehearsal)
     {
         var bin = await MacLocalPostgreSql.Find(postgresBin, token);
         if (Directory.Exists(Profile) || File.Exists(Profile))
@@ -529,13 +679,13 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             WriteCertificate(staging, "management");
             WriteCertificate(staging, "postgres");
             WritePrivate(Path.Combine(staging, "management.frames"), RandomSecret() + "\n" + RandomSecret() + "\n");
-            await MacLocalPostgreSql.Prepare(staging, bin, pg, token);
-            WritePrivate(Path.Combine(staging, "local-settings"), JsonSerializer.Serialize(new[]
-            {
-                bin, FormattableString.Invariant($"{pg}"), FormattableString.Invariant($"{web}"),
-            }));
+            await MacLocalPostgreSql.Prepare(staging, bin, pg, token, rehearsal);
+
+            WritePrivate(Path.Combine(staging, "local-settings"), JsonSerializer.Serialize(rehearsal
+                ? new[] { bin, FormattableString.Invariant($"{pg}"), FormattableString.Invariant($"{web}"), "rehearsal" }
+                : new[] { bin, FormattableString.Invariant($"{pg}"), FormattableString.Invariant($"{web}") }));
             Directory.Move(staging, Profile);
-            return (bin, pg, web);
+            return (bin, pg, web, rehearsal);
         }
         finally
         {
@@ -544,16 +694,17 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
     }
 
-    private (string Bin, int PostgresPort, int WorkerPort)? ReadConfiguration()
+    private (string Bin, int PostgresPort, int WorkerPort, bool Rehearsal)? ReadConfiguration()
     {
         if (!File.Exists(FilePath("local-settings"))) return null;
         var lines = JsonSerializer.Deserialize<string[]>(PostgreSqlMountedCredential.Read(Profile, "local-settings"));
-        if (lines is not [var bin, var pg, var web] || !Path.IsPathFullyQualified(bin) ||
-            !ushort.TryParse(pg, out var postgresPort) || !ushort.TryParse(web, out var workerPort) ||
+        var rehearsal = lines is [_, _, _, "rehearsal"] && profileName is not null;
+        if ((lines is not [_, _, _] && !rehearsal) || !Path.IsPathFullyQualified(lines![0]) ||
+            !ushort.TryParse(lines[1], out var postgresPort) || !ushort.TryParse(lines[2], out var workerPort) ||
             postgresPort < 1024 || workerPort < 1024 || postgresPort == workerPort ||
             !Directory.Exists(Database) || new DirectoryInfo(Database).LinkTarget is not null)
             throw new LocalSetupException("The prepared local settings are incomplete or invalid.");
-        return (bin, postgresPort, workerPort);
+        return (lines[0], postgresPort, workerPort, rehearsal);
     }
 
     [SupportedOSPlatform("macos")]
@@ -629,7 +780,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (input is not null) details.Add(Key("StandardInPath", new XElement("string", input)));
         // Match the locale of the successful pg_ctl preparation process. The
         // macOS postmaster may reject a GUI launchd environment without it.
-        if (label == DatabaseLabel)
+        if (label == ServiceLabel("postgres", null) ||
+            (label.StartsWith("org.confluxor.local.named.", StringComparison.Ordinal) && label.EndsWith(".postgres", StringComparison.Ordinal)))
             environment = new() { ["LC_ALL"] = LocalToolLocale };
         if (environment is not null)
             details.Add(Key("EnvironmentVariables", new XElement("dict", environment.Select(item =>
@@ -755,7 +907,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         internal bool IsRunning() => Observe(Id) == this;
     }
 
-    private async Task WaitForWorker(int port, CancellationToken token)
+    private async Task WaitForWorker(int port, CancellationToken token, bool provisioningSelected = false)
     {
         for (var attempt = 0; attempt < 15; attempt++)
         {
@@ -767,7 +919,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (result.Code == 0) return;
             await Task.Delay(300, token);
         }
-        throw new LocalSetupException("Confluxor did not pass HTTPS readiness. Inspect the private management log.");
+        throw new LocalSetupException(provisioningSelected
+            ? "Confluxor did not pass HTTPS readiness. Check the selected workspace and pinned member allowance and compute limits, then inspect the private management log."
+            : "Confluxor did not pass HTTPS readiness. Inspect the private management log.");
     }
 
     internal static string RandomSecret() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -826,6 +980,32 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw;
         }
     }
+
+    private static string AccountHome(uint user)
+    {
+        var account = GetPasswordRecord(user);
+        var home = account == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(Marshal.PtrToStructure<DarwinPasswordRecord>(account).Directory);
+        return PostgreSqlMountedCredential.ValidDirectory(home)
+            ? home!
+            : throw new LocalSetupException("Local setup could not verify the macOS account home directory.");
+    }
+
+    // Darwin's passwd layout through pw_dir. Local setup runs only on Apple Silicon macOS.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DarwinPasswordRecord
+    {
+        internal IntPtr Name;
+        internal IntPtr Password;
+        internal uint User;
+        internal uint Group;
+        internal long Changed;
+        internal IntPtr Class;
+        internal IntPtr Gecos;
+        internal IntPtr Directory;
+    }
+
+    [DllImport("libc", EntryPoint = "getpwuid")]
+    private static extern IntPtr GetPasswordRecord(uint user);
 
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint EffectiveUser();

@@ -1,5 +1,7 @@
 # Portable hosting and verification
 
+The [personal V09 target](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) uses protected local sessions under an ordinary OS account. Operator-prepared shared or remote services retain explicit managed authentication. Service supervision, privilege authorization, TLS and workload containment remain separate controls.
+
 ## Native operation
 
 For the self-contained V07 payload and native installer paths, use the

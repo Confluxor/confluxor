@@ -6,30 +6,35 @@ using System.Security.Cryptography;
 using System.Text;
 using Confluxor.Core.Observability;
 using Confluxor.Core.Scheduling;
+using Confluxor.Persistence.PostgreSql;
 
 namespace Confluxor.Worker.Management;
 
-/// <summary>Single-installation identity backed by fresh proof from the installed native signer.</summary>
+/// <summary>Short-lived personal sessions bound to an enrolled local installation.</summary>
 internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLinks
 {
     private const string NormalResource = "confluxor:local:management";
     private const string OwnerResource = "confluxor:local:owner";
     private const string NormalClient = "confluxor-local";
     private const string OwnerClient = "confluxor-local-owner";
-    private const string AuthenticationContext = "confluxor:macos:protected-user-presence";
+    private const string UserPresenceContext = "confluxor:macos:protected-user-presence";
+    private const string AccountContext = "confluxor:macos:protected-local-account";
+    internal const string AccountCredentialFile = ".confluxor-account-proof";
     private const string Withdrawn = "withdrawn\n";
     private const int MaximumSessions = 64;
     private static readonly TimeSpan NormalLifetime = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan OwnerLifetime = TimeSpan.FromSeconds(60);
     private static readonly ImmutableArray<string> SessionScopes =
         ["identity:read", "workspace:read", "workspace:join", "workspace:admin", "question:read"];
+    private static readonly ImmutableArray<string> EngineeringScopes = SessionScopes.Add("workflow:run").Add("question:answer");
     private readonly object sessionsLock = new();
     private readonly Dictionary<string, Session> sessions = new(StringComparer.Ordinal);
     private readonly Guid principal;
     private readonly byte[] enrollment;
-    private readonly ECParameters publicKey;
+    private readonly ECParameters? publicKey;
     private readonly Func<byte[]> readEnrollment;
-    private readonly Func<string, string, CancellationToken, Task<string?>> sign;
+    private readonly Func<string, string, CancellationToken, Task<string?>>? sign;
+    private readonly string authenticationContext;
     private readonly TimeProvider clock;
     private bool withdrawn;
 
@@ -37,7 +42,7 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
     internal sealed record Grant(string AccessToken, int ExpiresIn);
 
     internal LocalPersonalIdentity(Guid principal, byte[] enrollment, string declaration, Func<byte[]> readEnrollment,
-        Func<string, string, CancellationToken, Task<string?>> sign, TimeProvider clock)
+        Func<string, string, CancellationToken, Task<string?>>? sign, TimeProvider clock)
     {
         if (principal == Guid.Empty) throw new InvalidDataException("Local identity requires a stable installation principal.");
         this.principal = principal;
@@ -45,17 +50,26 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
         this.readEnrollment = readEnrollment;
         this.sign = sign;
         this.clock = clock;
+        authenticationContext = sign is null ? AccountContext : UserPresenceContext;
         var serialized = Encoding.ASCII.GetString(enrollment);
-        if (!serialized.EndsWith('\n') || !Decode(serialized[..^1], 65, out var point) || point[0] != 4)
-            throw new InvalidDataException("A current enrolled native public key is required.");
-        publicKey = new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = point[1..33], Y = point[33..] } };
-        using var validation = ECDsa.Create(publicKey);
+        if (sign is null)
+        {
+            if (!ValidAccountProof(serialized))
+                throw new InvalidDataException("A protected local account credential is required.");
+        }
+        else
+        {
+            if (!serialized.EndsWith('\n') || !Decode(serialized[..^1], 65, out var point) || point[0] != 4)
+                throw new InvalidDataException("A current enrolled native public key is required.");
+            publicKey = new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = point[1..33], Y = point[33..] } };
+            using var validation = ECDsa.Create(publicKey.Value);
+        }
         Issuer = $"https://127.0.0.1/confluxor-native/{principal:D}";
         Digest = Convert.ToHexStringLower(SHA256.HashData(enrollment));
         var boundary = new ScopedApiIdentity(this, new(NormalLifetime, CryptoRequirement.Classical, CryptoRequirement.Classical),
             clock, (token, actor) => actor == principal && token.SigningKeyId == Digest && Current());
         Identity = ManagementIdentity.CreateLocal(boundary, this, NormalResource,
-            new(principal, Issuer, OwnerClient, OwnerResource, AuthenticationContext, (int)OwnerLifetime.TotalSeconds),
+            new(principal, Issuer, OwnerClient, OwnerResource, authenticationContext, (int)OwnerLifetime.TotalSeconds),
             declaration, OwnerDeclaration);
     }
 
@@ -63,22 +77,39 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
     internal string Digest { get; }
     internal ManagementIdentity Identity { get; }
     internal Guid Principal => principal;
+    internal bool AccountBacked => sign is null;
 
     [SupportedOSPlatform("macos")]
-    internal static LocalPersonalIdentity Load(string directory, Guid principal)
+    internal static LocalPersonalIdentity Load(string directory, Guid principal, bool accountBacked = false)
     {
         if (RuntimeInformation.ProcessArchitecture != Architecture.Arm64 || PosixPrivateStorage.User == 0)
             throw new InvalidDataException("Native identity requires the enrolled Apple Silicon desktop account.");
         using var parent = PosixPrivateStorage.OpenDirectory(directory);
-        var declaration = Path.Combine(directory, "identity-public");
+        var name = accountBacked ? AccountCredentialFile : "identity-public";
+        var declaration = Path.Combine(directory, name);
+        if (accountBacked)
+            return new(principal, Read(), declaration, Read, null, TimeProvider.System);
+
         var signer = PosixPrivateStorage.VerifyInstalledTool(Path.Combine(AppContext.BaseDirectory, "local-identity-signer"));
         return new(principal, Read(), declaration, Read, (purpose, challenge, token) =>
             AskSigner(signer, Path.Combine(directory, "identity-key"), purpose, challenge, token), TimeProvider.System);
 
         byte[] Read()
         {
+            if (accountBacked)
+            {
+                var credential = new byte[65];
+                try
+                {
+                    if (PostgreSqlMountedCredential.ReadListenerKey(declaration, credential) != 64)
+                        throw new InvalidDataException("Invalid local account credential length.");
+                    return credential[..64];
+                }
+                finally { CryptographicOperations.ZeroMemory(credential); }
+            }
+
             using var folder = PosixPrivateStorage.OpenDirectory(directory);
-            using var handle = PosixPrivateStorage.OpenReceipt(folder, "identity-public")
+            using var handle = PosixPrivateStorage.OpenReceipt(folder, name)
                 ?? throw new InvalidDataException("Native owner enrollment is missing.");
             using var file = new FileStream(handle, FileAccess.Read);
             if (file.Length is < 1 or > 128) throw new InvalidDataException("Invalid native enrollment.");
@@ -96,7 +127,12 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
         {
             if (withdrawn) return false;
         }
-        try { return CryptographicOperations.FixedTimeEquals(readEnrollment(), enrollment); }
+        try
+        {
+            var current = readEnrollment();
+            try { return CryptographicOperations.FixedTimeEquals(current, enrollment); }
+            finally { if (AccountBacked) CryptographicOperations.ZeroMemory(current); }
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         { return false; }
     }
@@ -141,22 +177,41 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
 
     internal static bool IsPurpose(string? purpose) => purpose is "session" or "bootstrap" or "exception" or "withdraw";
 
-    internal async Task<Grant?> AuthorizeAsync(string purpose, IOwnerBootstrapFenceStore fence, IGovernanceDecisionJournal journal,
-        CancellationToken token)
+    internal Task<Grant?> AuthorizeAsync(string purpose, IOwnerBootstrapFenceStore fence, IGovernanceDecisionJournal journal,
+        CancellationToken token, bool engineeringEnabled = false) =>
+        sign is not null && IsPurpose(purpose)
+            ? AuthorizeCore(purpose, fence, journal, token, engineeringEnabled, () => VerifyPresence(purpose, token))
+            : Task.FromResult<Grant?>(null);
+
+    internal Task<Grant?> AuthorizeAccountAsync(string purpose, string? proof, IOwnerBootstrapFenceStore fence,
+        IGovernanceDecisionJournal journal, CancellationToken token, bool engineeringEnabled = false) =>
+        AccountBacked && purpose is "session" or "bootstrap"
+            ? AuthorizeCore(purpose, fence, journal, token, engineeringEnabled, () => Task.FromResult(MatchesAccountProof(proof)))
+            : Task.FromResult<Grant?>(null);
+
+    internal bool MatchesAccountProof(string? proof)
     {
-        if (!IsPurpose(purpose) || !Current()) return null;
+        if (!AccountBacked || !ValidAccountProof(proof))
+            return false;
+        var supplied = Encoding.ASCII.GetBytes(proof!);
+        try { return CryptographicOperations.FixedTimeEquals(supplied, enrollment); }
+        finally { CryptographicOperations.ZeroMemory(supplied); }
+    }
+
+    private static bool ValidAccountProof(string? proof) =>
+        proof is { Length: 64 } && proof.All(char.IsAsciiHexDigitLower);
+
+    private async Task<Grant?> AuthorizeCore(string purpose, IOwnerBootstrapFenceStore fence, IGovernanceDecisionJournal journal,
+        CancellationToken token, bool engineeringEnabled, Func<Task<bool>> verify)
+    {
+        if (!Current()) return null;
         var request = Guid.NewGuid();
-        var challenge = Encode(RandomNumberGenerator.GetBytes(32));
-        var reply = await sign(purpose, challenge, token);
-        token.ThrowIfCancellationRequested();
-        using var verifier = ECDsa.Create(publicKey);
-        if (reply is null || !Decode(reply, 64, out var signature) ||
-            !verifier.VerifyData(Encoding.ASCII.GetBytes(challenge), signature, HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation) || !Current())
+        if (!await verify() || !Current())
         {
             await Record(GovernanceOutcome.Denied, SecurityDecision.AuthenticationDenied);
             return null;
         }
+        token.ThrowIfCancellationRequested();
 
         // Audit acknowledgement precedes issuing a session or changing the durable owner fence.
         await Record(GovernanceOutcome.Allowed, SecurityDecision.AuthorityAllowed);
@@ -186,7 +241,9 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
 
         var standard = purpose == "session";
         var lifetime = standard ? NormalLifetime : OwnerLifetime;
-        var scopes = standard ? SessionScopes : ImmutableArray.Create(purpose == "bootstrap" ? "installation:bootstrap" : "governance:exception");
+        var scopes = standard
+            ? (engineeringEnabled ? EngineeringScopes : SessionScopes)
+            : ImmutableArray.Create(purpose == "bootstrap" ? "installation:bootstrap" : "governance:exception");
         var bytes = RandomNumberGenerator.GetBytes(32);
         var bearer = Encode(bytes);
         var id = HashToken(bytes);
@@ -195,7 +252,7 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
             scopes, now, now, now + lifetime, CryptoEvidence.VerifiedClassical, Digest)
         {
             ClientId = standard ? NormalClient : OwnerClient,
-            AuthenticationContext = AuthenticationContext,
+            AuthenticationContext = authenticationContext,
             AuthenticatedAt = now,
         };
         lock (sessionsLock)
@@ -210,6 +267,16 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
         Task Record(GovernanceOutcome outcome, SecurityDecision classification) => journal.RecordGovernanceDecisionAsync(
             new(GovernanceRule.WorkspaceAuthorization, outcome, request,
                 outcome == GovernanceOutcome.Denied ? null : principal, PolicyDigest: Digest, Deployment: principal), classification, token);
+    }
+
+    private async Task<bool> VerifyPresence(string purpose, CancellationToken token)
+    {
+        var challenge = Encode(RandomNumberGenerator.GetBytes(32));
+        var reply = await sign!(purpose, challenge, token);
+        using var verifier = ECDsa.Create(publicKey!.Value);
+        return reply is not null && Decode(reply, 64, out var signature) &&
+            verifier.VerifyData(Encoding.ASCII.GetBytes(challenge), signature, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
     private async Task Withdraw(Guid receipt, IOwnerBootstrapFenceStore fence, CancellationToken token)

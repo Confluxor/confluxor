@@ -13,7 +13,7 @@ for (const id of ['24', 'portable.1024']) {
     const check = (value, expected) => { assert.deepEqual(value, expected); count++; };
     const denied = async (fn, code) => { await assert.rejects(fn, e => e.code === code); count++; };
     try {
-        const ddl = await readFile(new URL('Migrations/Sql/' + id + '__engineering_generation.sql', root), 'utf8');
+        const ddl = await readFile(new URL('../Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + id + '__engineering_generation.sql', root), 'utf8');
         await db.exec('CREATE ROLE fixture_runtime; CREATE SCHEMA orchestration; GRANT USAGE ON SCHEMA orchestration TO fixture_runtime');
         await db.transaction(async tx => {
             await tx.query("SELECT set_config('orchestrix.runtime_role','fixture_runtime',true)");

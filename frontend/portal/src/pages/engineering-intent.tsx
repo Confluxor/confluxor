@@ -36,7 +36,7 @@ function useChoices<T extends Project>(path: string | null, field: 'projects' | 
       throw new ApiError(0, 'The selection page could not be verified.');
     }
     return { entries, after: uuid(page.after) ? id(page.after) : undefined };
-  }, { refetchOnMount: 'always' });
+  });
 }
 
 function ChoicePages({ label, cursors, after, move }: {
@@ -62,8 +62,8 @@ function reviewVersion(value: unknown) {
   return { encoding, content };
 }
 
-function buildReview(value: unknown, intent: IntentReceipt, source: SourceReceipt) {
-  const { evidence: rawEvidence, changes: rawChanges, reportDigest } = record(value);
+export function buildReview(value: unknown, intent: Pick<IntentReceipt, 'run' | 'taskRevision'>, source: Pick<SourceReceipt, 'repository' | 'digest'>) {
+  const { evidence: rawEvidence, changes: rawChanges, reportDigest, deliveryCompleted } = record(value);
   const { run, taskRevision, baseRevisions, diffDigest, changedFiles, checks: rawChecks, outstandingRisks } = record(rawEvidence);
   const bases = Object.entries(record(baseRevisions));
   const [base] = bases;
@@ -87,7 +87,8 @@ function buildReview(value: unknown, intent: IntentReceipt, source: SourceReceip
       !Array.isArray(outstandingRisks) || outstandingRisks.some(risk => typeof risk !== 'string')) {
     throw new ApiError(0, 'The candidate could not be verified against the captured intent.');
   }
-  return { diffDigest, reportDigest, checks, outstandingRisks, changes };
+  return { diffDigest, reportDigest, checks, outstandingRisks, changes,
+    deliveryAvailable: typeof deliveryCompleted === 'boolean', deliveryCompleted: deliveryCompleted === true };
 }
 
 function IntentBuild({ path, intent, source, remote, imported }: {
@@ -104,7 +105,7 @@ function IntentBuild({ path, intent, source, remote, imported }: {
   const busy = execution.busy || review.busy || delivery.busy;
   const candidate = review.result;
   const singleChange = candidate?.changes.length === 1 ? candidate.changes[0] : undefined;
-  const canApply = !remote && !!candidate && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
+  const canApply = !remote && !!candidate && !candidate.deliveryCompleted && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
   const unavailable = remote && review.error instanceof ApiError && review.error.status === 404;
   const buildName = remote ? 'remote Build' : 'local Build';
 
@@ -141,6 +142,7 @@ function IntentBuild({ path, intent, source, remote, imported }: {
         if (current.diffDigest !== candidate.diffDigest || current.reportDigest !== candidate.reportDigest) {
           throw new ApiError(409, 'The verified candidate changed. Reload and review the current candidate.');
         }
+        if (current.deliveryCompleted) return true;
         return await request(candidatePath + '/' + candidate.diffDigest + '/apply', value => {
           if (value !== null) throw new ApiError(0, 'The local delivery acknowledgement could not be verified.');
           return true;
@@ -184,7 +186,7 @@ function IntentBuild({ path, intent, source, remote, imported }: {
           {file.after && <div className="addition"><h4>After · {file.after.encoding}</h4><pre>{file.after.content}</pre></div>}
         </div>
       </details>)}
-      {!remote && !delivery.result && <>
+      {!remote && !delivery.result && !candidate.deliveryCompleted && <>
         <label>Type the complete candidate digest to approve local apply
           <input className="narrow" value={approval} onChange={event => setApproval(event.target.value)}
             maxLength={64} autoComplete="off" spellCheck={false} disabled={busy}/>
@@ -203,7 +205,7 @@ function IntentBuild({ path, intent, source, remote, imported }: {
     </>}
     <Feedback error={delivery.error} pending={delivery.busy}/>
     {delivery.error && <p>Refresh and review the current candidate, then confirm its complete digest to retry this operation.</p>}
-    {delivery.result && <p role="status">The exact reviewed candidate was applied to the local source directory.</p>}
+    {(delivery.result || candidate?.deliveryCompleted) && <p role="status">The exact reviewed candidate was applied to the local source directory.</p>}
   </div>;
 }
 

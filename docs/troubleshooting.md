@@ -76,6 +76,10 @@ runtime skips are expected only alongside passing unsupported-backend denial.
 
 
 
+## Personal local startup and privilege
+
+For the approved V09 target, inspect the selected account and installation, its protected session path and its exact local listener trust when transparent access fails. Never repair a failure by enabling anonymous loopback access or running the Worker as administrator. If a system operation genuinely requires elevation and safe delegation is unavailable, stop and use the documented exact owner operation. Historical V07 prompt diagnostics apply only to their tested packages. [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
 ## Onboarding
 
 | Symptom | Action |

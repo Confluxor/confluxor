@@ -241,7 +241,9 @@ internal static partial class EngineeringWorkflowApi
 
 internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, IReadOnlyList<ReviewFileChange> Changes, string ReportDigest,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    RemoteDraftSource? RemoteSource = null);
+    RemoteDraftSource? RemoteSource = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    bool? DeliveryCompleted = null);
 internal sealed record EngineeringPublicationResponse(string State, PublishedDraft? PullRequest);
 internal sealed record EngineeringManifestResponse(DraftReviewManifest Manifest, string Digest);
 internal sealed record EngineeringResponse<T>(string Status, string Reason, string? State, T? Output) where T : class;

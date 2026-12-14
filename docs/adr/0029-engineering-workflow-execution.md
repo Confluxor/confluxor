@@ -41,3 +41,7 @@ acceptance run. The synthetic launcher exercises the host contract locally.
 ## Windows stock catalog in V06
 
 Use private fixed NTFS roots and fresh isolated Git metadata for trusted Git operations. Verify directory ancestry and file ACL/link identity at the Worker boundary. Stage content-addressed artifacts through the same scheduler and approval contract. The Windows stock verifier executes the existing bounded declarative source checks. An executable Windows workload requires a preventive isolation backend and independent runtime evidence before selection. Native SCM and launchd stop use the existing process-lifetime fences for admission, dispatch and publication.
+
+## V09 local-first clarification
+
+The personal OS-account-backed client and explicitly authenticated managed clients use the same admission, scheduling and delivery pipeline. Identity supplies a principal and leaves exact authority, verification and publication unchanged. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)

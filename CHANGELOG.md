@@ -1,5 +1,38 @@
 # Changelog
 
+## V09 final-candidate client corrections
+
+- Bring the production portal within the existing transfer budget with view-scoped reads. Preserve exact decoders, authority cancellation, bounded polling, and confirmed refresh before editing.
+- Present readable named-mode activity tables and show exact local delivery completion from its guarded receipt.
+- Show the exact protected candidate to the requester on current imported Build run details. Reading the candidate does not require publication scope.
+- Accept case-insensitive interactive CLI exit and add fixed troubleshooting hints for client-side failures.
+
+## V09 managed CLI issuer TLS
+
+- Support optional private CA trust scoped to the exact managed CLI issuer authority and add an issuer discovery check without interactive sign-in. Keep the management API and browser trust separate.
+
+## V09 managed compute provisioning
+
+- Allow a managed deployment operator to pin bounded global and provider compute capacity to the exact catalog and an active workspace administrator. Reuse the existing PostgreSQL scheduling transaction. Keep member allowance and provider funding separately authorized.
+
+## V09 archive recovery preflight
+
+- Refuse to publish an empty CMS backup when OpenSSL exits successfully without producing archive bytes. Require a synthetic round trip with the selected OpenSSL for local restore preparation.
+
+## V09 personal execution provisioning
+
+- Require a pinned personal member allowance and bounded compute plan before opening native engineering effects. Use the existing atomic PostgreSQL scheduler and allowance operations. Qualify zero-dollar deterministic rehearsal separately from provider funding.
+- Explain engineering capacity denials in the CLI and portal. Account-backed personal workspace setup and session controls reflect transparent local access.
+
+## V09 personal implementation candidate
+
+- Establish transparent account-backed CLI and native portal sessions with protected per-installation proof and durable owner attribution. Add scoped personal engineering startup, distinct local guarded apply and verified TLS for the isolated deterministic database purpose.
+- Keep managed issuer composition and historical native authentication fixtures. Reference-Mac graphical, TLS and integrated installed acceptance remain open.
+
+## V09 architecture decision
+
+- Adopt OS-account-backed personal identity with protected transparent sessions, default-private service and ordinary-user engineering. Reserve native elevation for a separately approved exact OS operation. Preserve historical V07 prompt evidence and V08 deterministic acceptance. This entry records the approved target. The installed correction remains open. [ADR 0049](docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
 ## V08 interrupted native batch correction candidate
 
 - Accept the complete AT05 native GitHub sync, signed trigger, refusal,

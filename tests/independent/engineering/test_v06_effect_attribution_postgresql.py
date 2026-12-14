@@ -56,20 +56,23 @@ class EffectAttribution(pilot.IntegratedPilot):
 
         def request(stage, rule, outcome):
             matching = [event for event in events if event["stage"] == stage
-                        and event["attribution"]["rule"] == rule]
+                        and event["attribution"]["rule"] == rule
+                        and event["attribution"]["outcome"] == outcome]
             self.assertEqual(1, len(matching),
-                             f"Expected one governance row for stage {stage}, rule {rule}.")
-            self.assertEqual(outcome, matching[0]["attribution"]["outcome"])
+                             f"Expected one governance row for stage {stage}, rule {rule}, outcome {outcome}.")
             return matching[0]["attribution"]["request"]
 
         publication = request(10, 5, 1)
         self.assertEqual(publication, request(None, 5, 1))  # Atomic claim.
         self.assertEqual(publication, request(4, 5, 4))     # Unknown acknowledgement.
         reconciliation = request(5, 6, 1)
-        self.assertEqual(reconciliation, request(None, 6, 5))  # Atomic resolution with the receipt.
+        self.assertEqual(reconciliation, request(7, 6, 5))   # Atomic resolution with the receipt.
         self.assertNotEqual(publication, reconciliation)
         replay = request(7, 6, 7)  # Existing receipt, with an independent request identity.
         self.assertNotIn(replay, (publication, reconciliation))
+        self.assertCountEqual([(10, 5, 1), (None, 5, 1), (4, 5, 4), (5, 6, 1), (7, 6, 5), (7, 6, 7)],
+                              [(event["stage"], event["attribution"]["rule"], event["attribution"]["outcome"])
+                               for event in events])
 
 
 def load_tests(loader, tests, pattern):

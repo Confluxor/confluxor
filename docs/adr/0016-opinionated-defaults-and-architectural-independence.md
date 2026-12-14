@@ -34,3 +34,7 @@ The macOS outbound TLS backend is selected at process startup through distributi
 ## V02.8 operator clarification
 
 The personal reference deployment opts into subscription-first. Organizations choose their own funding, authentication, runtime and eligible routes. Historical receipts above retain their original scope. [Current decision and acceptance boundaries](0036-engineering-recipients-and-funding.md)
+
+## V09 identity and privilege clarification
+
+The personal reference uses OS-account-backed, transparent local sessions. Shared and remote deployments require explicit authentication. The identity choice leaves subscription routing, provider qualification and funding independent. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)

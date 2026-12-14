@@ -78,10 +78,10 @@ export function operational(value: unknown, workspace: string, view: string, dat
   }
   return data;
 }
-export function useOperational(view: string, dates: Dates, filters?: Record<string, string | undefined>) {
+export function useOperational(view: string, dates: Dates, filters?: Record<string, string | undefined>, enabled = true) {
   const { workspace } = useScope();
   const base = useWorkspace();
-  return useRead(base + '/observability/' + view + query({ ...dates, ...filters }), value => operational(value, workspace, view, dates));
+  return useRead(enabled ? base + '/observability/' + view + query({ ...dates, ...filters }) : null, value => operational(value, workspace, view, dates));
 }
 export function Provenance({ data }: { data: Row }) {
   return <p className="meta" role="status">Source {display(data.source)} · {display(data.fromUtc)} to {display(data.untilUtc)} · Published {display(data.asOfUtc)} · {display(data.coverage)}</p>;

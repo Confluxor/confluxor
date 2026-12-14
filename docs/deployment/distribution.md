@@ -45,14 +45,20 @@ On Apple Silicon, open the bundled local setup helper to prepare a new private
 PostgreSQL 17 cluster, generate loopback TLS material, apply the existing portable
 schema and use the current user's graphical launchd domain. Obtain a supported
 PostgreSQL 17 build if the helper reports it is missing. The path never attaches
-to a running PostgreSQL service. Use the native personal option to enroll the
-device owner with macOS authentication and a Secure Enclave key. The bundled
-personal portal and standalone CLI verify HTTPS against the private loopback
-anchor. The portal guides personal workspace creation with a fresh owner
-prompt. Admission, dispatch and publication start closed. The owner may
-explicitly enable the stock nonbillable diagnostic queue without a provider.
-Hosted and enterprise operators can still select their prepared OIDC issuer.
-[Native verification and the identity boundary](../verification/v07-owner-native.md)
+to a running PostgreSQL service. The accepted V07 packages enrolled the owner
+with macOS authentication and a Secure Enclave key, pinned the loopback
+anchor, and exercised a provider-free diagnostic. This describes those
+historical packages only. [V07 receipt](../verification/v07-owner-native.md)
+
+The approved V09 personal target uses an OS-account-backed internal owner and
+protected CLI and portal sessions without interactive product login. It
+supports the shared engineering pipeline under separately authorized policy,
+without making inference, funding, publication or remote access implicit.
+Use ordinary OS privileges for the runtime. If installation genuinely requires
+administrative authorization, the owner approves that exact operation through
+the OS. Shared and remote deployments still authenticate explicitly.
+The corrective candidate implements this path. Independent installed verification remains open. See the candidate selection and continuation procedure. [V09 implementation](../implementation/milestone-v09.md)
+[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
 
 Hosted and enterprise runtime accounts keep their prepared prerequisites.
 On Mac the `macos-service.sh` helper supervises an operator-reviewed

@@ -27,12 +27,15 @@ LIFETIME = 7 * 24 * 60 * 60
 EXCLUSIONS = {"strict-codex-live", "hosted-draft", "production-database", "target-platform-matrix",
               "docker-containment", "operational-benchmark"}
 PERFORMANCE = {"v04-paired-runtime", "v04-1-scheduling-growth"}
-HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", "integrated-work-source-hybrid-native",
+NATIVE_HYBRID_SELECTOR = "integrated-work-source-hybrid-native"
+HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", NATIVE_HYBRID_SELECTOR,
                          "integrated-provider-runtime-withdrawal"}
 # Reviewed installed-wire bridge for the reference Mac fixtures. Rotation requires a reviewed input.
 REFERENCE_MAC_HYBRID_SHA256 = "f550624019ad2d75476943efc99fed547982b7c36c4ec0f05fb182109711b03e"
 HYBRID_LIBRARY = "ORCHESTRIX_HYBRID_CURL_LIBRARY"
 HYBRID_SHA256 = "ORCHESTRIX_HYBRID_CURL_SHA256"
+CURRENT_HYBRID_LIBRARY = "CONFLUXOR_HYBRID_CURL_LIBRARY"
+CURRENT_HYBRID_SHA256 = "CONFLUXOR_HYBRID_CURL_SHA256"
 
 BENCHMARKS = {"v04-paired-runtime": ("v04/paired", 2), "v04-1-scheduling-growth": ("v041/growth", 1),
               "tests-independent-persistence-test_v05_crash_postgresql": ("v05/crash", 1),
@@ -181,13 +184,28 @@ def native_environment(root):
 
 
 def approved_hybrid_environment(environment):
-    path = Path(environment.get(HYBRID_LIBRARY, ""))
-    require(environment.get(HYBRID_SHA256) == REFERENCE_MAC_HYBRID_SHA256 and path.is_absolute()
+    library = environment.get(CURRENT_HYBRID_LIBRARY) or environment.get(HYBRID_LIBRARY, "")
+    digest = environment.get(CURRENT_HYBRID_SHA256) or environment.get(HYBRID_SHA256, "")
+    require(all(environment.get(name, library) == library for name in (HYBRID_LIBRARY, CURRENT_HYBRID_LIBRARY))
+            and all(environment.get(name, digest) == digest for name in (HYBRID_SHA256, CURRENT_HYBRID_SHA256)),
+            "Conflicting reference hybrid fixture inputs")
+    path = Path(library)
+    require(digest == REFERENCE_MAC_HYBRID_SHA256 and path.is_absolute()
             and path.resolve(strict=True) == path, "Reference hybrid fixture requires the reviewed bridge")
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o022 and sha(path) == REFERENCE_MAC_HYBRID_SHA256,
             "Reference hybrid fixture bridge differs")
-    return {HYBRID_LIBRARY: str(path), HYBRID_SHA256: REFERENCE_MAC_HYBRID_SHA256}
+    return {HYBRID_LIBRARY: str(path), CURRENT_HYBRID_LIBRARY: str(path),
+            HYBRID_SHA256: digest, CURRENT_HYBRID_SHA256: digest}
+
+
+def physical_hybrid_scratch(environment):
+    # Darwin exports /var/folders, while the driver walks the physical path with O_NOFOLLOW.
+    directory = Path(environment.get("TMPDIR") or tempfile.gettempdir())
+    require(directory.is_absolute(), "Native hybrid scratch path is not absolute")
+    physical = directory.resolve(strict=True)
+    require(physical.is_dir(), "Native hybrid scratch is not a directory")
+    return {"TMPDIR": str(physical)}
 
 
 def tree_hash(path):
@@ -302,8 +320,18 @@ def require_group_exit(group):
         time.sleep(0.1)
 
 
+ADDITIVE_PREREQUISITE = re.compile(
+    r"unavailable-fixture=(?:requires-darwin-arm64|requires-posix64|homebrew-openssl|"
+    r"postgresql-image-(?:pin|unavailable)|postgresql-sandbox-restriction|locked-portal-dependencies|"
+    r"pglite-assets|child-prerequisite-unreported|missing-tools:[a-z0-9_-]+(?:,[a-z0-9_-]+)*|"
+    r"missing-inputs:[A-Z][A-Z0-9_]*(?:,[A-Z][A-Z0-9_]*)*)"
+)
+
+
 def safe_lines(suite, patterns, line):
-    if any(p.fullmatch(line) for p in patterns):
+    if suite.kind == "mandatory additive" and ADDITIVE_PREREQUISITE.fullmatch(line):
+        yield line
+    elif any(p.fullmatch(line) for p in patterns):
         yield line
     elif suite.expected_test_bodies is not None and (
             FOCUSED_RECEIPT.fullmatch(line) or FOCUSED_OBSERVATION.fullmatch(line)):
@@ -599,6 +627,8 @@ def run_registered(root, suites, context, env, store, directory, corroborate, ex
         child_env = env
         if hybrid_environment and suite.name in HYBRID_LOCAL_FIXTURES:
             child_env = env | approved_hybrid_environment(hybrid_environment)
+            if suite.name == NATIVE_HYBRID_SELECTOR:
+                child_env |= physical_hybrid_scratch(env)
         record = execute(root, suite, store, directory, context, child_env, preflight, corroborate, tick, check_inputs)
         if record["status"] != "passed":
             received.append({"id": suite.name, "status": record["status"], "exit": record["exit"],

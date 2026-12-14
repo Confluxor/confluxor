@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, id, object, query, record, rows, runPath, sameId, text, uuid, version, type Row } from '../api';
+import { ApiError, digest, id, object, query, record, rows, runPath, sameId, text, uuid, version, type Row } from '../api';
 import { useAction, useRead, useWorkspace } from '../session';
 import { Link, useNavigate } from '../app';
 import { href, type Route } from '../routes';
@@ -16,9 +16,18 @@ import { CandidateReview } from './engineering-review';
 import { Finance, Usage } from './financial';
 import { OutcomeEditor, WeeklyReports } from './reports';
 import { Projects } from './projects';
-import { EngineeringIntent } from './engineering-intent';
+import { buildReview, EngineeringIntent } from './engineering-intent';
 
 const link = (workspace: string, page: string, ...args: string[]) => href('user', workspace, page, ...args);
+function useEngineeringFeatures() {
+  const base = useWorkspace();
+  return useRead(base + '/engineering-features', value => {
+    const {workSources, telemetry} = record(value);
+    if (typeof workSources !== 'boolean' || typeof telemetry !== 'boolean') throw new ApiError(0);
+    return {workSources, telemetry};
+  });
+}
+
 export const taskColumns = [
   { key: 'task', render: (row: Row) => <><strong>{taskKey(row)}</strong><br/><span>{taskName(row)}</span></> },
   { key: 'status', render: (row: Row) => <Badge value={object(row.issue)?.status ?? row.availability}/> },
@@ -26,19 +35,22 @@ export const taskColumns = [
 ];
 function Overview({ workspace }: { workspace: string }) {
   const base = useWorkspace();
-  const tasks = useRead(base + '/backlog?limit=50', rows);
+  const features = useEngineeringFeatures();
+  const tasksDisabled = features.data?.workSources === false;
+  const tasks = useRead(features.isPending || tasksDisabled ? null : base + '/backlog?limit=50', rows);
   const questions = useRead(base + '/questions?limit=50', rows);
   const runs = useRead(base + '/runs?limit=50', rows);
   const balance = useRead(base + '/balance', record);
   return <><Heading title="Engineering overview" description="Your assigned work, execution activity and outstanding clarification."/>
     <MetricCards entries={[
-      { name: 'Assigned and delegated', value: tasks.error ? null : tasks.data?.length, unit: 'records on first page' },
+      ...(!tasksDisabled ? [{ name: 'Assigned and delegated', value: tasks.error ? null : tasks.data?.length, unit: 'records on first page' }] : []),
       { name: 'Recent runs', value: runs.error ? null : runs.data?.length, unit: 'records on first page' },
       { name: 'Open clarification', value: questions.error ? null : questions.data?.length, unit: 'records on first page' },
       { name: 'Available credit', value: balance.error ? null : object(balance.data?.balance)?.availableUsd, unit: 'USD' },
     ]}/>
-    <div className="grid"><Panel title="Assigned work" actions={<Link to={link(workspace,'tasks')}>View my work</Link>}>
-      <Feedback error={tasks.error} pending={tasks.isPending}/>
+    <div className="grid"><Panel title="Assigned work" actions={tasksDisabled ? undefined : <Link to={link(workspace,'tasks')}>View my work</Link>}>
+      {tasksDisabled && <Feedback empty="Work-source integration is disabled for this installation."/>}
+      {!tasksDisabled && <Feedback error={tasks.error} pending={tasks.isPending}/>}
       {!tasks.error && tasks.data?.slice(0, 5).map(task => uuid(task.id) && <p key={task.id}><Link to={link(workspace,'tasks',task.id)}>{taskKey(task)} · {taskName(task)}</Link></p>)}
       {!tasks.error && tasks.data?.length === 0 && <Feedback empty="No assigned work."/>}</Panel>
     <Panel title="Recent runs" actions={<Link to={link(workspace,'runs')}>View runs</Link>}>
@@ -111,20 +123,39 @@ function RunList({ workspace, task }: { workspace: string; task?: string }) {
 }
 function RunSearch({ workspace }: { workspace: string }) {
   const base = useWorkspace();
+  const features = useEngineeringFeatures();
+  const disabled = features.data?.telemetry === false;
   const [dates,setDates] = useState(defaultDates);
   const [search,setSearch] = useState(false);
   const [after,setAfter] = useState<string>();
-  const result = useRead(search ? base + '/observability/runs' + query({ ...dates, after }) : null, value => {
+  const result = useRead(search && !disabled && !features.isPending ? base + '/observability/runs' + query({ ...dates, after }) : null, value => {
     const data = record(value);
     rows(data.runs);
     return data;
   });
+  if (features.isPending) return <Panel title="Find runs by UTC window"><Feedback pending/></Panel>;
+  if (disabled) return <Panel title="Find runs by UTC window"><Feedback empty="UTC run search is disabled because telemetry is off for this installation."/></Panel>;
   return <Panel title="Find runs by UTC window"><DateWindow initial={dates} onApply={window => { setAfter(undefined); setDates(window); setSearch(true); }}/>
     {search && <><Feedback error={result.error} pending={result.isPending}/>
       {!result.error && result.data && <>{rows(result.data.runs).map(row => uuid(row.task) && uuid(row.run) && <p key={row.run}>
         <Link to={link(workspace,'runs',row.task,row.run)}>{String(row.mode)} · {row.run.slice(0, 8)}</Link> <Badge value={row.state}/></p>)}
         {rows(result.data.runs).length === 0 && <Feedback empty="No authorized runs in this interval."/>}
         <button disabled={!uuid(result.data.nextAfter)} type="button" onClick={() => setAfter(text(result.data?.nextAfter))}>Next matching runs</button></>}</>}
+  </Panel>;
+}
+function IntentCandidate({ run, revision, source }: {run: string; revision: string; source: Row}) {
+  const base = useWorkspace();
+  const { operation, repository, digest: sourceDigest } = source;
+  const valid = uuid(operation) && uuid(repository) && digest(sourceDigest);
+  const review = useRead(valid ? base + '/engineering/intents/' + operation + '/candidate' : null, value =>
+    buildReview(value, {run, taskRevision: revision}, {repository: text(repository), digest: text(sourceDigest)}));
+  return <Panel title="Verified local candidate">
+    <Feedback error={review.error} pending={valid && review.isPending} empty={!valid ? 'Candidate scope is unavailable.' : undefined}/>
+    {review.data && <><Facts data={{ digest: review.data.diffDigest, report: review.data.reportDigest, checks: review.data.checks }}/>
+      {review.data.changes.map(change => <p key={change.path}><code>{change.path}</code></p>)}
+      {review.data.deliveryCompleted
+        ? <p role="status">The exact reviewed candidate was applied to the local source directory.</p>
+        : review.data.deliveryAvailable && <p>Review delivery options in the engineering workspace or local CLI.</p>}</>}
   </Panel>;
 }
 function Run({ workspace, task, run }: { workspace: string; task: string; run: string }) {
@@ -138,8 +169,10 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
   const graph = useRead(tab === 'graph' ? path + '/graph' : null, value => rows(record(value).stages));
   const mutation = useAction<Row | null>();
   const binding = status.error ? undefined : status.data;
+  const direct = object(binding?.direct);
+  const candidate = direct ?? object(binding?.importedCandidate);
   return <><Heading title={binding ? text(binding.mode) + ' run' : 'Run detail'} description={run}
-    actions={<Link to={link(workspace,'tasks',task)}>Open source task</Link>}/>
+    actions={direct ? undefined : <Link to={link(workspace,'tasks',task)}>Open source task</Link>}/>
     <Feedback error={status.error} pending={status.isPending}/>
     <Panel title="Current execution" actions={<button type="button" onClick={() => void status.refetch()}>Refresh status</button>}>
       {binding && <>
@@ -157,7 +190,10 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
       </>}
     </Panel>
     {binding && <>
-      <nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches'],['incidents','Personal incidents']].map(([key, title]) =>
+      {candidate && binding.state === 'Completed' && binding.reason === 'None' &&
+        <IntentCandidate run={run} revision={text(binding.revision)} source={candidate}/>}
+      {direct && <RunHistory key={path} path={path+'/history'}/>}
+      {!direct && <><nav aria-label="Run views" className="filters">{[['overview','Execution evidence'],['graph','Stage graph'],['output','Engineering output'],['history','Run history'],['review','Candidate & publication'],['governance','Governance evidence'],['provider-evidence','Provider evidence'],['unresolved','Unresolved dispatches'],['incidents','Personal incidents']].map(([key, title]) =>
         <button key={key} type="button" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>{title}</button>)}</nav>
       {tab === 'incidents' && <PersonalIncidents task={task} run={run}/>}
       {tab === 'unresolved' && <PersonalCases task={task} run={run}/>}
@@ -167,7 +203,7 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
       {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <StageGraph stages={graph.data}/>}</>}
       {tab === 'output' && <RecordPanel path={path + '/output'} title="Engineering output"/>}
       {tab === 'history' && <RunHistory key={path} path={path+'/history'}/>}
-      {tab === 'review' && <CandidateReview key={[task,run,binding.revision,binding.state].join(':')} task={task} run={run} revision={text(binding.revision)} path={path}/>}
+      {tab === 'review' && <CandidateReview key={[task,run,binding.revision,binding.state].join(':')} task={task} run={run} revision={text(binding.revision)} path={path}/>}</>}
     </>}
   </>;
 }
@@ -202,6 +238,11 @@ function ClarificationForm({ item, workspace, close }: { item: Row; workspace: s
     </form><Feedback error={action.error} pending={action.busy}/>{action.result !== undefined && !action.error && <p role="status">Clarification response recorded. Refresh the run before continuing.</p>}
   </Panel>;
 }
+function PersonalUsage() {
+  const features = useEngineeringFeatures();
+  return <><Heading title="Usage and credits" description="Personal allowance, reservations, settlement and resource consumption."/>
+    <Finance personal telemetry={features.isPending ? null : features.data?.telemetry}/><Usage personal/></>;
+}
 export default function Engineer({ route, principal }: { route: Route; principal: string }) {
   const { workspace, page, args } = route;
   const [task, run] = args;
@@ -212,13 +253,17 @@ export default function Engineer({ route, principal }: { route: Route; principal
   if (page === 'runs') return uuid(task) && uuid(run) ? <Run key={task + run} workspace={workspace} task={task} run={run}/> :
     <><Heading title="Runs" description="Inspect execution status and retained workflow evidence."/><RunList workspace={workspace}/><RunSearch workspace={workspace}/></>;
   if (page === 'clarifications') return <Clarifications workspace={workspace}/>;
-  if (page === 'usage') return <><Heading title="Usage and credits" description="Personal allowance, reservations, settlement and resource consumption."/><Finance personal/><Usage personal/></>;
+  if (page === 'usage') return <PersonalUsage/>;
   if (page === 'quality') return <><Heading title="Quality and outcomes" description="Reviewed outcomes, coverage and weekly personal activity."/><WeeklyReports workspace={workspace} principal={principal}/></>;
-  if (page === 'recovery') return <><Heading title="Personal recovery" description="Open a run and use Candidate & publication to look for an existing draft by its manifest digest."/><RunList workspace={workspace}/></>;
+  if (page === 'recovery') return <><Heading title="Personal recovery" description="Open a run to inspect its exact candidate and recovery evidence."/><RunList workspace={workspace}/></>;
   return <Heading title="Page unavailable"/>;
 }
 export function TaskList({ workspace, admin = false }: { workspace: string; admin?: boolean }) {
   const base = useWorkspace();
+  const features = useEngineeringFeatures();
+  if (features.isPending) return <Panel title="Assigned tasks"><Feedback pending/></Panel>;
+  if (features.data?.workSources === false)
+    return <Panel title="Assigned tasks"><Feedback empty="Work-source integration is disabled for this installation."/></Panel>;
   return <Paged path={base + '/backlog'} title={admin ? 'Workspace backlog' : 'Assigned tasks'} columns={taskColumns} cursor={cursorBy('id')}
     filter={row => [taskKey(row), taskName(row), row.revision, object(row.issue)?.status].join(' ')}
     action={row => uuid(row.id) && <Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>Open {taskKey(row)}</Link>}/>;

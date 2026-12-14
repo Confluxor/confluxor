@@ -17,20 +17,22 @@ public sealed record ScopedSpanPage(IReadOnlyList<object> Items, int Retained);
 public static class WorkspaceObservabilityApi
 {
     internal static void Map(WebApplication app, PostgreSqlOrchestrationPersistence store, EngineeringWorkflowService? workflow,
-        ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport, bool rehearsal, RuntimeTelemetry runtime)
+        ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport, bool rehearsal, RuntimeTelemetry runtime,
+        Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview = null)
     {
         MapViews(app, store, store, workflow, identity, transport, rehearsal, (workspace, task, jobs) =>
         {
             var retained = runtime.ForTask(workspace, task, jobs);
             return new ScopedSpanPage(retained.TakeLast(200).ToArray(), retained.Length);
-        }, runtime.QuerySnapshotRows, runtime.QuerySnapshotBytes);
+        }, runtime.QuerySnapshotRows, runtime.QuerySnapshotBytes, protectedReview);
         OperationalIncidentApi.Map(app, store, context => identity.Authorize(context.Request.Headers.Authorization,
             "workspace:admin", ApiIdentityKind.User, transport(context))?.PrincipalId, runtime);
     }
 
     public static void MapViews(WebApplication app, IAtomicSchedulingStorage storage, IOperationalEvidenceStore evidence,
         EngineeringWorkflowService? workflow, ManagementIdentity identity, Func<HttpContext, CryptoEvidence> transport, bool rehearsal = false,
-        Func<Guid, Guid, IReadOnlySet<Guid>, ScopedSpanPage>? readSpans = null, int maximumRows = 25000, int maximumBytes = 16 * 1024 * 1024)
+        Func<Guid, Guid, IReadOnlySet<Guid>, ScopedSpanPage>? readSpans = null, int maximumRows = 25000, int maximumBytes = 16 * 1024 * 1024,
+        Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview = null)
     {
         // Bound expensive historical reads independently of scheduler and stop-control capacity.
         var slots = new SemaphoreSlim(4);
@@ -91,7 +93,9 @@ public static class WorkspaceObservabilityApi
             {
                 var input = admissions[job.Work.Id].FirstOrDefault()?.Inputs;
                 if (!Guid.TryParse(input?.Authority.Scope.Task, out var taskId) || task.HasValue && task != taskId ||
-                    tx.ResolveBacklogAuthority(workspace, taskId, actor.PrincipalId)?.Scope != input!.Authority.Scope) continue;
+                    (input!.EngineeringIntent is { Intent.Imported: false }
+                        ? !WorkspaceRunEvidence.MatchesDirect(workspace, taskId, actor.PrincipalId, job, input)
+                        : tx.ResolveBacklogAuthority(workspace, taskId, actor.PrincipalId)?.Scope != input.Authority.Scope)) continue;
                 if (result.Count == limit) { more = true; break; }
                 resources.Add(new(taskId, job.Work.Id, input.Authority.Scope.Revision));
                 result.Add(new { Task = taskId, Run = job.Work.Id, Revision = input.Authority.Scope.Revision,
@@ -126,7 +130,7 @@ public static class WorkspaceObservabilityApi
             else
             {
                 var values = storage is IOrchestrationPersistence history
-                    ? await OperationalIntelligence.ProjectAsync(snapshot, history, workspace, from, until, null, personal ? actor.PrincipalId : null, context.RequestAborted)
+                    ? await OperationalIntelligence.ProjectAsync(snapshot, history, workspace, from, until, null, personal ? actor.PrincipalId : null, context.RequestAborted, protectedReview)
                     : OperationalIntelligence.Project(snapshot, workspace, from, until, null, personal ? actor.PrincipalId : null);
                 var finance = dimension.Length == 0 ? values.Finance : values.Finance with
                     { Attribution = [.. values.Finance.Attribution.Where(row => row.Dimension == dimension)] };
@@ -182,7 +186,7 @@ public static class WorkspaceObservabilityApi
             // Select this admission instant. A concurrent run for the same task can share its timestamp.
             var start = parent.EnqueuedAt;
             var finances = storage is IOrchestrationPersistence receipts
-                ? await OperationalIntelligence.ProjectAsync(snapshot, receipts, workspace, start, start.AddTicks(1), task, actor.PrincipalId, token)
+                ? await OperationalIntelligence.ProjectAsync(snapshot, receipts, workspace, start, start.AddTicks(1), task, actor.PrincipalId, token, protectedReview)
                 : OperationalIntelligence.Project(snapshot, workspace, start, start.AddTicks(1), task, actor.PrincipalId);
             var reviews = storage is IOperationalReviewStore reviewStore
                 ? await reviewStore.ReadReviewsAsync(workspace, [run], token) : [];

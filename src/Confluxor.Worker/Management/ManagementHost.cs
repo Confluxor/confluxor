@@ -71,16 +71,25 @@ public static class ManagementHost
                     operationConfiguration.Deployment is not { } principal || workflowComposition is not null ||
                     rehearsalPublisher is not null || workSources is not null || scheduling is not null)
                     throw new InvalidOperationException("Select the installed native personal identity profile independently.");
-                personalIdentity = LocalPersonalIdentity.Load(localIdentity, principal);
+                var accountBacked = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_MODE") switch
+                {
+                    null or "account" => true,
+                    "user-presence" => false,
+                    _ => throw new InvalidOperationException("Unsupported native identity proof configuration."),
+                };
+                personalIdentity = LocalPersonalIdentity.Load(localIdentity, principal, accountBacked);
                 identity = personalIdentity.Identity;
             }
             startupStage = "database";
             var databaseProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CLARIFICATION_DB");
-            var rehearsalDatabase = databaseProfile == "portable-test-loopback";
+            var rehearsalTls = databaseProfile == "portable-test-tls";
+            var rehearsalDatabase = rehearsalTls || databaseProfile == "portable-test-loopback";
+            if (personalIdentity is not null && rehearsalDatabase && !rehearsalTls)
+                throw new InvalidOperationException("Native personal identity requires verified PostgreSQL TLS.");
             var databaseEnabled = databaseProfile switch
             {
                 null => false,
-                "portable" or "portable-test-loopback" => true,
+                "portable" or "portable-test-loopback" or "portable-test-tls" => true,
                 _ => throw new InvalidOperationException("Unsupported clarification database profile.")
             };
             if ((databaseEnabled || scheduling is not null) && identity is null)
@@ -89,7 +98,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("Select one clarification storage source.");
             if (!databaseEnabled && (epoch?.Selects("postgres-login") == true || epoch?.Selects("postgres-trust") == true))
                 throw new InvalidOperationException("The selected PostgreSQL credential epoch requires a database.");
-            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch) : null;
+            await using var database = databaseEnabled ? CreateClarificationDatabase(rehearsalDatabase, windowsService, epoch, rehearsalTls) : null;
             var namePolicy = WorkspaceNameConfiguration.Read(Environment.GetEnvironmentVariable,operationConfiguration.Deployment);
             if (namePolicy != null && (database == null || identity == null || Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORKSPACES") != "enabled"))
                 throw new InvalidOperationException("Workspace name ownership requires the durable workspace management topology.");
@@ -156,14 +165,12 @@ public static class ManagementHost
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
             var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
             var localDiagnostics = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_DIAGNOSTICS");
-            if (localDiagnostics is not null && (localDiagnostics != "enabled" || personalIdentity is null ||
-                !operationConfiguration.AdmissionEnabled || !operationConfiguration.DispatchEnabled))
-                throw new InvalidOperationException("The diagnostic queue requires explicit native personal admission and dispatch.");
-            if (personalIdentity is not null && (operationConfiguration.PublicationEnabled ||
-                localDiagnostics is null && (operationConfiguration.AdmissionEnabled || operationConfiguration.DispatchEnabled) ||
-                engineeringFile is not null && localDiagnostics is not null || sourceProfile is not null && localDiagnostics is not null))
-                throw new InvalidOperationException("Native personal setup accepts only the explicitly enabled stock nonbillable diagnostic queue.");
-            if (rehearsalDatabase && engineeringFile is null)
+            var nativeEngineering = LocalPersonalEngineering.Read(personalIdentity is not null, localDiagnostics,
+                Environment.GetEnvironmentVariable, operationConfiguration, projectsMode, profilePolicies is not null, engineeringFile);
+            var nativeRehearsalSetup = rehearsalTls && personalIdentity is not null && nativeEngineering is null &&
+                localDiagnostics is null && projectsMode == "personal-and-shared" && !operationConfiguration.AdmissionEnabled &&
+                !operationConfiguration.DispatchEnabled && !operationConfiguration.PublicationEnabled && sourceProfile is null;
+            if (rehearsalDatabase && engineeringFile is null && !nativeRehearsalSetup)
                 throw new InvalidOperationException("Test storage requires an explicit engineering profile.");
             if (engineeringFile is not null && (!workspaceEnabled || !databaseEnabled || workflowComposition is not null))
                 throw new InvalidOperationException("The engineering profile requires a durable workspace and a single trusted catalog.");
@@ -208,9 +215,13 @@ public static class ManagementHost
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
-                    credentialEpoch: epoch is null ? null : epoch.Current);
+                    credentialEpoch: epoch is null ? null : epoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
+                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest);
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
+                if (rehearsalTls && !catalog.IsDeterministicRehearsal ||
+                    nativeEngineering is not null && catalog.IsOfflineRehearsal != rehearsalTls)
+                    throw new InvalidOperationException("Native rehearsal requires the TLS test database and a deterministic-only catalog.");
                 foreach (var reason in catalog.UnavailableReasons)
                     Console.Error.WriteLine("Engineering admission unavailable: " + reason);
                 if (qualificationEvidence != null)
@@ -266,6 +277,8 @@ public static class ManagementHost
             }
             var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
             var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
+            if (nativeEngineering is { AllowLocalApply: true } && (localBuildFile is null || localSourcePolicies is null))
+                throw new InvalidOperationException("Native guarded apply requires approved local source and Build policies.");
             if (catalog?.RemoteDraftsEnabled == true && (localBuildFile is null || remoteSourcePolicies is null))
                 throw new InvalidOperationException("Remote Build draft publication requires an approved remote Build configuration.");
             IEngineeringExecutionRecovery? localBuildRecovery = null;
@@ -285,6 +298,45 @@ public static class ManagementHost
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
                     engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null);
+            }
+            var provisioningFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_FILE");
+            var provisioningPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_SHA256");
+            if (provisioningFile is not null || provisioningPin is not null ||
+                nativeEngineering is not null && (operationConfiguration.AdmissionEnabled || operationConfiguration.DispatchEnabled))
+            {
+                startupStage = "personal-execution-provisioning";
+                if (OperatingSystem.IsWindows() || nativeEngineering is null ||
+                    personalIdentity is not { AccountBacked: true } account || catalog is null || engineeringProviders is null ||
+                    operationConfiguration.Deployment is not { } installation ||
+                    provisioningFile is null || provisioningPin is null ||
+                    scheduling is not PostgreSqlOrchestrationPersistence personalStore)
+                    throw new InvalidOperationException("Personal execution requires approved provisioning before effects can open.");
+                var plan = LocalExecutionProvisioning.Read(provisioningFile, provisioningPin, installation, account.Principal,
+                    catalog, engineeringProviders, rehearsalTls);
+                bool CurrentProvisioning() => account.Current() &&
+                    EngineeringGenerations.FileMatches(provisioningFile, provisioningPin, LocalExecutionProvisioning.MaximumBytes);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var result = await personalStore.ProvisionPersonalExecutionAsync(plan, CurrentProvisioning, deadline.Token);
+                if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                    throw new InvalidOperationException("Personal execution provisioning is unauthorized or conflicts with existing policy.");
+            }
+            var computeFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_COMPUTE_PROVISIONING_FILE");
+            var computePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_COMPUTE_PROVISIONING_SHA256");
+            if (computeFile is not null || computePin is not null ||
+                personalIdentity is null && rehearsalTls && catalog is not null && operationConfiguration.DispatchEnabled)
+            {
+                startupStage = "managed-execution-provisioning";
+                if (OperatingSystem.IsWindows() || personalIdentity is not null || identityPath is null || identity is null ||
+                    catalog is null || engineeringProviders is null || operationConfiguration.Deployment is not { } installation ||
+                    computeFile is null || computePin is null || scheduling is not PostgreSqlOrchestrationPersistence managedStore)
+                    throw new InvalidOperationException("Managed execution requires an approved compute plan, managed identity and durable workspace storage.");
+                var plan = LocalExecutionProvisioning.ReadManaged(computeFile, computePin, installation, catalog, engineeringProviders, rehearsalTls);
+                bool CurrentCompute() => identity.IsVerifiedUser(plan.Administrator) &&
+                    EngineeringGenerations.FileMatches(computeFile, computePin, LocalExecutionProvisioning.MaximumBytes);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var result = await managedStore.ProvisionManagedExecutionAsync(plan, CurrentCompute, deadline.Token);
+                if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                    throw new InvalidOperationException("Managed compute provisioning is unauthorized or conflicts with existing capacity.");
             }
             var reportingPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_REPORTING_FILE");
             var reporting = reportingPath is null ? null : workspaceEnabled && scheduling is Confluxor.Core.Observability.IReportingEvidenceStore evidence &&
@@ -387,7 +439,8 @@ public static class ManagementHost
             using var certificate = LoadEpochListener(epoch);
             if (epoch?.Selects("management-tls") == true)
                 epoch.RequireArtifact("management-tls", certificate.RawData);
-            if (personalIdentity is not null && (!workspaceEnabled || databaseProfile != "portable" || !directListener ||
+            if (personalIdentity is not null && (!workspaceEnabled ||
+                (databaseProfile != "portable" && !(rehearsalTls && (nativeEngineering is not null || nativeRehearsalSetup))) || !directListener ||
                 ingressPort != 0 || consolePublicOrigin is not null || scheduling is not (IOwnerBootstrapFenceStore and IGovernanceDecisionJournal)))
                 throw new InvalidOperationException("Native personal identity requires the private loopback workspace listener and durable owner evidence.");
             var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
@@ -590,7 +643,7 @@ public static class ManagementHost
                 MapIdentity(app, identity, questions);
                 if (personalIdentity is not null)
                     LocalPersonalIdentityApi.Map(app, personalIdentity, (IOwnerBootstrapFenceStore)scheduling!,
-                        (IGovernanceDecisionJournal)scheduling!, port);
+                        (IGovernanceDecisionJournal)scheduling!, port, nativeEngineering is not null);
                 var modelCatalogue = catalogueEvidence == null ? null : new InstalledModelCatalogue(catalogueEvidence,
                     operationConfiguration.Deployment!.Value, id => catalog?.CredentialRoute(id) != null, clock);
                 var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||
@@ -611,11 +664,13 @@ public static class ManagementHost
                     OperationExceptionApi.Map(app, identity, (PostgreSqlOrchestrationPersistence)scheduling!, eligibility, Transport);
                 if (workspaceEnabled)
                 {
+                    Func<EngineeringIntentExecution, Guid, CancellationToken, Task<EngineeringCandidate?>>? protectedReview =
+                        localBuildFile is not null && catalog is not null ? catalog.ReadBuildActivityReviewAsync : null;
                     if (runtimeTelemetry is not null && scheduling is PostgreSqlOrchestrationPersistence observations)
-                        WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry);
+                        WorkspaceObservabilityApi.Map(app, observations, workflow, identity, Transport, rehearsalDatabase, runtimeTelemetry, protectedReview);
                     if (identity.Owner != null && scheduling is IPersonalWorkspaceStore personal)
                         PersonalWorkspaceApi.Map(app, personal, identity, Transport);
-                    WorkspaceApi.MapHosted(app, scheduling!, identity, Transport);
+                    WorkspaceApi.MapHosted(app, scheduling!, identity, Transport, protectedReview);
                     if (projectsMode is not null && scheduling is IEngineeringProjectStore projectStore)
                     {
                         EngineeringProjectsApi.Map(app, projectStore, identity, Transport,
@@ -640,7 +695,9 @@ public static class ManagementHost
                                     new LocalEngineeringDelivery(localSource), workflow.Controls, identity, Transport,
                                     catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent,
                                     allowLocalDelivery: localSourcePolicies is not null,
-                                    allowRemoteReview: remoteSourcePolicies is not null);
+                                    allowRemoteReview: remoteSourcePolicies is not null,
+                                    localApplyEnabled: nativeEngineering is null ? null : () =>
+                                        nativeEngineering.AllowLocalApply && workflow.Controls.AdmissionEnabled && workflow.Controls.DispatchEnabled);
                                 if (!OperatingSystem.IsWindows())
                                     githubTrigger?.Map(app, backlog!, localBuildStore, profilePolicies, workflow, localSource, Transport,
                                         currentSourceAuthority, catalog.IsOfflineRehearsal);
@@ -665,7 +722,7 @@ public static class ManagementHost
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,
                         operationConfiguration.Deployment, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch);
-                    WorkspaceClientApi.MapHosted(app, scheduling!, identity, Transport);
+                    WorkspaceClientApi.MapHosted(app, scheduling!, identity, Transport, backlog is not null, runtimeTelemetry is not null);
                     if (scheduling is IPersonalGovernanceReader personalGovernance)
                         PersonalGovernanceApi.Map(app,personalGovernance,context=>identity.Authorize(context.Request.Headers.Authorization,
                             "workspace:read",ApiIdentityKind.User,epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context)),
@@ -753,6 +810,8 @@ public static class ManagementHost
             Console.Error.WriteLine($"Management service startup or shutdown failed [{category}].");
             if (startupStage is not null)
                 Console.Error.WriteLine($"Management startup stage [{startupStage}].");
+            if (startupStage == "managed-execution-provisioning")
+                Console.Error.WriteLine("Check the managed compute plan file and SHA-256, selected catalog, verified workspace administrator and existing capacity. Keep dispatch disabled until the plan is valid.");
             return 1;
         }
         finally
@@ -890,7 +949,7 @@ public static class ManagementHost
             questions.Map(app, context => Transport(context), identity);
     }
 
-    internal static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch)
+    internal static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch, bool rehearsalTls = false)
     {
         var host = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DB_HOST");
         if (rehearsal && host is not (null or "127.0.0.1"))
@@ -927,7 +986,7 @@ public static class ManagementHost
             password = PostgreSqlMountedCredential.Read(secretDirectory, rehearsal ? "test-runtime" : "production-runtime");
         }
         var rootFile = EpochArtifactMount.DatabaseTrust(epoch);
-        var options = new PostgreSqlConnectionOptions(purpose, rehearsal ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
+        var options = new PostgreSqlConnectionOptions(purpose, rehearsal && !rehearsalTls ? PostgreSqlTlsMode.DisableOnLoopback : PostgreSqlTlsMode.VerifyFull, deployment,
             PostgreSqlMigrationLineage.PortableV1)
         {
             RequireDecisionRetention = true,

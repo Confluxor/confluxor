@@ -11,7 +11,7 @@ const boundary = await readFile(new URL('Migrations/PortableBoundarySql.cs', roo
 const begin = boundary.indexOf("AND (to_regclass('orchestration.telemetry_profiles') IS NULL OR (");
 const end = boundary.indexOf("AND (to_regclass('orchestration.installation_stop_policy')", begin);
 const shape = 'SELECT ' + boundary.slice(begin + 4, end).trim() + ' AS verified';
-const sql = name => readFile(new URL('Migrations/Sql/' + name + '.sql', root), 'utf8');
+const sql = name => readFile(new URL('../Orchestrix.Persistence.PostgreSql/Migrations/Sql/' + name + '.sql', root), 'utf8');
 
 for (const [telemetryMigration, engineeringMigration] of [
   ['32__telemetry_profiles', '24__engineering_generation'],

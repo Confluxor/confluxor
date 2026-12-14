@@ -1638,6 +1638,26 @@ boundary. The exact-grant governance path requires both fresh owner authority
 and current membership, and emits a bounded redacted view from the existing
 durable tables.
 
+## V09 personal identity and privilege target
+
+This diagram describes approved architecture pending installed verification. [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
+```mermaid
+flowchart LR
+  Account[Verified OS account] --> Local[Protected local session broker]
+  Native[Personal CLI and portal] <-->|"Private proof and scoped session"| Local
+  Local --> Principal[Durable canonical principal]
+  Managed[Explicit shared or remote sign-in] --> Principal
+  Principal --> Authority[Current project, source and exact effect authority]
+  Authority --> Pipeline[Shared scheduling, funding, execution and verification]
+  Pipeline --> Delivery[Exact guarded delivery and audit]
+  Approved[Exact independently approved OS operation] --> OS[Native OS authorization]
+  OS --> Scoped[Separate narrowly scoped operation]
+  Scoped --> Audit[Auditable result]
+```
+
+Loopback is the network boundary. The protected local proof supplies account authority. An unrestricted same-account process is inside the account boundary. The selected executor must prevent agent access to trusted session custody.
+
 ## V08 project metadata authority
 
 ```mermaid
