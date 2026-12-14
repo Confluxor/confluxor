@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Workflows;
@@ -10,14 +11,21 @@ namespace Confluxor.Worker.Inference;
 internal sealed class NativeOutcomeJournal(QualifiedGateway gateway, FileEngineeringCandidateStore artifacts) : IProviderOutcomeAuthority
 {
     private sealed record Entry(int Version, ProviderDispatchBinding Dispatch, NativeInstrumentExecution.Intent Intent,
-        string Instrument, QualifiedGateway.Envelope Debit, long InputTokens, long OutputTokens);
+        string Instrument, QualifiedGateway.Envelope Debit, long InputTokens, long OutputTokens)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? CountedInputTokens { get; init; }
+    }
 
     public string Qualification => gateway.EvidenceDigest;
 
     internal Task WriteAsync(ProviderDispatchBinding dispatch, NativeInstrumentExecution.Intent intent, string instrument,
-        QualifiedGateway.Envelope debit, TokenUsage usage, CancellationToken token)
+        QualifiedGateway.Envelope debit, TokenUsage usage, CancellationToken token, int? countedInputTokens = null)
     {
-        var entry = new Entry(1, dispatch, intent, instrument, debit, usage.InputTokens, usage.OutputTokens);
+        var entry = new Entry(1, dispatch, intent, instrument, debit, usage.InputTokens, usage.OutputTokens)
+        {
+            CountedInputTokens = countedInputTokens
+        };
         if (Observe(dispatch, entry) is null)
             throw new InvalidDataException("Native observation differs from the durable dispatch.");
         return artifacts.StageNativeOutcomeAsync(dispatch.Dispatch, JsonSerializer.SerializeToUtf8Bytes(entry, QualifiedGateway.Json), token);
@@ -64,8 +72,17 @@ internal sealed class NativeOutcomeJournal(QualifiedGateway gateway, FileEnginee
             !NativeInstrumentExecution.MatchesFinal(debit, intent, entry.Instrument, NativeInstrumentExecution.Fingerprint(intent)))
             return null;
 
+        var route = gateway.Evidence.Native!;
+        var countExpected = route.RequireInputTokenCount;
+        if (countExpected
+            ? intent.CountTokensEndpoint != route.CountTokensEndpoint.AbsoluteUri ||
+                entry.CountedInputTokens is not { } count || count <= 0 || count > gateway.InputTokens
+            : intent.CountTokensEndpoint is not null || entry.CountedInputTokens is not null)
+            return null;
+        var terminal = countExpected && entry.CountedInputTokens != entry.InputTokens
+            ? ProviderTerminalOutcome.Failed : ProviderTerminalOutcome.Succeeded;
         var funding = dispatch.Funding == ExecutionFunding.MeteredMonetary ? ResourceKind.MonetarySpend : ResourceKind.PrepaidDebit;
-        return new(dispatch, dispatch.Dispatch, ProviderTerminalOutcome.Succeeded,
+        return new(dispatch, dispatch.Dispatch, terminal,
             [new(new(funding, "USD"), debit.Actual), new(new(ResourceKind.OutputTokens), entry.OutputTokens)]);
     }
 }

@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Confluxor.Core;
 
 namespace Confluxor.Worker.Inference;
@@ -14,10 +15,17 @@ internal static class NativeInstrumentExecution
     internal sealed record Intent(int Version, string Operation, string Qualification, ScheduledProviderScope Scope,
         string NativeEndpoint, string Model, string PromptSha256, string Funding, string PriceVersion, string Currency,
         decimal Maximum, DateTimeOffset Deadline, int MaximumRequests, int MaximumInputBytes,
-        int MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes);
+        int MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CountTokensEndpoint { get; init; }
+    }
     internal sealed record Mandate(int Version, string Operation, string IntentSha256, string Instrument,
         DateTimeOffset ValidFrom, DateTimeOffset ExpiresAt, string Credential)
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CountCredential { get; init; }
+
         public override string ToString() => "Native inference mandate";
     }
     internal sealed record FinalCharge(int Version, string Operation, string IntentSha256, string Instrument,
@@ -35,7 +43,10 @@ internal static class NativeInstrumentExecution
         var intent = new Intent(1, "authorize-single-use-native-inference", gateway.EvidenceDigest, scope,
             native.Endpoint.AbsoluteUri, native.Model, Digest(Encoding.UTF8.GetBytes(request.Prompt)), gateway.Evidence.Funding,
             gateway.PriceVersion, "USD", limit.Authorisation.Maximum.Amount, deadline,
-            1, gateway.InputBytes, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes);
+            1, gateway.InputBytes, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes)
+        {
+            CountTokensEndpoint = native.RequireInputTokenCount ? native.CountTokensEndpoint.AbsoluteUri : null
+        };
         byte[] wire = JsonSerializer.SerializeToUtf8Bytes(intent, QualifiedGateway.Json);
         string fingerprint = Digest(wire);
         using var acquire = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(wire) };
@@ -50,13 +61,17 @@ internal static class NativeInstrumentExecution
         var remaining = deadline - now;
         string? Credential(string name) => name == native.CredentialVariable ? grant.Credential : null;
         ExecutionResult effect;
+        int? countedInputTokens = null;
         try
         {
             if (native.Protocol == NativeInferenceRoute.Converse)
             {
+                using var transport = new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport,
+                    request, gateway, deadline, grant.CountCredential);
                 using var provider = new BedrockConverseProvider(native.Region!, native.Model, native.InputBytes, native.OutputTokens,
-                    remaining, new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport, request, gateway, deadline), native.Id, native.OutputSchema);
+                    remaining, transport, native.Id, native.OutputSchema);
                 effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);
+                countedInputTokens = transport.CountedInputTokens;
             }
             else
             {
@@ -81,13 +96,13 @@ internal static class NativeInstrumentExecution
             Encoding.UTF8.GetByteCount(text) <= gateway.OutputBytes && effect.Usage is { InputTokens: > 0, OutputTokens: > 0 } usage &&
             usage.InputTokens <= gateway.InputTokens && usage.OutputTokens <= gateway.OutputTokens)
         {
-            accepted = final.Actual <= intent.Maximum;
+            accepted = (!native.RequireInputTokenCount || usage.InputTokens == countedInputTokens) && final.Actual <= intent.Maximum;
             if (outcomes is not null && request.DurableProviderDispatch is { } dispatch)
                 try
                 {
                     // Preserve the exact native usage and signed debit before releasing the observed effect to the coordinator.
                     using var journalDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                    await outcomes.WriteAsync(dispatch, intent, grant.Instrument, attestedFinal.Envelope, usage, journalDeadline.Token);
+                    await outcomes.WriteAsync(dispatch, intent, grant.Instrument, attestedFinal.Envelope, usage, journalDeadline.Token, countedInputTokens);
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
                 {

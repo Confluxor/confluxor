@@ -9,7 +9,8 @@ namespace Confluxor.Worker.Inference;
 
 internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimeProvider clock,
     Func<string, string?> readEnvironment, Func<Uri, HttpMessageHandler> transport,
-    ExecutionRequest? dispatch = null, QualifiedGateway? gateway = null, DateTimeOffset? mandateDeadline = null) : HttpMessageHandler
+    ExecutionRequest? dispatch = null, QualifiedGateway? gateway = null, DateTimeOffset? mandateDeadline = null,
+    string? countCredential = null) : HttpMessageHandler
 {
     internal sealed record Credential(string AccessKeyId, string SecretAccessKey, string? SessionToken,
         DateTimeOffset? Expiration)
@@ -18,11 +19,16 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
     }
     private sealed record Mounted(string Provider, string Endpoint, Credential Identity);
     private static readonly Uri Metadata = new("http://169.254.169.254");
+    private int countedDispatchStarted;
+    internal int? CountedInputTokens { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken token)
     {
         if (message.Method != HttpMethod.Post || message.RequestUri != route.Endpoint || message.Content == null)
             throw new HttpRequestException("Invalid Bedrock destination.");
+        if (route.RequireInputTokenCount && (dispatch is null || gateway is null || mandateDeadline is null ||
+            Interlocked.Exchange(ref countedDispatchStarted, 1) != 0))
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
         Credential? identity;
         try
         {
@@ -34,20 +40,90 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         { identity = null; }
 
         var now = clock.GetUtcNow();
-        if (identity == null || !Safe(identity.AccessKeyId, 128) || !Safe(identity.SecretAccessKey, 256) ||
-            identity.SessionToken is { } session && !Safe(session, 8192) ||
-            route.Authentication == "ec2-imdsv2" && identity.SessionToken == null ||
-            (identity.SessionToken != null && identity.Expiration == null) ||
-            (mandateDeadline is { } exactDeadline
-                ? identity.SessionToken is null || identity.Expiration is not { } expires ||
-                    now >= exactDeadline || expires < exactDeadline
-                : identity.Expiration <= now.AddSeconds(route.TimeoutSeconds)))
+        if (!Valid(identity, now))
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         var content = await message.Content.ReadAsByteArrayAsync(token);
-        using var signed = new HttpRequestMessage(HttpMethod.Post, route.Endpoint) { Content = new ByteArrayContent(content) };
+        if (route.RequireInputTokenCount)
+        {
+            Credential? counter;
+            byte[] input;
+            try
+            {
+                counter = ParseMounted(countCredential, route.CountTokensEndpoint);
+                input = CountedInput(content);
+            }
+            catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest);
+            }
+
+            if (!Valid(counter, now) || counter!.AccessKeyId == identity!.AccessKeyId ||
+                counter.SessionToken == identity.SessionToken)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            using var countReply = await SendSigned(route.CountTokensEndpoint, input, counter, now, 8192, token);
+            CountedInputTokens = await ReadBoundedCount(countReply, gateway!.InputTokens, token);
+            if (CountedInputTokens is null)
+                return new HttpResponseMessage(HttpStatusCode.BadRequest);
+            now = clock.GetUtcNow();
+            if (!Valid(identity, now))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        }
+        return await SendSigned(route.Endpoint, content, identity!, now, 262144, token);
+    }
+
+    private bool Valid(Credential? identity, DateTimeOffset now) =>
+        identity != null && Safe(identity.AccessKeyId, 128) && Safe(identity.SecretAccessKey, 256) &&
+        (identity.SessionToken is not { } session || Safe(session, 8192)) &&
+        (route.Authentication != "ec2-imdsv2" || identity.SessionToken != null) &&
+        (identity.SessionToken == null || identity.Expiration != null) &&
+        (mandateDeadline is { } exactDeadline
+            ? identity.SessionToken != null && identity.Expiration >= exactDeadline && now < exactDeadline
+            : !(identity.Expiration <= now.AddSeconds(route.TimeoutSeconds)));
+
+    private byte[] CountedInput(byte[] inference)
+    {
+        using var json = JsonDocument.Parse(inference, new() { AllowDuplicateProperties = false, MaxDepth = 8 });
+        var root = json.RootElement;
+        var messages = root.GetProperty("messages");
+        var config = root.GetProperty("inferenceConfig");
+        if (root.EnumerateObject().Count() != 2 || messages.GetArrayLength() != 1 ||
+            config.EnumerateObject().Count() != 1 || config.GetProperty("maxTokens").GetInt32() != route.OutputTokens)
+            throw new InvalidDataException("Only the bounded text-only Converse request can be counted.");
+        var message = messages[0];
+        var parts = message.GetProperty("content");
+        if (message.EnumerateObject().Count() != 2 || message.GetProperty("role").GetString() != "user" ||
+            parts.GetArrayLength() != 1 || parts[0].EnumerateObject().Count() != 1 ||
+            parts[0].GetProperty("text").GetString() != dispatch!.Prompt)
+            throw new InvalidDataException("The inference text differs from the exact authorized CountTokens input.");
+        // Take CountTokens input from the immutable inference bytes. Never
+        // reconstruct the messages from a second copy of the caller prompt.
+        return JsonSerializer.SerializeToUtf8Bytes(new { input = new { converse = new { messages } } });
+    }
+
+    private static async Task<int?> ReadBoundedCount(HttpResponseMessage response, int maximum, CancellationToken token)
+    {
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json" ||
+            response.Content.Headers.ContentEncoding.Count != 0)
+            return null;
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token),
+                new() { AllowDuplicateProperties = false, MaxDepth = 3 });
+            return json.RootElement is { ValueKind: JsonValueKind.Object } root &&
+                root.EnumerateObject().Count() == 1 && root.TryGetProperty("inputTokens", out var count) &&
+                count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var tokens) &&
+                tokens > 0 && tokens <= maximum ? tokens : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private async Task<HttpResponseMessage> SendSigned(Uri endpoint, byte[] content, Credential identity,
+        DateTimeOffset now, int responseLimit, CancellationToken token)
+    {
+        using var signed = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(content) };
         signed.Content.Headers.ContentType = new("application/json");
         Sign(signed, content, route.Region!, identity, now);
-        using var client = new HttpClient(transport(route.Endpoint)) { MaxResponseContentBufferSize = 262144, Timeout = Timeout.InfiniteTimeSpan };
+        using var client = new HttpClient(transport(endpoint)) { MaxResponseContentBufferSize = responseLimit, Timeout = Timeout.InfiniteTimeSpan };
         return await StartAsync(ct => client.SendAsync(signed, ct), token);
     }
 
@@ -55,12 +131,13 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         dispatch is null ? begin(token) : gateway is null ? dispatch.StartProviderOperationAsync(begin, token) :
             gateway.StartQualifiedOperationAsync(dispatch, begin, token);
 
-    private Credential? MountedIdentity()
+    private Credential? MountedIdentity() => ParseMounted(readEnvironment(route.CredentialVariable), route.Endpoint);
+
+    private Credential? ParseMounted(string? raw, Uri endpoint)
     {
-        var raw = readEnvironment(route.CredentialVariable);
         if (raw is not { Length: > 0 and <= 16384 }) return null;
         var bound = JsonSerializer.Deserialize<Mounted>(raw, QualifiedGateway.Json);
-        return bound?.Provider == route.Id && bound.Endpoint == route.Endpoint.AbsoluteUri ? bound.Identity : null;
+        return bound?.Provider == route.Id && bound.Endpoint == endpoint.AbsoluteUri ? bound.Identity : null;
     }
 
     private async Task<Credential?> InstanceIdentity(CancellationToken token)

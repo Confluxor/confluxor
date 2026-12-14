@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using Confluxor.Core;
 
 namespace Confluxor.Worker.Inference;
@@ -28,6 +29,11 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
         ? new($"https://bedrock-runtime.{Region}.amazonaws.com/model/{Uri.EscapeDataString(Model)}/converse")
         : new("https://api.openai.com/v1/responses");
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireInputTokenCount { get; init; }
+
+    internal Uri CountTokensEndpoint => new(Endpoint.AbsoluteUri[..^"converse".Length] + "count-tokens");
+
     internal string CredentialVariable => "CONFLUXOR_INFERENCE_" + Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(string.Join('\n', Id, Protocol, Model, Authentication, FundingBasis.ToString(), Endpoint.AbsoluteUri))));
 
@@ -41,6 +47,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
             throw new InvalidDataException("Invalid OAuth registration directory.");
         if (OutputSchema is { } schema && (Protocol == ChatGpt || !schema.Valid() || schema.BudgetBytes >= InputBytes))
             throw new InvalidDataException("Invalid native structured output contract.");
+        if (RequireInputTokenCount && (Protocol != Converse || Authentication != "scoped-aws" ||
+            OutputSchema != null || OutputTokens > 1024 || TimeoutSeconds != 30 || FundingBasis != ExecutionFunding.MeteredMonetary))
+            throw new InvalidDataException("Counted Bedrock routes require tool-free text and scoped metered credentials.");
         if (Protocol == Converse)
         {
             if (Model.Length < 3 || Region is not { Length: >= 8 and <= 20 } || !char.IsAsciiDigit(Region[^1]) ||

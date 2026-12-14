@@ -198,6 +198,7 @@ public sealed class QualifiedGateway
                     native.Authentication is not ("api-key" or "scoped-aws") || native.InputBytes != e.InputBytes ||
                     native.OutputTokens != e.OutputTokens || native.TimeoutSeconds != 30 ||
                     native.OutputSchema is { } schema && e.InputTokens <= schema.BudgetBytes + 256 ||
+                    native.RequireInputTokenCount && (e.InputTokens > 4096 || e.MaximumUsd > 0.025m) ||
                     location != InferenceLocation.OutsideDeployment || e.Endpoint == native.Endpoint.AbsoluteUri)
                     throw Invalid();
                 using var authority = ECDsa.Create();

@@ -37,6 +37,14 @@
     "terminal": "Native reconciliation transport: 4 passed, 0 failed, 0 skipped."
   },
   {
+    "id": "v09.1-bedrock-count-binding",
+    "count": 6,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091BedrockCountBinding/V091BedrockCountBinding.csproj",
+    "platform": "posix64",
+    "terminal": "V09.1 Bedrock CountTokens binding: 6 passed, 0 failed, 0 skipped."
+  },
+  {
     "id": "v09.1-native-bedrock-mandate-deadline",
     "count": 3,
     "mode": "dotnet",
