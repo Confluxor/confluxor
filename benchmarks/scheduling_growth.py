@@ -189,7 +189,10 @@ def summarize_plans(logs, application):
                     node.get("Rows Removed by Filter", 0) + node.get("Rows Removed by Index Recheck", 0))
         if not relations:
             continue
-        probe = sql.startswith("select exists (select from orchestration.scheduled_jobs ") and "from orchestration.scheduler_state" in sql
+        probe = (sql.startswith("select exists (select from orchestration.scheduled_jobs ")
+                 and "from orchestration.scheduler_state" in sql) or sql == (
+            "select exists (select from orchestration.remote_build_verification "
+            "where verified is null and next_attempt_at <= statement_timestamp())")
         # A complete history transfer or a new query shape is visible even if wall time improves.
         # Hash the parameterized query shape. Raw statements and parameters stay private.
         examined = Counter()
