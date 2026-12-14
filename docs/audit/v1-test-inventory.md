@@ -149,6 +149,23 @@ Use the following dispositions in semantic review. **Registered and executed** r
 
 Do not use a test-count subtotal or passing historical aggregate as a coverage determination. Treat this join as the starting inventory for retrospective semantic review. Before V09 closes, reconcile each linked requirement, mandatory journey and demonstrated defect, publish any still-uncovered predicates, and obtain exact approval for new mandatory registrations, protected changes or eligible noncritical deferrals.
 
+### Approved cumulative execution
+
+Use `python3 -I -B scripts/verify-v02.py --cumulative --list` to inspect the
+mandatory inventory on the exact candidate. Run the same command without
+`--list` for cumulative execution. This includes the retained V07 selectors,
+the V09 installed selections and the owner-approved additive registration
+definitions. V09.1 adds its own definitions on the successor. The historical
+reference mode and older inventory readers preserve their original scope.
+Use the exact registered fixtures and read each receipt for actual
+applicability, exit, counts and cleanup. Missing prerequisites are non-passing.
+
+R-SEC-050 now has the mandatory `v06-exact-crypto-compiler` selector in this
+inventory for the approved four-case exact compiler, resolved dependencies,
+artifact provenance and redaction regression. The registered compiler slice
+does not expand qualification to scanner release policy or unexercised
+native targets.
+
 ### Semantic findings from the first no-reference review
 
 These entries refine the existing inventory and leave the underlying requirement
@@ -171,7 +188,7 @@ Four additive executable checks in `scripts/audit/v1-regression-coverage-checks.
 exercise preservation of a baseline under addition, refusal of a removed
 requirement link or suite, and refusal of changed commands, counts, declared
 tools, platform, PostgreSQL prerequisite, execution kind or withdrawal.
-These checks await an exact mandatory registration.
+These checks are registered as `v1-regression-baseline-integrity` in cumulative mode.
 
 A cumulative offline slice selected eleven existing registrations. Ten passed.
 The protected regression-runner suite reproduced two independent integration

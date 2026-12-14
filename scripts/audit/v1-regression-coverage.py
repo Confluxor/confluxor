@@ -60,6 +60,24 @@ def registrations():
             "platformPrerequisite": platform,
             "expected": expected,
         }
+    import v1_additive
+
+    for name, definition in v1_additive.registry().items():
+        if name in suites:
+            raise ValueError(f"duplicate regression registration: {name}")
+        registered = ["python3", "-I", "-B", "scripts/v1_additive.py", name]
+        suites[name] = {
+            "selection": "cumulative-local",
+            "command": [sys.executable, "-I", "-B", REGISTRY.relative_to(ROOT).as_posix(),
+                        "--cumulative", "--only", name],
+            "registeredCommand": registered,
+            "kind": "mandatory additive",
+            "tools": list(v1_additive.tools_for(definition)),
+            "platformPrerequisite": definition.get("platform", ""),
+            "postgres": definition["mode"] == "postgres",
+            "expectedTestBodies": definition["count"],
+            "approvedDefinition": definition,
+        }
     return suites
 
 

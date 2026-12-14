@@ -163,7 +163,8 @@ class Suite:
 
 
 def uses_browser(suite):
-    return suite.name.startswith("browser-") or suite.name in {"v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
+    return suite.name.startswith("browser-") or suite.name in {"v09-installed-personal-reporting",
+        "v09-managed-engineering-installed-browser", "v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
         "tests-independent-engineering-test_v06_pilot_postgresql",
         "tests-independent-engineering-v06_joined_pilot_refusals_postgresql"}
 
@@ -1059,20 +1060,41 @@ def observed_command(suite, path, env, progress):
         return result
 
 
+def cumulative_inventory(receipts=None):
+    import v1_additive
+
+    suites = [*reference_inventory(), *retained_v07_inventory()]
+    for name, count, applicability in v09_installed_inventory():
+        command = PYTHON + ["scripts/platform/v09-focused-suite.py", name]
+        if receipts:
+            command += ["--receipts", str(receipts.resolve())]
+        suites.append(Suite(name, command, {"checks": re.escape(name) + rf": passed \(({count})/{count}\); .+"},
+                            f"installed {applicability}"))
+    for name, row in v1_additive.registry().items():
+        count = row["count"]
+        suites.append(Suite(name, PYTHON + ["scripts/v1_additive.py", name],
+                            {"checks": rf"V1 additive {re.escape(name)}: ({count}) passed, 0 failed, 0 skipped\."},
+                            "mandatory additive"))
+    if len(suites) != len({suite.name for suite in suites}):
+        raise ValueError("Duplicate cumulative verification selector")
+    return suites
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only",action="append",default=[],help="exact suite name; repeatable")
     parser.add_argument("--list",action="store_true")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--resume-native", action="store_true", help="execute or resume the exact registered native inventory")
+    modes.add_argument("--cumulative", action="store_true", help="verify all applicable V1 reference and approved additive suites")
     modes.add_argument("--v09-required", action="store_true", help="select the mandatory V09 gate inventory")
     modes.add_argument("--evaluate-native", action="store_true", help="validate witnessed suites and regenerate the evaluation")
     parser.add_argument("--historical-native", action="store_true",
                         help="use the historical native inventory for an older milestone")
     parser.add_argument("--v09-receipts", type=Path, help="private evidence directory for accepted V09 native receipts")
     args=parser.parse_args()
-    if args.v09_receipts and not args.v09_required:
-        parser.error("--v09-receipts requires --v09-required")
+    if args.v09_receipts and not (args.v09_required or args.cumulative):
+        parser.error("--v09-receipts requires --v09-required or --cumulative")
     if args.v09_required:
         if args.historical_native:
             parser.error("--historical-native is separate from the V09 inventory")
@@ -1085,8 +1107,8 @@ def main():
         import verification_receipts
         return verification_receipts.native_main(ROOT, list(inventory() if args.historical_native else reference_inventory()),
                                                  input_digest, corroborate, args.resume_native)
-    suites=list(reference_inventory())
-    if args.list or args.only:
+    suites=cumulative_inventory(args.v09_receipts) if args.cumulative else list(reference_inventory())
+    if not args.cumulative and (args.list or args.only):
         suites.extend(suite for suite in retained_v07_inventory()
                       if args.list or suite.name in args.only)
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
@@ -1148,8 +1170,10 @@ def main():
                 result["exit"] = observed_command(s, path, env, announce)
             output=path.read_text(errors="replace")
             try:
-                if result["exit"]: raise ValueError(f"process exit {result['exit']}")
-                result.update(counts=corroborate(s,output),status="passed")
+                if s.kind == "mandatory additive" and result["exit"] == 77:
+                    result.update(status="unavailable", reason="Mandatory additive fixture prerequisite unavailable; see " + path.name)
+                elif result["exit"]: raise ValueError(f"process exit {result['exit']}")
+                else: result.update(counts=corroborate(s,output),status="passed")
             except ValueError as exc:
                 result.update(status="failed",reason=str(exc))
                 # A tagged exception originates at the fixture boundary. An assertion or budget
