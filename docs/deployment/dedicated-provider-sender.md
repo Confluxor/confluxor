@@ -141,6 +141,10 @@ listener and supply the separately approved grant. The receiver binds the
 explicit IPv4 loopback port and requires TLS 1.3. The pinned certificate must
 contain the literal loopback IP in its subject alternative name. The receiver
 does not register the management API or inherit its listener configuration.
+On the reference Mac, .NET 10 supports TLS 1.3 through Network.framework
+for clients. Its managed server backend cannot serve this TLS 1.3 listener.
+The check and serve commands refuse on macOS until an independently qualified
+native TLS 1.3 ingress is available. [Microsoft .NET 10 transport scope](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-enhancements)
 [.NET certificate name matching](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509certificate2.matcheshostname?view=net-10.0)
 
 Supply the version 1 `native-receiver.json` with the loopback `port`,
@@ -167,8 +171,9 @@ configuration cutover.
 
 On the reference Mac, creating the dedicated service UID, assigning ownership
 of protected state, and installing and loading a system LaunchDaemon require
-native administrator authority. Host egress policy is a separate deployment
-control. Qualify it for the actual service and verify the ordinary Worker
+native administrator authority. [Apple system LaunchDaemon installation](https://it-training.apple.com/compliance/tutorials/course/sec050/)
+
+Host egress policy is a separate deployment control. Qualify it for the actual service and verify the ordinary Worker
 cannot connect directly to the provider before transferring or refreshing
 the account grant. An approved receiver configuration alone does not
 authorize inference.

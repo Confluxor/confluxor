@@ -29,6 +29,12 @@ internal static class DedicatedSubscriptionNativeHost
 
     internal static async Task<int> RunAsync(string directory, bool checkOnly)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            Console.Error.WriteLine("Native TLS 1.3 server transport is unavailable on this .NET macOS backend.");
+            return 2;
+        }
+
         try
         {
             using var state = new Selection(directory, TimeProvider.System);
@@ -62,8 +68,11 @@ internal static class DedicatedSubscriptionNativeHost
 
     internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority)
     {
+        if (OperatingSystem.IsMacOS())
+            throw new PlatformNotSupportedException("Native TLS 1.3 server transport is unavailable on this .NET macOS backend.");
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
         builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection();
         builder.Logging.ClearProviders();
         builder.Host.UseConsoleLifetime();
         builder.WebHost.UseKestrel().PreferHostingUrls(false);

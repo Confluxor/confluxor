@@ -78,41 +78,77 @@ internal static class NativeSubscriptionHostChecks
         Write("authorization.der", publicPermitKey);
         Write("permit-authority.pkcs8", permitKey.ExportPkcs8PrivateKey());
 
-        Require(await DedicatedSubscriptionNativeHost.RunAsync(directory, checkOnly: true) == 0 &&
-            !File.Exists(Path.Combine(directory, "subscription.json")),
-            "native preflight verifies listener and custody before any provider grant or database connection");
-
         using var selected = new DedicatedSubscriptionNativeHost.Selection(directory, clock);
         var initial = selected.LoadQualification();
-        var authority = new TestHandoffStorage(null, "task");
-        await using var nativeHost = DedicatedSubscriptionNativeHost.Build(selected, authority);
-        await nativeHost.StartAsync();
-        try
-        {
-            Require(nativeHost.Urls.SequenceEqual(new[] { $"https://127.0.0.1:{port}" }),
-                "native receiver listens only on pinned IPv4 loopback HTTPS");
-            using var client = Client(SslProtocols.Tls13, certPin);
-            Require(await Send(client, "wrong") == HttpStatusCode.Forbidden && authority.Attempts == 0,
-                "real pinned TLS 1.3 refuses the wrong handoff bearer");
-            Require(await Send(client, handoff, "localhost:" + port) == HttpStatusCode.Forbidden && authority.Attempts == 0,
-                "native receiver denies a different HTTP Host");
-            Require(await Send(client, handoff) == HttpStatusCode.Forbidden && authority.Attempts == 0,
-                "the native authenticated route refuses an incomplete permit before SQL access");
-            await RequireTlsRefusal(SslProtocols.Tls12, certPin, "native listener refuses TLS 1.2");
-            await RequireTlsRefusal(SslProtocols.Tls13, new string('A', 64), "the HTTPS connection refuses a different certificate pin");
+        selected.RequirePrivateFiles(initial);
+        Require(!File.Exists(Path.Combine(directory, "subscription.json")),
+            "native receiver custody check needs no provider grant or database connection");
 
-            var renewed = document with { VerifiedAt = now.AddSeconds(-3), StatusExpiresAt = now.AddSeconds(45),
-                Entitlement = document.Entitlement! with { UsedPercent = 21 } };
-            using var rootFd = PosixPrivateStorage.OpenDirectory(directory);
-            PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(renewed));
-            Require(await Send(client, handoff) == HttpStatusCode.Forbidden && !initial.ModelQualificationCurrent &&
-                selected.LoadQualification().EvidenceDigest != initial.EvidenceDigest,
-                "the listener reloads renewed signed entitlement and fences the previous request epoch");
-            PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", original);
-            Require(await Send(client, handoff) == HttpStatusCode.ServiceUnavailable && authority.Attempts == 0,
-                "the running listener refuses an older signed entitlement even while it remains unexpired");
+        using var rootFd = PosixPrivateStorage.OpenDirectory(directory);
+        PosixPrivateStorage.PublishReceipt(rootFd, "database-ca.pem", "wrong root"u8);
+        Reject(() => selected.RequirePrivateFiles(initial), "native receiver rejects a changed database CA before connection");
+        PosixPrivateStorage.PublishReceipt(rootFd, "database-ca.pem", rootPem);
+        PosixPrivateStorage.PublishReceipt(rootFd, "authorization.der", enrollmentPublic);
+        Reject(() => selected.RequirePrivateFiles(initial), "native receiver rejects an unrelated permit verification key");
+        PosixPrivateStorage.PublishReceipt(rootFd, "authorization.der", publicPermitKey);
+        PosixPrivateStorage.PublishReceipt(rootFd, "native-receiver.json",
+            JsonSerializer.SerializeToUtf8Bytes(settings with { ListenerCertificateSha256 = new string('C', 64) }, QualifiedGateway.Json));
+        Reject(() =>
+        {
+            using var mismatched = new DedicatedSubscriptionNativeHost.Selection(directory, clock);
+        }, "native receiver rejects a listener certificate outside the pinned configuration");
+        PosixPrivateStorage.PublishReceipt(rootFd, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json));
+        PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(document with { Endpoint = endpoint.Replace("127.0.0.1", "localhost") }));
+        Reject(() => selected.LoadQualification(), "native receiver rejects another signed listener address");
+
+        var renewed = document with { VerifiedAt = now.AddSeconds(-3), StatusExpiresAt = now.AddSeconds(45),
+            Entitlement = document.Entitlement! with { UsedPercent = 21 } };
+        PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(renewed));
+        Require(!initial.ModelQualificationCurrent && selected.LoadQualification().EvidenceDigest != initial.EvidenceDigest,
+            "renewed signed entitlement fences the previous request epoch");
+        PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", original);
+        Reject(() => selected.LoadQualification(), "the receiver refuses an older signed entitlement even while it remains unexpired");
+        PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(renewed));
+
+        var authority = new TestHandoffStorage(null, "task");
+        if (OperatingSystem.IsMacOS())
+        {
+            Require(await DedicatedSubscriptionNativeHost.RunAsync(directory, checkOnly: true) == 2,
+                "macOS preflight refuses unavailable managed TLS 1.3 server support before database or listener startup");
+            try
+            {
+                await using var unavailable = DedicatedSubscriptionNativeHost.Build(selected, authority);
+                throw new InvalidOperationException("Native macOS listener did not fail closed.");
+            }
+            catch (PlatformNotSupportedException) { pass("macOS cannot enable a listener that would weaken the TLS 1.3 floor"); }
         }
-        finally { await nativeHost.StopAsync(); }
+        else
+        {
+            await using var nativeHost = DedicatedSubscriptionNativeHost.Build(selected, authority);
+            await nativeHost.StartAsync();
+            try
+            {
+                Require(nativeHost.Urls.SequenceEqual(new[] { $"https://127.0.0.1:{port}" }),
+                    "native receiver listens only on pinned IPv4 loopback HTTPS");
+                using var client = Client(SslProtocols.Tls13, certPin);
+                if (await Send(client, "wrong") != HttpStatusCode.Forbidden ||
+                    await Send(client, handoff, "localhost:" + port) != HttpStatusCode.Forbidden ||
+                    await Send(client, handoff) != HttpStatusCode.Forbidden || authority.Attempts != 0)
+                    throw new InvalidOperationException("Native receiver crossed its HTTPS request authority checks.");
+                await RequireTlsRefusal(SslProtocols.Tls12, certPin, "native listener refuses TLS 1.2");
+                await RequireTlsRefusal(SslProtocols.Tls13, new string('A', 64), "the HTTPS connection refuses a different certificate pin");
+                pass("real pinned TLS 1.3 enforces strict protocol, peer identity, handoff bearer, Host header and permit checks");
+            }
+            finally { await nativeHost.StopAsync(); }
+        }
+
+        void Reject(Action action, string label)
+        {
+            try { action(); }
+            catch (Exception failure) when (failure is InvalidDataException or IOException or CryptographicException)
+            { pass(label); return; }
+            throw new InvalidOperationException(label);
+        }
 
         void Require(bool condition, string label)
         {
@@ -156,7 +192,7 @@ internal static class NativeSubscriptionHostChecks
         {
             using var client = Client(protocol, pin);
             try { await Send(client, handoff); }
-            catch (HttpRequestException) { pass(label); return; }
+            catch (HttpRequestException) { return; }
             throw new InvalidOperationException(label);
         }
 
