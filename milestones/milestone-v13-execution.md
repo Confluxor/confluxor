@@ -8,7 +8,7 @@
 
 ## 1. Entry and release authority
 
-Read [approved sequencing contract](00-v1-final-live-acceptance-transfer.md) and mandatory execution contract. Verify independent acceptance of V12 and every applicable actual V12.1 gate and original transferred release requirement. Explicit owner approval of exact candidate and public effects is still required. V12 engineering assurance alone, V11 freeze or a successful local fixture is insufficient. Verify exact V12-assessed and V12.1-qualified commit/tree, artifacts and any correctly re-frozen/reassessed successor; strict governance and actual remote enforcement, authentic exact receipts, final security addendum, mandatory evidence, unresolved findings/holds, approved exceptions, licensing and disclosure, provenance, supported target and packaging contracts. Do not release private-development/diagnostic build or unverified candidate. No pending actual mandatory gate may be marked passed or excluded. Independently verify normal Codex sandbox/approval configuration restored before public release.
+Read [approved sequencing contract](00-v1-final-live-acceptance-transfer.md) and mandatory execution contract. Verify independent acceptance of V12 and every applicable actual V12.1 gate and original transferred release requirement. Explicit owner approval of exact candidate and public effects is still required. V12 engineering assurance alone, V11 freeze or a successful local fixture is insufficient. Verify exact V12-assessed and V12.1-qualified commit/tree, artifacts and any correctly re-frozen/reassessed successor; strict local governance and the pending V13-G01 ledger, authentic exact receipts, final security addendum, mandatory evidence, unresolved findings/holds, approved exceptions, licensing and disclosure, provenance, supported target and packaging contracts. Do not release private-development/diagnostic build or unverified candidate. No pending actual mandatory gate may be marked passed or excluded. Independently verify normal Codex sandbox/approval configuration restored before public release.
 
 A release approval binds source commit/tree, intended product version, exact artifact manifest, destination account/repository/domain, public classification, effects, authority, costs and conditions. Separate preparation from irreversible effects. Multiple exact effects may be approved in one packet; no implicit new effects. Signing/notarization credentials and distribution tokens stay in approved owner/release-service custody; no secrets in prompts, logs, commits or handoffs.
 
@@ -17,7 +17,7 @@ A release approval binds source commit/tree, intended product version, exact art
 | Input | Required independent evidence |
 |---|---|
 | V12 assurance and V12.1 final decision | Exact accepted final candidate, independent actual security/target disposition, complete original P091/H092/AT12 and applicable L121 evidence, actual financial/resource/remote effect reconciliation, limitations and owner decision |
-| V11 freeze lineage | Exact source, protected checks, strict actual remote governance, artifact identity and approved V12/V12.1 superseding manifests |
+| V11 freeze lineage | Exact source, protected checks, strict local governance, pending V13-G01, artifact identity and approved V12/V12.1 superseding manifests |
 | V10 public readiness | License, attribution, SBOM/CBOM, truthful docs/site/claims, distribution inventory and disclosure review reconciled to final actual target |
 | V07 packaging | Actual package IDs, install/service lifecycle, scripts, supported platforms, current cask drafts if any |
 | V09-series receipts | Actual installed, live-provider and hosted evidence separately scoped; final applicable target evidence in V12.1, not synthetic or merely engineering closure |
@@ -100,7 +100,7 @@ Use approved disposable clean supported environments, not the retained owner acc
 
 | ID (unchanged) | Required independent observation |
 |---|---|
-| R13-01 | Final candidate matches V12 independently assessed and V12.1 actual accepted identity, strict governance and all predecessor/release authority records. |
+| R13-01 | Final candidate matches V12 independently assessed and V12.1 actual accepted identity, strict governance and all predecessor/release authority records. V13-G01 actual remote governance is required before distribution. |
 | R13-02 | Final distributable bytes match manifest; provenance, SBOM/CBOM and applicable signing/notarization verified. |
 | R13-03 | Clean supported macOS target installs actual signed package without disabling Gatekeeper/trust; version and service/CLI lifecycle correct. |
 | R13-04 | Clean Homebrew environment installs validated metadata and exact final artifact, dependency/package IDs/architecture correct; repeat narrow public URL/tap check after publication. |
@@ -115,17 +115,30 @@ Use approved disposable clean supported environments, not the retained owner acc
 
 Pre-release rehearsal covers all applicable requirements except inherently post-public effects. Never count local rehearsal as R13-10. Maintain independent oracles and exact identities. On failure, finite containment and unaffected evidence retention. Product repair returns to affected predecessor, strict re-freeze/security and final live acceptance as required, not an unreviewed release patch.
 
-**Gate E:** all applicable pre-publication predicates accepted, independent release packet ready, post-publication obligations explicitly pending. No publication before Gate F.
+**Gate E:** accept every pre-transition predicate, prepare the independent release packet, and record V13-G01 and post-publication obligations pending. Distribution waits for V13-G01 and separate Gate F distribution authorization.
 
 ## 8. V13-F - Exact owner approval and ordered public release
+
+### V13-G01 - Controlled visibility and mandatory effective GitHub enforcement
+
+GitHub Free is the fixed tier. The supported branch rulesets and deployment environments apply to public repositories. Independently verify the current service capabilities immediately before the separately authorized transition. The [transfer record](../docs/audit/v13-governance-transfer.csv) preserves F11-02 and the actual remote portion of F11-03. [Branch ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) · [Actions environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+1. Before changing visibility, bind the operation to the exact V12-assessed and V12.1-accepted main identity, the approved disclosure scope, both ruleset payloads, trusted environment and verified owners/publishers. Freeze the writable source and release state. Inventory direct collaborators, Apps, deploy keys, automation and pending writes. Remove or suspend effective write access outside the named owner and separately authorized governance checks. Stop before visibility if write isolation cannot be established. Keep release assets, package and tap writes, site/download changes, release statements and announcements withheld.
+2. Obtain exact owner authorization for the visibility disclosure itself. In one supervised window change visibility, record the public readback and immediately install both approved branch rulesets and main-only trusted-integrity policy. Keep Actions and publishing access contained until the policies are effective. Allow only the exact owner-controlled governance actions and bounded verification needed in this window. Visibility by itself exposes repository content and history.
+3. Independently read actual public main commit and tree, effective rulesets and bypass, PR-only protection, required reviews, trusted environment, token policy and exact workflow state. Run the separately approved narrow positive and negative checks, including direct write, wrong publisher, stale or missing human approval and unauthorized environment use denial. Verify the four App-bound checks at the exact test-merge identity and bind signed independent evidence to the actual candidate and settings.
+4. Missing capability, unexpected write, setting drift, ambiguous effect or verification failure keeps the hold active. Preserve evidence and reconcile the exact GitHub state. No automatic fallback, permission expansion, visibility reversal or distribution. Visibility reversal cannot undo prior disclosure. Obtain separate approval for any recovery effect.
+5. Only the passing actual V13-G01 evidence can clear the governance distribution hold. Independently reconfirm unchanged main and candidate artifacts. Obtain the exact distribution authorization and continue the ordered release effects below. Verify actual target evidence under V12.1 separately.
+
+### Ordered distribution after V13-G01
+
 
 One owner packet with exact source/artifacts, V12 assurance and V12.1 actual final acceptance, strict governance and release eligibility evidence, disclosure approval, signing/notarization, target/channel matrix, rehearsal, public destination URLs, visibility changes, costs, effect order, rollback, unresolved items/risks. Owner approves exact scope/destination of public effects; may approve one ordered packet. No secrets in chat. Established owner-controlled signing/publishing.
 
 Single publication coordinator, no uncontrolled parallel publishers. Reconcile actual hosting and approved visibility strategy. If public binary hosting needs repository visibility first, make dependency explicit. No public disclosure before approval.
 
-1. Revalidate exact candidate/manifest/current destination ownership, permissions and approval immediately before effects; record version and unique release identity.
+1. Revalidate V13-G01, exact candidate/manifest/current destination ownership, permissions and approval immediately before effects. Record version and unique release identity.
 2. Prepare approved tag/release and upload approved final assets, hashes, provenance and notices via existing tooling. Verify staging/draft access boundaries. Never overwrite conflicting existing tag/asset.
-3. Activate only approved visibility and download access in required order. Independently verify actual public bytes/metadata from unauthenticated or appropriately clean context before exposing package-manager links.
+3. Activate only approved download access. Independently verify actual public bytes and metadata from an unauthenticated or clean context before exposing package-manager links.
 4. Publish approved project-managed Homebrew tap and exact cask definitions. Verify published commit/metadata and final manifest/download URLs.
 5. Publish approved website/notes/install guidance only after required channels verified; no private milestone/evidence publication by default.
 6. Execute V13-G post-publication checks; only then approved announcements. Conditional upstream Homebrew/other registry submission only with exact authority/eligibility.

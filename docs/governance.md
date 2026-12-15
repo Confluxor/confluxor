@@ -45,9 +45,7 @@ private-profile approval blocker. No local hook enforces individual approval.
 Keep remote CI verification workflows disabled and verify their state before pushes.
 
 **Mandatory pre-release gate:** stop at the V1 pre-release boundary, switch the
-profile to `strict`, restore strict development governance and remote enforcement,
-and obtain independent verification of enforcement against the exact release
-candidate. `python3 -I -B governance/development.py release` must reject the private
+profile to `strict` in V11 and independently verify local enforcement. Independently verify actual GitHub enforcement in the approved V13-G01 visibility window before distribution. `python3 -I -B governance/development.py release` must reject the private
 profile. A successful local receipt check alone is not independent verification
 or release authority. Explicit operator public-release approval remains necessary.
 See `docs/development/private-v1.md` for the restoration checklist and current evidence.
@@ -194,13 +192,7 @@ application code trustworthy or prove that all program paths are portable.
 
 ## Operator activation
 
-Activation is deferred to the mandatory Milestone H public-release gate. Local
-guardrails do not provide remote merge enforcement. Only the operator may perform
-this setup. The workflow and ruleset are
-prepared locally. GitHub plan, identity separation, Actions policy and
-enforcement have yet to be verified. Private-repository branch rulesets and
-environment secrets depend on plan. If the required controls are unavailable,
-retain private visibility and defer enforcement. [GitHub ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) · [GitHub environment limitations](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+GitHub Free is the fixed V1 plan. Prepare and locally verify the configuration in V11. Actual activation is reserved for the separately authorized [V13-G01 window](../milestones/milestone-v13-execution.md#v13-g01---controlled-visibility-and-mandatory-effective-github-enforcement). The operator restricts effective write access before changing visibility, then activates both rulesets and the main-only trusted-integrity environment. Withhold distribution until independent effective verification. If a required capability is unavailable, hold distribution and reconcile the actual visibility and protection state. [GitHub ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) · [GitHub environment limitations](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 
 1. Review and land the governance bootstrap on main under operator control.
    Suspend agent merge access during bootstrap. Configure Actions so
@@ -220,8 +212,7 @@ retain private visibility and defer enforcement. [GitHub ruleset availability](h
 gh api "repos/$repo" --jq .private
 ```
 
-Proceed only if that command reports `true` and the required plan features
-are available.
+Require `true` before the separately authorized visibility operation. Perform activation only inside V13-G01 after independently reading back public visibility and the exact candidate on GitHub Free.
 
 ```bash
 repository_id=$(gh api "repos/$repo" --jq .id)

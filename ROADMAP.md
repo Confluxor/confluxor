@@ -8,7 +8,7 @@ V10 is the current documentation and repository-readiness workstream. It does no
 
 The earlier progress notes below are revision-bound historical snapshots. Retain their original evidence claims at the revisions they identify; use the current status above and linked gate records for present decisions.
 
-Independent [V11 readiness preparation](docs/implementation/milestone-v11-preparation.md) adds a local inventory only. Predecessor acceptance, strict restoration, remote enforcement and exact freeze remain open.
+V10 engineering is integrated. Independent [V11 readiness preparation](docs/implementation/milestone-v11-preparation.md) supports the strict local freeze. GitHub Free is fixed. Actual remote governance remains mandatory at [V13-G01](milestones/milestone-v13-execution.md#v13-g01---controlled-visibility-and-mandatory-effective-github-enforcement), before distribution.
 
 ## Historical progress snapshots (retained)
 
@@ -337,11 +337,7 @@ and [durable context](docs/project-context.md).
 
 ## Mandatory public release governance gate
 
-The earlier private hosting plan deferred repository-level enforcement.
-The V11 pre-release boundary now requires independent verification of strict
-remote enforcement in a suitable authorised private environment. If enforcement
-is unavailable, the release candidate remains private and release eligibility
-stays open.
+V11 verifies strict local governance and freezes the exact private candidate. The fixed GitHub Free plan requires the controlled V13 visibility window for actual branch and environment enforcement. Both branch rulesets, the four publisher-bound checks, PR-only protection and the main-only trusted-integrity environment remain mandatory. Distribution and release closure stay held until independent V13-G01 verification passes.
 
 During private development, deterministic local verification and
 explicit operator approval remain mandatory. Local verification
@@ -350,7 +346,7 @@ must not be represented as equivalent to remote merge enforcement.
 Public release is not complete until:
 
 - [ ] The operator explicitly authorises public visibility.
-- [ ] Repository rulesets and branch protection are activated.
+- [ ] During the separately authorized V13 visibility window, both repository rulesets, PR protection and the main-only trusted-integrity environment are activated and independently verified before distribution.
 - [ ] Direct implementation-agent pushes to main are prohibited.
 - [ ] Trusted integrity and regression checks are mandatory.
 - [ ] Required check publishers are independently verified.

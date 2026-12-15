@@ -354,7 +354,7 @@ private-profile approval blocker. No local hook enforces individual approval.
 Keep remote CI verification workflows disabled and verify their state before pushes.
 
 **Mandatory pre-release gate:** stop at the V1 pre-release boundary, switch the
-profile to `strict`, restore strict development governance and remote enforcement,
+profile to `strict` and verify local strict governance. Actual GitHub enforcement is held for the separately authorized V13-G01 visibility window on the fixed GitHub Free plan,
 and obtain independent verification of enforcement against the exact release
 candidate. `python3 -I -B governance/development.py release` must reject the private
 profile. A successful local receipt check alone is not independent verification

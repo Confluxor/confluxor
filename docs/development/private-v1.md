@@ -104,13 +104,10 @@ authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)
 3. Run strict synthetic tests, protected-tree audits and full regression. Have an
    independent reviewer verify changed tests preserve meaningful contracts and
    reconcile every authorized private-period protected delta.
-4. Restore and independently verify remote strict workflow/ruleset enforcement with
-   publisher-bound checks, PR-only integration, stale-review invalidation and no
-   unauthorized bypass. Retained account-permission and spending boundaries apply;
-   request operator action where needed. Remote CI remains disabled until this gate.
+4. Verify local strict enforcement and prepare the exact workflow/ruleset configuration. GitHub Free is fixed. Actual publisher-bound checks, PR-only integration, stale-review invalidation, the main-only environment and denial of unauthorized bypass are mandatory at V13-G01. Remote verification workflows remain disabled before that authorized window.
 5. Independently collect the exact strict-enforcement receipt and the separate
    acceptance packet. The same receipt bytes must match the signed
-   `strict-remote-enforcement` digest. Keep the evidence in private custody.
+   `strict-local-enforcement` digest at the V11 freeze, or the distinct `strict-remote-enforcement` digest at V13 release review. Keep the evidence in private custody.
 6. Adopt `governance/strict-v1/acceptance-trust.json` separately through authorized
    strict main governance. The policy contains `schema: 1`, the exact
    `repository` name, and the distinct `reviewer` and `verifier` public
@@ -118,8 +115,7 @@ authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)
    canonical protected-check contexts to their exact GitHub App integration IDs.
    Record the independently approved SHA-256.
    Each signer must hold their own private key and validate the underlying
-   evidence. The gate reads the effective ruleset, publisher-bound checks,
-   workflow state and public trust policy through authenticated GitHub readback.
+   evidence. Both stages read the separately adopted trust policy through authenticated GitHub readback. The final release stage also reads actual effective remote rulesets, workflow state, publisher bindings, main-only environment and the exact public main.
 7. Run the appropriate gate using the exact evidence and the existing H
    release-evidence guard. Run this from independently controlled, verified source.
 
@@ -132,15 +128,13 @@ authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)
    For V13 eligibility, run the same command with `release` and the distinct
    final packet. Obtain explicit owner approval before acting on release eligibility.
 
-Each packet binds the repository, commit, tree, phase, approved-policy digest,
+Every schema-2 packet binds the repository, commit, tree, phase, approved-policy digest,
 and a validity window using UTC timestamps. The exact `inputs` digests cover
-the cumulative listing, transfer matrix and canonical requirements. Record
+the cumulative listing, V12.1 transfer matrix, V13 governance transfer and canonical requirements. Record
 a SHA-256 for every independently verified canonical requirement disposition
 in `canonicalRequirements`. Include each mandatory retained selector in
 `retainedSuites` with the actual `passed` status and `receiptSha256`. Set the
-`controls` evidence digests for predecessor engineering, effective strict remote
-enforcement, protected integrity, source-to-artifact correspondence and the
-assurance manifest. Final review also requires V12 and independent V12.1 evidence.
+`controls` evidence digests for predecessor engineering, effective strict local enforcement at freeze, protected integrity, source-to-artifact correspondence and the assurance manifest. Final review requires V12 and independent V12.1 evidence plus effective strict remote enforcement. The distinct `remoteGovernance.V13-G01` disposition is `pending` at freeze and must be `passed`, bound to the signed actual enforcement receipt, at final review.
 
 The `transferred` map lists every `Original milestone:Requirement ID` transfer
 row, the eleven L121 gates and the three external selector successors. A

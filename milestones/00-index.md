@@ -21,10 +21,10 @@
 | V09.2 | V08.2 | [V09.2](milestone-v09.2-execution.md) | Hosted implementation, deployability and deterministic engineering acceptance. |
 | V09.3 | V08.3 | [V09.3](milestone-v09.3-execution.md) | Targeted remediation and integrated engineering requalification. |
 | V10 | V09 | [V10](milestone-v10-execution.md) | Documentation, public readiness, scoped cleanup, SBOM and CBOM. |
-| V11 | V10 | [V11](milestone-v11-execution.md) | Strict governance restoration and exact private assurance freeze. |
+| V11 | V10 | [V11](milestone-v11-execution.md) | Strict local governance, remote configuration preparation and exact private assurance freeze. |
 | V12 | V11 | [V12](milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and re-freeze. |
 | V12.1 | New | [V12.1](milestone-v12.1-execution.md) | Consolidated final actual deployment, provider and hosted end-to-end acceptance. |
-| V13 | New | [V13](milestone-v13-execution.md) | Approved public release and distribution, signing/notarization, mandatory project-managed Homebrew tap, conditional upstream submission, clean install/upgrade/uninstall and public verification. |
+| V13 | New | [V13](milestone-v13-execution.md) | Controlled visibility and independently verified actual GitHub Free enforcement before approved public release and distribution, signing/notarization, mandatory project-managed Homebrew tap, conditional upstream submission, clean install/upgrade/uninstall and public verification. |
 | Evidence | Historical, unchanged | [V08 audit](references/v08-read-only-audit.md) | Original audit at 61e6339b80c46d79b5d0c2368694a5868172d6ae. |
 
 V06, V06.1, V06.2 and V07 retain their numbering and accepted scopes. Public V1 is simplified local/remote execution; V2 is planned distributed/hybrid orchestration; V3 preserves the prior AI PR gate scope; V4 preserves AI augmentation. No issue-tracked work is moved into V1 by this pack.

@@ -77,6 +77,10 @@ class DevelopmentProfileTests(unittest.TestCase):
     def test_strict_implementation_is_preserved(self):
         manifest = json.loads((ROOT / 'governance/strict-v1/baseline.json').read_text())
         for path, expected in manifest['sha256'].items():
+            historical = subprocess.check_output(
+                ['git', '-C', str(ROOT), 'show', f"{manifest['baseline']}:{path}"])
+            self.assertEqual(hashlib.sha256(historical).hexdigest(), expected, path)
+        for path, expected in development.strict_baseline_hashes(manifest).items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), expected, path)
 
     def test_strict_requires_independent_exact_candidate_receipt(self):

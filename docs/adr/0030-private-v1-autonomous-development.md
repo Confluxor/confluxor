@@ -17,7 +17,7 @@ verification workflows stay disabled, with state verified before integration.
 No profile setting is consumed by Confluxor runtime or product publication policy.
 
 At V1 pre-release restore `strict`, independently verify protected-test review and
-remote enforcement against the exact release candidate, and obtain explicit public
+actual remote enforcement against the exact release candidate in the separately authorized V13 visibility window on GitHub Free, and obtain explicit public
 release authorization. The local release gate rejects the private profile and stale
 or incomplete restoration receipts; receipt provenance still requires independent
 operator verification. No claim of independent verification follows from generating

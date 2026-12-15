@@ -113,9 +113,7 @@ private-profile approval blocker. No local hook enforces individual approval.
 Keep remote CI verification workflows disabled and verify their state before pushes.
 
 **Mandatory pre-release gate:** stop at the V1 pre-release boundary, switch the
-profile to `strict`, restore strict development governance and remote enforcement,
-and obtain independent verification of enforcement against the exact release
-candidate. `python3 -I -B governance/development.py release` must reject the private
+profile to `strict` in V11 and independently verify local enforcement against the exact engineering candidate. GitHub Free is fixed. Activate and independently verify actual GitHub enforcement only during the separately authorized [V13 visibility window](../milestones/milestone-v13-execution.md#v13-g01---controlled-visibility-and-mandatory-effective-github-enforcement), before public distribution. `python3 -I -B governance/development.py release` must reject the private
 profile. A successful local receipt check alone is not independent verification
 or release authority. Explicit operator public-release approval remains necessary.
 See `docs/development/private-v1.md` for the restoration checklist and current evidence.
@@ -1079,9 +1077,7 @@ operator authority.
 
 ## Public release gates
 
-V11 verifies deterministic governance and freezes the exact private
-candidate and artifacts. Mandatory V12 independently assesses that complete
-candidate before an explicit owner decision authorises public release.
+V11 verifies strict local governance and freezes the exact private candidate and artifacts. V12 independently assesses that candidate and V12.1 independently verifies actual deployment. V13 separates exact authority for visibility and remote governance from distribution authority. V13-G01 must pass before public distribution or release closure.
 [Acceptance criteria](implementation/milestone-v11.md)
 
 The following are acceptance requirements. Check the current plan, rulesets and evidence before treating a control as enforced.
@@ -1089,7 +1085,7 @@ The following are acceptance requirements. Check the current plan, rulesets and 
 Source: [ROADMAP.md](../ROADMAP.md).
 
 - [ ] The operator explicitly authorises public visibility.
-- [ ] Repository rulesets and branch protection are activated.
+- [ ] Both repository rulesets, PR-only protection and the main-only trusted-integrity environment are activated and independently verified at V13-G01.
 - [ ] Direct implementation-agent pushes to main are prohibited.
 - [ ] Trusted integrity and regression checks are mandatory.
 - [ ] Required check publishers are independently verified.

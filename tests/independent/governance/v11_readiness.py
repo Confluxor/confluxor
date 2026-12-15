@@ -79,7 +79,9 @@ class V11ReadinessTests(unittest.TestCase):
         self.git('commit', '-qm', 'strict fixture')
         report = development.readiness(self.repo)
         self.assertNotIn('strict-profile-not-active', report['blockers'])
-        self.assertIn('independent-remote-enforcement-unverified', report['blockers'])
+        self.assertIn('strict-local-enforcement-unverified', report['blockers'])
+        self.assertEqual(report['remoteEnforcement'], 'pending-v13')
+        self.assertFalse(report['releaseAuthorized'])
         self.assertIn('predecessor-acceptance-unverified', report['blockers'])
         self.assertFalse(report['freezeEligible'])
 

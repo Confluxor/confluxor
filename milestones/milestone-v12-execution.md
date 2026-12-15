@@ -1,7 +1,7 @@
 # V12 - Independent Cybersecurity Assurance, Remediation and Reverification
 
 **Former identifier:** V11.  
-**Predecessor:** [V11](milestone-v11-execution.md), strict governance and exact private engineering/assurance freeze.  
+**Predecessor:** [V11](milestone-v11-execution.md), strict governance and exact private engineering/assurance freeze, with V13-G01 remote GitHub enforcement pending.
 **Successor:** [V12.1](milestone-v12.1-execution.md), consolidated actual live deployment and end-to-end acceptance; [V13](milestone-v13-execution.md) public release follows only after actual final acceptance and separate approval.  
 **Purpose:** Obtain a defensible independent cybersecurity assessment of the exact frozen V1 code, artifacts, production composition and supported usage/deployment boundaries before final live deployment. Remediate confirmed defects, independently reverify and re-freeze.  
 **Status:** prospective independent assurance specification; no assessment, certification, publication or release is asserted or authorized by this file.
