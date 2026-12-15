@@ -53,17 +53,27 @@ def immutable_violations(repo, base, head, working, revision):
 def strict_baseline_hashes(manifest):
     hashes = dict(manifest["sha256"])
     approved = manifest.get("approvedReplacements", {})
-    # The approved V11 packet permits only this original-to-corrected workflow.
-    workflow = ".github/workflows/offline-regression.yml"
-    historical = "608f1ff002ab516fafb26d3865b68300a659c5a4e19c637209cd2254e7ff0c9c"
-    correction = {
-        "sha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
-        "approvalManifestSha256": "1508ec531124229c1a1a0b2df71ae6fd2cc05719cd813f8909cc2035e164d306",
+    # Each V11 exception binds an original hash and the independently approved exact change.
+    permitted = {
+        ".github/workflows/offline-regression.yml": (
+            "608f1ff002ab516fafb26d3865b68300a659c5a4e19c637209cd2254e7ff0c9c",
+            {
+                "sha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
+                "approvalManifestSha256": "1508ec531124229c1a1a0b2df71ae6fd2cc05719cd813f8909cc2035e164d306",
+            },
+        ),
+        "governance/integrity.py": (
+            "3682f3cf23d58935e3ac6446d3f74f62ef3afdd2219ac2c8828866c4cf4551cf",
+            {
+                "sha256": "51a3f7e84d7fbac48410d17caa17e50a4a2cfe578ab4465cf695746af6c765bd",
+                "approvalPatchSha256": "a45c662fc64d9f834e485fc67cc5b61686ccab4f73cbf29608e25bb2246898ed",
+            },
+        ),
     }
-    if approved:
-        if approved != {workflow: correction} or hashes.get(workflow) != historical:
-            raise ValueError("strict replacement differs from the exact approved V11 workflow correction")
-        hashes[workflow] = correction["sha256"]
+    for path, replacement in approved.items():
+        if permitted.get(path) != (hashes.get(path), replacement):
+            raise ValueError("strict replacement differs from the exact approved V11 change")
+        hashes[path] = replacement["sha256"]
     return hashes
 
 

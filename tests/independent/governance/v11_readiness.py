@@ -99,18 +99,22 @@ class V11ReadinessTests(unittest.TestCase):
     def test_readiness_rejects_forged_or_rebound_workflow_approval(self):
         path = ROOT / 'governance/strict-v1/baseline.json'
         approved = json.loads(path.read_text())
-        workflow = '.github/workflows/offline-regression.yml'
-        self.assertEqual(development.strict_baseline_hashes(approved)[workflow],
-                         approved['approvedReplacements'][workflow]['sha256'])
-        for field in ('sha256', 'approvalManifestSha256', 'original'):
-            with self.subTest(field=field):
-                changed = json.loads(path.read_text())
-                if field == 'original':
-                    changed['sha256'][workflow] = '1' * 64
-                else:
-                    changed['approvedReplacements'][workflow][field] = '1' * 64
-                with self.assertRaisesRegex(ValueError, 'exact approved V11 workflow correction'):
-                    development.strict_baseline_hashes(changed)
+        paths = {
+            '.github/workflows/offline-regression.yml': 'approvalManifestSha256',
+            'governance/integrity.py': 'approvalPatchSha256',
+        }
+        for name, approval in paths.items():
+            self.assertEqual(development.strict_baseline_hashes(approved)[name],
+                             approved['approvedReplacements'][name]['sha256'])
+            for field in ('sha256', approval, 'original'):
+                with self.subTest(path=name, field=field):
+                    changed = json.loads(path.read_text())
+                    if field == 'original':
+                        changed['sha256'][name] = '1' * 64
+                    else:
+                        changed['approvedReplacements'][name][field] = '1' * 64
+                    with self.assertRaisesRegex(ValueError, 'exact approved V11 change'):
+                        development.strict_baseline_hashes(changed)
 
     def test_readiness_rejects_baseline_path_escape(self):
         self.prepare_readiness()

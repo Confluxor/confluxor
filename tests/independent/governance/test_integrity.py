@@ -195,6 +195,45 @@ class IntegrityTests(unittest.TestCase):
     def evaluate(self, scope, *reviews):
         return authorised(scope, reviews, {OPERATOR}, AUTHOR)
 
+    def test_renamed_verifiers_and_cumulative_inventory_require_exact_operator_approval(self):
+        paths = {
+            "tools/OrchestrixHost/OrchestrixHost.cs", "tools/ConfluxorHost/ConfluxorHost.cs",
+            "src/Orchestrix.Persistence.PostgreSql/PortableVerificationAccess.cs",
+            "src/Confluxor.Persistence.PostgreSql/PortableVerificationAccess.cs",
+            "tools/OrchestrixHost/tests/ExistingChecks.cs", "tools/ConfluxorHost/tests/ExistingChecks.cs",
+            "tools/OrchestrixHost/verification/Proof.cs", "tools/ConfluxorHost/verification/Proof.cs",
+            "scripts/verify-v02.py", "scripts/v1-additive-registrations.json",
+        }
+        self.files.update({path: ("trusted bytes", False) for path in paths})
+        baseline = self.commit("trusted verifier baseline")
+        self.base, self.tree = baseline, commit_tree(self.repo, baseline)
+        for path in sorted(paths):
+            self.files[path] = ("substituted bytes", False)
+            with self.subTest(path=path):
+                head, _ = self.compare()
+                delta = protected_merge_changes(self.repo, self.base, head, self.merge(head))
+                self.assertEqual([item["path"] for item in delta], [path])
+                scope = approval_scope(801, 51, 1801, self.base, head, delta)
+                review = {
+                    "id": 31, "user": {"id": OPERATOR, "type": "User"},
+                    "state": "APPROVED", "commit_id": head,
+                    "body": APPROVAL_PREFIX + json.dumps(dict(scope, reason="Exact protected change")),
+                }
+                self.assertFalse(self.evaluate(scope))
+                self.assertFalse(self.evaluate(scope, {**review, "user": {"id": AUTHOR, "type": "User"}}))
+                self.assertFalse(self.evaluate(scope, {**review, "commit_id": self.base}))
+                self.assertTrue(self.evaluate(scope, review))
+            self.files[path] = ("trusted bytes", False)
+
+    def test_renamed_host_preserves_only_legitimate_additive_test_exception(self):
+        new_checks = "tools/ConfluxorHost/tests/NewChecks.cs"
+        unexpected = "tools/ConfluxorHost/tests/InjectedRunner.cs"
+        self.files[new_checks] = ("independent test", False)
+        self.files[unexpected] = ("unregistered runner", False)
+        self.assertEqual([item["path"] for item in self.compare()[1]], [unexpected])
+        self.files[new_checks] = ("independent test", True)
+        self.assertEqual([item["path"] for item in self.compare()[1]], [unexpected, new_checks])
+
     def test_forged_branch_approval_is_ignored(self):
         scope, review = self.approved_change()
         self.files["approval.json"] = (review["body"], False)
