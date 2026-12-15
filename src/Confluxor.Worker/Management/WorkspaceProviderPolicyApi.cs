@@ -22,20 +22,41 @@ internal static partial class WorkspaceProviderPolicyApi
     private const string RoutingScope = "workspace:routing:manage";
     private const int MaximumBody = 12 * 1024;
 
+    internal sealed record SubscriptionInputCeiling(string Provider, SubscriptionInputLimits Limits, string Source);
+    private sealed record SubscriptionInputLimitView(string Provider, int MaximumWords, int MaximumSerializedBytes,
+        string Source, int CeilingWords, int CeilingSerializedBytes);
+
     internal sealed record Baseline(string Revision, ImmutableArray<string> Eligible)
     {
+        public ImmutableArray<SubscriptionInputCeiling> SubscriptionInputCeilings { get; init; } = [];
         public ImmutableArray<WorkspaceModelRevision> Models { get; init; } = [];
         public string RoutingRevision => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"workspace-routing-baseline-v1\n{Revision}\n{string.Join('\n', Models.Select(model => model.Reference))}")));
     }
     private sealed record PolicyView(int Version, Guid Workspace, long Revision, string InstallationRevision,
         Guid? Operation, ImmutableArray<string>? AllowedProviderRefs, ImmutableArray<string> EligibleProviderRefs,
-        ImmutableArray<string> EffectiveProviderRefs);
+        ImmutableArray<string> EffectiveProviderRefs)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ImmutableArray<SubscriptionInputLimitView> SubscriptionInputLimits { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ImmutableArray<WorkspaceSubscriptionInputLimit> SubscriptionInputLimitOverrides { get; init; }
+    }
     private sealed record PolicyReceipt(int Version, Guid Workspace, long Revision, string InstallationRevision,
-        Guid Operation, ImmutableArray<string> AllowedProviderRefs);
+        Guid Operation, ImmutableArray<string>? AllowedProviderRefs)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ImmutableArray<SubscriptionInputLimitView> SubscriptionInputLimits { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ImmutableArray<WorkspaceSubscriptionInputLimit> SubscriptionInputLimitOverrides { get; init; }
+    }
     private sealed record Request([property: JsonRequired] int Version, [property: JsonRequired] Guid Operation,
         [property: JsonRequired] long ExpectedRevision, [property: JsonRequired] string ExpectedInstallationRevision,
-        [property: JsonRequired] ImmutableArray<string> AllowedProviderRefs);
+        [property: JsonRequired] ImmutableArray<string> AllowedProviderRefs)
+    {
+        public ImmutableArray<WorkspaceSubscriptionInputLimit> SubscriptionInputLimitOverrides { get; init; }
+        public bool PreserveProviderEligibility { get; init; }
+    }
     private sealed record RoutingRequest([property: JsonRequired] int Version, [property: JsonRequired] Guid Operation,
         [property: JsonRequired] long ExpectedRevision, [property: JsonRequired] string ExpectedInstallationRevision,
         [property: JsonRequired] ImmutableArray<string> AllowedProviderRefs, [property: JsonRequired] WorkspaceRoutingLimit RoutingLimit);
@@ -54,7 +75,8 @@ internal static partial class WorkspaceProviderPolicyApi
 
     internal static Baseline FromInstallation(ProviderRegistry registry, string catalogRevision,
         ManagementOperationalConfiguration configuration, EngineeringOperationalControls? controls,
-        Func<string, WorkspaceModelRevision?>? model = null)
+        Func<string, WorkspaceModelRevision?>? model = null,
+        Func<string, SubscriptionInputCeiling?>? subscriptionInput = null)
     {
         var eligible = registry.ListEnabled().Select(registration => registration.Capabilities.ProviderId)
             .Where(provider => !configuration.DisabledProviders.Contains(provider))
@@ -62,10 +84,23 @@ internal static partial class WorkspaceProviderPolicyApi
             .Order(StringComparer.Ordinal).ToImmutableArray();
         if (eligible.Any(provider => !WorkspaceProviderPolicy.ValidProvider(provider)))
             throw new InvalidOperationException("Invalid installed provider eligibility.");
-        var revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"workspace-provider-baseline-v1\n{catalogRevision}\n{configuration.PolicyDigest()}\n{string.Join('\n', eligible)}")));
-        return new(revision, eligible) { Models = eligible.Select(provider => model?.Invoke(provider)).OfType<WorkspaceModelRevision>()
-            .OrderBy(item => item.Reference, StringComparer.Ordinal).ToImmutableArray() };
+        var ceilings = eligible.Select(provider => subscriptionInput?.Invoke(provider)).OfType<SubscriptionInputCeiling>()
+            .OrderBy(item => item.Provider, StringComparer.Ordinal).ToImmutableArray();
+        if (ceilings.Any(item => !eligible.Contains(item.Provider, StringComparer.Ordinal) || !item.Limits.Valid ||
+            item.Source is not ("default" or "route")) ||
+            ceilings.Select(item => item.Provider).Distinct(StringComparer.Ordinal).Count() != ceilings.Length)
+            throw new InvalidOperationException("Invalid installed subscription input limits.");
+        var canonical = $"workspace-provider-baseline-v1\n{catalogRevision}\n{configuration.PolicyDigest()}\n{string.Join('\n', eligible)}";
+        if (!ceilings.IsEmpty)
+            canonical += "\nsubscription-input-limits-v1\n" + string.Join('\n', ceilings.Select(item =>
+                FormattableString.Invariant($"{item.Provider},{item.Limits.MaximumWords},{item.Limits.MaximumSerializedBytes},{item.Source}")));
+        var revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+        return new(revision, eligible)
+        {
+            Models = eligible.Select(provider => model?.Invoke(provider)).OfType<WorkspaceModelRevision>()
+                .OrderBy(item => item.Reference, StringComparer.Ordinal).ToImmutableArray(),
+            SubscriptionInputCeilings = ceilings
+        };
     }
 
     internal static void Map(WebApplication app, ManagementIdentity identity, object storage,
@@ -134,10 +169,12 @@ internal static partial class WorkspaceProviderPolicyApi
                     var selection = read.Policy;
                     if (routing)
                         return await WriteRouting(selection, null);
-                    var effective = selection is null ? baseline.Eligible :
-                        baseline.Eligible.Intersect(selection.AllowedProviderRefs, StringComparer.Ordinal).ToImmutableArray();
                     var payload = new PolicyView(1, workspace, selection?.Revision ?? 0, baseline.Revision,
-                        selection?.Operation, selection?.AllowedProviderRefs, baseline.Eligible, effective);
+                        selection?.Operation, ExplicitProviders(selection), baseline.Eligible, EffectiveProviders(selection))
+                    {
+                        SubscriptionInputLimits = EffectiveLimits(selection),
+                        SubscriptionInputLimitOverrides = Overrides(selection)
+                    };
                     return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
                         new WorkspaceProjection.ProviderPolicy(workspace, payload.Revision, null), Current, payload, WorkspaceProviderPolicyWire.Default.PolicyView);
                 }
@@ -165,10 +202,18 @@ internal static partial class WorkspaceProviderPolicyApi
                 {
                     var input = JsonSerializer.Deserialize(bytes, WorkspaceProviderPolicyWire.Default.Request);
                     body = input is { Version: 1 } ? new(input.Operation, input.ExpectedRevision,
-                        input.ExpectedInstallationRevision, input.AllowedProviderRefs) : null;
+                        input.ExpectedInstallationRevision, input.AllowedProviderRefs)
+                    {
+                        PreserveProviderEligibility = input.PreserveProviderEligibility,
+                        SubscriptionInputLimitOverrides = input.SubscriptionInputLimitOverrides,
+                        InstallationSubscriptionInputCeilings = baseline.SubscriptionInputCeilings.Select(item =>
+                            new WorkspaceSubscriptionInputLimit(item.Provider, item.Limits.MaximumWords, item.Limits.MaximumSerializedBytes)).ToImmutableArray()
+                    } : null;
                 }
                 if (body is null || body.Operation == Guid.Empty || body.ExpectedRevision is < 0 or long.MaxValue ||
-                    !WorkspaceProviderPolicy.ValidRevision(body.ExpectedInstallationRevision) || !WorkspaceProviderPolicy.ValidProviders(body.AllowedProviderRefs))
+                    !WorkspaceProviderPolicy.ValidRevision(body.ExpectedInstallationRevision) || !WorkspaceProviderPolicy.ValidProviders(body.AllowedProviderRefs) ||
+                    body.PreserveProviderEligibility && body.SubscriptionInputLimitOverrides.IsDefault ||
+                    !body.SubscriptionInputLimitOverrides.IsDefault && !WorkspaceSubscriptionInputLimit.ValidOverrides(body.SubscriptionInputLimitOverrides))
                     return Results.BadRequest();
                 using var writeGrant = InstallationGrantActivation.Hold(grants, writer: false);
                 using var writeEpoch = routing ? holdEpoch?.Invoke() : null;
@@ -179,16 +224,46 @@ internal static partial class WorkspaceProviderPolicyApi
                 if (result.Policy is not { } receipt) return Results.StatusCode(result.Status);
                 if (routing) return await WriteRouting(receipt, receipt.Operation);
                 var response = new PolicyReceipt(1, workspace, receipt.Revision, receipt.InstallationRevision,
-                    receipt.Operation, receipt.AllowedProviderRefs);
+                    receipt.Operation, ExplicitProviders(receipt))
+                {
+                    SubscriptionInputLimits = EffectiveLimits(receipt),
+                    SubscriptionInputLimitOverrides = body.SubscriptionInputLimitOverrides.IsDefault ? Overrides(receipt) : receipt.SubscriptionInputLimitOverrides
+                };
                 return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
                     new WorkspaceProjection.ProviderPolicy(workspace, receipt.Revision, receipt.Operation),
                     Current, response, WorkspaceProviderPolicyWire.Default.PolicyReceipt);
+
+                ImmutableArray<string>? ExplicitProviders(WorkspaceProviderPolicy? selected) =>
+                    selected is { InheritsProviderEligibility: false } ? selected.AllowedProviderRefs : null;
+
+                ImmutableArray<string> EffectiveProviders(WorkspaceProviderPolicy? selected) =>
+                    ExplicitProviders(selected) is { } allowed
+                        ? baseline.Eligible.Intersect(allowed, StringComparer.Ordinal).ToImmutableArray() : baseline.Eligible;
+
+                ImmutableArray<WorkspaceSubscriptionInputLimit> Overrides(WorkspaceProviderPolicy? selected) =>
+                    baseline.SubscriptionInputCeilings.IsEmpty && selected?.SubscriptionInputLimitOverrides.IsEmpty != false
+                        ? default : selected?.SubscriptionInputLimitOverrides ?? [];
+
+                ImmutableArray<SubscriptionInputLimitView> EffectiveLimits(WorkspaceProviderPolicy? selected)
+                {
+                    if (baseline.SubscriptionInputCeilings.IsEmpty) return default;
+                    var effective = EffectiveProviders(selected);
+                    return baseline.SubscriptionInputCeilings.Where(item => effective.Contains(item.Provider, StringComparer.Ordinal))
+                        .Select(item =>
+                        {
+                            var limits = selected?.EffectiveSubscriptionInputLimits(item.Provider, item.Limits) ?? item.Limits;
+                            var source = selected?.SubscriptionInputLimitOverrides.Any(value => value.Provider == item.Provider) == true
+                                ? "workspace" : item.Source;
+                            return new SubscriptionInputLimitView(item.Provider, limits.MaximumWords, limits.MaximumSerializedBytes,
+                                source, item.Limits.MaximumWords, item.Limits.MaximumSerializedBytes);
+                        }).ToImmutableArray();
+                }
 
                 Task<IResult> WriteRouting(WorkspaceProviderPolicy? selected, Guid? receipt)
                 {
                     var payload = new RoutingView(2, workspace, selected?.Revision ?? 0,
                         receipt.HasValue ? selected!.InstallationRevision : baselineRevision, selected?.Operation,
-                        selected?.AllowedProviderRefs, baseline.Eligible, baseline.Models, selected?.RoutingLimit);
+                        ExplicitProviders(selected), baseline.Eligible, baseline.Models, selected?.RoutingLimit);
                     return WorkspaceResponse.Write(context, storage, actor.PrincipalId,
                         new WorkspaceProjection.ProviderPolicy(workspace, payload.Revision, receipt),
                         Current, payload, WorkspaceProviderPolicyWire.Default.RoutingView);

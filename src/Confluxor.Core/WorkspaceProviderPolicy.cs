@@ -7,6 +7,12 @@ public sealed record WorkspaceProviderPolicy(Guid Workspace, long Revision, Guid
     ImmutableArray<string> AllowedProviderRefs, string InstallationRevision)
 {
     public WorkspaceRoutingLimit? RoutingLimit { get; init; }
+    public bool InheritsProviderEligibility { get; init; }
+    public ImmutableArray<WorkspaceSubscriptionInputLimit> SubscriptionInputLimitOverrides { get; init; } = [];
+
+    public SubscriptionInputLimits EffectiveSubscriptionInputLimits(string provider, SubscriptionInputLimits ceiling) =>
+        SubscriptionInputLimitOverrides.FirstOrDefault(item => item.Provider == provider) is { } selected
+            ? ceiling.Tighten(selected.Limits) : ceiling;
 
     public static bool ValidProvider(string? value) => value is { Length: > 0 and <= 128 } &&
         char.IsAsciiLetterOrDigit(value[0]) && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/');
@@ -19,11 +25,24 @@ public sealed record WorkspaceProviderPolicy(Guid Workspace, long Revision, Guid
         revision.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     public bool Valid => Workspace != Guid.Empty && Revision > 0 && Operation != Guid.Empty &&
-        ValidProviders(AllowedProviderRefs) && ValidRevision(InstallationRevision) && RoutingLimit?.Valid != false;
+        ValidProviders(AllowedProviderRefs) && (!InheritsProviderEligibility || AllowedProviderRefs.IsEmpty) &&
+        ValidRevision(InstallationRevision) && RoutingLimit?.Valid != false &&
+        WorkspaceSubscriptionInputLimit.ValidOverrides(SubscriptionInputLimitOverrides);
 
     internal bool Allows(ScheduledWork work, ScheduledStepInputs inputs, bool prepared = false) =>
-        AllowedProviderRefs.Contains(work.ProviderId, StringComparer.Ordinal) &&
+        (InheritsProviderEligibility || AllowedProviderRefs.Contains(work.ProviderId, StringComparer.Ordinal)) &&
         (RoutingLimit is null || RoutingLimit.Allows(work, inputs, prepared));
+}
+
+public sealed record WorkspaceSubscriptionInputLimit(string Provider, int MaximumWords, int MaximumSerializedBytes)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SubscriptionInputLimits Limits => new(MaximumWords, MaximumSerializedBytes);
+
+    public static bool ValidOverrides(ImmutableArray<WorkspaceSubscriptionInputLimit> overrides) =>
+        !overrides.IsDefault && overrides.Length <= 64 &&
+        overrides.All(item => item is not null && WorkspaceProviderPolicy.ValidProvider(item.Provider) && item.Limits.Valid) &&
+        overrides.Select(item => item.Provider).Distinct(StringComparer.Ordinal).Count() == overrides.Length;
 }
 
 /// <summary>The installation's signed route evidence identifies the exact model revision.</summary>
@@ -60,6 +79,9 @@ public sealed record WorkspaceProviderChange(Guid Operation, long ExpectedRevisi
 {
     public WorkspaceRoutingLimit? RoutingLimit { get; init; }
     public ImmutableArray<WorkspaceModelRevision> InstallationModels { get; init; } = [];
+    public bool PreserveProviderEligibility { get; init; }
+    public ImmutableArray<WorkspaceSubscriptionInputLimit> SubscriptionInputLimitOverrides { get; init; }
+    public ImmutableArray<WorkspaceSubscriptionInputLimit> InstallationSubscriptionInputCeilings { get; init; } = [];
 }
 
 public sealed record WorkspaceProviderPolicyResult(int Status, WorkspaceProviderPolicy? Policy = null);

@@ -101,6 +101,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'accounting','funding_allocation_events' WHERE to_regclass('accounting.funding_allocation_events') IS NOT NULL
             UNION ALL SELECT 'accounting','funding_allocation_positions' WHERE to_regclass('accounting.funding_allocation_positions') IS NOT NULL
             UNION ALL SELECT 'accounting','funding_wake_progress' WHERE to_regclass('accounting.funding_wake_progress') IS NOT NULL
+            UNION ALL SELECT 'orchestration','subscription_input_ceiling_events' WHERE to_regclass('orchestration.subscription_input_ceiling_events') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_provider_policy_events' WHERE to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL
             UNION ALL SELECT 'orchestration','workspace_name_events' WHERE to_regclass('orchestration.workspace_name_events') IS NOT NULL
             UNION ALL SELECT 'orchestration','team_workspace_creation' WHERE to_regclass('orchestration.team_workspace_creation') IS NOT NULL
@@ -354,11 +355,27 @@ internal static class PortableBoundarySql
                  AND ix.relowner=i.owner_oid AND dx.indisvalid AND dx.indisready AND dx.indislive
                  AND pg_get_indexdef(dx.indexrelid)='CREATE INDEX membership_directory_by_principal ON orchestration.workspace_membership_events USING btree (principal_id, workspace_id, revision DESC)'
            ))
+           AND (to_regclass('orchestration.subscription_input_ceiling_events') IS NULL OR (
+               (SELECT count(*)=8 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+                AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
+                   ARRAY['deployment_id:uuid','revision:bigint','operation_id:uuid','actor_id:uuid','provider_ref:text',
+                         'maximum_words:integer','maximum_serialized_bytes:integer','recorded_at:timestamp with time zone']
+                FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.subscription_input_ceiling_events') AND a.attnum>0 AND NOT a.attisdropped)
+               AND (SELECT count(*)=6 AND bool_and(c.convalidated AND NOT c.condeferrable) AND
+                    count(*) FILTER (WHERE pg_get_constraintdef(c.oid,true) = ANY(ARRAY[
+                        'PRIMARY KEY (deployment_id, revision)','UNIQUE (deployment_id, operation_id)','CHECK (revision > 0)',
+                        'CHECK (maximum_words >= 1 AND maximum_words <= 65536)',
+                        'CHECK (maximum_serialized_bytes >= 1 AND maximum_serialized_bytes <= 65536)']))=5
+                    AND count(*) FILTER (WHERE c.conname='subscription_input_ceiling_events_provider_ref_check' AND c.contype='c')=1
+                    FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.subscription_input_ceiling_events'))
+           ))
            AND (to_regclass('orchestration.workspace_provider_policy_events') IS NULL OR (
-               (SELECT count(*)=9 AND bool_and(a.attnotnull AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
+               (SELECT bool_and(a.attnotnull=(a.attnum<=9) AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
                 AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
                    ARRAY['workspace_id:uuid','revision:bigint','operation_id:uuid','actor_id:uuid','deployment_id:uuid',
-                         'grant_revision:text','installation_revision:text','allowed_providers:text[]','recorded_at:timestamp with time zone']
+                         'grant_revision:text','installation_revision:text','allowed_providers:text[]','recorded_at:timestamp with time zone'] ||
+                   CASE WHEN to_regclass('orchestration.subscription_input_ceiling_events') IS NULL THEN ARRAY[]::text[]
+                        ELSE ARRAY['subscription_input_limits:jsonb','inherits_provider_eligibility:boolean'] END
                 FROM pg_attribute a WHERE a.attrelid=to_regclass('orchestration.workspace_provider_policy_events') AND a.attnum>0 AND NOT a.attisdropped)
                AND (SELECT count(*)=6 AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
                    'PRIMARY KEY (workspace_id, revision)','UNIQUE (workspace_id, operation_id)','CHECK (revision > 0)',
@@ -704,6 +721,7 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('accounting.funding_allocation_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.funding_allocation_positions') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('accounting.funding_wake_progress') IS NOT NULL THEN 1 ELSE 0 END
+               - CASE WHEN to_regclass('orchestration.subscription_input_ceiling_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_provider_policy_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.workspace_name_events') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN to_regclass('orchestration.team_workspace_creation') IS NOT NULL THEN 1 ELSE 0 END

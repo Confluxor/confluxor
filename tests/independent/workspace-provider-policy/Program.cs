@@ -48,7 +48,11 @@ try
     }
     Activate();
 
-    var baseline = new WorkspaceProviderPolicyApi.Baseline(new string('a', 64), ["fixture", "catalog:team/fixture"]);
+    var baseline = new WorkspaceProviderPolicyApi.Baseline(new string('a', 64), ["fixture", "catalog:team/fixture"])
+    {
+        SubscriptionInputCeilings = [new("fixture", SubscriptionInputLimits.Default, "default"),
+            new("catalog:team/fixture", new(1800, 12000), "route")]
+    };
     var store = new ApiStore(actor, workspace);
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
@@ -116,6 +120,25 @@ try
         "CLI sends the namespaced provider as an opaque JSON value through the scoped HTTP route");
     Check((await Send(workspace, command: Change(3, ["/unqualified"]))).Status == 400,
         "an identifier starting with a separator cannot enter the workspace policy");
+    var subscription = new
+    {
+        version = 1, operation = Guid.NewGuid(), expectedRevision = 3, expectedInstallationRevision = baseline.Revision,
+        allowedProviderRefs = new[] { "catalog:team/fixture" },
+        preserveProviderEligibility = true,
+        subscriptionInputLimitOverrides = new[] { new { provider = "catalog:team/fixture", maximumWords = 900, maximumSerializedBytes = 8000 } }
+    };
+    Check(view.RootElement.GetProperty("subscriptionInputLimits")[0].GetProperty("source").GetString() == "default" &&
+        view.RootElement.GetProperty("subscriptionInputLimits")[1].GetProperty("ceilingWords").GetInt32() == 1800,
+        "workspace eligibility projects installed subscription ceilings");
+    var limit = await Send(workspace, command: subscription);
+    using var limitView = JsonDocument.Parse(limit.Data);
+    Check(limit.Status == 200 && limitView.RootElement.GetProperty("subscriptionInputLimitOverrides")[0]
+        .GetProperty("maximumSerializedBytes").GetInt32() == 8000 &&
+        limitView.RootElement.GetProperty("subscriptionInputLimits")[0].GetProperty("source").GetString() == "workspace",
+        "strict eligibility mutation projects the acknowledged workspace override");
+    Check((await Send(workspace, command: subscription with
+        { subscriptionInputLimitOverrides = [subscription.subscriptionInputLimitOverrides[0], subscription.subscriptionInputLimitOverrides[0]] })).Status == 400,
+        "duplicate subscription provider overrides are rejected before storage");
     Activate(DateTimeOffset.UtcNow.AddSeconds(-2));
     Check((await Send(workspace)).Status == 404 && (await Send(workspace, command: Change(2, []))).Status == 404,
         "expired installation delegation cannot read or mutate");
@@ -167,7 +190,11 @@ sealed class ApiStore(Guid administrator, Guid team) : IWorkspaceProviderPolicie
         if (change.AllowedProviderRefs.Except(installationProviders, StringComparer.Ordinal).Any())
             return Task.FromResult<WorkspaceProviderPolicyResult>(new(422));
         Changes++;
-        Policy = new(workspace, change.ExpectedRevision + 1, change.Operation, change.AllowedProviderRefs, installationRevision);
+        Policy = new(workspace, change.ExpectedRevision + 1, change.Operation, change.AllowedProviderRefs, installationRevision)
+        {
+            SubscriptionInputLimitOverrides = change.SubscriptionInputLimitOverrides.IsDefault
+                ? Policy?.SubscriptionInputLimitOverrides ?? [] : change.SubscriptionInputLimitOverrides
+        };
         return Task.FromResult<WorkspaceProviderPolicyResult>(new(200, Policy));
     }
 

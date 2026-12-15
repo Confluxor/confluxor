@@ -177,7 +177,7 @@ internal static partial class WorkspaceProviderDelegationApi
                 if (read is null) return Results.NotFound();
                 var baseline = installation();
                 if (baseline is null) return Results.StatusCode(503);
-                var effective = read.Policy is { } policy
+                var effective = read.Policy is { InheritsProviderEligibility: false } policy
                     ? baseline.Eligible.Intersect(policy.AllowedProviderRefs, StringComparer.Ordinal) : baseline.Eligible;
                 var projection = new ProviderEligibility(workspace, read.Policy?.Revision ?? 0, effective.ToArray());
                 return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,

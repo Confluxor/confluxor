@@ -429,7 +429,7 @@ def inventory():
     yield Suite("integrated-personal-provider-evidence-providerevidencechecks", ["dotnet","run","-c","Release","--project","tests/independent/personal-provider-evidence/ProviderEvidenceChecks.csproj"],
                 {"checks":r"Personal provider evidence HTTP/CLI: (18) passed, 0 failed, 0 skipped\."}, tools=("dotnet",))
     yield Suite("integrated-workspace-provider-policy-workspaceproviderpolicy", ["dotnet","run","-c","Release","--project","tests/independent/workspace-provider-policy/WorkspaceProviderPolicy.csproj"],
-                {"checks":r"Workspace provider checks: (22) passed, 0 failed, 0 skipped\."}, tools=("dotnet",))
+                {"checks":r"Workspace provider checks: (25) passed, 0 failed, 0 skipped\."}, tools=("dotnet",))
     yield Suite("integrated-governance-foundational-projection-foundational", ["dotnet","run","-c","Release","--project","tests/independent/governance/foundational-projection/Foundational.csproj"],
                 {"checks":r"Foundational projection checks: (16) passed, 0 failed, 0 skipped\."}, tools=("dotnet",))
     yield Suite("integrated-governance-clarification-authority-clarification", ["dotnet","run","-c","Release","--project","tests/independent/governance/clarification-authority/Clarification.csproj"],

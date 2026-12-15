@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
@@ -81,5 +82,47 @@ internal static class NativeChecks
         await store.TransactAsync(tx => tx.ChangeMembership(workspace, owner, delegated, 3, MembershipChange.Disable));
         check((await Set(operation, 0, ["primary"])).Status == 404 && (await Read(reopened, workspace, delegated)).Status == 404,
             "membership withdrawal denies mutation replay and disclosure");
+
+        await CheckSubscriptionOverridesAsync(store, reopened, foreign, owner, delegated, deployment, revision, grant, check);
+    }
+
+    private static async Task CheckSubscriptionOverridesAsync(PostgreSqlOrchestrationPersistence store,
+        PostgreSqlOrchestrationPersistence reopened, Guid workspace, Guid owner, Guid withdrawn, Guid deployment,
+        string revision, string grant, Action<bool, string> check)
+    {
+        var operation = Guid.NewGuid();
+        var ceiling = new WorkspaceSubscriptionInputLimit("primary", 2000, 16384);
+        var tighter = new WorkspaceSubscriptionInputLimit("primary", 1200, 7000);
+        var initial = new WorkspaceProviderChange(operation, 0, revision, ["primary", "alternate"])
+        {
+            PreserveProviderEligibility = true,
+            InstallationSubscriptionInputCeilings = [ceiling],
+            SubscriptionInputLimitOverrides = [tighter]
+        };
+        Task<WorkspaceProviderPolicyResult> Submit(WorkspaceProviderChange change, Guid actor) =>
+            store.SetWorkspaceProviderPolicyAsync(workspace, actor, deployment, grant, revision, ["primary", "alternate"],
+                change, () => true, default);
+        check((await Submit(initial, withdrawn)).Status == 404, "subscription override preserves workspace administration checks");
+        check((await Submit(initial with { SubscriptionInputLimitOverrides = [tighter with { MaximumWords = 2001 }] }, owner)).Status == 422 &&
+            (await Submit(initial with { SubscriptionInputLimitOverrides = [tighter with { Provider = "alternate" }] }, owner)).Status == 422,
+            "subscription override cannot raise a ceiling or target a route without subscription limits");
+        var admin = new SubscriptionInputLimitChange(Guid.NewGuid(), 0, "primary", new(1000, 7600));
+        check(await store.ChangeSubscriptionInputLimitsAsync(deployment, owner, grant, admin, () => true, default) == 200 &&
+            (await Submit(initial, owner)).Status == 422 &&
+            await store.ChangeSubscriptionInputLimitsAsync(deployment, owner, grant,
+                admin with { Operation = Guid.NewGuid(), ExpectedRevision = 1, Limits = ceiling.Limits }, () => true, default) == 200,
+            "stored installation ceiling is checked within the workspace mutation despite a stale baseline");
+        var first = await Submit(initial, owner);
+        var persisted = await reopened.ReadWorkspaceProviderPolicyAsync(workspace, owner, () => true, default);
+        check(first is { Status: 200, Policy.InheritsProviderEligibility: true } &&
+            persisted.Policy is { Revision: 1, InheritsProviderEligibility: true, AllowedProviderRefs.IsEmpty: true } policy &&
+            policy.SubscriptionInputLimitOverrides.SequenceEqual([tighter]),
+            "first override persists on a fresh connection while provider eligibility stays inherited");
+        var clear = await Submit(initial with { Operation = Guid.NewGuid(), ExpectedRevision = 1, SubscriptionInputLimitOverrides = [] }, owner);
+        var replay = await Submit(initial, owner);
+        check(clear is { Status: 200, Policy.InheritsProviderEligibility: true, Policy.SubscriptionInputLimitOverrides.IsEmpty: true } &&
+            replay.Policy?.SubscriptionInputLimitOverrides.SequenceEqual([tighter]) == true &&
+            (await Submit(initial with { SubscriptionInputLimitOverrides = [] }, owner)).Status == 409,
+            "override clear follows revision order and replay compares the original explicit override");
     }
 }
