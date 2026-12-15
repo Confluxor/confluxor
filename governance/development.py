@@ -162,16 +162,47 @@ def strict_transition_scope(repo, baseline, revision, tree, delta, owner_approva
 
 
 def verify_strict_transition(repo, baseline, delta, packet, owner_approval):
-    from acceptance_gate import REPOSITORY, authorized_trust, digest, is_digest, require, signed_evidence
+    from acceptance_gate import (
+        REPOSITORY, TRUST_FILE, authorized_trust, digest, is_digest, require, signed_evidence, trusted_github_cli,
+    )
 
     require(is_digest(owner_approval), "pin the independently reviewed exact owner approval")
+    approved_policy = os.environ.get("CONFLUXOR_STRICT_TRANSITION_TRUST_SHA256")
+    adoption = os.environ.get("CONFLUXOR_STRICT_TRANSITION_TRUST_COMMIT", "")
+    require(is_digest(approved_policy) and len(adoption) == 40
+            and all(char in "0123456789abcdef" for char in adoption),
+            "pin the owner-approved trust policy and its exact adoption commit")
     require(not git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip(),
             "protected transition requires a clean exact candidate")
     revision, tree = git(repo, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines()
     require(changes(commit_tree(repo, baseline), commit_tree(repo, revision)) == delta,
             "protected transition input is not the exact committed delta")
+    def accepted_main():
+        ref = json.loads(subprocess.check_output(
+            [str(trusted_github_cli()), "api", "--hostname", "github.com",
+             f"repos/{REPOSITORY}/git/ref/heads/main"], cwd=repo, timeout=20), object_pairs_hook=unique_fields)
+        require(ref.get("ref") == "refs/heads/main" and ref["object"].get("type") == "commit",
+                "cannot establish the current accepted main commit")
+        oid = ref["object"]["sha"]
+        require(len(oid) == 40 and all(char in "0123456789abcdef" for char in oid),
+                "accepted main did not return an exact commit ID")
+        return oid
+
+    main = accepted_main()
+    git(repo, "merge-base", "--is-ancestor", adoption, main)
+    git(repo, "merge-base", "--is-ancestor", adoption, revision)
+    parents = git(repo, "rev-list", "--parents", "-n", "1", adoption).decode().split()
+    require(len(parents) == 2 and parents[0] == adoption, "trust adoption requires a single-parent commit")
+    paths = git(repo, "diff-tree", "--no-renames", "--no-commit-id", "--name-status", "-r",
+                parents[1], adoption).decode().splitlines()
+    require(paths in ([f"A\t{TRUST_FILE}"], [f"M\t{TRUST_FILE}"]),
+            "approved adoption commit must change only the trust policy")
+    require(digest(git(repo, "show", f"{adoption}:{TRUST_FILE}")) == approved_policy,
+            "owner-pinned adoption commit does not contain the approved public trust policy")
     policy = authorized_trust(repo, "freeze", revision)
-    pin = digest(policy)
+    require(main == accepted_main() and digest(policy) == approved_policy,
+            "accepted main or active trust changed or differs from the approved policy")
+    pin = approved_policy
     receipt, repository = signed_evidence(packet, packet.with_name("acceptance-trust.json"), pin)
     scope = strict_transition_scope(REPOSITORY, baseline, revision, tree, delta, owner_approval)
     require(repository == REPOSITORY and set(receipt) == {
