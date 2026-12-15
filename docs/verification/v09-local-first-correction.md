@@ -1,6 +1,6 @@
 # V09 personal identity correction and evidence plan
 
-[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) records the owner decision. The [V09 execution specification](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) owns the mandatory observations. This document records focused candidate evidence and the remaining installed observations. V09-A and the installed ledger remain open.
+[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) records the owner decision. The [V09 execution specification](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) owns the mandatory observations. This document records focused candidate evidence and the installed observations open at its tested checkpoint. Owner closure later accepted all applicable V09 local obligations at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`); that decision supersedes this document’s overall status without changing its historical evidence scope.
 
 ## Preserve original evidence
 

@@ -4,7 +4,11 @@ This ledger supplements the [requirements matrix](../audit/v1-requirements-matri
 and [cumulative verification inventory](../audit/v1-test-inventory.md#cumulative-v1-regression-baseline).
 A path or historical receipt is not permanent coverage. The current inventory and
 passing exact-input receipt must independently corroborate the result. V09 and
-V09.1 remain open. Reconcile every further defect here before closure.
+V09.1 were open at this ledger's checkpoint. The owner later closed all applicable
+V09 local obligations at commit `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`
+(tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`). This defect ledger preserves
+its earlier per-finding evidence and scope. V09.1–V09.3 remain separate open gates;
+reconcile any new deployed defect under the applicable gate.
 
 | Finding, cause and corrective lineage | Production contract and assertions | Runner, platform, evidence and remaining gap |
 |---|---|---|

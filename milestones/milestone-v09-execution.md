@@ -6,7 +6,7 @@ Apply [durable engineering custody](../docs/operating-rules.md#durable-engineeri
 **Predecessor:** [V08](milestone-v08-execution.md) - architecture and deterministic integration candidate accepted.  
 **Successor:** [V09.1](milestone-v09.1-execution.md) - live ChatGPT subscription and Bedrock.  
 **Purpose:** Prove Confluxor works as an installed product on the authorized reference Mac, using actual management host, CLI, portal, database, source, workspace, execution and verification boundaries. No live model or hosted repository effects required.  
-**Status:** open. The owner-approved [local-first correction](../docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) is required before installed closure. The reference Mac is the qualification target.
+**Status:** closed by owner acceptance of all applicable V09 local obligations at integrated commit `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`. This closure applies to V09 local acceptance; V09.1–V09.3 remain separate gates. The owner-approved [local-first correction](../docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) is included in the accepted candidate. The reference Mac was the V09 qualification target.
 
 ## 1. Entry and scope
 

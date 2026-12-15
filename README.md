@@ -1,174 +1,117 @@
 # Confluxor
 
-
-**Provider-independent execution, policy and evidence for engineering workflows.**
+**A governed control plane for engineering work across providers and deployment environments.**
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![PostgreSQL 17 reference database](https://img.shields.io/badge/PostgreSQL-17%20reference-4169E1)
 [![Apache 2.0 licence](https://img.shields.io/badge/licence-Apache%202.0-2D6A4F)](LICENSE)
 
-Confluxor is a provider-agnostic AI engineering orchestration platform for
-coordinating models, agents, context and resources under security, financial
-constraints and deterministic quality gates. The current .NET 10 foundation
-implements execution, policy and persistence contracts; the complete workflow
-remains [planned](docs/project-context.md#milestones-and-next-actions).
-
-This repository is private pending operator-approved public release.
-[Milestone P](docs/verification/milestone-p-closure.md) and
-[B accounting and scheduling](docs/implementation/milestone-b.md) have landed
-on main. [Milestone C](docs/implementation/milestone-c.md) has a private,
-unverified candidate for explicit local chat inference.
+Confluxor coordinates engineering work through shared policy, execution,
+accounting and evidence boundaries. Provider, authentication, hosting,
+execution and funding choices remain configurable behind replaceable adapters.
 
 ## Table of Contents
 
 - [Start Here](#start-here)
-- [Capabilities](#capabilities)
+- [Current Status](#current-status)
 - [Architecture](#architecture)
-- [Provider and platform compatibility](#provider-and-platform-compatibility)
+- [Providers and Platforms](#providers-and-platforms)
 - [Documentation](#documentation)
-- [Contributing](#contributing)
+- [Contributing and Security](#contributing-and-security)
 - [Licence](#licence)
 
 ## Start Here
 
-Start with the offline configuration check. Use Git, Python 3.9+ and a stable
-.NET SDK 10.0.300 or later in the 10.0 line. Read access to the private
-repository is required.
+The source repository is private and the product has not been publicly
+released. A public installer, hosted service and download channel are not
+available. Contributors with repository access can run the offline
+configuration check:
 
 ```bash
 git clone https://github.com/mmeshref/confluxor.git confluxor
 cd confluxor
-git switch main
-```
-
-```bash
 python3 -I -B scripts/check-portable.py check
 ```
 
-The runner builds an SDK project with disposable outputs; package restore and
-auditing may use configured NuGet feeds. No SDK source conversion is needed.
-Expect `Configuration valid` with zero enabled providers. The check validates
-settings and registers eligible adapters without acquiring credentials,
-connecting to PostgreSQL or invoking a provider. On Windows use `python`
-for the same command. The native probe and portable suites passed on macOS, Linux and Windows ARM64/x64. ARM64 macOS remains the reference.
+The check requires a stable .NET 10 SDK, version 10.0.300 or later in the
+10.0 line. On Windows use `python` in place of `python3`. It builds and runs a
+configuration probe using disposable build outputs. It does not connect to a
+database, acquire provider credentials or invoke a model. NuGet restore and
+package auditing may contact the configured feeds.
 
-On macOS, use the [reference profile](config/providers.json) to check the
-subscription-first settings and inspect the [native startup workflow](docs/installation.md#native-startup).
-The worker logs a heartbeat. Task submission and unattended hosting remain
-planned.
+This check is for source contributors. It is not a product installation or
+deployment procedure. See [developer installation](docs/installation.md) for
+the exact supported source-checkout workflows and their limits.
 
-[Installation and PATH setup](docs/installation.md) ·
-[Configuration](docs/configuration.md) ·
-[Startup troubleshooting](docs/troubleshooting.md#worker-startup) ·
-[Codex authentication](docs/configuration.md#codex)
+## Current Status
 
-For the future team workflow, start with the [team-platform specification](docs/team-platform/spec.md)
-and [delivery gates](ROADMAP.md#team-platform-delivery). The Builvero pilot,
-its shared API, portal and engineer CLI are planned. Local onboarding above
-still uses the subscription-first macOS reference profile.
+V09 local acceptance is closed at commit
+`3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tree
+`7e79d2635660e585d4fc7320b49e9f2ada548b4e`). Native provider acceptance, the
+EC2 hosted exercise and remediation of any resulting live defects remain separate
+V09.1–V09.3 gates. Their targets and open evidence are listed in the
+[V1 acceptance register](docs/verification/v03-live-acceptance-register.md).
 
-<!-- confluxor-team:operating-rules -->
-## Rules everyone can rely on
-
-These rules describe the intended system. A capability is ready only when its milestone has evidence.
-
-1. **The task owner decides what the work means.** Confluxor checks the ticket, permitted code and reviewed evidence before each dependent step. If a required fact is missing or two sources disagree, it saves its place, asks the owner or their authorised delegate, and waits. Silence is never an answer.
-2. **Automation has a boundary.** Analyze explains the work and its risks. Assist guides the engineer through it. Build produces a reviewable change. None of these gives permission to spend outside a limit, widen scope, deploy, or publish.
-3. **The same rules apply from every client.** The portal is optional. Engineers can use the CLI, a customer portal or the API. Confluxor owns identity, permissions, execution, accounting and evidence. Ticket text, a display name or a model response cannot grant authority.
-4. **Credits and work are traceable.** The system reserves credit before paid work and records actual usage. Unknown costs stay open for reconciliation. The pilot begins with a one-off allowance; an admin can add or revoke unused credit.
-5. **A draft is not an accepted change.** An engineer reviews the exact revision and approves draft PR publication separately. Changing the revision invalidates that approval. Checks and human review precede a merge.
-
-6. **Use AI reports for coaching.** Count accepted work, show missing evidence, and distinguish a correct pause from an avoidable gap. Compare like tasks before suggesting changes.
-
-[Read the operating rules, examples and exceptions](docs/operating-rules.md).
-<!-- /confluxor-team:operating-rules -->
-
-## Capabilities
-
-- Define execution requirements, register providers and evaluate authorisation
-  and budget before dispatch.
-- Discover Codex models and quota through the delegated provider adapter.
-  Strict coordinated Codex dispatch remains blocked by capability checks.
-- Record execution intent, lifecycle stages and outcomes through an opt-in
-  PostgreSQL adapter. Milestone A has live acceptance evidence in the
-  reference test environment. Production remains unmigrated.
-- Reserve resource capacity atomically, persist queued work and fenced leases, and
-  reconcile known or uncertain usage through the B library. Local database and six
-  native hosted suites passed.
-  Monetary invocation remains disabled.
-- Exercise native tool-free execution through a test-only transport alongside
-  the delegated Codex fixtures. C adds a draft production adapter for explicit
-  [loopback chat](docs/configuration.md#loopback-chat-draft).
-
-[Detailed capability matrix](docs/architecture/overview.md#capability-overview) ·
-[Milestone A evidence](docs/verification/milestone-a-final.md)
+V10 prepares accurate documentation, repository hygiene and supply-chain
+inventories. It does not authorize public release. Strict governance restoration
+and exact candidate freeze are assigned to V11; independent security assurance
+is assigned to V12. V13 owns public release after the applicable gates and
+separate explicit operator approval. See the [milestone sequence](milestones/00-index.md).
 
 ## Architecture
 
-**Current implementation.** The worker is separate from the library coordinator.
-The [planned end state](docs/architecture/diagrams.md#planned-end-state) adds
-management, context, agents, verification, routing and final observability.
-The planned team platform extends that foundation through one shared API
-for the optional portal, CLI and direct clients. Analyze, Assist and Build
-pause for a verified owner decision when material evidence is missing.
-Draft PR publication requires separate approval of the exact candidate.
-[Target overview PNG](docs/team-platform/assets/confluxor-target.png) ·
-[Editable Mermaid](docs/team-platform/assets/confluxor-target.md)
-The B scheduling library has scoped local database and six-target hosted acceptance.
+Confluxor keeps one authority boundary for admission, policy, execution,
+funding and evidence. Optional clients use the shared service contracts; they
+do not acquire provider credentials or make spending and publication decisions
+on their own.
 
 ```mermaid
 flowchart LR
-    Profile["Deployment profile and settings"] --> Host["Host composition and static check"]
-    Host --> Registry["Provider registry"]
-    Caller["Trusted library caller"] --> Queue["Durable scheduling and accounting"]
-    Queue --> Core["Core coordinator<br/>Execution, access and budget policy"]
-    Registry --> Core
-    Core --> Provider["Optional adapters<br/>Codex · C loopback chat draft"]
-    Host -->|"Explicit C inference command"| Core
-    Core --> Store["Optional PostgreSQL persistence"]
-    Queue --> Store
-    ConfiguredMigration["Operator migration CLI"] --> Store
-    Worker["Worker"] --> Heartbeat["Heartbeat logs"]
+    Client[CLI, portal or API client] --> Service[Confluxor service]
+    Source[Approved task and source] --> Service
+    Service --> Policy[Authorization and funding policy]
+    Policy --> Schedule[Durable scheduler and accounting]
+    Schedule --> Worker[Bounded execution and verification]
+    Worker --> Review[Candidate and review evidence]
+    Review --> Delivery[Local delivery or separately approved draft publication]
 ```
 
-[Architecture overview](docs/architecture/overview.md) ·
-[Detailed diagrams](docs/architecture/diagrams.md)
+The [architecture overview](docs/architecture/overview.md) and
+[architecture decisions](docs/adr/) contain the detailed contracts. Their
+milestone-specific status must be read with each linked verification record.
 
-**Planned T08 adoption and outcomes.** An optional reporting projection will
-provide scoped engineer coaching and admin drill-down from existing task,
-review and usage evidence. The chart examples contain synthetic data.
-[Reporting PNG](docs/team-platform/assets/quality-reporting.png) ·
-[Mermaid](docs/team-platform/assets/quality-reporting.md) ·
-[Synthetic charts](docs/team-platform/assets/quality-dashboards.png)
+## Providers and Platforms
 
-## Provider and platform compatibility
+Core contracts do not require a specific provider or operating system. Concrete
+providers and platform services are optional adapters selected by deployment
+configuration. A configured adapter is not proof of an accepted deployment.
 
-| Area | Current scope |
-| --- | --- |
-| Providers | Codex discovery and delegated execution. Optional loopback chat is drafted and awaits execution evidence. |
-| Deployment | Native macOS, Linux and Windows ARM64/x64 passed portable hosted verification. Linux ARM64/x64 containers have separate scoped evidence; x64 containers used emulation. |
-| Defaults | The optional Mac mini profile keeps native macOS, local PostgreSQL, Keychain and subscription-first Codex preference. The portable profile starts with inference disabled. |
-| Persistence | Existing deployments retain their applied SQL. B adds immutable 3/1003 migrations, verified only in disposable local test databases. P accepted legacy and portable identities, TLS/isolation and migration recovery in its recorded scope. External target-network acceptance is unverified. |
-
-[Provider ecosystem](docs/architecture/providers.md#provider-ecosystem) ·
-[Default profile](docs/deployment/default-profile.md) ·
-[Platform support](docs/architecture/platform-portability.md)
+The Codex adapter and a Bedrock protocol component exist in source. Their
+current live dispatch, model, region, price and funding limits remain subject
+to the applicable provider and deployment evidence. The original personal
+reference profile remains subscription-first on native macOS; portable profiles
+can choose different eligible providers or no inference. See the
+[provider contracts](docs/architecture/providers.md),
+[default profile](docs/deployment/default-profile.md) and
+[platform evidence](docs/architecture/platform-portability.md).
 
 ## Documentation
 
-- [Project context: decisions, status, evidence and next steps](docs/project-context.md)
-- [Technical documentation index](docs/README.md)
-- [Developer build and offline verification](docs/installation.md#developer-verification)
-- [Test integrity and GitHub activation](docs/governance.md)
-- [Portable PostgreSQL provisioning](docs/deployment/portable-postgresql.md) and [P.2 verification](docs/verification/milestone-p2.md)
-- [Roadmap](ROADMAP.md), including final cost, quality and drift observability after H, and [changelog](CHANGELOG.md)
+- [Installation and developer verification](docs/installation.md)
+- [Configuration](docs/configuration.md)
+- [Architecture](docs/architecture/overview.md) and [diagrams](docs/architecture/diagrams.md)
+- [Security, governance and contribution](SECURITY.md), [governance](docs/governance.md) and [contribution guide](CONTRIBUTING.md)
+- [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
+- [Tracked README dispositions](docs/audit/v10-readme-dispositions.md) and [full repository file inventory](docs/audit/v10-repository-inventory.csv)
 
-## Contributing
+## Contributing and Security
 
-Follow the [contribution guide](CONTRIBUTING.md) and
-[agent instructions](AGENTS.md). Use synthetic fixtures and keep concrete
-provider and platform dependencies behind adapters. Report vulnerabilities
-through the [private security process](SECURITY.md#reporting-a-vulnerability).
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) and the repository
+[agent instructions](AGENTS.md). Use synthetic fixtures for routine checks.
+Development approval does not grant authority for live inference, spending,
+deployment, publication or public release.
+
+Report vulnerabilities through the [private security process](SECURITY.md#reporting-a-vulnerability).
 
 ## Licence
 
