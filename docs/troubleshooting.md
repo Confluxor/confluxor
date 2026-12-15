@@ -789,3 +789,11 @@ unacknowledged dispatch permits only reconciliation of its original effect.
 Keep the permit directory and the original accounting hold. Do not resend,
 acquire a replacement mandate, or restore from an older permit snapshot to
 recover a result. [Provider authority and scope](adr/0050-provider-control-boundary-for-bounded-live-inference.md)
+
+## Dedicated subscription credential activation stays pending
+
+Keep the sender paused and preserve the existing permit ledger. If the
+subscription grant was persisted and only local activation was interrupted,
+repeat activation with the original expected configuration digest and the
+same grant. An OAuth refresh pending record requires separate reconciliation
+before activation can resume. [Activation and recovery](deployment/dedicated-provider-sender.md#subscription-credential-activation)

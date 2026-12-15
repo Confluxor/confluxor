@@ -43,3 +43,47 @@ return an authoritative debit. Keep original exposure held until the
 reconciler has authoritative financial evidence. Do not retry from a new
 dispatch after an ambiguous effect. No production setup or live call is
 authorized by this guide. [Preventive authority](../adr/0050-provider-control-boundary-for-bounded-live-inference.md)
+
+## Subscription credential activation
+
+Enroll the stable account binding in the sender configuration as
+`subscriptionGrantBindingSha256`. It is the uppercase SHA-256 of the
+UTF-8 JSON array of the registered provider, model, host ID, issued client ID
+and account subject, in that order, encoded using the Worker JSON defaults.
+The deployment authority verifies that binding against the approved account
+inside private custody. The ordinary Worker requires only the activated
+configuration digest to form a permit. It has no access to either credential
+directory.
+
+Perform the separately authorized subscription refresh as the dedicated
+sender identity using its private registration state. Pause new permits and
+drain active dispatch before refresh. Reconcile any pending OAuth refresh
+before activation. The activation command performs only local access and
+requires the pre-activation configuration SHA-256 from the trusted deployment
+record.
+
+```sh
+Confluxor.Worker provider-activate-subscription-sender "$SENDER_CONFIGURATION_DIRECTORY" "$SENDER_GRANT_DIRECTORY" "$CURRENT_CONFIGURATION_SHA256"
+```
+
+The grant, configuration and existing permit ledger live in separate private
+directories. Activation checks the enrolled account binding, the registration
+lock, the configured service UID and the original ledger identity. It takes an
+exclusive lock on that ledger while publishing the bearer snapshot and
+configuration. The sender holds a shared ledger lock during subscription
+dispatch. The activation command returns the new configuration digest only
+after publication. Enroll that digest before issuing new signatures. Existing
+claims remain in the original ledger and prior-configuration permits fail.
+
+If activation stops after creating its pending record, dispatch stays fenced.
+Repeat the same command with the original expected digest and the same
+persisted grant. The activation resumes after publication of either file.
+If the prior command already finished but its response was lost, reconcile
+the recorded configuration digest and the private grant under service
+custody before resuming permit issuance. Preserve incomplete refresh and
+activation records for reconciliation.
+
+The offline activation command and its interruption recovery are exercised
+with synthetic session data. The deployed reference service identity,
+credential transfer, native egress and scheduler permit issuance still
+require deployment qualification.

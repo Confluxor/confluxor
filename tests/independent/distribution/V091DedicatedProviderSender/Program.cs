@@ -62,10 +62,106 @@ try
     await Exercise("Bedrock insufficient hold is refused before count", bedrockConfig, bedrockBytes, false,
         mutate: permit => permit with { ReservedUsd = 0.001m });
     await Exercise("Bedrock private distinct identities, exact counted input and one send", bedrockConfig, bedrockBytes, true);
+    await CheckActivation();
     Console.WriteLine($"PASS Dedicated provider sender ({used} checks)");
     return 0;
 }
 finally { root.Delete(recursive: true); }
+
+async Task CheckActivation()
+{
+    UnixFileMode directoryMode = mode | UnixFileMode.UserExecute;
+    string sender = Directory.CreateDirectory(Path.Combine(root.FullName, "activate"), directoryMode).FullName;
+    string grant = Directory.CreateDirectory(Path.Combine(root.FullName, "grant"), directoryMode).FullName;
+    string ledger = Directory.CreateDirectory(Path.Combine(root.FullName, "retained-ledger"), directoryMode).FullName;
+    using var ledgerHandle = PosixPrivateStorage.OpenDirectory(ledger);
+    string sessionName = openAi.CredentialVariable + ".json";
+    string pending = Path.Combine(sender, SenderSubscriptionActivation.PendingFile);
+    var session = new ChatGptRegistration.Session(openAi.Id, openAi.Model, "urn:uuid:" + Guid.NewGuid().ToString("D"),
+        "synthetic-issued-client", "synthetic-account", "synthetic-new-access", "synthetic-refresh", now.AddMinutes(10),
+        ["offline_access", "resource.invoke", "chatgpt.tokens.use.direct"]);
+    var prior = openConfig with
+    {
+        SubscriptionCredentialSha256 = new string('A', 64),
+        SubscriptionGrantBindingSha256 = SenderSubscriptionActivation.Binding(session),
+        PermitLedgerDirectory = ledger, PermitLedgerIdentity = PosixPrivateStorage.Identity(ledgerHandle)
+    };
+    var snapshot = Encoding.UTF8.GetBytes(ChatGptCredentialStore.ProjectCredential(openAi, session));
+    var next = prior with { SubscriptionCredentialSha256 = DedicatedProviderSender.Digest(snapshot) };
+    var priorBytes = JsonSerializer.SerializeToUtf8Bytes(prior, QualifiedGateway.Json);
+    var nextBytes = JsonSerializer.SerializeToUtf8Bytes(next, QualifiedGateway.Json);
+    var priorDigest = DedicatedProviderSender.Digest(priorBytes);
+    var nextDigest = DedicatedProviderSender.Digest(nextBytes);
+    Store(Path.Combine(grant, "host.json"), JsonSerializer.SerializeToUtf8Bytes(session.HostId));
+    Store(Path.Combine(grant, sessionName), JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json));
+    Store(Path.Combine(grant, ".registration.lock"), []);
+    Store(Path.Combine(sender, "configuration.json"), priorBytes);
+    using var claim = PosixPrivateStorage.CreateExclusiveDirectory(ledgerHandle, "previous.inference-permit");
+    string Activate(string? expected = null) => SenderSubscriptionActivation.Activate(sender, grant, expected ?? priorDigest, new TestClock(now));
+    void Passed(string assertion)
+    {
+        used++;
+        Console.WriteLine("PASS " + assertion);
+    }
+    void Refused(string assertion, string? expected = null)
+    {
+        try { Activate(expected); }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            Passed(assertion);
+            return;
+        }
+        throw new InvalidOperationException(assertion);
+    }
+
+    Refused("activation refuses a stale configuration pin", new string('B', 64));
+    Store(Path.Combine(grant, sessionName + ".refresh-pending"), [1]);
+    Refused("activation refuses unresolved refresh");
+    File.Delete(Path.Combine(grant, sessionName + ".refresh-pending"));
+
+    string sessionPath = Path.Combine(grant, sessionName);
+    File.Delete(sessionPath);
+    Store(sessionPath, JsonSerializer.SerializeToUtf8Bytes(session with { Subject = "different-account" }, QualifiedGateway.Json));
+    Refused("activation refuses another provider account");
+    File.Delete(sessionPath);
+    Store(sessionPath, JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json));
+
+    Check(PosixPrivateStorage.TryLock(ledgerHandle, shared: true));
+    Refused("activation refuses while the original sender ledger is held for dispatch");
+    ledgerHandle.Dispose();
+
+    using (var registration = new FileStream(Path.Combine(grant, ".registration.lock"), FileMode.Open,
+        FileAccess.ReadWrite, FileShare.None))
+        Refused("activation refuses while the grant store registration lock is held");
+
+    Store(pending, JsonSerializer.SerializeToUtf8Bytes(new SenderSubscriptionActivation.Activation(priorDigest, nextDigest),
+        QualifiedGateway.Json));
+    var fenced = new DedicatedProviderSender(sender, new TestClock(now), (_, _) =>
+        throw new InvalidOperationException("Interrupted activation contacted transport."));
+    var result = await fenced.ExecuteAsync(Stream.Null, default);
+    Check(result.Status == ExecutionStatus.PolicyUnavailable);
+    Passed("interrupted activation fences dispatch while the old configuration remains");
+
+    Store(Path.Combine(sender, "subscription.json"), snapshot);
+    Check(Activate() == nextDigest && !File.Exists(pending));
+    Check(File.ReadAllBytes(Path.Combine(sender, "configuration.json")).SequenceEqual(nextBytes));
+    Check(File.ReadAllBytes(Path.Combine(sender, "subscription.json")).SequenceEqual(snapshot));
+    Check(Directory.Exists(Path.Combine(ledger, "previous.inference-permit")));
+    Check(!Encoding.UTF8.GetString(snapshot).Contains(session.RefreshToken, StringComparison.Ordinal));
+    Passed("activation resumes after snapshot persistence and preserves the original claim");
+
+    Store(pending, JsonSerializer.SerializeToUtf8Bytes(new SenderSubscriptionActivation.Activation(priorDigest, nextDigest),
+        QualifiedGateway.Json));
+    Check(Activate() == nextDigest && !File.Exists(pending));
+    Passed("activation resumes after configuration persistence without repeating refresh");
+
+    static void Store(string path, byte[] bytes)
+    {
+        using var writer = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew,
+            Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite });
+        writer.Write(bytes);
+    }
+}
 
 async Task Exercise(string label, DedicatedProviderSender.Configuration configuration, byte[] wire, bool permitted,
     Func<DedicatedProviderSender.Permit, DedicatedProviderSender.Permit>? mutate = null, ECDsa? signer = null, bool withdrawn = false, bool grantRead = false, bool swapLedger = false)

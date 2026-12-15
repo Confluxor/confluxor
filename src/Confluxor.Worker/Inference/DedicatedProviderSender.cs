@@ -20,7 +20,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         string AuthorizationKeySha256, int InputTokens, string? ModelRevision, string PriceVersion,
         ProviderPreventiveLimits.SubscriptionBound? EffectiveInput, ProviderPreventiveLimits.BedrockTariff? Tariff,
         string? SubscriptionCredentialSha256 = null, AwsIdentityBinding? Counter = null, AwsIdentityBinding? Sender = null,
-        string TransportPolicy = "tls13", string? PermitLedgerDirectory = null, string? PermitLedgerIdentity = null);
+        string TransportPolicy = "tls13", string? PermitLedgerDirectory = null, string? PermitLedgerIdentity = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? SubscriptionGrantBindingSha256 = null);
 
     internal sealed record AwsIdentityBinding(string AssumedRoleArn, string CredentialSha256);
 
@@ -86,6 +88,12 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
             route.Protocol is not (NativeInferenceRoute.ChatGpt or NativeInferenceRoute.Converse) || !Current())
+            return Refused();
+
+        using var subscriptionLedger = route.Protocol == NativeInferenceRoute.ChatGpt
+            ? PosixPrivateStorage.OpenDirectory(ledgerPath) : null;
+        if (subscriptionLedger is not null &&
+            (!PosixPrivateStorage.TryLock(subscriptionLedger, shared: true) || !Current()))
             return Refused();
 
         var key = Read(root, "authorization.der", 4096);
@@ -187,7 +195,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         bool Current()
         {
             using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
-            if (withdrawal is not null || Digest(Read(root, "configuration.json", 16384)) != configurationDigest)
+            using var activation = route.Protocol == NativeInferenceRoute.ChatGpt
+                ? PosixPrivateStorage.OpenReceipt(root, SenderSubscriptionActivation.PendingFile) : null;
+            if (withdrawal is not null || activation is not null || Digest(Read(root, "configuration.json", 16384)) != configurationDigest)
                 return false;
             // The credential directory may be restored independently. The
             // signed permit still names the original, separately retained ledger.
@@ -247,7 +257,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         return bytes;
     }
 
-    private static byte[] Read(SafeFileHandle root, string name, int maximum)
+    internal static byte[] Read(SafeFileHandle root, string name, int maximum)
     {
         var file = PosixPrivateStorage.OpenReceipt(root, name) ?? throw new InvalidDataException("Missing sender input.");
         using var stream = new FileStream(file, FileAccess.Read);

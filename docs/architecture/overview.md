@@ -32,6 +32,8 @@ An enrolled POSIX identity transition holds the operator epoch while the stock v
 
 An opt-in POSIX provider withdrawal uses the exclusive credential lease to fence local invocation before retiring the selected version. The new epoch retains that UUID while the independent upstream denial evidence gates activation. [Provider withdrawal](../verification/v06-provider-credential-withdrawal.md)
 
+The optional POSIX dedicated subscription sender activates a refreshed private grant under a lock on the original permit ledger. The scheduler permit binds the exact active configuration digest. The credential remains in dedicated service custody. [Sender activation](../deployment/dedicated-provider-sender.md#subscription-credential-activation)
+
 For strict typed work-source HTTPS, libcurl owns the selected TLS connection
 and stock .NET provides HTTP/1.1 framing. The scheduler writer and shared
 credential lease cover each nonblocking send. Response reads run outside the

@@ -5,6 +5,10 @@ using Confluxor.Worker.WorkSources;
 if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-reauthorize" or "provider-refresh")
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
 
+if (args is ["provider-activate-subscription-sender", var activationDirectory, var grantDirectory, var configurationDigest]
+    && !OperatingSystem.IsWindows())
+    return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(activationDirectory, grantDirectory, configurationDigest);
+
 if (args is ["provider-send", var senderDirectory])
 {
     if (!OperatingSystem.IsWindows())

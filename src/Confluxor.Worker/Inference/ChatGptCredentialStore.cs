@@ -36,10 +36,13 @@ internal sealed class ChatGptCredentialStore
     internal string? Credential()
     {
         var session = ReadSession();
-        return session == null ? null : JsonSerializer.Serialize(new { provider = route.Id, endpoint = route.Endpoint.AbsoluteUri,
+        return session == null ? null : ProjectCredential(route, session);
+    }
+
+    internal static string ProjectCredential(NativeInferenceRoute route, ChatGptRegistration.Session session) =>
+        JsonSerializer.Serialize(new { provider = route.Id, endpoint = route.Endpoint.AbsoluteUri,
             model = route.Model, authentication = route.Authentication, token = session.AccessToken, expiresAt = session.ExpiresAt,
             issuedClientId = session.IssuedClientId, grantedScopes = session.GrantedScopes });
-    }
 
     internal ChatGptRegistration.Session? ReadSession()
     {
