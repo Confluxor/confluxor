@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Confluxor.Core.Context;
 using Confluxor.Core.Persistence;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;

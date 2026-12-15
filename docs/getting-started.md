@@ -1,12 +1,68 @@
 # Getting started
 
-Read the [project context](project-context.md) for accepted decisions and open gates.
-Run the portable configuration probe from the [quick start](../README.md#start-here).
-On the ARM64 macOS reference host you can also select the original profile
-and start the [heartbeat worker](installation.md#native-startup). Both
-startup paths run without obtaining provider or database credentials.
+Use the [source verification check](../README.md#start-here) if you are
+developing Confluxor. It verifies configuration without opening a database or
+making a provider request. The heartbeat is a separate developer diagnostic.
+The workflow below starts with an approved installed service and a scoped
+account. V09 verified the reference Apple Silicon Mac installation. Other
+targets and live-provider routes retain their own qualification gates.
 
-Use the [developer verification guide](installation.md#developer-verification)
-for the full offline suite. The [portable hosting guide](deployment/portable-hosting.md)
-covers the Linux, Windows and container candidates. Database integration
-has a [separate authorisation procedure](installation.md#authorised-live-acceptance).
+## Connect to the approved installation
+
+1. Install only the operator-approved CLI and runtime artifacts for your
+   target. Check the pin, environment prerequisites, and settings in the
+   [distribution guide](deployment/distribution.md). For a configured host,
+   use the management startup and listener checks in
+   [installation](installation.md#native-startup). The service must start
+   its management listener and verify its database and identity settings.
+2. For the personal Mac installation, open a session with `confluxor local`.
+   To select a configured named installation, add `--profile NAME`. The
+   service uses your ordinary local OS account. For a managed installation,
+   use `confluxor issuer-check` and then `confluxor login` with the
+   administrator's public registration file. Use the
+   [CLI issuer trust settings](configuration.md#private-https-issuer-trust-for-the-cli)
+   when the issuer uses a private CA. The browser console uses its own
+   approved public client registration and origin.
+3. In the CLI session, run `workspace list`, then `workspace WORKSPACE_ID`
+   using the listed workspace UUID. Run `project list` and verify the intended
+   project. Run `project profiles PROJECT`
+   using the project ID shown in the list. Select the profile and current
+   revision tied to the intended repository and execution policy. A missing
+   project can indicate absent membership or a mismatched account. Verify
+   those with the administrator before changing anything.
+
+## Review the first task
+
+Use a short approved prompt file for a direct task, or use the ID and
+revision of an authorized imported task. In the CLI session, the two forms are:
+
+```text
+run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION prompt FILE
+run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION task TASK REVISION
+```
+
+Replace the uppercase fields with the selected product values. Use a distinct
+operation ID for a new intent. An admitted intent records what may be executed.
+Use the operation ID from the intent and the run ID it returned to capture
+the exact source. Proceed to execution only once capture succeeds and the
+configured project policy, capacity and provider authorization permit it.
+Keep live or metered routes disabled until separately authorized.
+
+```text
+run capture-source OPERATION EXPECTED_RUN
+run execute-intent OPERATION
+```
+
+The CLI can list clarification questions and submit a scoped answer. The
+console presents task state and reviewed outputs through the same management
+service. A clarification or blocked provider is a durable state. Check it
+before retrying. After execution, inspect the exact reviewed candidate and
+verification status before separately authorizing delivery. Where draft PR
+publication is configured, it has a separate exact-revision approval and
+remote reconciliation step. [Publication and recovery](deployment/stock-draft-publication.md)
+
+For isolated managed hosting, see [portable hosting](deployment/portable-hosting.md).
+The approved remote worker obtains its approved source itself. A workstation
+checkout or a developer's local files cannot stand in for that source. For
+failures and uncertain effects use [troubleshooting](troubleshooting.md)
+and [recovery](deployment/recovery.md).

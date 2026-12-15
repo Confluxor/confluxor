@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Observability;
-using Confluxor.Core.Scheduling;
 using Confluxor.Persistence.PostgreSql;
 
 namespace Confluxor.Worker.Management;

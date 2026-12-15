@@ -21,10 +21,11 @@ need a migration plan for future forgery risk. Local plaintext and access
 control gaps require separate treatment.
 
 Evaluate ML-KEM for key establishment, ML-DSA and SLH-DSA for signatures and
-standardized hybrid TLS for transports, under ADR 0020. No negotiated hybrid
-or post-quantum support is established for any target. Record runtime/OS
-version, cryptographic backend, peer capability, trust chain, selected
-groups and signature algorithms, and rejection below the configured floor.
+standardized hybrid TLS for transports, under ADR 0020. V09's approved
+native hybrid selector verified TLS 1.3 with X25519MLKEM768 on its tested
+path. Each deployment still needs its own runtime and OS versions,
+cryptographic backend, peer and trust chain, selected groups and signature
+algorithms, and refusal below the configured floor.
 For a deployment that mandates an unconfirmed mechanism, hold that path
 until the control is verified. Preserve compatible classical deployments
 within their approved policy.
@@ -130,3 +131,12 @@ retain separate qualification obligations. [Distribution inputs](../../deploy/cr
 ## V09 personal session target
 
 Track the implemented local session proof, storage, transport, expiry, withdrawal and origin binding for the exact corrected candidate. [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) approves the trust boundary, without claiming a particular cryptographic implementation or post-quantum assurance. Keep the historical Secure Enclave registration evidence at its tested packages.
+
+## Current review records
+
+The [distribution inventory](../verification/distribution-inventories.md)
+adds exact private ARM64 archive, package and resolved-dependency identities.
+Its cryptographic boundary records point to source and artifact inputs for
+review. Keep the original compiler, provisioned-tool, and deployed-runtime
+evidence separate. An unsupported runtime configuration remains closed
+when a required transport or identity property cannot be verified.

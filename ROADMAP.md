@@ -1,5 +1,15 @@
 # Confluxor roadmap
 
+## Current milestone status · 15 December 2026
+
+V09 local acceptance is closed on main at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`, by owner acceptance of all applicable V09 obligations. V09.1 native provider acceptance, V09.2 hosted EC2 verification and V09.3 remediation remain separate open gates. The V09.1 candidate `257a436d78e97f8c1e2d3e213ce9a55f140f2fa0` is not integrated into main. See the [acceptance register](docs/verification/v03-live-acceptance-register.md) and [milestone index](milestones/00-index.md).
+
+V10 is the current documentation and repository-readiness workstream. It does not authorize release. V11 freezes the exact candidate under restored strict governance; V12 provides independent security assurance; V13 owns public release after successful applicable gates and separate explicit operator approval.
+
+The earlier progress notes below are revision-bound historical snapshots. Retain their original evidence claims at the revisions they identify; use the current status above and linked gate records for present decisions.
+
+## Historical progress snapshots (retained)
+
 All eleven V08 deterministic native acceptance journeys passed at their
 individually tested revisions. The final AT05 GitHub trigger and replay case
 passed at clean candidate `b047322c8602daa7e82d306f49c7b03f3eae72a4`.
@@ -150,7 +160,7 @@ gate, approved mechanical rebrand and onboarding are already present; do not
 restart them. The approved recovery, runner correction and final local P.2
 governance patches are also applied. Remote merge enforcement remains an H
 gate. [Current decisions and evidence](docs/project-context.md) ·
-[Historical foundation evidence](docs/verification/confluxor-foundation.md)
+[Historical foundation evidence](docs/verification/orchestrix-foundation.md)
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
