@@ -47,6 +47,15 @@
     "terminal": "V09.1 dedicated metered outcome journal: 13 passed, 0 failed, 0 skipped."
   },
   {
+    "id": "v09.1-metered-output-disclosure",
+    "count": 3,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/distribution/V091MeteredDisclosure/V091MeteredDisclosure.csproj",
+    "assembly": "Confluxor.Workflows.Tests.dll",
+    "terminal": "PASS V09.1 metered output disclosure (3 checks)"
+  },
+  {
     "id": "v09.1-joined-native-subscription-authority",
     "count": 4,
     "mode": "python",

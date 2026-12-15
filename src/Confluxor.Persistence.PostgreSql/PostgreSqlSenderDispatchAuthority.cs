@@ -82,6 +82,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
         ArgumentNullException.ThrowIfNull(begin);
         if (check.Deployment == Guid.Empty || check.CommittedDispatch != binding || check.Provider != binding.Provider ||
             binding.Funding != Confluxor.Core.ExecutionFunding.Subscription || binding.FundingAuthority is not null ||
+            check.PromptSha256 is not { Length: 64 } || !check.PromptSha256.All(char.IsAsciiHexDigit) ||
             !check.AllowedBy(check.Baseline) || string.IsNullOrWhiteSpace(task))
             return null;
 
@@ -129,6 +130,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             var latestPossible = databaseNow + Stopwatch.GetElapsedTime(sampledAt);
             if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(30) ||
                 wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding ||
+                evidence.Latest.Inputs.ContextReceipt?.PromptSha256 != check.PromptSha256 ||
                 evidence.Job is not { Lease: { } lease } || evidence.Job.Work.Id != binding.Job ||
                 evidence.Job.Work.TaskId != task || lease.Epoch != binding.LeaseEpoch ||
                 !SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, binding.Dispatch, latestPossible) ||

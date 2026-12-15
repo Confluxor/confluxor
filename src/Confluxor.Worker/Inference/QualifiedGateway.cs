@@ -95,7 +95,7 @@ public sealed class QualifiedGateway
     public DateTimeOffset StatusExpiresAt => Evidence.StatusExpiresAt;
     public RouteComparison Comparison { get; }
     internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
-        (Route.Model == "gpt-6.2-sol" || Evidence.EffectiveInput is not null || Evidence.SubscriptionInputLimits is not null);
+        (Route.Model == NativeInferenceRoute.DefaultLocalSubscriptionModel || Evidence.EffectiveInput is not null || Evidence.SubscriptionInputLimits is not null);
 
     internal NativeInferenceRoute DedicatedSubscriptionRoute => new(Route.ProviderId, NativeInferenceRoute.ChatGpt,
         Route.Model, "registered-oauth", InputBytes, OutputTokens, 30)
