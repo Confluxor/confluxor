@@ -7,6 +7,8 @@
 
 ## V09.1 dedicated provider sender
 
+- Bind an explicitly qualified scheduler dispatch to the original reservation before sender handoff. Recheck the persisted binding and current workspace authorization in the PostgreSQL launch transaction. Refuse a fabricated request without the scheduler-owned handoff.
+
 - Add an offline subscription credential activation command for the dedicated service identity. Pin the existing configuration and registered account, fence concurrent dispatch and unresolved refresh, and retain original permit claims when resuming an interrupted activation. Publish through checked directory descriptors and permit recovery with a fresh verified grant for the enrolled account. Durably fence OAuth refresh before provider contact.
 
 - Add a separately operated POSIX sender that reads scoped credentials from private state, accepts one signed request bound to an exact provider, and uses a separate durable permit ledger. Reject granting ACLs, changed payloads, mismatched identities and unqualified framing or tariffs.

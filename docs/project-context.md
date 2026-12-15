@@ -1215,3 +1215,12 @@ have narrower failure boundaries and remain open pending matched native
 receipts. Four requirement dispositions remain partial. The original
 reference profile is preserved. No change expands V06 into portal
 administration or release. [Sources, limits and verification](verification/v06-native-closure-progress.md)
+
+### V09.1 committed subscription reservation
+
+An explicitly qualified route can require a persisted reservation binding independent
+of its late-outcome authority. The scheduler reads back the precise dispatch and
+reservation before passing it to the adapter. The subscription PostgreSQL handoff
+rechecks the exact binding under current authority before transport. The dedicated
+sender service identity, effective egress, real grant custody and hosted provider
+requirements retain separate qualification gates.
