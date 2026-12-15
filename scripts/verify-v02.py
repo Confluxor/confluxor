@@ -91,6 +91,7 @@ tests/independent/persistence/test_v06_transport_postgresql.py
 tests/independent/pilot/test_issue_revision.py
 tests/independent/pilot/test_operational_controls.py
 tests/independent/pilot/test_pilot_plan.py
+tests/independent/pilot/test_staged_runtime_install.py
 tests/independent/pilot/test_t07_postgresql.py
 tests/independent/pilot/test_v06_archive.py
 tests/independent/pilot/test_v09_archive_output.py
@@ -283,6 +284,11 @@ def inventory():
             yield Suite(file.removesuffix(".py").replace("/", "-"), PYTHON + ["scripts/platform/v06-focused-suite.py",
                         str(Path(file).parent), Path(file).name], {}, unit="test bodies", expected_test_bodies=bodies,
                         prerequisite="" if os.name == "posix" else "Requires POSIX login cutover adapter")
+            continue
+        if file == "tests/independent/pilot/test_staged_runtime_install.py":
+            yield Suite(file.removesuffix(".py").replace("/", "-"), PYTHON + ["scripts/platform/v06-focused-suite.py",
+                        str(Path(file).parent), Path(file).name], {}, unit="test bodies", expected_test_bodies=10,
+                        prerequisite="" if os.name == "posix" else "Requires POSIX release custody and file locks")
             continue
         pattern = v05_pattern if file in v05_modules else Path(file).name
         tools = ("dotnet", "git") if "independent" in file else ("git",)
