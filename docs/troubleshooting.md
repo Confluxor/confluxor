@@ -777,3 +777,15 @@ truncated-response denial pass offline. Preserve all three native failure
 receipts. The subsequent AT05-only native case passed at `b047322c`,
 confirming the complete deterministic request sequence and acceptance
 predicates under the corrected exact candidate.
+
+
+## A qualified reference provider refuses a dispatch
+
+Check the signed assessment's model revision, framing or tariff source,
+expiry, exact provider route, and the independently qualified sender. The
+subscription preview needs a separately established bound on full model input.
+A generic token estimate does not qualify it. A consumed, incomplete or
+unacknowledged dispatch permits only reconciliation of its original effect.
+Keep the permit directory and the original accounting hold. Do not resend,
+acquire a replacement mandate, or restore from an older permit snapshot to
+recover a result. [Provider authority and scope](adr/0050-provider-control-boundary-for-bounded-live-inference.md)

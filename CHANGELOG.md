@@ -1,5 +1,10 @@
 # Changelog
 
+## V09.1 preventive provider dispatch
+
+- Refuse unqualified subscription input framing and Bedrock exposure before contacting the configured gateway. Bind the exact subscription wire digest and calculate a conservative USD ceiling from independently signed tariff inputs.
+- Consume durable one-use permits before the qualified reference-route handoffs. Keep the original permit after an interrupted or uncertain result.
+
 ## V09.1 ChatGPT OAuth certificate revocation
 
 - Allow a pinned native TLS profile for exact OAuth endpoints where the platform cannot establish CRL-only revocation. Require signed current chain revocation evidence before any HTTP transmission. Keep the strict platform transport as the default.

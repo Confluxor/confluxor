@@ -26,6 +26,9 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
             throw new ArgumentException("A stable private candidate directory is required.");
     }
 
+    internal Inference.ExclusiveProviderDispatch? ProviderDispatch(TimeProvider clock) =>
+        OperatingSystem.IsWindows() ? null : new(directory, clock);
+
     internal bool PrivateDirectory()
     {
         try

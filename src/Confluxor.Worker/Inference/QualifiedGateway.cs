@@ -19,7 +19,14 @@ public sealed class QualifiedGateway
         string Endpoint, string CertificateSha256, string Recipient, string Location, string Enforcement, bool Healthy, bool ModelReady,
         string AssessmentSha256, int? LocalMemoryMiB, int MaximumConcurrent,
         string PriceVersion, string Currency, decimal MaximumUsd, decimal? PrepaidBalanceUsd, int InputBytes, int InputTokens, int OutputTokens,
-        int OutputBytes, DateTimeOffset VerifiedAt, DateTimeOffset StatusExpiresAt, DateTimeOffset ExpiresAt, Observation[] Observations, SubscriptionWindow? Entitlement = null, byte[]? TlsRootDer = null, NativeInferenceRoute? Native = null, byte[]? InstrumentPublicKey = null, string? ModelRevision = null, string? TransportPolicy = null);
+        int OutputBytes, DateTimeOffset VerifiedAt, DateTimeOffset StatusExpiresAt, DateTimeOffset ExpiresAt, Observation[] Observations, SubscriptionWindow? Entitlement = null, byte[]? TlsRootDer = null, NativeInferenceRoute? Native = null, byte[]? InstrumentPublicKey = null, string? ModelRevision = null, string? TransportPolicy = null)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ProviderPreventiveLimits.SubscriptionBound? EffectiveInput { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ProviderPreventiveLimits.BedrockTariff? BedrockPricing { get; init; }
+    }
     internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
         bool OrdinaryUsageAllowed, bool SpendControlReached);
 
@@ -45,7 +52,9 @@ public sealed class QualifiedGateway
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { Evidence.TransportPolicy is null ? "qualified-runtime-version-v1" :
             "qualified-runtime-version-v2/" + Evidence.TransportPolicy, Evidence.Contract,
             Evidence.Provider, Evidence.Model, Evidence.ModelRevision, Evidence.Recipient, Evidence.Endpoint,
-            Evidence.CertificateSha256, Evidence.AssessmentSha256, JsonSerializer.Serialize(Evidence.Native, Json) })));
+            Evidence.CertificateSha256, Evidence.AssessmentSha256, JsonSerializer.Serialize(Evidence.Native, Json) }
+            .Concat(Evidence.EffectiveInput is null && Evidence.BedrockPricing is null ? [] :
+                new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) }))));
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -70,6 +79,17 @@ public sealed class QualifiedGateway
     public DateTimeOffset ExpiresAt => Evidence.ExpiresAt;
     public DateTimeOffset StatusExpiresAt => Evidence.StatusExpiresAt;
     public RouteComparison Comparison { get; }
+    internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
+        (Route.Model == "gpt-6.2-sol" || Evidence.EffectiveInput is not null);
+    internal bool RequiresBedrockExposureBound => Evidence.Native is { RequireInputTokenCount: true } &&
+        (Evidence.Native.Model == "amazon.nova-lite-v1:0" || Evidence.BedrockPricing is not null);
+    internal bool HasPreventiveLimits(DateTimeOffset deadline) =>
+        (!RequiresSubscriptionInputBound || OutputTokens <= 1024 &&
+            ProviderPreventiveLimits.SubscriptionInput(Evidence.EffectiveInput, Evidence.ModelRevision,
+                "a", InputTokens, deadline).HasValue) &&
+        (!RequiresBedrockExposureBound || ProviderPreventiveLimits.BedrockExposure(Evidence.BedrockPricing,
+            Evidence.Native!, PriceVersion, InputTokens, OutputTokens, MaximumUsd, deadline).HasValue);
+
     internal bool NativeChat => Evidence.Version == 3;
     internal Uri Endpoint { get; }
     private Func<bool>? CredentialEpoch { get; init; }
@@ -250,12 +270,16 @@ public sealed class QualifiedGateway
             PerInvocationMonetaryLimit = monetary ? yes : no
         };
         var outcomes = Evidence.Native is not null && artifacts is not null ? new NativeOutcomeJournal(this, artifacts) : null;
-        registry.Register(capabilities, true, ct =>
+        var exclusive = artifacts?.ProviderDispatch(Clock);
+
+        bool Ready() => (!RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
+            && HasPreventiveLimits(Clock.GetUtcNow());
+        registry.Register(capabilities, Ready(), ct =>
         {
             ct.ThrowIfCancellationRequested();
-            if (!Current) throw Invalid();
+            if (!Current || !Ready()) throw Invalid();
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
-                { EpochCredentials = custody, OutcomeJournal = outcomes });
+                { EpochCredentials = custody, OutcomeJournal = outcomes, ExclusiveDispatch = exclusive });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
             outcomeAuthority: outcomes);
     }

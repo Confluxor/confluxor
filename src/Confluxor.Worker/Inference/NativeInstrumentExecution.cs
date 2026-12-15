@@ -26,6 +26,9 @@ internal static class NativeInstrumentExecution
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? CountCredential { get; init; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? AwsAccount { get; init; }
+
         public override string ToString() => "Native inference mandate";
     }
     internal sealed record FinalCharge(int Version, string Operation, string IntentSha256, string Instrument,
@@ -34,7 +37,8 @@ internal static class NativeInstrumentExecution
     internal static async Task<ExecutionResult> SendAsync(QualifiedGateway gateway, ExecutionRequest request,
         MonetaryInvocationLimit limit, DateTimeOffset deadline, string issuerBearer,
         Func<HttpMessageHandler> issuerTransport, Func<Guid, HttpMessageHandler> reconciliationTransport,
-        Func<Uri, HttpMessageHandler> nativeTransport, CancellationToken token, NativeOutcomeJournal? outcomes = null)
+        Func<Uri, HttpMessageHandler> nativeTransport, CancellationToken token, NativeOutcomeJournal? outcomes = null,
+        ExclusiveProviderDispatch? exclusive = null)
     {
         long start = Stopwatch.GetTimestamp();
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, Stopwatch.GetElapsedTime(start), null);
@@ -51,11 +55,16 @@ internal static class NativeInstrumentExecution
         string fingerprint = Digest(wire);
         using var acquire = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(wire) };
         acquire.Content.Headers.ContentType = new("application/json");
-        var attestedGrant = await Attestation<Mandate>(acquire, issuerBearer, issuerTransport, gateway.Evidence.InstrumentPublicKey!, token, (request, gateway));
+        Task<Attested<Mandate>?> Acquire(CancellationToken ct) => Attestation<Mandate>(acquire, issuerBearer,
+            issuerTransport, gateway.Evidence.InstrumentPublicKey!, ct, (request, gateway));
+        var attestedGrant = exclusive is not null && gateway.RequiresBedrockExposureBound
+            ? await exclusive.SendMandateAsync(scope.Dispatch, deadline, wire, () => gateway.ModelQualificationCurrent, Acquire, token)
+            : await Acquire(token);
         var now = gateway.Clock.GetUtcNow();
         if (attestedGrant?.Data is not { Version: 1, Operation: "upstream-bounded-single-use", Instrument.Length: 64, Credential.Length: > 0 and <= 16384 } grant ||
             grant.IntentSha256 != fingerprint || !grant.Instrument.All(char.IsAsciiHexDigit) || grant.ValidFrom < gateway.VerifiedAt ||
-            grant.ValidFrom > now || grant.ExpiresAt != deadline || now >= deadline)
+            grant.ValidFrom > now || grant.ExpiresAt != deadline || now >= deadline ||
+            gateway.RequiresBedrockExposureBound && grant.AwsAccount != gateway.Evidence.BedrockPricing?.Account)
             return Failure(ExecutionStatus.PolicyUnavailable);
 
         var remaining = deadline - now;
@@ -67,7 +76,7 @@ internal static class NativeInstrumentExecution
             if (native.Protocol == NativeInferenceRoute.Converse)
             {
                 using var transport = new BedrockSignedTransport(native, gateway.Clock, Credential, nativeTransport,
-                    request, gateway, deadline, grant.CountCredential);
+                    request, gateway, deadline, grant.CountCredential, exclusive, intent.Maximum);
                 using var provider = new BedrockConverseProvider(native.Region!, native.Model, native.InputBytes, native.OutputTokens,
                     remaining, transport, native.Id, native.OutputSchema);
                 effect = await provider.ExecuteAsync(request with { Timeout = remaining }, token);

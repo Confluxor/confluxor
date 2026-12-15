@@ -10,7 +10,7 @@ namespace Confluxor.Worker.Inference;
 internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimeProvider clock,
     Func<string, string?> readEnvironment, Func<Uri, HttpMessageHandler> transport,
     ExecutionRequest? dispatch = null, QualifiedGateway? gateway = null, DateTimeOffset? mandateDeadline = null,
-    string? countCredential = null) : HttpMessageHandler
+    string? countCredential = null, ExclusiveProviderDispatch? exclusive = null, decimal? reservedUsd = null) : HttpMessageHandler
 {
     internal sealed record Credential(string AccessKeyId, string SecretAccessKey, string? SessionToken,
         DateTimeOffset? Expiration)
@@ -62,8 +62,12 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
             using var countReply = await SendSigned(route.CountTokensEndpoint, input, counter, now, 8192, token);
             CountedInputTokens = await ReadBoundedCount(countReply, gateway!.InputTokens, token);
-            if (CountedInputTokens is null)
+            if (CountedInputTokens is not { } exactCount)
                 return new HttpResponseMessage(HttpStatusCode.BadRequest);
+            if (gateway.RequiresBedrockExposureBound && (reservedUsd is not { } maximum ||
+                ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing, route,
+                    gateway.PriceVersion, exactCount, route.OutputTokens, maximum, mandateDeadline!.Value) is null))
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
             now = clock.GetUtcNow();
             if (!Valid(identity, now))
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -124,7 +128,17 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
         signed.Content.Headers.ContentType = new("application/json");
         Sign(signed, content, route.Region!, identity, now);
         using var client = new HttpClient(transport(endpoint)) { MaxResponseContentBufferSize = responseLimit, Timeout = Timeout.InfiniteTimeSpan };
-        return await StartAsync(ct => client.SendAsync(signed, ct), token);
+        Task<HttpResponseMessage> Send(CancellationToken ct) => client.SendAsync(signed, ct);
+        return await StartAsync(ct =>
+        {
+            if (exclusive is null || gateway is null || !gateway.RequiresBedrockExposureBound) return Send(ct);
+            var dispatchId = dispatch!.ScheduledScope!.Dispatch;
+            var deadline = mandateDeadline!.Value;
+            bool Current() => gateway.ModelQualificationCurrent && Valid(identity, clock.GetUtcNow());
+            return endpoint == route.CountTokensEndpoint
+                ? exclusive.SendCountAsync(dispatchId, deadline, content, Current, Send, ct)
+                : exclusive.SendAsync(dispatchId, deadline, content, Current, Send, ct);
+        }, token);
     }
 
     private Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token) =>

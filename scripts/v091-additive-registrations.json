@@ -178,5 +178,22 @@
     "platform": "posix64",
     "runOptions": ["--", "--chatgpt-oauth-reauthorization"],
     "terminal": "PASS ChatGPT OAuth downstream reauthorization (18 checks)"
+  },
+  {
+    "id": "v09.1-preventive-provider-limits",
+    "count": 17,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091PreventiveProviderLimits/V091PreventiveProviderLimits.csproj",
+    "platform": "posix64",
+    "terminal": "Preventive provider limits: 17 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.1-exclusive-provider-dispatch",
+    "count": 20,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091ExclusiveProviderDispatch/V091ExclusiveProviderDispatch.csproj",
+    "platform": "posix64",
+    "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
+    "terminal": "PASS V09.1 exclusive provider dispatch (20 checks)"
   }
 ]

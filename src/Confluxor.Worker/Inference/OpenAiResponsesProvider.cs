@@ -36,6 +36,10 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         this.gateway = gateway;
     }
 
+    internal static byte[] SubscriptionPayload(string model, string prompt) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { model, input = new[] { new { role = "user", content = prompt } },
+            store = false, stream = true });
+
     public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token = default)
     {
         long start = Stopwatch.GetTimestamp();
@@ -61,7 +65,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             var input = new[] { new { role = "user", content = request.Prompt } };
             bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
             byte[] payload = subscription
-                ? JsonSerializer.SerializeToUtf8Bytes(new { model = route.Model, input, store = false, stream = true })
+                ? SubscriptionPayload(route.Model, request.Prompt)
                 : JsonSerializer.SerializeToUtf8Bytes(new { model = route.Model, input, store = false, stream = false,
                     max_output_tokens = route.OutputTokens, tool_choice = "none", truncation = "disabled" });
             if (route.OutputSchema is { } schema)

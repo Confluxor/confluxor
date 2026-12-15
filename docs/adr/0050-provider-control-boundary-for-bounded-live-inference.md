@@ -43,6 +43,35 @@ effective tariff fits the reserved ceiling. The Worker never receives
 that sender's credential. Existing Core remains provider-, credential-
 and deployment-independent.
 
+## Reference implementation
+
+The qualified route can carry a verified model-revision framing contract and
+Bedrock tariff in its independently signed assessment. The subscription bound
+is the exact user text's UTF-8 length plus a certified maximum for all framing.
+This calculation applies only when each input token covers at least one
+unchanged byte and the qualifying sender proves that no unaccounted context
+is added. The bound and SHA-256 of the official stateless text request are
+carried with the exact dispatch. The preview's public contract does not supply
+this framing proof for the reference deployment. A generic commercial token
+counter and the account's model listing do not fill that gap.
+
+The Bedrock calculation covers the maximum qualified text input, provider
+output cap and separately verified accessory ceiling, rounded upward to USD
+ledger precision. It runs before issuer contact and rechecks the actual
+CountTokens result before Converse. The counter and sender receive separately
+bound credentials. A tariff attestation is neither settlement nor proof of
+the actual AWS identity, which must be established in deployment qualification.
+
+On a qualified native POSIX filesystem each irreversible handoff claims an
+owner-private permit directory by exact dispatch and stage. The sender records
+only a body digest and syncs it and the parent before starting transport. A
+partial claim, unknown reply or cancelled dispatch never releases its permit.
+Use one authoritative permit location with exclusive custody and egress. A
+backup restored to an earlier point cannot make a dispatch eligible. Block
+sender activation until retained original permits and outstanding holds have
+been reconciled. This mechanism does not itself provision the separate sender
+or verify that any remote gateway follows the same contract.
+
 ## Provider disposition
 
 - **ChatGPT subscription preview.** Owner-approved scope change for public

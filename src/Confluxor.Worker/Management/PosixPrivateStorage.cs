@@ -208,6 +208,15 @@ internal static class PosixPrivateStorage
         return OpenReceipt(parent, name) ?? throw Refused();
     }
 
+    // An existing permit is deliberately never reclaimed, even with an absent digest.
+    internal static SafeFileHandle? CreateExclusiveDirectory(SafeFileHandle directory, string name)
+    {
+        if (name is "" or "." or ".." || name.Contains('/') || name.Contains('\0')) throw Refused();
+        if (MkdirAt(Fd(directory), name, 0x1C0) == 0) // 0700
+            return OpenChildDirectory(directory, name, requirePrivate: true);
+        return Marshal.GetLastPInvokeError() == 17 ? null : throw Refused(); // EEXIST
+    }
+
     internal static string Identity(SafeFileHandle handle) =>
         Read(handle).Inode.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -290,6 +299,9 @@ internal static class PosixPrivateStorage
 
     [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
     private static extern int Flock(int descriptor, int flags);
+
+    [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
+    private static extern int MkdirAt(int descriptor, string path, uint mode);
 
     [DllImport("libc", EntryPoint = "fsync")]
     private static extern int Fsync(int descriptor);

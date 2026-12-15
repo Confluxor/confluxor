@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Confluxor.Core;
 using Confluxor.Providers.OpenAICompatible;
 using Confluxor.Worker.Transport;
@@ -17,7 +18,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     internal sealed record Credential(string Endpoint, string CertificateSha256, string Provider, string Token);
     internal sealed record Invocation(int Version, string Qualification, string Provider, string Model, string Recipient,
         string Funding, string PriceVersion, string Currency, decimal MaximumUsd, ScheduledProviderScope Scope,
-        DateTimeOffset Deadline, int MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes, string Input);
+        DateTimeOffset Deadline, int MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes, string Input)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? EffectiveInputUpperBound { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? UpstreamRequestSha256 { get; init; }
+    }
     internal sealed record Receipt(int Version, Guid Dispatch, string RequestSha256, string Model, string Funding,
         string PriceVersion, string Currency, decimal ActualUsd, string Text, int InputTokens, int CachedInputTokens, int? CacheWriteInputTokens,
         int OutputTokens, int? ReasoningOutputTokens, decimal? AdditionalUsageCredits = null);
@@ -27,6 +35,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     private readonly Func<Guid, HttpMessageHandler> reconciliationTransport;
     internal ProviderEpochCredentials? EpochCredentials { get; init; }
     internal NativeOutcomeJournal? OutcomeJournal { get; init; }
+    internal ExclusiveProviderDispatch? ExclusiveDispatch { get; init; }
     private readonly Func<string?> credential;
     private readonly Func<Uri, HttpMessageHandler> nativeTransport;
     public ProviderCapabilities Capabilities { get; }
@@ -72,7 +81,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     {
         cancellationToken.ThrowIfCancellationRequested();
         // An independently observed status with its original time, never a discovery HTTP call.
-        var fresh = gateway.Current && gateway.Clock.GetUtcNow() < gateway.StatusExpiresAt;
+        var now = gateway.Clock.GetUtcNow();
+        var fresh = gateway.Current && now < gateway.StatusExpiresAt && gateway.HasPreventiveLimits(now);
         return Task.FromResult(new ProviderHealth(fresh ? ProviderHealthStatus.Healthy : ProviderHealthStatus.Unavailable));
     }
 
@@ -108,6 +118,20 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             return Failure(ExecutionStatus.PolicyUnavailable);
 
         var deadline = now + duration;
+        int? effectiveInput = null;
+        if (gateway.RequiresSubscriptionInputBound)
+        {
+            effectiveInput = ProviderPreventiveLimits.SubscriptionInput(gateway.Evidence.EffectiveInput,
+                gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
+            if (effectiveInput is null || ExclusiveDispatch is null || gateway.OutputTokens > 1024)
+                return Failure(ExecutionStatus.PolicyUnavailable);
+        }
+        if (gateway.RequiresBedrockExposureBound &&
+            (ExclusiveDispatch is null || ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing,
+                gateway.Evidence.Native!, gateway.PriceVersion, gateway.InputTokens, gateway.OutputTokens,
+                limit!.Authorisation.Maximum.Amount, deadline) is null))
+            return Failure(ExecutionStatus.PolicyUnavailable);
+
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(duration);
         try
@@ -126,10 +150,16 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
             if (gateway.Evidence.Native != null)
                 return await NativeInstrumentExecution.SendAsync(gateway, request, limit!, deadline, auth.Token,
-                    transport, reconciliationTransport, nativeTransport, budget.Token, OutcomeJournal);
+                    transport, reconciliationTransport, nativeTransport, budget.Token, OutcomeJournal, ExclusiveDispatch);
             var argument = new Invocation(gateway.Evidence.Version, gateway.EvidenceDigest, gateway.Route.ProviderId, gateway.Route.Model, gateway.Recipient,
                 gateway.Evidence.Funding, gateway.PriceVersion, "USD", limit?.Authorisation.Maximum.Amount ?? 0, scope,
-                deadline, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes, request.Prompt);
+                deadline, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes, request.Prompt)
+            {
+                EffectiveInputUpperBound = effectiveInput,
+                UpstreamRequestSha256 = effectiveInput.HasValue
+                    ? Convert.ToHexString(SHA256.HashData(OpenAiResponsesProvider.SubscriptionPayload(request.Model, request.Prompt)))
+                    : null
+            };
             byte[] input = gateway.NativeChat
                 ? JsonSerializer.SerializeToUtf8Bytes(new { model = argument.Model, n = 1, stream = false,
                     max_tokens = argument.MaximumOutputTokens, messages = new[] { new { role = "user", content = argument.Input } } })
@@ -147,8 +177,12 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (!OperatingSystem.IsMacOS())
                 message.Headers.ConnectionClose = true;
             message.Content.Headers.ContentType = new("application/json");
+            Task<HttpResponseMessage> Send(CancellationToken ct) =>
+                client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
             using var response = await gateway.StartQualifiedOperationAsync(request,
-                ct => client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct), budget.Token);
+                ct => ExclusiveDispatch is not null && gateway.RequiresSubscriptionInputBound
+                    ? ExclusiveDispatch.SendAsync(scope.Dispatch, deadline, input, () => gateway.ModelQualificationCurrent, Send, ct)
+                    : Send(ct), budget.Token);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));
             if (response.Content.Headers.ContentType?.MediaType != "application/json"
                 || response.Content.Headers.ContentEncoding.Count != 0) return Failure(ExecutionStatus.InvalidOutput);
@@ -183,7 +217,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 && result.CachedInputTokens <= result.InputTokens && result.CacheWriteInputTokens is not < 0
                 && !(result.CacheWriteInputTokens > result.InputTokens) && result.ReasoningOutputTokens is not < 0
                 && !(result.ReasoningOutputTokens > result.OutputTokens);
-            var valid = metered && result.InputTokens is >= 1 && result.InputTokens <= gateway.InputTokens
+            var valid = metered && result.InputTokens is >= 1 && result.InputTokens <= (effectiveInput ?? gateway.InputTokens)
                 && result.OutputTokens is >= 1 && result.OutputTokens <= gateway.OutputTokens && !string.IsNullOrWhiteSpace(result.Text)
                 && Encoding.UTF8.GetByteCount(result.Text) <= gateway.OutputBytes && result.ActualUsd <= argument.MaximumUsd
                 && result.AdditionalUsageCredits is null or 0;
