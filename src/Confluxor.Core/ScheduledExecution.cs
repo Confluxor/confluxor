@@ -148,30 +148,38 @@ public sealed class ScheduledExecution(
         if (!MayInvoke(starting: true))
             return await RefusePreparationAsync(SchedulingReason.PolicyDeferred, CoordinationReason.ExecutionPolicy, inputs)
                 .ConfigureAwait(false);
-        var recoveryAuthority = registry.FindRegistration(job.Work.ProviderId)?.OutcomeAuthority;
-        var recoveryBinding = recoveryAuthority is not null && inputs is not null &&
-            Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var recoveryWorkspace)
-            ? new ProviderDispatchBinding(recoveryWorkspace, inputs.Authority.Requester, jobId, dispatchId,
+        var providerRegistration = registry.FindRegistration(job.Work.ProviderId);
+        var recoveryAuthority = providerRegistration?.OutcomeAuthority;
+        var requiredQualification = providerRegistration?.CommittedDispatchQualification;
+        var bindingQualification = requiredQualification ?? recoveryAuthority?.Qualification;
+        // Use the recorded membership revision rather than a resolver-supplied stamp.
+        // A distinct durable dispatch identity is created per admitted attempt.
+        ScheduledProviderScope? scope = memberHold && inputs?.MembershipRevision is not null &&
+            Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var workspace)
+            ? new(dispatchId, workspace, inputs.Authority.Requester, jobId, job.Work.TaskId, job.Work.WorkVersion) : null;
+        if (requiredQualification is not null &&
+            (scope is null || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty))
+            return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.ExecutionPolicy, inputs)
+                .ConfigureAwait(false);
+
+        var proposedBinding = bindingQualification is not null && inputs is not null &&
+            Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var bindingWorkspace)
+            ? new ProviderDispatchBinding(bindingWorkspace, inputs.Authority.Requester, jobId, dispatchId,
                 job.Lease!.Epoch, job.Work.ProviderId, request.Execution.Model, job.Work.Funding,
-                recoveryAuthority.Qualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
+                bindingQualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
             : null;
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
             : await scheduling.ApplyAsync(new SchedulingMutation.GovernedDispatch(job, dispatchId, inputs)
-                { Provider = recoveryBinding }, cancellationToken).ConfigureAwait(false);
+                { Provider = proposedBinding }, cancellationToken).ConfigureAwait(false);
         if (dispatch.Status != SchedulingStatus.Applied) return new(dispatch);
-        var committedBinding = recoveryBinding is null ? null :
+        var committedBinding = proposedBinding is null ? null :
             (await scheduling.ReadCheckpointAsync(jobId, job.Lease!.Epoch, cancellationToken).ConfigureAwait(false))
                 .Current?.ProviderDispatch;
-        if (recoveryBinding is not null && committedBinding?.Dispatch != dispatchId)
+        if (proposedBinding is not null &&
+            (committedBinding?.ReservationDigest is not { Length: 64 } reservation || !reservation.All(char.IsAsciiHexDigit) ||
+             (committedBinding with { ReservationDigest = "" }) != proposedBinding))
             return new(new(SchedulingStatus.Conflict, SchedulingReason.StaleLease));
-        // Use the recorded membership revision rather than a resolver-supplied stamp.
-        // The final authority check uses the dispatch identity and current storage.
-        // A distinct durable execution identity per admitted attempt. The coordinator will reject
-        // an existing identity rather than redispatch it. The work reference never carries grants.
-        ScheduledProviderScope? scope = memberHold && inputs?.MembershipRevision is not null &&
-            Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var workspace)
-            ? new(dispatchId, workspace, inputs.Authority.Requester, jobId, job.Work.TaskId, job.Work.WorkVersion) : null;
         CoordinatedExecutionResult result;
         using (var invocation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         using (var finished = new CancellationTokenSource())
@@ -182,7 +190,7 @@ public sealed class ScheduledExecution(
                 result = await coordinator.ExecuteAsync(
                     request with { PersistenceExecutionId = dispatchId, Execution = request.Execution with { ScheduledScope = scope, DurableProviderDispatch = committedBinding },
                         StepInputs = inputs ?? request.StepInputs, ReservedMonetaryInvocation = reserved, ReservedCreditInvocation = creditLimit,
-                        ObserveLateResponse = committedBinding is null ? null : ObserveLateResponseAsync },
+                        ObserveLateResponse = committedBinding is null || recoveryAuthority is null ? null : ObserveLateResponseAsync },
                     inputs?.MembershipRevision is null && controls is null && hasCurrentIdentity is null && CheckSourceAuthority is null
                         ? null : CheckDisclosureAndDispatchAsync, invocation.Token,
                     controls is null && hasCurrentIdentity is null ? null : () => MayInvoke(starting: true),

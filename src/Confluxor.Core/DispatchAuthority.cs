@@ -24,6 +24,9 @@ public interface IDispatchHandoffStorage
 
 public sealed record SubscriptionInputDispatchCheck(string Provider, SubscriptionInputLimits Baseline, int Words, int Bytes, Guid Deployment = default)
 {
+    /// <summary>When the sender requires a committed permit, recheck this binding under the launch lock.</summary>
+    public ProviderDispatchBinding? CommittedDispatch { get; init; }
+
     public bool AllowedBy(SubscriptionInputLimits limits) => limits.Valid &&
         Words >= 0 && Words <= limits.MaximumWords && Bytes > 0 && Bytes <= limits.MaximumSerializedBytes;
 }
