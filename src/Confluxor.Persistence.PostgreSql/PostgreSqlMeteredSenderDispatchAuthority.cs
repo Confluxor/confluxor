@@ -80,14 +80,14 @@ public sealed class PostgreSqlMeteredSenderDispatchAuthority : IAsyncDisposable
 
     /// <summary>Starts one effect stage under the scheduler lock. The callback token bounds the
     /// synchronous launch prefix. The caller owns cancellation of the subsequent asynchronous effect.</summary>
-    public async Task<Task<T>?> BeginAsync<T>(ProviderDispatchBinding binding, string task,
+    public async Task<Task<T>?> BeginAsync<T>(ProviderDispatchBinding binding, string task, string promptSha256,
         decimal maximumUsd, string priceVersion, DateTimeOffset deadline, Func<CancellationToken, Task<T>> begin,
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(begin);
         if (binding.Workspace != options.Workspace || binding.Funding != ExecutionFunding.MeteredMonetary ||
             binding.Qualification != options.Qualification || binding.FundingAuthority != options.FundingAuthority ||
-            binding.LeaseEpoch <= 0 || !IsDigest(binding.ReservationDigest) ||
+            binding.LeaseEpoch <= 0 || !IsDigest(binding.ReservationDigest) || !IsDigest(promptSha256) ||
             maximumUsd <= 0 || maximumUsd > 1_000_000_000_000m || decimal.Round(maximumUsd, 6) != maximumUsd ||
             string.IsNullOrWhiteSpace(task) || priceVersion is not { Length: >= 1 and <= 128 })
             return null;
@@ -139,6 +139,7 @@ public sealed class PostgreSqlMeteredSenderDispatchAuthority : IAsyncDisposable
             var latestPossible = databaseNow + Stopwatch.GetElapsedTime(sampledAt);
             if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(30) ||
                 wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding ||
+                evidence.Latest.Inputs.ContextReceipt?.PromptSha256 != promptSha256 ||
                 evidence.Job is not { Lease: { } lease } || evidence.Job.Work.Id != binding.Job ||
                 evidence.Job.Work.TaskId != task || lease.Epoch != binding.LeaseEpoch ||
                 !SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, binding.Dispatch, latestPossible) ||
