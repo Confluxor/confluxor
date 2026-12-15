@@ -275,7 +275,7 @@ var result = await new ScheduledExecution(scheduler, store, registry, new Resolv
 Require(starts == 1 && (await store.ReadCheckpointAsync(work.Id, 0, token)).Job?.State == ScheduledState.ReconciliationRequired,
     $"expected one call with unresolved original exposure, actual {starts}/{result.Scheduling.Status}/{result.Execution?.Reason}");
 Console.WriteLine("PASS uncertain provider outcome retains original exposure");
-Console.WriteLine(engineeringScopeTest ? "PASS V09.1 committed subscription dispatch (16 checks)" :
+Console.WriteLine(engineeringScopeTest ? "PASS V09.1 committed subscription dispatch (20 checks)" :
     scopedTest ? "PASS V09.1 committed subscription dispatch (10 checks)" :
     "PASS V09.1 committed subscription dispatch (6 checks)");
 

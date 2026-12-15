@@ -9,12 +9,12 @@
   },
   {
     "id": "v09.1-scoped-postgresql-engineering-projection",
-    "count": 16,
+    "count": 20,
     "mode": "postgres",
     "project": "tests/independent/persistence/V091CommittedSubscriptionDispatch/V091CommittedSubscriptionDispatch.csproj",
     "assembly": "V091CommittedSubscriptionDispatch.dll",
-    "variants": {"engineering-scope": 16},
-    "terminal": "PASS V09.1 committed subscription dispatch (16 checks)"
+    "variants": {"engineering-scope": 20},
+    "terminal": "PASS V09.1 committed subscription dispatch (20 checks)"
   },
   {
     "id": "v09.1-scoped-postgresql-sender-authority",
