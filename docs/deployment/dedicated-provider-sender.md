@@ -251,12 +251,15 @@ receiver restart. The definer checks the effective exact holds under the
 scheduler lock. CountTokens and Converse each require the live check before
 their separate durable claims.
 
-The sender preserves its allowance when it cannot prove the actual upstream
-request ID and trusted usage. A successful wire observation does not create
+The scheduler retains the original exposure hold when the sender cannot prove
+the actual upstream request identity and usage. A successful wire observation does not create
 an attributable debit by itself. The Worker retains the scoped original
 permit hash, provider receipt and observed usage privately. Until an
 independent signed debit is verified, it reports the outcome as unknown and
-holds the exposure. Do not relay credentials or billable requests to reconcile.
+holds the exposure. An eligible bounded response is retained privately.
+The normal engineering continuation can use it only after exact signed
+settlement and the existing workflow authorization and review checks.
+Reconciliation uses the original dispatch and cannot start another invocation.
 
 An authorized independent reconciler can stage the exact signed V1
 `finalize-dedicated-metered-debit` envelope in the existing private artifact
@@ -267,4 +270,4 @@ price, currency, and reserved ceiling. Its lookup leaves the staged receipt
 untouched. Durable scheduler recovery consumes an authoritative result once.
 Unknown or mismatched evidence stays held. The actual billing evidence and
 single-invocation cohort must qualify independently in V12.1.
-[Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html#request-metadata-cost)
+[Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html)
