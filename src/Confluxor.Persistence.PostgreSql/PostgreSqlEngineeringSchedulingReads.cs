@@ -56,9 +56,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         return new(job, current, rows.GetBoolean(0), rows.GetBoolean(1), OptionalText(rows, 2));
     }
 
-    public Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
+    public async Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token) =>
-        ReadEngineeringAsync<(Guid, WorkflowMode)?>(async (db, ct) =>
+        await ReadAuthorizedOutputEvidenceAsync(workspace, task, requester, run, token) is { } accepted
+            ? (accepted.Dispatch, accepted.Mode) : null;
+
+    public Task<EngineeringOutputAuthority?> ReadAuthorizedOutputEvidenceAsync(Guid workspace, Guid task, Guid requester,
+        Guid run, CancellationToken token) =>
+        ReadEngineeringAsync<EngineeringOutputAuthority?>(async (db, ct) =>
         {
             var source = await ReadAuthoritySourceAsync(db, task, ct);
             if (source is null || source.Registration.Key.Workspace != workspace) return null;
@@ -68,6 +73,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             var authority = SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester,
                 source, members, new DateTimeOffset(now));
             if (authority is null) return null;
-            return (await ReadEngineeringRunAsync(db, run, ct)).AuthorizedOutput(authority);
+            return (await ReadEngineeringRunAsync(db, run, ct)).AuthorizeOutputEvidence(authority);
         }, token);
 }
