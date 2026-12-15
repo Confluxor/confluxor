@@ -25,8 +25,8 @@ const bootstrap = literal('MigrationHistorySql', 'const string BootstrapSchema')
 const owner = 'fixture_owner', runtime = 'fixture_runtime', migrator = 'fixture_migrator';
 const identity = ['template1', owner, migrator, runtime, 'other_database', 'postgres', 10];
 const stages = readdirSync(sqlDirectory).filter(n => n.startsWith('portable.')).sort();
-assert.equal(stages.length, 41);
-assert.deepEqual(stages.slice(-6), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql']);
+assert.equal(stages.length, 42);
+assert.deepEqual(stages.slice(-7), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql', 'portable.1042__subscription_sender_authority.sql']);
 const historicalStages = stages.slice(0, -6);
 
 await test('portable runtime catalog compatibility and isolation', async t => {
