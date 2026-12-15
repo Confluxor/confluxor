@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using Confluxor.Core;
 using Confluxor.Core.Context;
 using Confluxor.Core.Persistence;
@@ -6,6 +7,7 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
+using Npgsql;
 
 if (args is not [var portText, var ca] || !int.TryParse(portText, out var port) || !File.Exists(ca))
     throw new ArgumentException("Expected disposable PostgreSQL port and exact fixture CA.");
@@ -38,8 +40,84 @@ var workspace = Guid.NewGuid();
 var admin = Guid.NewGuid();
 var member = Guid.NewGuid();
 const string route = "fixture-subscription";
+const string senderRole = "v091_fixture_sender";
+var senderPassword = RandomNumberGenerator.GetHexString(48);
+var deployment = Guid.NewGuid();
+var authorityEpoch = Guid.NewGuid();
 const string model = "fixture";
 var qualification = new string('A', 64);
+var scopedTest = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE") == "scoped";
+NpgsqlConnection FixtureConnection(string user, string secret) => new(new NpgsqlConnectionStringBuilder
+{
+    Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = user, Password = secret,
+    RootCertificate = ca, SslMode = SslMode.VerifyFull, RequireAuth = "ScramSHA256", Pooling = false,
+    IncludeErrorDetail = false, LogParameters = false
+}.ConnectionString);
+
+async Task SetEnrollmentAsync(bool enabled, Func<int, Task>? beforeCommit = null)
+{
+    await using var provisioner = FixtureConnection("postgres", password);
+    await provisioner.OpenAsync(token);
+    await using var transaction = await provisioner.BeginTransactionAsync(token);
+    if (enabled)
+    {
+        await using var create = new NpgsqlCommand($"""
+            CREATE ROLE v091_fixture_sender LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+                NOBYPASSRLS CONNECTION LIMIT 2 PASSWORD '{senderPassword}'
+            """, provisioner, transaction);
+        await create.ExecuteNonQueryAsync(token);
+    }
+    await using (var owner = new NpgsqlCommand("""
+        SET LOCAL ROLE orchestrix_test_owner;
+        SELECT singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE;
+        """, provisioner, transaction))
+        await owner.ExecuteNonQueryAsync(token);
+    if (enabled)
+    {
+        await using var grant = new NpgsqlCommand("""
+            GRANT CONNECT ON DATABASE orchestrix_test TO v091_fixture_sender;
+            GRANT USAGE ON SCHEMA orchestration TO v091_fixture_sender;
+            GRANT EXECUTE ON FUNCTION orchestration.read_subscription_sender_dispatch(
+                uuid,uuid,text,text,uuid,uuid,bigint,uuid,uuid,text,text,text,text,timestamptz)
+                TO v091_fixture_sender;
+            """, provisioner, transaction);
+        await grant.ExecuteNonQueryAsync(token);
+    }
+    var sql = enabled ? """
+        INSERT INTO orchestration.subscription_sender_authority
+          (login_role,deployment_id,workspace_id,provider_ref,qualification_sha256,authority_epoch,enabled)
+        VALUES ('v091_fixture_sender',$1,$2,$3,$4,$5,true)
+        """ : """
+        UPDATE orchestration.subscription_sender_authority SET enabled=false
+        WHERE login_role='v091_fixture_sender' AND deployment_id=$1 AND workspace_id=$2
+          AND provider_ref=$3 AND qualification_sha256=$4 AND authority_epoch=$5
+        """;
+    await using var bind = new NpgsqlCommand(sql, provisioner, transaction);
+    foreach (var argument in new object[] { deployment, workspace, route, qualification, authorityEpoch })
+        bind.Parameters.Add(new NpgsqlParameter { Value = argument });
+    Require(await bind.ExecuteNonQueryAsync(token) == 1, "exact dedicated fixture enrollment");
+    if (beforeCommit is not null)
+        await beforeCommit(provisioner.ProcessID);
+    await transaction.CommitAsync(token);
+}
+
+if (scopedTest)
+{
+    await SetEnrollmentAsync(true);
+    await using var dedicated = FixtureConnection(senderRole, senderPassword);
+    await dedicated.OpenAsync(token);
+    foreach (var sql in new[] { "SELECT * FROM accounting.resource_reservations",
+        "UPDATE orchestration.scheduler_state SET singleton=true",
+        "SELECT * FROM orchestration.subscription_sender_authority" })
+    {
+        await using var command = new NpgsqlCommand(sql, dedicated);
+        try { await command.ExecuteNonQueryAsync(token); }
+        catch (PostgresException error) when (error.SqlState == "42501") { continue; }
+        throw new InvalidOperationException("The dedicated identity obtained direct scheduler, reservation or enrollment access.");
+    }
+    Console.WriteLine("PASS dedicated database identity cannot directly read reservations or enrollment or write scheduler state");
+}
+
 var output = new ResourceKey(ResourceKind.OutputTokens);
 var work = new ScheduledWork(Guid.NewGuid(), route, Guid.NewGuid().ToString("D"), null, "fixture", "r1",
     ExecutionFunding.Subscription, [new(output, 10)], now);
@@ -104,6 +182,53 @@ var provider = new FixtureProvider(route, async (request, ct) =>
     }
     Console.WriteLine("PASS request without a scheduler-owned handoff cannot use a committed dispatch check");
 
+    if (scopedTest)
+    {
+        var rootHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ca)));
+        await using var sender = new PostgreSqlSenderDispatchAuthority(
+            new("127.0.0.1", port, identity.Test.Database, senderRole, ca, rootHash, authorityEpoch), senderPassword);
+        var scoped = check with { Deployment = deployment };
+        var until = DateTimeOffset.UtcNow.AddSeconds(20);
+        var transmitted = 0;
+        Task<int> Send(CancellationToken launch)
+        {
+            launch.ThrowIfCancellationRequested();
+            return Task.FromResult(++transmitted);
+        }
+
+        var observed = await sender.BeginAsync(binding, task: work.TaskId, scoped, until, Send, token);
+        Require(observed is not null && await observed == 1, "exact signed-scope definer read authorizes transport callback");
+        Console.WriteLine("PASS scoped authority reads the exact committed reservation and starts under the production scheduler lock");
+        foreach (var changed in new[] { binding with { ReservationDigest = new string('0', 64) },
+            binding with { Workspace = Guid.NewGuid() }, binding with { Dispatch = Guid.NewGuid() } })
+            Require(await sender.BeginAsync(changed, work.TaskId, scoped with { CommittedDispatch = changed },
+                until, Send, token) is null && transmitted == 1, "forged or foreign committed identity started transport");
+        Require(await sender.BeginAsync(binding, work.TaskId, scoped, DateTimeOffset.UtcNow.AddSeconds(-1), Send, token) is null &&
+            transmitted == 1, "expired authority started transport");
+        Console.WriteLine("PASS scoped entry refuses forged reservation, foreign workspace, changed dispatch and expired authority");
+
+        Task<Task<int>?>? concurrentLaunch = null;
+        await SetEnrollmentAsync(false, async blocker =>
+        {
+            concurrentLaunch = sender.BeginAsync(binding, work.TaskId, scoped, until, Send, token);
+            await using var observer = FixtureConnection("postgres", password);
+            await observer.OpenAsync(token);
+            using var observation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            observation.CancelAfter(TimeSpan.FromSeconds(1));
+            await using var waiting = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity a
+                  WHERE a.usename='v091_fixture_sender' AND $1=ANY(pg_blocking_pids(a.pid)))
+                """, observer);
+            waiting.Parameters.Add(new NpgsqlParameter<int> { TypedValue = blocker });
+            while (await waiting.ExecuteScalarAsync(observation.Token) is not true)
+                await Task.Delay(15, observation.Token);
+            Require(!concurrentLaunch.IsCompleted && transmitted == 1, "transport started while recipient authority was being withdrawn");
+        });
+        Require(concurrentLaunch is not null && await concurrentLaunch is null && transmitted == 1,
+            "revoked sender enrollment started transport");
+        Console.WriteLine("PASS enrollment revocation serialized before a competing sender launch and refused the original reservation");
+    }
+
     var accepted = await store.BeginSubscriptionInputHandoffAsync(lease, binding.Dispatch, check, Start, ct);
     Require(accepted is not null && await accepted == 1 && starts == 1, "current exact binding may begin once");
     Console.WriteLine("PASS current exact reservation passes the actual PostgreSQL launch fence");
@@ -133,7 +258,8 @@ var result = await new ScheduledExecution(scheduler, store, registry, new Resolv
 Require(starts == 1 && (await store.ReadCheckpointAsync(work.Id, 0, token)).Job?.State == ScheduledState.ReconciliationRequired,
     $"expected one call with unresolved original exposure, actual {starts}/{result.Scheduling.Status}/{result.Execution?.Reason}");
 Console.WriteLine("PASS uncertain provider outcome retains original exposure");
-Console.WriteLine("PASS V09.1 committed subscription dispatch (6 checks)");
+Console.WriteLine(scopedTest ? "PASS V09.1 committed subscription dispatch (10 checks)" :
+    "PASS V09.1 committed subscription dispatch (6 checks)");
 
 static void Require(bool value, string assertion)
 {
