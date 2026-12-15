@@ -5,8 +5,12 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Workflows;
 
-if (args is not [var directory] || !Path.IsPathFullyQualified(directory) || !Directory.Exists(directory) ||
-    OperatingSystem.IsWindows())
+if (OperatingSystem.IsWindows() || args.Length > 1)
+    return 2;
+var directory = args.Length == 1 ? args[0] : Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "metered-outcome-artifacts"),
+    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
     return 2;
 
 using var reconcile = ECDsa.Create(ECCurve.NamedCurves.nistP256);
