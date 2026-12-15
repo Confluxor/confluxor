@@ -761,7 +761,7 @@
   },
   {
     "id": "v11-governance-readiness",
-    "count": 5,
+    "count": 6,
     "mode": "python",
     "command": [
       "tests/independent/governance/v11_readiness.py"

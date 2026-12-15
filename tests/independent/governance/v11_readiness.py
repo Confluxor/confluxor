@@ -96,6 +96,22 @@ class V11ReadinessTests(unittest.TestCase):
             with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                 development.readiness(self.repo)
 
+    def test_readiness_rejects_forged_or_rebound_workflow_approval(self):
+        path = ROOT / 'governance/strict-v1/baseline.json'
+        approved = json.loads(path.read_text())
+        workflow = '.github/workflows/offline-regression.yml'
+        self.assertEqual(development.strict_baseline_hashes(approved)[workflow],
+                         approved['approvedReplacements'][workflow]['sha256'])
+        for field in ('sha256', 'approvalManifestSha256', 'original'):
+            with self.subTest(field=field):
+                changed = json.loads(path.read_text())
+                if field == 'original':
+                    changed['sha256'][workflow] = '1' * 64
+                else:
+                    changed['approvedReplacements'][workflow][field] = '1' * 64
+                with self.assertRaisesRegex(ValueError, 'exact approved V11 workflow correction'):
+                    development.strict_baseline_hashes(changed)
+
     def test_readiness_rejects_baseline_path_escape(self):
         self.prepare_readiness()
         baseline = self.repo / 'governance/strict-v1/baseline.json'

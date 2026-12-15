@@ -53,15 +53,17 @@ def immutable_violations(repo, base, head, working, revision):
 def strict_baseline_hashes(manifest):
     hashes = dict(manifest["sha256"])
     approved = manifest.get("approvedReplacements", {})
-    if set(approved) - set(hashes):
-        raise ValueError("approved strict replacement lacks an original baseline")
-    for name, replacement in approved.items():
-        if set(replacement) != {"sha256", "approvalManifestSha256"} or not all(
-            isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
-            for value in replacement.values()
-        ):
-            raise ValueError("invalid approved strict replacement identity")
-        hashes[name] = replacement["sha256"]
+    # The approved V11 packet permits only this original-to-corrected workflow.
+    workflow = ".github/workflows/offline-regression.yml"
+    historical = "608f1ff002ab516fafb26d3865b68300a659c5a4e19c637209cd2254e7ff0c9c"
+    correction = {
+        "sha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
+        "approvalManifestSha256": "1508ec531124229c1a1a0b2df71ae6fd2cc05719cd813f8909cc2035e164d306",
+    }
+    if approved:
+        if approved != {workflow: correction} or hashes.get(workflow) != historical:
+            raise ValueError("strict replacement differs from the exact approved V11 workflow correction")
+        hashes[workflow] = correction["sha256"]
     return hashes
 
 
