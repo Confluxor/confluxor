@@ -141,8 +141,8 @@ For the operator's existing Mac verification dependencies, run the following in 
 
 ```sh
 PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH" \
-PLAYWRIGHT_MODULE="/Users/mohamedmoshrif/Documents/Orchestrix/diagnostics/browser-tools/node_modules/playwright" \
-PLAYWRIGHT_BROWSERS_PATH="/Users/mohamedmoshrif/Documents/Orchestrix/diagnostics/browser-tools/browsers" \
+PLAYWRIGHT_MODULE="$HOME/Documents/Orchestrix/diagnostics/browser-tools/node_modules/playwright" \
+PLAYWRIGHT_BROWSERS_PATH="$HOME/Documents/Orchestrix/diagnostics/browser-tools/browsers" \
 python3 -I -B scripts/verify-v02.py
 ```
 
