@@ -16,11 +16,18 @@ Final deployed credential custody, actual provider and hosted acceptance,
 financial reconciliation, real publication and joined requalification remain
 pending under [V12.1](../milestones/milestone-v12.1-execution.md).
 
-V10 documentation and supply-chain readiness work is authorized in an isolated private candidate. It may reconcile documentation against verified implementation and record pending capabilities. It does not authorize a public release. V11 owns strict-governance restoration and exact private candidate freeze; V12 owns independent security assurance; V12.1 owns actual deployment and live end-to-end acceptance. V13 owns public release after mandatory V12.1 acceptance and separate explicit operator approval. The [milestone index](../milestones/00-index.md) records the sequence.
+V10 documentation and supply-chain engineering are accepted on private main at
+`31dfb88bc06a959c421e9e114a013ea92cf0e133`. The owner approved the intended
+historical attribution disposition. Public visibility requires separate authority.
+V11 owns strict local governance and the exact private freeze. V12 owns
+independent security assurance and V12.1 governs actual deployment. GitHub Free
+is fixed. V13 separately governs controlled visibility, effective remote
+enforcement and distribution. See the [milestone index](../milestones/00-index.md)
+and [remote governance crosswalk](audit/v13-governance-transfer.csv).
 
 The sections following this status summary preserve historical implementation notes. Their revision-specific outcomes remain valid for the revisions named there; older open/closed labels are not current milestone status. The original V09 per-requirement table in the acceptance register is a historical checkpoint snapshot superseded by owner closure at the exact candidate above. Use the transfer matrix above for the pending V12.1 gates and their original milestone scope.
 
-Independent [V11 readiness preparation](implementation/milestone-v11-preparation.md) inventories local governance inputs. Strict enforcement and the V11 freeze remain pending.
+Independent [V11 readiness preparation](implementation/milestone-v11-preparation.md) inventories local governance inputs. Independent V11 freeze acceptance remains pending. Actual remote enforcement remains pending V13-G01.
 
 ## Historical implementation and verification notes
 

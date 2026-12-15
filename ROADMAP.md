@@ -2,13 +2,20 @@
 
 ## Current milestone status · 15 December 2026
 
-V09 local acceptance is closed on main at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`, by owner acceptance of all applicable V09 obligations. V09.1 native provider acceptance, V09.2 hosted EC2 verification and V09.3 remediation remain separate open gates. The V09.1 candidate `257a436d78e97f8c1e2d3e213ce9a55f140f2fa0` is not integrated into main. See the [acceptance register](docs/verification/v03-live-acceptance-register.md) and [milestone index](milestones/00-index.md).
+V09 through V10 engineering are accepted and privately integrated. V10 closed at
+`31dfb88bc06a959c421e9e114a013ea92cf0e133`. Installed and deterministic
+evidence retains its original scope. Actual provider, EC2 and joined target
+acceptance remain pending V12.1. See the
+[acceptance register](docs/verification/v03-live-acceptance-register.md) and
+[milestone index](milestones/00-index.md).
 
-V10 is the current documentation and repository-readiness workstream. It does not authorize release. V11 freezes the exact candidate under restored strict governance; V12 provides independent security assurance; V13 owns public release after successful applicable gates and separate explicit operator approval.
+V11 prepares strict local governance and the exact private candidate freeze.
+V12 independently assesses that candidate. GitHub Free is fixed. Actual
+remote governance remains mandatory at
+[V13-G01](milestones/milestone-v13-execution.md#v13-g01---controlled-visibility-and-mandatory-effective-github-enforcement),
+after separate visibility authorization and before distribution.
 
-The earlier progress notes below are revision-bound historical snapshots. Retain their original evidence claims at the revisions they identify; use the current status above and linked gate records for present decisions.
-
-V10 engineering is integrated. Independent [V11 readiness preparation](docs/implementation/milestone-v11-preparation.md) supports the strict local freeze. GitHub Free is fixed. Actual remote governance remains mandatory at [V13-G01](milestones/milestone-v13-execution.md#v13-g01---controlled-visibility-and-mandatory-effective-github-enforcement), before distribution.
+The notes below preserve revision-bound historical checkpoints.
 
 ## Historical progress snapshots (retained)
 
