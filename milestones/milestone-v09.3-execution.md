@@ -1,12 +1,14 @@
 # V09.3 - Targeted Remediation and Integrated Requalification
 
 **Former identifier:** V08.3.  
-**Predecessor:** [V09.2](milestone-v09.2-execution.md), with V09 and V09.1 receipts and exact V08 implementation traceability. An authorized documented handoff of failed/blocked target exercises may enter remediation; it is not a waiver of their acceptance.  
+**Predecessor:** [V09.2](milestone-v09.2-execution.md) engineering acceptance with V09 and V09.1 receipts and exact V08 traceability.
 **Successor:** [V10](milestone-v10-execution.md) - public readiness and documentation.  
 **Purpose:** Close demonstrated defects and remaining applicable acceptance gaps with the smallest justified set of repairs and re-verification, preserving unaffected work and avoiding an unbounded qualification loop.  
-**Status:** conditional workstream scope determined by actual evidence; this plan invents no future failures.
+**Status:** Scope determined by demonstrated evidence. Integrated local engineering verification remains mandatory.
 
 ## 1. Entry and limits
+
+Resolve demonstrated defects and perform affected local, deterministic and controlled native requalification before V10. Preserve the full change-impact matrix. Real target effects and joined final requalification execute in [V12.1](milestone-v12.1-execution.md) under the [transfer matrix](../docs/audit/v12.1-acceptance-transfers.csv). Every correction after V11 freeze requires affected strict change control and V12 assurance before live evidence can be reused.
 
 Follow the mandatory execution contract. Collect accepted source/installation/deployment identities, all open or failed canonical requirements and exact approved test registrations, V08 audit A01–A26/AT01–AT12, local (L09), provider (P091) and hosted (H092) evidence, original failure receipts, pending provider exposures/publication effects and owner-authorized environment/configuration. Do not infer missing tests from a summary count; compare expected IDs, commands and actual receipts. Establish which acceptance results belong to which candidate revision and target. Do not rewrite prior failure evidence or retroactively change scoped historical passes.
 
@@ -65,7 +67,7 @@ Prioritize security/authorization, financial integrity, tenant isolation, protec
 
 Run approved bounded retests in deterministic/local order first, then only required live-provider/hosted portions after authority and target preflight. Where a demonstrated concurrency/resource defect needs a bounded regression, measure the relevant workload and observable invariant; do not reinstate a withdrawn sustained-load or performance campaign. Use separate fixture namespaces and serialize destructive-in-fixture restore/replacement. Preserve exact candidate and configuration for independent confirmation.
 
-**Gate C:** complete traceability from every applicable V08 requirement through actual accepted local/live/hosted outcomes, including AT12 exact target dispositions and any canonical additional gates. No unresolved release-blocking defect or missing essential evidence. Reconcile accounting, remote refs/PRs, retained holds and target resources; if authoritative evidence unavailable, apply existing held-state acceptance rules and explicitly record remaining owner action. No speculative claims that a provider has settled or a candidate was published.
+**Gate C:** Exact integrated engineering closure with applicable local and deterministic evidence, AT12 target traceability and an explicit pending V12.1 disposition for each external predicate. Every failed or missing retained mandatory engineering check remains open.
 
 ## 5. V09.3-D - Closure and V10 handoff
 
@@ -74,7 +76,7 @@ The independent reviewer must produce:
 - Closed defect register (first failure and root cause, exact repair candidate, focused approved regression, affected target evidence); explicit blocked or approved out-of-scope rows; no silent omissions.
 - Final integrated source and artifact identities, Git/protected-file/migration/registration integrity, retained historical receipts and independent applicability proofs, actual execution counts. If no defects or gaps remain, record an evidence-backed no-code-change disposition instead of inventing remediation.
 - Exact reference-Mac and EC2 acceptance matrices, qualified endpoint/model/recipient/configuration, actual spending/settlement and remote publication receipts, safe target disposition and unresolved effect holds under governing policy. Confirm no default-branch write or accidental merge, no unapproved live spend, no missing required containment/identity/financial gates.
-- Supported user journeys and known limits for V10 documentation, public-safe feature claims, current actual package/install/onboarding path, website V1–V4 reconciliation receipt, and remaining documentation mismatch A25. Any unresolved mandatory acceptance blocks V10 release-readiness closure; do not hide it in docs.
+- Supported user journeys and known limits for V10 documentation, public-safe feature claims, current actual package/install/onboarding path, website V1–V4 reconciliation receipt, and remaining documentation mismatch A25. An unresolved retained engineering obligation blocks V10. Outstanding V12.1 live gates block release release-readiness closure; do not hide it in docs.
 
 V09.3 is complete only after independent closure of applicable defects and prerequisite/acceptance gaps, or an explicit owner-approved prospective scope decision recorded under existing rules. Never use a doc waiver to close a security/financial/tenant/verification/recovery requirement. Keep README freeze until V10. Output final phase report and safe owner adoption; no auto-merge or next milestone.
 

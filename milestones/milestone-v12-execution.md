@@ -2,11 +2,13 @@
 
 **Former identifier:** V11.  
 **Predecessor:** [V11](milestone-v11-execution.md) - strict governance and exact private release-candidate freeze.  
-**Successor:** separate owner-controlled release decision, only after all required gates.  
+**Successor:** [V12.1](milestone-v12.1-execution.md) consolidated final live deployment and end-to-end acceptance.
 **Purpose:** Obtain a defensible, independent cybersecurity assessment of the actual frozen V1 candidate and its supported deployment/usage boundaries, remediate confirmed defects and verify the final exact candidate.  
 **Status:** prospective assurance specification; no security assessment, certification, publication or release is asserted or pre-authorized.
 
 ## 1. Entry and assurance authority
+
+Independently assess the frozen complete production implementation and intended deployments using authorized controlled targets, positive and negative controls and exact artifacts. Preserve deployment-specific security observations for V12.1. An unimplemented control or incomplete independent engineering assurance remains a V12 blocker. V12 does not execute provider, production or hosted acceptance. [Final live acceptance](milestone-v12.1-execution.md).
 
 Follow the mandatory execution contract. Read the actual canonical former V11 assurance requirements, approved scope, operating rules, security/reporting policies, strict profile and V11 exact freeze manifest. Verify source/artifact identities, actual target and provider/configuration dispositions, current governance posture, SBOM/CBOM and applicable historical evidence. Validate exact candidate and scope before scanning or review. A source-only review or tool finding count cannot replace independent assurance. Do not silently use a non-frozen development tree, relax strict governance or scan unrelated repositories/targets.
 
@@ -81,11 +83,11 @@ Independent assessor (not the sole fix author) verifies each remediation against
 
 These are plan labels, not automatically authorized test registrations. Reconcile actual canonical assurance gates. A zero-finding scan, static-only review without required target evidence or unavailable independent verification is not a complete assurance result.
 
-## 6. Final owner release decision packet (not release execution)
+## 6. Independent assurance handoff to V12.1
 
 Produce the mandatory phase report plus independent assurance report covering exact final frozen commit/tree/artifacts, actual methodology/coverage/target and limitations, findings and status/root-cause/remediation evidence, approved residual risk, actual strict governance and mandatory verification/qualification inventory, supply-chain/crypto artifacts, private/public-surface disposition and outstanding financial/publication/resource holds. Include exact owner-controlled release procedure from current canonical rules and prerequisites (artifact identity/signing, approved public source/history/disclosure, branch/tag/release and package/website channel effects only as applicable), without executing it. Confirm no pending material security/financial/tenant/verification/recovery or required qualification blocker and independent authority for the final identity, or state exactly why release is blocked. Never claim formal certification or guarantee security.
 
-Release, making the repository public, publishing packages, enabling/disclosing website artifacts, external announcements, merging or pushing main are separate explicit owner actions/approvals. Owner may decline release even with accepted assurance. Do not auto-release, auto-merge or assign a new engineering milestone. V12 closes only when applicable independent assurance and remediation/re-freeze gates are accepted and exact candidate is ready for the separate release decision. Preserve all receipts and safe continuation.
+Release, making the repository public, publishing packages, enabling/disclosing website artifacts, external announcements, merging or pushing main are separate explicit owner actions/approvals. Owner may decline release even with accepted assurance. Do not auto-release, auto-merge or assign a new engineering milestone. V12 closes only when applicable independent assurance and remediation/re-freeze gates are accepted for the exact candidate. V12.1 must separately satisfy the transferred live and deployment-specific security gates before any V13 release decision. Preserve all receipts and safe continuation.
 
 ---
 

@@ -1,14 +1,14 @@
 # V13 - Public Release and Distribution
 
-**Predecessor:** [V12](milestone-v12-execution.md) - independent assurance and final exact-candidate decision packet.  
-**Related inputs:** [V10](milestone-v10-execution.md) public readiness and supply chain; [V11](milestone-v11-execution.md) strict governance and freeze; [V09](milestone-v09-execution.md) installed acceptance; [V09.2](milestone-v09.2-execution.md) hosted acceptance; [index](00-index.md).  
+**Predecessor:** [V12.1](milestone-v12.1-execution.md) independent final live/hosted acceptance on the exact V12-assessed candidate.
+**Related inputs:** [V10](milestone-v10-execution.md) public readiness and supply chain; [V11](milestone-v11-execution.md) strict governance and freeze; [V09](milestone-v09-execution.md) installed acceptance; [V09.2](milestone-v09.2-execution.md) hosted engineering; [index](00-index.md).
 **Successor:** owner-approved maintenance and subsequent release lifecycle, not automatic V2 implementation.  
 **Status:** prospective specification. No package signing, upload, repository visibility change, public deployment, submission to a package registry or spending is authorized solely by this file.  
 **Objective:** deliver the approved V1 candidate through reproducible, authenticated, independently checked distribution channels, including an official project-managed Homebrew tap, with safe installation, upgrade, recovery and uninstall guidance. Public product V1 and engineering milestone V13 are distinct; do not infer the public package version from the milestone number.
 
 ## 1. Entry and release authority
 
-Read the mandatory execution contract below before acting. Reconcile actual canonical records with this prospective extension. The owner must explicitly accept V12, approve the exact release candidate and authorize public release effects. A V12 completion recommendation is not an authorization to publish. If V12 remediated the V11 candidate, use the final re-frozen and independently assessed identity, not the original V11 hash. Verify strict governance remains active. Check required acceptance receipts, unresolved findings, approved exceptions, licensing and disclosure review, release provenance, supported targets, and actual packaging contracts. Do not publish a private-development profile or a diagnostic build as V1.
+Read the mandatory execution contract below before acting. Reconcile actual canonical records with this prospective extension. The owner must explicitly accept V12 and all applicable V12.1 gates, approve the exact release candidate and authorize public release effects. A V12 completion recommendation is not an authorization to publish. If V12 remediated the V11 candidate, use the final re-frozen and independently assessed identity, not the original V11 hash. Verify strict governance remains active. Check required acceptance receipts, unresolved findings, approved exceptions, licensing and disclosure review, release provenance, supported targets, and actual packaging contracts. Do not publish a private-development profile or a diagnostic build as V1.
 
 A release approval is a bounded record of source commit/tree, intended product version, artifact manifest, destination account/repository/domain, public data classification, release effects, authority, cost limits and conditions. Separate preparation from irreversible effects. An owner may approve multiple exact effects in one packet; do not assume permission to perform new effects from previous approval. Signing/notarization credentials and distribution tokens remain under owner-controlled or approved release-service custody; no secrets in prompts, logs, commits or handoffs.
 
@@ -20,7 +20,7 @@ A release approval is a bounded record of source commit/tree, intended product v
 | V11 freeze lineage | Exact source, protected checks, strict governance, artifact identities and any V12 superseding manifest |
 | V10 public readiness | License, attribution, SBOM/CBOM, public claims, docs/website, distribution inventory and disclosure review |
 | V07 packaging | Actual package identifiers, install/service lifecycle, packaging scripts, supported platforms, current cask drafts if present |
-| V09-series receipts | Actual installed, live-provider and hosted outcomes, separately scoped and not conflated |
+| V09-series and V12.1 receipts | Original engineering and installed receipts plus independent actual live-provider and hosted outcomes, each retained at verified scope. |
 | Distribution ownership | Verified project organization, release repository, tap ownership, domains, approved signing identity and responsible release owner |
 | Product version | Owner-approved version, compatibility policy, upgrade baseline, support matrix and release channel |
 
@@ -32,7 +32,7 @@ Use one release coordinator, independent verifier and controlled publication ope
 
 | Packet | Scope and output | Dependencies | Parallelism |
 |---|---|---|---|
-| V13-A | Exact candidate, version, authority and public-surface inventory | V12 closure | Parallel read-only discovery |
+| V13-A | Exact candidate, version, authority and public-surface inventory | V12 and V12.1 closure | Parallel read-only discovery |
 | V13-B | Release artifacts, signing, notarization and immutable manifest | A | Per target independent preparation; single manifest writer |
 | V13-C | Homebrew tap and package-manager metadata | A; final hashes from B | Draft metadata in parallel with B; finalize only after B |
 | V13-D | Release documentation, support, website and rollback plan | A; final metadata B/C | Parallel drafting with exclusive paths |
@@ -123,7 +123,7 @@ Pre-release rehearsal covers all applicable requirements except those inherently
 
 ## 8. V13-F - Owner approval and ordered public release
 
-Prepare a single owner decision packet containing exact source and artifact identities, V12 acceptance, strict governance evidence, public disclosure approval, production signing/notarization receipts, target/channel matrix, rehearsal results, public URLs and destinations, visibility changes, costs, effect order, rollback plan, unresolved items and risks. The owner must approve the exact scope and destination of each public effect; approval may cover the whole ordered packet. Do not request secrets in chat. Use established owner-controlled signing and publishing mechanisms.
+Prepare a single owner decision packet containing exact source and artifact identities, V12 assurance and V12.1 acceptance, strict governance evidence, public disclosure approval, production signing/notarization receipts, target/channel matrix, rehearsal results, public URLs and destinations, visibility changes, costs, effect order, rollback plan, unresolved items and risks. The owner must approve the exact scope and destination of each public effect; approval may cover the whole ordered packet. Do not request secrets in chat. Use established owner-controlled signing and publishing mechanisms.
 
 Execute through a single release coordinator, not parallel autonomous publishers. The following is a proposed dependency order; reconcile with actual hosting architecture and owner-approved visibility strategy. Public binary hosting may require the release repository to be public first; make that precondition explicit instead of assuming a private asset URL is public. No public disclosure before its approval.
 

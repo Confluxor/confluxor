@@ -1,5 +1,7 @@
 # ADR 0050 — Provider control boundary for bounded live inference
 
+> **Current V1 sequencing.** V09 stays closed. V09.1–V09.3 retain complete provider, hosted and integrated local engineering acceptance. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](../audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
+
 **Status:** Accepted for preventive boundary design. Provider and deployed
 boundary qualification remain open and this decision grants no live authority.
 

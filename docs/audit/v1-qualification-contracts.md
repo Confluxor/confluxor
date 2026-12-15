@@ -1,5 +1,7 @@
 # V1 qualification contracts, revision 1
 
+> **Current V1 sequencing.** V09 stays closed. V09.1–V09.3 retain complete provider, hosted and integrated local engineering acceptance. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
+
 ## Binding V1 qualification scope
 
 On 9 December 2026 the owner withdrew the following dedicated qualification programmes from all remaining milestone and public V1 acceptance gates. Record their disposition as **withdrawn by owner** and retain actual earlier outcomes, scopes, revisions and limitations. The owner accepts the residual regression, performance, transport, supervision and separation-of-duties risks.

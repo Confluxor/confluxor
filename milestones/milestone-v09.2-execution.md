@@ -1,12 +1,16 @@
-# V09.2 - EC2 Hosted End-to-End Acceptance
+# V09.2 — Hosted Deployment Engineering and Deterministic Qualification
 
 **Former identifier:** V08.2.  
-**Predecessor:** [V09.1](milestone-v09.1-execution.md) - local live provider/funding acceptance, with V09 installed local receipt.  
+**Predecessor:** [V09.1](milestone-v09.1-execution.md) provider engineering acceptance and the closed V09 local acceptance.
 **Successor:** [V09.3](milestone-v09.3-execution.md) - focused remediation and requalification.  
-**Purpose:** Prove the remotely hosted Confluxor deployment is a real multi-user, multi-repository product on the owner's authorized AWS EC2 target, accessed by a remote engineer CLI and portal.  
-**Status:** prospective target qualification; external effects are not pre-authorized by this file.
+**Purpose:** Deliver the hosted architecture and exercise it using controlled production components, deterministic provider/SCM fixtures and isolated target rehearsals.
+**Status:** Engineering acceptance pending. Actual EC2 and associated external effects are mandatory in [V12.1](milestone-v12.1-execution.md).
 
 ## 1. Entry, target and non-goals
+
+Retain the complete implementation of deployment automation, IAM and trust definitions, signed artifact delivery, target isolation, SSM, remote CLI and portal, authenticated SCM/webhook ingestion, concurrency, accounting, exact publication and recovery/lifetime controls. Run local and native production-equivalent rehearsals with isolated deterministic inputs. Keep scope and implementation failures open.
+
+Sections 2–7 preserve the original target campaign predicates. Their live actions and live gate outcomes are executed only in [V12.1](milestone-v12.1-execution.md). The [transfer matrix](../docs/audit/v12.1-acceptance-transfers.csv) links every H092 ID to its local engineering and final live halves.
 
 Apply the mandatory execution contract. Verify accepted source/candidate and predecessor receipts, current deployment and live acceptance registers, exact V08 Axx/ATxx matrix, existing installation and hosting procedures and platform disposition. Use the actual owner-approved EC2 account, region, host/instance, architecture, network, database, issuer, provider and test repositories. Do not invent an instance type, region, budget, public IP, IAM role or new infrastructure design. Preserve deployment architecture and use existing supported provisioning where practical. Do not reopen withdrawn broad cross-platform, remote-transport, container, launchd or performance/soak qualification programs. This is one actual target end-to-end exercise with essential containment, TLS, identity, finance, recovery and publication checks, not an exhaustive enterprise infrastructure program.
 
@@ -30,7 +34,7 @@ Consolidate external authorizations into one bounded packet where possible. Reco
 
 Revalidate at every actual privileged effect. Do not deliberately generate ambiguous chargeable or remote effects to prove recovery when deterministic fault evidence suffices. Do not reuse a subscription identity on a hosted runtime if unsupported or unauthorized; the selected real hosted provider must be supported and qualified for that environment. Record exact differences versus reference Mac, not a silent substitution. If access/credentials/allowance absent, prepare dry/read-only plan and report precise blocker. Do not ask repeatedly within an authorized bounded envelope.
 
-**Gate A:** accepted candidate and deployment manifest, selected actual host and identities, approval ledger, approved fixture repositories, selected qualified provider/configuration and effective runtime/SCM permissions known. No external changes before applicable authority.
+**Original live gate A, retained in V12.1:** accepted candidate and deployment manifest, selected actual host and identities, approval ledger, approved fixture repositories, selected qualified provider/configuration and effective runtime/SCM permissions known. No external changes before applicable authority.
 
 ## 3. V09.2-B - Actual deployment, identity and containment
 
@@ -38,7 +42,7 @@ Revalidate at every actual privileged effect. Do not deliberately generate ambig
 
 Connect using the actual remote CLI and browser portal from separate client environment; verify ordinary engineer authentication, allowed project/profile list, unauthorized enumeration denial, server health and correct product entry point. Disconnect/reconnect clients without stopping server; show task progress via persistent state. Use secure supported access (no broad public admin/database port or insecure defaults). Verify startup/restart and safe rollback/restore prerequisites. Record exact evidence from both sides, sanitized.
 
-**Gate B:** real EC2 target runs the exact installed deployment; actual target identity and scoped clients, healthy DB lineage/TLS/runtime roles, supported isolated execution and remote connection; readiness independently verified. No acceptance from merely a successful SSH connection, container health check or CLI mock.
+**Original live gate B, retained in V12.1:** real EC2 target runs the exact installed deployment; actual target identity and scoped clients, healthy DB lineage/TLS/runtime roles, supported isolated execution and remote connection; readiness independently verified. No acceptance from merely a successful SSH connection, container health check or CLI mock.
 
 ## 4. V09.2-C - Real source acquisition and direct task journeys
 
@@ -46,7 +50,7 @@ Connect using the actual remote CLI and browser portal from separate client envi
 
 From shipped portal submit another direct/imported task as ordinary authorized user. Use real API and fresh server-generated authorized intent; confirm expected revision, source and funding/recipient, no preset UUID or mocked admission. Exercise revision drift/refusal and unauthorized intent consumption using safe target fixtures. Verify separate CLI cancellation parity, clarification/continuation where supported and scoped status/results. Execute real representative multi-file engineering work with approved live provider under bounded envelope and actual selected target environment; independent protected project build/regression and review on exact integrated candidate. If canonical hosted qualification requires multiple selected modes, use the minimum approved meaningful runs that cover them. Do not duplicate paid calls to generate duplicate evidence.
 
-**Gate C:** AT03 actual EC2/GitHub acquisition plus actual CLI disconnect; AT04 actual remote portal admission and protected outcome; target rejects workstation-dependent sources and foreign selection; provider/funding evidence tied to actual task. Real external qualification cannot be replaced by fixture-only evidence.
+**Original live gate C, retained in V12.1:** AT03 actual EC2/GitHub acquisition plus actual CLI disconnect; AT04 actual remote portal admission and protected outcome; target rejects workstation-dependent sources and foreign selection; provider/funding evidence tied to actual task. Real external qualification cannot be replaced by fixture-only evidence.
 
 ## 5. V09.2-D - Ticket ingestion, concurrency and tenant boundaries
 
@@ -54,7 +58,7 @@ From shipped portal submit another direct/imported task as ordinary authorized u
 
 Use two authenticated humans/principals, same-repository overlapping tasks and independently selected different repositories/profiles on one host. Prove actual overlapping scheduler work and correct isolation/attribution (not two separate installations or sequential tasks labeled concurrent). Bound paid effects with approved budget; reuse safe deterministic cases on the same real host for negative/budget-race cases where appropriate and identify those cases clearly. Check disjoint workspace/candidate identity, dependency review gating, capacity/reservations, cross-tenant denial for source/artifact/ledger/publication, revocation at privilege boundaries and real actual source visibility. Test moved target base and stale publication in controlled test repo; no unauthorized writes. If moving base requires an external ref mutation, include it in approved fixture scope and use separate operator-approved operation. Verify qualified target execution backend with synthetic hostile content and canaries: no out-of-scope reads, credential inheritance, prohibited egress, protected test/evidence changes or unauthorized recipient/spend/publication; never use real secrets in tests. Record exact bounded mixed-backlog/fairness and disk/resource observations as required by A24/AT11, not a load/soak campaign.
 
-**Gate D:** actual hosted work-item trigger and source visibility; AT05 authenticated/deduplicated transition; AT06/07 same/different repo concurrent execution and scoped attribution/denial on one host; AT08/10 actual backend protection. Record which cases used real provider effects versus target-local fixtures. Do not overstate scope.
+**Original live gate D, retained in V12.1:** actual hosted work-item trigger and source visibility; AT05 authenticated/deduplicated transition; AT06/07 same/different repo concurrent execution and scoped attribution/denial on one host; AT08/10 actual backend protection. Record which cases used real provider effects versus target-local fixtures. Do not overstate scope.
 
 ## 6. V09.2-E - Exact approval, real draft PR and recovery
 
@@ -62,7 +66,7 @@ Use two authenticated humans/principals, same-repository overlapping tasks and i
 
 Exercise controlled management-host/worker restart, remote engineer disconnect/reconnect/cancel, recover durable tasks and correct cost/external effect state. Demonstrate consistent database/artifact restore using authorized disposable scope and safe existing procedure; preserve original target evidence and do not destructively reset owner DB. Validate exact source, candidate, verification/ledger/publication receipt correlation across processes, scoped CLI/portal visibility, artifact ownership/cleanup and bounded disk pressure. For post-dispatch or PR unknown-effect cases, use approved deterministic target fault fixtures where unsafe to deliberately generate real external ambiguity; if actual uncertainty occurs, preserve it and reconcile without duplicate effects. Reconcile actual hosted provider usage/exposure separately from V09.1 and against independent authorized evidence. Capture selected target's operational prerequisites and actionable failures. Do not declare a provider-specific held liability settled without evidence.
 
-**Gate E:** actual separately approved hosted draft receipt matches exact verified candidate; AT09 effect-aware recovery and AT11 operational restore/ledger correlation on target; actual hosted identity, source, provider, funding, containment and publication portions of AT12 captured. Draft creation is not merge, production deployment or release.
+**Original live gate E, retained in V12.1:** actual separately approved hosted draft receipt matches exact verified candidate; AT09 effect-aware recovery and AT11 operational restore/ledger correlation on target; actual hosted identity, source, provider, funding, containment and publication portions of AT12 captured. Draft creation is not merge, production deployment or release.
 
 ## 7. V09.2-F - Independent target acceptance ledger
 
@@ -81,9 +85,9 @@ Exercise controlled management-host/worker restart, remote engineer disconnect/r
 
 Use actual registered suites and owner-approved target gates; plan labels above are not a substitute. Independent verifier corroborates target-side/client-side/source/provider/ledger evidence, checks all authorized effects against the bounded approval envelope, and distinguishes live receipts from safe target fixtures and historical evidence. Verify no changes to main, protected tests or release posture. If target cannot be accessed, or live/hosted prerequisite unavailable, record blocked rather than substitute local evidence.
 
-## 8. Exit and controlled cleanup
+## 8. Engineering closure and handoff
 
-Record all target acceptance rows as passed, failed, blocked or not-run; retain immutable evidence and bounded defect register for V09.3. If target verification finds defects, do not claim full V09.2 acceptance: produce a completed exercise report with explicit unresolved defects, owner disposition and exact safe target state for remediation. V09.3 may receive that documented handoff to fix defects; it cannot waive missing authority/qualification. Preserve current running state or stop/retain resources exactly as approved; do not leave unexpected billable resources running, delete owner resources, rotate credentials, revoke trust or remove draft branches without authorization. Report spend/exposure, retained cloud resources, webhook registration, branches/PRs, pending holds and cleanup obligations; minimize leakage in tracked docs. No website deployment, public package publication, merge or release. Output phase report and safe next action; do not start V09.3 automatically.
+Close only after the retained deployment and product implementation, deterministic journeys, deployment/rollback/cleanup automation, protected regressions, artifact identity and independent review pass. Document every H092 and applicable AT gate, its exact predecessor evidence and the still-pending real deployment obligation in the transfer matrix. Escalate any unmet engineering predicate as such. V09.3 consumes these engineering results, known failures and historical receipts. V12.1 owns actual infrastructure, paid or credential operations, hosted acceptance and controlled cleanup. Final public release acceptance remains pending. Exact integration still needs separate approval.
 
 ---
 
