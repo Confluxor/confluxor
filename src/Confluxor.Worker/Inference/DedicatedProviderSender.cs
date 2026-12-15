@@ -25,6 +25,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         bool RequireCommittedHandoff = false);
 
+    internal static string PromptDigest(string prompt) => Digest(new System.Text.UTF8Encoding(false, true).GetBytes(prompt));
+
     internal sealed record AwsIdentityBinding(string AssumedRoleArn, string CredentialSha256);
 
     internal sealed record Permit(int Version, string Operation, ScheduledProviderScope Scope, string ConfigurationSha256,

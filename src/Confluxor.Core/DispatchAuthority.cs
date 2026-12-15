@@ -27,6 +27,8 @@ public sealed record SubscriptionInputDispatchCheck(string Provider, Subscriptio
     /// <summary>When the sender requires a committed permit, recheck this binding under the launch lock.</summary>
     public ProviderDispatchBinding? CommittedDispatch { get; init; }
 
+    public string? PromptSha256 { get; init; }
+
     public bool AllowedBy(SubscriptionInputLimits limits) => limits.Valid &&
         Words >= 0 && Words <= limits.MaximumWords && Bytes > 0 && Bytes <= limits.MaximumSerializedBytes;
 }

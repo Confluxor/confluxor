@@ -158,7 +158,8 @@ public sealed class ScheduledExecution(
             Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var workspace)
             ? new(dispatchId, workspace, inputs.Authority.Requester, jobId, job.Work.TaskId, job.Work.WorkVersion) : null;
         if (requiredQualification is not null &&
-            (scope is null || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty))
+            (scope is null || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty ||
+                inputs?.ContextReceipt?.PromptSha256 is not { Length: 64 }))
             return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.ExecutionPolicy, inputs)
                 .ConfigureAwait(false);
 

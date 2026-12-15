@@ -220,7 +220,12 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
         PersistenceWriteResult.Applied, "durable task registered");
     Require((await scheduler.EnqueueWorkspaceAsync(work, inputs, token)).Status == SchedulingStatus.Applied, "workspace task enqueued");
     var request = new CoordinatedExecutionRequest(provider, work.TaskId,
-        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with { AuthorityExpiresAt = gateway.StatusExpiresAt },
+        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with
+        {
+            AuthorityExpiresAt = gateway.StatusExpiresAt,
+            ContextReceipt = new(1, "fixture", new string('F', 64), model, gateway.Recipient, "analyze",
+                new(4096, 4096, 10, 1), [], new string('0', 64))
+        },
         new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] }, new() { MaximumOutputTokens = 10 },
         new() { SubscriptionInference = true, RequireNoUsageCreditConsumption = true }, new() { OutputTokens = 10 },
         TimeSpan.FromSeconds(8));

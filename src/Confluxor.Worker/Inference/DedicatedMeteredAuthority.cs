@@ -17,7 +17,7 @@ namespace Confluxor.Worker.Inference;
 [UnsupportedOSPlatform("windows")]
 internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGateway gateway, DedicatedMeteredAuthority.BeginDispatch beginDispatch)
 {
-    internal delegate Task<Task<HttpResponseMessage>?> BeginDispatch(ProviderDispatchBinding binding, string task,
+    internal delegate Task<Task<HttpResponseMessage>?> BeginDispatch(ProviderDispatchBinding binding, string task, string promptSha256,
         decimal maximumUsd, string priceVersion, DateTimeOffset deadline, Func<CancellationToken, Task<HttpResponseMessage>> begin,
         CancellationToken token);
 
@@ -83,6 +83,7 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
             configuration.WorkerUid == 0 || configuration.SenderUid == configuration.WorkerUid)
             return null;
 
+        var promptSha256 = DedicatedProviderSender.PromptDigest(permit.Prompt);
         var signature = Sign(root, exactBody, qualification.AuthorityKeySha256);
         if (signature is null)
             return null;
@@ -102,7 +103,7 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
 
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
         {
-            var pending = await beginDispatch(binding, scope.Task, permit.ReservedUsd, permit.PriceVersion, permit.Deadline, Begin, ct);
+            var pending = await beginDispatch(binding, scope.Task, promptSha256, permit.ReservedUsd, permit.PriceVersion, permit.Deadline, Begin, ct);
             return pending is null ? new HttpResponseMessage(HttpStatusCode.Forbidden) : await pending;
 
             Task<HttpResponseMessage> Begin(CancellationToken launchToken)

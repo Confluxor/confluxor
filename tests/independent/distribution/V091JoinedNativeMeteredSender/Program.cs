@@ -311,7 +311,12 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
         gateway.Route, ExecutionFunding.MeteredMonetary, gateway.PriceVersion, new(MeteredFixture.MaximumUsd, "USD"),
         now.AddSeconds(-1), gateway.StatusExpiresAt);
     var request = new CoordinatedExecutionRequest(provider, work.TaskId,
-        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with { AuthorityExpiresAt = gateway.StatusExpiresAt },
+        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with
+        {
+            AuthorityExpiresAt = gateway.StatusExpiresAt,
+            ContextReceipt = new(1, "fixture", new string('F', 64), model, gateway.Recipient, "analyze",
+                new(4096, 4096, 10, 1), [], new string('0', 64))
+        },
         new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] }, new() { MaximumOutputTokens = 10 },
         new() { MonetaryApiSpending = true, MonetaryRoute = authorized, MonetaryCeiling = authorized.Maximum },
         new() { MeteredSpend = authorized.Maximum, InputTokens = 4096, OutputTokens = 10 },
