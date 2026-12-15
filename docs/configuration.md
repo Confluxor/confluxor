@@ -94,7 +94,7 @@ and `test` sets, each with `database`, `owner`, `migrator` and `runtime`.
 With no connection purposes, the original configuration can still validate
 an alternative map as planning data.
 [Portable provisioning](deployment/portable-postgresql.md) ·
-[Identifier compatibility](deployment/confluxor-identifier-transition.md)
+[Identifier compatibility](deployment/orchestrix-identifier-transition.md)
 
 Each connection declares one of `productionRuntime`, `productionMigration`,
 `testRuntime` or `testMigration`, a single TCP `host`, a `port` and an
