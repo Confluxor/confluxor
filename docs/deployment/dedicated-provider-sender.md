@@ -230,3 +230,41 @@ Host egress policy is a separate deployment control. Qualify it for the actual s
 cannot connect directly to the provider before transferring or refreshing
 the account grant. An approved receiver configuration alone does not
 authorize inference.
+
+## Dedicated metered receiver
+
+The opt-in `dedicated-metered-v1` gateway uses the reviewed loopback TLS 1.3
+receiver at `/v1/dedicated-metered`. Signed route evidence binds the exact
+Converse model, endpoint, counter, tariff, maximum input and output, approved
+price, sender configuration digest, sender permit public key and separate
+reconciliation public key. The scheduler commits the exact monetary funding
+authority and original reservation. Worker sends only the bounded permit and
+receiver bearer. It does not receive AWS credentials through this route.
+
+The `provider-check-metered-receiver` and `provider-serve-metered` commands use
+version 2 of `native-receiver.json` with the exact `meteredWorkspace` UUID.
+The dedicated PostgreSQL login uses a separate enrollment and only
+`orchestration.read_metered_sender_dispatch` through migration 1045. Bind
+its workspace, deployment, provider, qualification, funding authority and
+epoch. A changed qualification needs a reviewed database enrollment and
+receiver restart. The definer checks the effective exact holds under the
+scheduler lock. CountTokens and Converse each require the live check before
+their separate durable claims.
+
+The sender preserves its allowance when it cannot prove the actual upstream
+request ID and trusted usage. A successful wire observation does not create
+an attributable debit by itself. The Worker retains the scoped original
+permit hash, provider receipt and observed usage privately. Until an
+independent signed debit is verified, it reports the outcome as unknown and
+holds the exposure. Do not relay credentials or billable requests to reconcile.
+
+An authorized independent reconciler can stage the exact signed V1
+`finalize-dedicated-metered-debit` envelope in the existing private artifact
+directory at `<dispatch-guid-N>.dedicated-metered-debit-inbox`. Stage it using
+the deployment's protected write procedure. The Worker verifies the distinct
+key and exact dispatch, permit hash, provider receipt, terminal status, usage,
+price, currency, and reserved ceiling. Its lookup leaves the staged receipt
+untouched. Durable scheduler recovery consumes an authoritative result once.
+Unknown or mismatched evidence stays held. The actual billing evidence and
+single-invocation cohort must qualify independently in V12.1.
+[Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html#request-metadata-cost)

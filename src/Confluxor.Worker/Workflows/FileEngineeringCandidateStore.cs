@@ -29,6 +29,11 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
     internal Inference.ExclusiveProviderDispatch? ProviderDispatch(TimeProvider clock) =>
         OperatingSystem.IsWindows() ? null : new(directory, clock);
 
+    internal Inference.DedicatedMeteredOutcomeJournal CreateDedicatedMeteredOutcomeJournal(
+        Inference.DedicatedMeteredOutcomeJournal.Policy policy, byte[] reconciliationPublicKey,
+        byte[] permitAuthorityPublicKey) =>
+        new(directory, this, policy, reconciliationPublicKey, permitAuthorityPublicKey);
+
     internal bool PrivateDirectory()
     {
         try

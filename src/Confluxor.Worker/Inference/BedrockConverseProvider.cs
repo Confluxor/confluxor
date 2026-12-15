@@ -68,6 +68,17 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
         client = new HttpClient(transport) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 256 * 1024 };
     }
 
+    internal static HttpContent CreateContent(string prompt, int outputTokens, NativeOutputSchema? schema = null)
+    {
+        var messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } };
+        var inferenceConfig = new { maxTokens = outputTokens };
+        if (schema is null)
+            return JsonContent.Create(new { messages, inferenceConfig });
+        var jsonSchema = new { name = schema.Name, schema = schema.Schema.GetRawText() };
+        var textFormat = new { type = "json_schema", structure = new { jsonSchema } };
+        return JsonContent.Create(new { messages, inferenceConfig, outputConfig = new { textFormat } });
+    }
+
     public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken cancellationToken = default)
     {
         var started = Stopwatch.GetTimestamp();
@@ -87,13 +98,9 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var messages = new[] { new { role = "user", content = new[] { new { text = request.Prompt } } } };
-            var inferenceConfig = new { maxTokens = outputTokens };
             using var message = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
-                Content = schema == null ? JsonContent.Create(new { messages, inferenceConfig }) :
-                    JsonContent.Create(new { messages, inferenceConfig, outputConfig = new { textFormat = new {
-                        type = "json_schema", structure = new { jsonSchema = new { name = schema.Name, schema = schema.Schema.GetRawText() } } } } })
+                Content = CreateContent(request.Prompt, outputTokens, schema)
             };
             using var response = await client.SendAsync(message, deadline.Token).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)

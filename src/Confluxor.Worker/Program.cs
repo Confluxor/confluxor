@@ -10,12 +10,14 @@ if (args is ["provider-activate-subscription-sender", var activationDirectory, v
     return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(activationDirectory, grantDirectory, configurationDigest);
 
 if (args is [var nativeSenderOperation, var receiverDirectory] &&
-    nativeSenderOperation is "provider-serve-subscription" or "provider-check-subscription-receiver")
+    nativeSenderOperation is "provider-serve-subscription" or "provider-check-subscription-receiver" or
+        "provider-serve-metered" or "provider-check-metered-receiver")
 {
     if (!OperatingSystem.IsWindows())
         return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(receiverDirectory,
-            checkOnly: nativeSenderOperation == "provider-check-subscription-receiver");
-    Console.Error.WriteLine("The dedicated subscription receiver requires supported POSIX storage.");
+            checkOnly: nativeSenderOperation is "provider-check-subscription-receiver" or "provider-check-metered-receiver",
+            metered: nativeSenderOperation is "provider-serve-metered" or "provider-check-metered-receiver");
+    Console.Error.WriteLine("The dedicated provider receiver requires supported POSIX storage.");
     return 2;
 }
 

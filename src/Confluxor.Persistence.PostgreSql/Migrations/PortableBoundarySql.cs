@@ -4,6 +4,10 @@ internal static class PortableBoundarySql
 {
     private const string SenderAuthoritySignature = "orchestration.read_subscription_sender_dispatch(uuid,uuid,text,text,uuid,uuid,bigint,uuid,uuid,text,text,text,text,timestamptz)";
 
+    private const string MeteredSenderAuthoritySignature = "orchestration.read_metered_sender_dispatch(uuid,uuid,text,text,uuid,uuid,bigint,uuid,uuid,text,text,text,text,text,numeric,text,timestamptz)";
+
+    internal const string MeteredSenderAuthorityBody = "f12ae065dfa7aff5e35b4e60ff347f8676e65b87502e3ad2753aa364d59bd8f0";
+
     internal const string SenderAuthorityStandaloneBody = "db1459fecffb453e7cb7398c401f7244dc04901b196eb18fce6ac149f416319d";
     internal const string SenderAuthorityEngineeringBody = "494ea7eaa362990d870b5f6a4e98e0926efd3868420adb9ae6654ad68bd9d6de";
 
@@ -19,8 +23,11 @@ internal static class PortableBoundarySql
             SELECT a.grantee AS oid
             FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             CROSS JOIN LATERAL aclexplode(p.proacl) a JOIN pg_roles r ON r.oid=a.grantee
-            WHERE n.nspname='orchestration' AND p.proname='read_subscription_sender_dispatch'
-              AND oidvectortypes(p.proargtypes)='uuid, uuid, text, text, uuid, uuid, bigint, uuid, uuid, text, text, text, text, timestamp with time zone'
+            WHERE n.nspname='orchestration' AND (
+                p.proname='read_subscription_sender_dispatch' AND
+                oidvectortypes(p.proargtypes)='uuid, uuid, text, text, uuid, uuid, bigint, uuid, uuid, text, text, text, text, timestamp with time zone'
+                OR p.proname='read_metered_sender_dispatch' AND
+                oidvectortypes(p.proargtypes)='uuid, uuid, text, text, uuid, uuid, bigint, uuid, uuid, text, text, text, text, text, numeric, text, timestamp with time zone')
               AND a.grantee<>p.proowner
               AND a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable
               AND r.rolcanlogin AND r.rolconnlimit BETWEEN 1 AND 2 AND r.rolvaliduntil IS NULL
@@ -153,6 +160,7 @@ internal static class PortableBoundarySql
             SELECT c.* FROM pg_class c JOIN app n ON n.oid = c.relnamespace
             WHERE c.relkind <> 'i' AND c.oid IS DISTINCT FROM to_regclass('observability.governance_archive')
               AND c.oid IS DISTINCT FROM to_regclass('orchestration.subscription_sender_authority')
+              AND c.oid IS DISTINCT FROM to_regclass('orchestration.metered_sender_authority')
         ), permitted_columns(table_name, name, privilege) AS (
             SELECT 'executions', name, privilege FROM (VALUES
                 ('execution_id', 'INSERT'), ('task_key', 'INSERT'), ('provider_id', 'INSERT'),
@@ -189,8 +197,10 @@ internal static class PortableBoundarySql
             SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
             WHERE p.oid IS DISTINCT FROM to_regprocedure('observability.archive_governance_event()')
               AND p.oid IS DISTINCT FROM to_regprocedure('{{SenderAuthoritySignature}}')
+              AND p.oid IS DISTINCT FROM to_regprocedure('{{MeteredSenderAuthoritySignature}}')
         ), sender_function AS (
-            SELECT p.* FROM pg_proc p WHERE p.oid=to_regprocedure('{{SenderAuthoritySignature}}')
+            SELECT p.* FROM pg_proc p WHERE p.oid IN (to_regprocedure('{{SenderAuthoritySignature}}'),
+                to_regprocedure('{{MeteredSenderAuthoritySignature}}'))
         ), sender_grants AS (
             SELECT a.* FROM sender_function p CROSS JOIN LATERAL aclexplode(p.proacl) a
             WHERE a.grantee<>p.proowner
@@ -770,12 +780,17 @@ internal static class PortableBoundarySql
                - CASE WHEN COALESCE($22::boolean, to_regclass('orchestration.draft_publication_continuations') IS NOT NULL) THEN 1 ELSE 0 END
                = CASE WHEN $15 THEN 27 WHEN $14 THEN 23 WHEN $13 THEN 20 WHEN $12 THEN 19 WHEN $11 THEN 18 WHEN $10 THEN 17 WHEN $9 THEN 16 WHEN $8 THEN 15 WHEN $7 THEN 14 WHEN $6 THEN 13 WHEN $5 THEN 8 ELSE 0 END
            AND ((SELECT count(*) FROM sender_function) =
-                CASE WHEN to_regclass('orchestration.subscription_sender_authority') IS NULL THEN 0 ELSE 1 END)
+                (to_regclass('orchestration.subscription_sender_authority') IS NOT NULL)::integer +
+                (to_regclass('orchestration.metered_sender_authority') IS NOT NULL)::integer)
            AND NOT EXISTS (
                SELECT FROM sender_function p
                WHERE p.proowner <> i.owner_oid OR NOT p.prosecdef OR p.proretset IS NOT TRUE
                   OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
-                  OR encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') NOT IN ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}','{{SenderAuthorityScalarBody}}')
+                  OR CASE WHEN p.oid=to_regprocedure('{{MeteredSenderAuthoritySignature}}')
+                        THEN encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') <> '{{MeteredSenderAuthorityBody}}'
+                        ELSE encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') NOT IN
+                            ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}','{{SenderAuthorityScalarBody}}')
+                     END
                   OR p.proacl IS NULL
            )
            AND NOT EXISTS (
@@ -790,7 +805,8 @@ internal static class PortableBoundarySql
                   OR EXISTS (SELECT FROM pg_auth_members m WHERE r.oid IN (m.roleid,m.member))
            )
            AND NOT EXISTS (
-               SELECT FROM pg_class t WHERE t.oid=to_regclass('orchestration.subscription_sender_authority')
+               SELECT FROM pg_class t WHERE t.oid IN (to_regclass('orchestration.subscription_sender_authority'),
+                   to_regclass('orchestration.metered_sender_authority'))
                AND (t.relowner<>i.owner_oid OR t.relkind<>'r' OR t.relpersistence<>'p'
                     OR t.relrowsecurity OR t.relforcerowsecurity OR t.relispartition
                     OR EXISTS (SELECT FROM pg_trigger tg WHERE tg.tgrelid=t.oid)
@@ -798,6 +814,7 @@ internal static class PortableBoundarySql
                     OR EXISTS (SELECT FROM aclexplode(COALESCE(t.relacl,acldefault('r',t.relowner))) a
                                WHERE a.grantee<>t.relowner))
            )
+           AND NOT EXISTS (SELECT FROM sender_grants GROUP BY grantee HAVING count(*) > 1)
            AND (SELECT count(*) FROM application_functions) = CASE WHEN $5 THEN 1 ELSE 0 END
            AND NOT EXISTS (
                SELECT FROM application_functions p

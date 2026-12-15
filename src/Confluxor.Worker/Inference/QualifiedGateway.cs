@@ -33,8 +33,12 @@ public sealed class QualifiedGateway
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DedicatedSubscriptionQualification? DedicatedSubscription { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DedicatedMeteredQualification? DedicatedMetered { get; init; }
     }
     internal sealed record DedicatedSubscriptionQualification(string ConfigurationSha256, string AuthorityKeySha256);
+    internal sealed record DedicatedMeteredQualification(string ConfigurationSha256, string AuthorityKeySha256, byte[] AuthorityPublicKey);
     internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
         bool OrdinaryUsageAllowed, bool SpendControlReached);
 
@@ -64,7 +68,8 @@ public sealed class QualifiedGateway
             .Concat(Evidence.EffectiveInput is null && Evidence.BedrockPricing is null ? [] :
                 new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) })
             .Concat(Evidence.SubscriptionInputLimits is null ? [] : new[] { JsonSerializer.Serialize(Evidence.SubscriptionInputLimits, Json) })
-            .Concat(Evidence.DedicatedSubscription is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedSubscription, Json) }))));
+            .Concat(Evidence.DedicatedSubscription is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedSubscription, Json) })
+            .Concat(Evidence.DedicatedMetered is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedMetered, Json) }))));
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -216,16 +221,30 @@ public sealed class QualifiedGateway
                     e.TransportPolicy is "tls13" or "hybrid-required" && e.SubscriptionInputLimits is { Valid: true } &&
                     e.EffectiveInput is null && e.InputBytes <= 65536 && e.InputTokens <= 4096 &&
                     e.OutputTokens <= 1024 && location == InferenceLocation.OutsideDeployment,
+                (6, "dedicated-metered-v1", ExecutionFunding.MeteredMonetary) =>
+                    e.Native is { Protocol: NativeInferenceRoute.Converse, RequireInputTokenCount: true, OutputSchema: null } &&
+                    e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement is null &&
+                    e.DedicatedMetered is { } metered && ValidDigest(metered.ConfigurationSha256) &&
+                    ValidDigest(metered.AuthorityKeySha256) &&
+                    CanonicalEs256(metered.AuthorityPublicKey, metered.AuthorityKeySha256) &&
+                    !SameEs256(metered.AuthorityPublicKey, e.InstrumentPublicKey) &&
+                    !SameEs256(metered.AuthorityPublicKey, spki) &&
+                    e.EffectiveInput is null && e.TransportPolicy == "tls13" &&
+                    ProviderPreventiveLimits.BedrockExposure(e.BedrockPricing, e.Native, e.PriceVersion,
+                        e.InputTokens, e.OutputTokens, e.MaximumUsd, e.StatusExpiresAt) is not null,
                 _ => false
             };
-            if (!protocol || (e.Version != 5 && e.DedicatedSubscription != null) || (e.Version != 4 && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
+            if (!protocol || (e.Version != 5 && e.DedicatedSubscription != null) || (e.Version != 6 && e.DedicatedMetered != null) ||
+                (e.Version is not (4 or 6) && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
                 || !e.Healthy || !e.ModelReady || !Identifier(e.Model) || !Identifier(e.PriceVersion) || !Identifier(e.Recipient)
                 || e.ModelRevision is not null && !Identifier(e.ModelRevision)
                 || e.AssessmentSha256 is not { Length: 64 } || !e.AssessmentSha256.All(char.IsAsciiHexDigit)
                 || e.MaximumConcurrent is < 1 or > 1024 || e.CertificateSha256 is not { Length: 64 } || !e.CertificateSha256.All(char.IsAsciiHexDigit)
                 || !Uri.TryCreate(e.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https"
                 || endpoint.AbsoluteUri != e.Endpoint || endpoint.AbsolutePath != (nativeChat ? "/v1/chat/completions" :
-                    e.Version == 5 ? "/v1/dedicated-subscription" : "/v1/dispatch")
+                    e.Version == 5 ? "/v1/dedicated-subscription" :
+                    e.Version == 6 ? "/v1/dedicated-metered" : "/v1/dispatch")
+                || e.Version == 6 && endpoint.IdnHost != "localhost"
                 || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
                 || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
                 || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
@@ -313,20 +332,48 @@ public sealed class QualifiedGateway
             PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription ? yes : CapabilitySupport.Unknown,
             PerInvocationMonetaryLimit = monetary ? yes : no
         };
-        var outcomes = Evidence.Native is not null && artifacts is not null ? new NativeOutcomeJournal(this, artifacts) : null;
+        var outcomes = Evidence.Native is not null && Evidence.DedicatedMetered is null && artifacts is not null
+            ? new NativeOutcomeJournal(this, artifacts) : null;
+        var meteredOutcomes = Evidence.DedicatedMetered is { } metered && artifacts is not null
+            ? artifacts.CreateDedicatedMeteredOutcomeJournal(new(EvidenceDigest, EvidenceDigest, Route.ProviderId, Route.Model,
+                PriceVersion, "USD", InputTokens, OutputTokens, MaximumUsd,
+                Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256)
+                { MaximumOutputBytes = OutputBytes },
+                Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
+            : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);
 
-        bool Ready() => (Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
+        bool Ready() => (Evidence.DedicatedMetered is not null
+            ? meteredOutcomes is not null && deployment != Guid.Empty
+            : Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
             && HasPreventiveLimits(Clock.GetUtcNow());
         registry.Register(capabilities, Ready(), ct =>
         {
             ct.ThrowIfCancellationRequested();
             if (!Current || !Ready()) throw Invalid();
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
-                { EpochCredentials = custody, OutcomeJournal = outcomes, ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
+                { EpochCredentials = custody, OutcomeJournal = outcomes, MeteredOutcomeJournal = meteredOutcomes,
+                    ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
-            usageCreditEvidence: null, outcomeAuthority: outcomes,
-            committedDispatchQualification: Evidence.DedicatedSubscription is null ? null : EvidenceDigest);
+            usageCreditEvidence: null, outcomeAuthority: (IProviderOutcomeAuthority?)meteredOutcomes ?? outcomes,
+            committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest);
+    }
+
+    private static bool CanonicalEs256(byte[] encoded, string digest)
+    {
+        if (encoded is not { Length: > 0 and <= 4096 } || Convert.ToHexString(SHA256.HashData(encoded)) != digest)
+            return false;
+        using var key = ECDsa.Create();
+        key.ImportSubjectPublicKeyInfo(encoded, out var consumed);
+        return consumed == encoded.Length && key.ExportParameters(false).Curve.Oid.Value == "1.2.840.10045.3.1.7" &&
+            key.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(encoded);
+    }
+
+    private static bool SameEs256(byte[] canonical, byte[] other)
+    {
+        using var key = ECDsa.Create();
+        key.ImportSubjectPublicKeyInfo(other, out var consumed);
+        return consumed != other.Length || key.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(canonical);
     }
 
     internal static bool ValidDigest(string? value) => value is { Length: 64 } &&

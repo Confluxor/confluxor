@@ -64,6 +64,11 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
                     FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid
                     WHERE n.nspname='orchestration' AND p.proname='read_subscription_sender_dispatch')
                     IS NOT DISTINCT FROM $21
+               AND (to_regclass('orchestration.metered_sender_authority') IS NOT NULL) = $22
+               AND (SELECT encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')
+                    FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid
+                    WHERE n.nspname='orchestration' AND p.proname='read_metered_sender_dispatch')
+                    IS NOT DISTINCT FROM $23
             """, connection, transaction);
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1020 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1021 });
@@ -94,6 +99,11 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
                 1042 => PortableBoundarySql.SenderAuthorityStandaloneBody,
                 _ => null
             }
+        });
+        stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1045 });
+        stage.Parameters.Add(new NpgsqlParameter<string?>
+        {
+            TypedValue = lastMigration >= 1045 ? PortableBoundarySql.MeteredSenderAuthorityBody : null
         });
         if (await stage.ExecuteScalarAsync(token) is not true) return false;
         using var personalIndexes = new NpgsqlCommand("""
