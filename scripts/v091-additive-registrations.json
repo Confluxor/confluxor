@@ -198,14 +198,14 @@
   },
   {
     "id": "v09.1-dedicated-provider-sender",
-    "count": 30,
+    "count": 40,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V091DedicatedProviderSender/V091DedicatedProviderSender.csproj",
     "platform": "posix64",
     "envRequired": [
       "CONFLUXOR_ENGINEERING_CUSTODY"
     ],
-    "terminal": "PASS Dedicated provider sender (30 checks)"
+    "terminal": "PASS Dedicated provider sender (40 checks)"
   },
   {
     "id": "v09.1-local-subscription-input-limits",

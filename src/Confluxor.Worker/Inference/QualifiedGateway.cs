@@ -30,7 +30,11 @@ public sealed class QualifiedGateway
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ProviderPreventiveLimits.BedrockTariff? BedrockPricing { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DedicatedSubscriptionQualification? DedicatedSubscription { get; init; }
     }
+    internal sealed record DedicatedSubscriptionQualification(string ConfigurationSha256, string AuthorityKeySha256);
     internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
         bool OrdinaryUsageAllowed, bool SpendControlReached);
 
@@ -59,7 +63,8 @@ public sealed class QualifiedGateway
             Evidence.CertificateSha256, Evidence.AssessmentSha256, JsonSerializer.Serialize(Evidence.Native, Json) }
             .Concat(Evidence.EffectiveInput is null && Evidence.BedrockPricing is null ? [] :
                 new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) })
-            .Concat(Evidence.SubscriptionInputLimits is null ? [] : new[] { JsonSerializer.Serialize(Evidence.SubscriptionInputLimits, Json) }))));
+            .Concat(Evidence.SubscriptionInputLimits is null ? [] : new[] { JsonSerializer.Serialize(Evidence.SubscriptionInputLimits, Json) })
+            .Concat(Evidence.DedicatedSubscription is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedSubscription, Json) }))));
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -86,6 +91,10 @@ public sealed class QualifiedGateway
     public RouteComparison Comparison { get; }
     internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
         (Route.Model == "gpt-6.2-sol" || Evidence.EffectiveInput is not null || Evidence.SubscriptionInputLimits is not null);
+
+    internal NativeInferenceRoute DedicatedSubscriptionRoute => new(Route.ProviderId, NativeInferenceRoute.ChatGpt,
+        Route.Model, "registered-oauth", InputBytes, OutputTokens, 30)
+    { SubscriptionInputLimits = Evidence.SubscriptionInputLimits };
     internal SubscriptionInputLimits? LocalSubscriptionLimits => RequiresSubscriptionInputBound
         ? Evidence.SubscriptionInputLimits ?? SubscriptionInputLimits.Default : null;
     internal ProviderPreventiveLimits.SubscriptionBound? LegacySubscriptionBound =>
@@ -189,15 +198,22 @@ public sealed class QualifiedGateway
                 (3, "isolated-chat-completions-v1", ExecutionFunding.Local) => e.Entitlement == null,
                 (4, "bounded-native-inference-v1", ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit) =>
                     e.Native != null && e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement == null,
+                (5, "dedicated-subscription-v1", ExecutionFunding.Subscription) =>
+                    e.Entitlement != null && e.DedicatedSubscription is { } sender &&
+                    ValidDigest(sender.ConfigurationSha256) && ValidDigest(sender.AuthorityKeySha256) &&
+                    e.TransportPolicy is "tls13" or "hybrid-required" && e.SubscriptionInputLimits is { Valid: true } &&
+                    e.EffectiveInput is null && e.InputBytes <= 65536 && e.InputTokens <= 4096 &&
+                    e.OutputTokens <= 1024 && location == InferenceLocation.OutsideDeployment,
                 _ => false
             };
-            if (!protocol || (e.Version != 4 && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
+            if (!protocol || (e.Version != 5 && e.DedicatedSubscription != null) || (e.Version != 4 && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
                 || !e.Healthy || !e.ModelReady || !Identifier(e.Model) || !Identifier(e.PriceVersion) || !Identifier(e.Recipient)
                 || e.ModelRevision is not null && !Identifier(e.ModelRevision)
                 || e.AssessmentSha256 is not { Length: 64 } || !e.AssessmentSha256.All(char.IsAsciiHexDigit)
                 || e.MaximumConcurrent is < 1 or > 1024 || e.CertificateSha256 is not { Length: 64 } || !e.CertificateSha256.All(char.IsAsciiHexDigit)
                 || !Uri.TryCreate(e.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https"
-                || endpoint.AbsoluteUri != e.Endpoint || endpoint.AbsolutePath != (nativeChat ? "/v1/chat/completions" : "/v1/dispatch")
+                || endpoint.AbsoluteUri != e.Endpoint || endpoint.AbsolutePath != (nativeChat ? "/v1/chat/completions" :
+                    e.Version == 5 ? "/v1/dedicated-subscription" : "/v1/dispatch")
                 || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
                 || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
                 || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
@@ -288,7 +304,7 @@ public sealed class QualifiedGateway
         var outcomes = Evidence.Native is not null && artifacts is not null ? new NativeOutcomeJournal(this, artifacts) : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);
 
-        bool Ready() => (!RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
+        bool Ready() => (Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
             && HasPreventiveLimits(Clock.GetUtcNow());
         registry.Register(capabilities, Ready(), ct =>
         {
@@ -297,8 +313,12 @@ public sealed class QualifiedGateway
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
                 { EpochCredentials = custody, OutcomeJournal = outcomes, ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
-            outcomeAuthority: outcomes);
+            usageCreditEvidence: null, outcomeAuthority: outcomes,
+            committedDispatchQualification: Evidence.DedicatedSubscription is null ? null : EvidenceDigest);
     }
+
+    internal static bool ValidDigest(string? value) => value is { Length: 64 } &&
+        value.All(c => char.IsAsciiDigit(c) || c is >= 'A' and <= 'F');
 
     internal static bool Identifier(string? value) => value is { Length: > 0 and <= 128 } && char.IsAsciiLetterOrDigit(value[0])
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':' or '/');

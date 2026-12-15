@@ -1,0 +1,75 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+
+namespace Confluxor.Worker.Inference;
+
+internal static class DedicatedSubscriptionHandoff
+{
+    internal const string Path = "/v1/dedicated-subscription";
+    internal const int MaximumPermitBytes = 2 * SubscriptionInputLimits.MaximumSupportedSerializedBytes + 8192;
+
+    internal sealed record Receipt(Guid Dispatch, string PermitSha256, ExecutionStatus Status, string? Text, TokenUsage? Usage);
+
+    internal static bool MatchesBinding(ProviderDispatchBinding binding, ScheduledProviderScope scope, QualifiedGateway gateway) =>
+        binding.LeaseEpoch > 0 && binding.Workspace == scope.Workspace && binding.Principal == scope.Member &&
+        binding.Job == scope.WorkId && binding.Dispatch == scope.Dispatch && binding.WorkRevision == scope.Revision &&
+        binding.Provider == gateway.Route.ProviderId && binding.Model == gateway.Route.Model &&
+        binding.Funding == ExecutionFunding.Subscription && binding.Qualification == gateway.EvidenceDigest &&
+        binding.FundingAuthority is null && QualifiedGateway.ValidDigest(binding.ReservationDigest);
+
+    internal static bool ValidUsage(TokenUsage? usage, QualifiedGateway gateway) =>
+        usage is { InputTokens: > 0, OutputTokens: > 0, CachedInputTokens: >= 0, CacheWriteInputTokens: null or >= 0,
+            ReasoningOutputTokens: null or >= 0 } && usage.CachedInputTokens <= usage.InputTokens &&
+        !(usage.CacheWriteInputTokens > usage.InputTokens) && !(usage.ReasoningOutputTokens > usage.OutputTokens) &&
+        usage.OutputTokens <= gateway.OutputTokens;
+
+    internal static async Task<ExecutionResult> SendAsync(QualifiedGateway gateway, ExecutionRequest request,
+        DedicatedProviderSender.Permit permit, string authorityToken, Func<HttpMessageHandler> transport,
+        SubscriptionInputDispatchCheck finalCheck, CancellationToken token)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
+        ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, TimeSpan.Zero, null);
+        if (body.Length > MaximumPermitBytes)
+            return Failure(ExecutionStatus.PolicyUnavailable);
+
+        using var client = new HttpClient(transport()) { Timeout = Timeout.InfiniteTimeSpan };
+        using var outbound = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(body) };
+        outbound.Version = HttpVersion.Version11;
+        outbound.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
+        outbound.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authorityToken);
+        outbound.Content.Headers.ContentType = new("application/json");
+        using var response = await gateway.StartQualifiedOperationAsync(request,
+            ct => client.SendAsync(outbound, HttpCompletionOption.ResponseHeadersRead, ct), token, finalCheck);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            return Failure(ExecutionStatus.PolicyUnavailable);
+        if (response.StatusCode != HttpStatusCode.OK ||
+            response.Content.Headers.ContentType?.MediaType != "application/json" ||
+            response.Content.Headers.ContentEncoding.Count != 0)
+            return Failure(ExecutionStatus.UnknownProviderOutcome);
+
+        int maximum = 6 * gateway.OutputBytes + 4096;
+        if (response.Content.Headers.ContentLength > maximum)
+            return Failure(ExecutionStatus.UnknownProviderOutcome);
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        byte[] reply = new byte[maximum + 1];
+        int count = await stream.ReadAtLeastAsync(reply, reply.Length, throwOnEndOfStream: false, token);
+        if (count > maximum ||
+            JsonSerializer.Deserialize<Receipt>(reply.AsSpan(0, count), QualifiedGateway.Json) is not { } receipt ||
+            receipt.Dispatch != permit.Scope.Dispatch || receipt.PermitSha256 != DedicatedProviderSender.Digest(body) ||
+            !Enum.IsDefined(receipt.Status))
+            return Failure(ExecutionStatus.UnknownProviderOutcome);
+        if (receipt.Status != ExecutionStatus.Succeeded)
+            return Failure(receipt.Status);
+        if (!ValidUsage(receipt.Usage, gateway) || string.IsNullOrWhiteSpace(receipt.Text) ||
+            Encoding.UTF8.GetByteCount(receipt.Text) > gateway.OutputBytes)
+            return Failure(ExecutionStatus.InvalidOutput);
+
+        // The independently reviewed subscription-only path has no additional-credit mechanism.
+        return new ExecutionResult(ExecutionStatus.Succeeded, null, receipt.Text, receipt.Usage, TimeSpan.Zero, null)
+        { AdditionalUsageCreditsConsumed = 0 };
+    }
+}

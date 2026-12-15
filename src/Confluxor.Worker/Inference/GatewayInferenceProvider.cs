@@ -150,7 +150,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 effectiveInput = ProviderPreventiveLimits.SubscriptionInput(legacy,
                     gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
             if (subscriptionPayload is null || gateway.Evidence.SubscriptionInputLimits is null && effectiveInput is null ||
-                ExclusiveDispatch is null || gateway.OutputTokens > 1024)
+                ExclusiveDispatch is null && gateway.Evidence.DedicatedSubscription is null || gateway.OutputTokens > 1024)
                 return Failure(ExecutionStatus.PolicyUnavailable);
         }
         if (gateway.RequiresBedrockExposureBound &&
@@ -158,6 +158,20 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 gateway.Evidence.Native!, gateway.PriceVersion, gateway.InputTokens, gateway.OutputTokens,
                 limit!.Authorisation.Maximum.Amount, deadline) is null))
             return Failure(ExecutionStatus.PolicyUnavailable);
+
+        DedicatedProviderSender.Permit? dedicatedPermit = null;
+        if (gateway.Evidence.DedicatedSubscription is { } sender)
+        {
+            if (subscriptionPayload is null || subscriptionCheck is null || localLimits is null ||
+                request.DurableProviderDispatch is not { } binding ||
+                !DedicatedSubscriptionHandoff.MatchesBinding(binding, scope, gateway))
+                return Failure(ExecutionStatus.PolicyUnavailable);
+            dedicatedPermit = new(1, "exclusive-provider-send-v1", scope, sender.ConfigurationSha256,
+                gateway.DedicatedSubscriptionRoute.Endpoint.AbsoluteUri, gateway.Route.Model, request.Prompt,
+                DedicatedProviderSender.Digest(subscriptionPayload), gateway.InputTokens, gateway.OutputTokens,
+                gateway.PriceVersion, 0, now, deadline, binding) { WorkspaceSubscriptionInputLimits = localLimits };
+            subscriptionCheck = subscriptionCheck with { CommittedDispatch = binding };
+        }
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(duration);
@@ -175,6 +189,9 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 || auth.Endpoint != gateway.Endpoint.AbsoluteUri || auth.CertificateSha256 != gateway.Evidence.CertificateSha256
                 || auth.Provider != gateway.Route.ProviderId || !ValidToken(auth.Token))
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
+            if (dedicatedPermit is not null)
+                return await DedicatedSubscriptionHandoff.SendAsync(gateway, request, dedicatedPermit, auth.Token,
+                    transport, subscriptionCheck!, budget.Token);
             if (gateway.Evidence.Native != null)
                 return await NativeInstrumentExecution.SendAsync(gateway, request, limit!, deadline, auth.Token,
                     transport, reconciliationTransport, nativeTransport, budget.Token, OutcomeJournal, ExclusiveDispatch);
@@ -263,10 +280,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (e is HttpRequestException or IOException)
             {
                 Confluxor.Core.Observability.EngineTrace.TransportFailed();
-                return Failure(ExecutionStatus.InvalidOutput) with
+                return Failure(dedicatedPermit is null ? ExecutionStatus.InvalidOutput : ExecutionStatus.UnknownProviderOutcome) with
                     { UnavailableAdapter = Confluxor.Core.Observability.GovernanceAdapter.Network };
             }
-            return Failure(ExecutionStatus.InvalidOutput);
+            return Failure(dedicatedPermit is null ? ExecutionStatus.InvalidOutput : ExecutionStatus.UnknownProviderOutcome);
         }
     }
 

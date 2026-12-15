@@ -6,8 +6,10 @@ using System.Text;
 using System.Text.Json;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
+using Microsoft.AspNetCore.Http;
 
 if (OperatingSystem.IsWindows()) return 77;
 var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY")
@@ -63,6 +65,7 @@ try
         mutate: permit => permit with { ReservedUsd = 0.001m });
     await Exercise("Bedrock private distinct identities, exact counted input and one send", bedrockConfig, bedrockBytes, true);
     await CheckActivation();
+    await CheckCommittedHandoff();
     Console.WriteLine($"PASS Dedicated provider sender ({used} checks)");
     return 0;
 }
@@ -212,6 +215,162 @@ async Task CheckActivation()
     }
 }
 
+async Task CheckCommittedHandoff()
+{
+    var native = openAi with { SubscriptionInputLimits = SubscriptionInputLimits.Default };
+    var state = Directory.CreateDirectory(Path.Combine(root.FullName, "committed-sender"), mode | UnixFileMode.UserExecute);
+    var ledger = Directory.CreateDirectory(Path.Combine(root.FullName, "committed-ledger"), mode | UnixFileMode.UserExecute);
+    using var ledgerHandle = PosixPrivateStorage.OpenDirectory(ledger.FullName);
+    using var approvalKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    const string appToken = "synthetic-subscription-credential";
+    var credential = JsonSerializer.SerializeToUtf8Bytes(new { provider = native.Id, endpoint = native.Endpoint.AbsoluteUri,
+        model = native.Model, authentication = native.Authentication, token = appToken, expiresAt = now.AddMinutes(2),
+        issuedClientId = "fixture-client", grantedScopes = new[] { "resource.invoke", "chatgpt.tokens.use.direct" } });
+    var configuration = openConfig with { Route = native, ModelRevision = null, EffectiveInput = null,
+        RequireCommittedHandoff = true, PermitLedgerDirectory = ledger.FullName,
+        PermitLedgerIdentity = PosixPrivateStorage.Identity(ledgerHandle),
+        SubscriptionCredentialSha256 = DedicatedProviderSender.Digest(credential) };
+    var configBytes = JsonSerializer.SerializeToUtf8Bytes(configuration, QualifiedGateway.Json);
+    var configurationDigest = DedicatedProviderSender.Digest(configBytes);
+    Store("configuration.json", configBytes);
+    Store("authorization.der", publicKey);
+    Store("permit-authority.pkcs8", key.ExportPkcs8PrivateKey());
+    Store("subscription.json", credential);
+    const string handoffToken = "fixture-authority-only-token";
+    Store("handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes(handoffToken)));
+    Store("qualification.der", approvalKey.ExportSubjectPublicKeyInfo());
+    var document = new QualifiedGateway.Document(5, "dedicated-subscription-v1", native.Id, native.Model, "subscription",
+        "https://localhost" + DedicatedSubscriptionHandoff.Path, new string('D', 64), "fixture", "outside",
+        "entitlement-only-v2", true, true, new string('C', 64), null, 1, configuration.PriceVersion, "USD", 0, null,
+        native.InputBytes, configuration.InputTokens, native.OutputTokens, 4096, now, now.AddSeconds(50), now.AddMinutes(2),
+        [new("first", "v1", now, 1, 5, true), new("second", "v1", now, 1, 5, true)],
+        new("fixture-quota", 23, 60, now.AddMinutes(20), true, false), TransportPolicy: "tls13")
+    {
+        SubscriptionInputLimits = SubscriptionInputLimits.Default,
+        DedicatedSubscription = new(configurationDigest, configuration.AuthorizationKeySha256)
+    };
+    Store("qualification.json", Envelope(document, approvalKey));
+    var qualification = QualifiedGateway.Load(Path.Combine(state.FullName, "qualification.json"),
+        Path.Combine(state.FullName, "qualification.der"), new TestClock(now));
+    var scope = new ScheduledProviderScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "task", "revision");
+    var binding = new ProviderDispatchBinding(scope.Workspace, scope.Member, scope.WorkId, scope.Dispatch, 5,
+        native.Id, native.Model, ExecutionFunding.Subscription, qualification.EvidenceDigest, null, scope.Revision, new string('B', 64));
+    var lease = new LeaseIdentity(binding.Job, "fixture-worker", Guid.NewGuid(), binding.LeaseEpoch);
+    var work = new ScheduledWork(scope.WorkId, native.Id, scope.Task, null, "fixture", scope.Revision,
+        ExecutionFunding.Subscription, [], now);
+    var job = new ScheduledJob(work, ScheduledState.Dispatching, now, now, (int)lease.Epoch, 2, lease, now.AddMinutes(1),
+        scope.Dispatch, Governed: true);
+    var inputs = new ScheduledStepInputs(null, new(new(scope.Workspace.ToString("D"), scope.Task, scope.Revision),
+        scope.Member, scope.Member, []), "fixture", []);
+    var checkpoint = new ClarificationEvent(Guid.NewGuid(), job.Work.Id, 2, ClarificationEventKind.Dispatched, now, scope.Member,
+        inputs, []) { ProviderDispatch = binding };
+    var storage = new TestHandoffStorage(new(job, checkpoint, null, []));
+    var deployment = Guid.NewGuid();
+    byte[] wire = OpenAiResponsesProvider.SubscriptionPayload(native.Model, prompt);
+    int requests = 0;
+    var authority = new DedicatedSubscriptionAuthority(state.FullName, qualification, deployment, storage, storage)
+    {
+        FixtureTransport = (_, _) => new Handler(async (message, ct) =>
+        {
+            Check(storage.InLaunch && storage.Check is { CommittedDispatch: { } held } && held == binding &&
+                storage.Check.Deployment == deployment && storage.Check.Bytes == wire.Length);
+            Check(message.RequestUri == native.Endpoint && message.Headers.Authorization?.Parameter == appToken &&
+                (await message.Content!.ReadAsByteArrayAsync(ct)).SequenceEqual(wire));
+            requests++;
+            return CreateSubscriptionResponse(native.Model);
+        })
+    };
+    var permit = new DedicatedProviderSender.Permit(1, "exclusive-provider-send-v1", scope, configurationDigest,
+        native.Endpoint.AbsoluteUri, native.Model, prompt, DedicatedProviderSender.Digest(wire), configuration.InputTokens,
+        native.OutputTokens, configuration.PriceVersion, 0, now, now.AddSeconds(20), binding)
+    { WorkspaceSubscriptionInputLimits = SubscriptionInputLimits.Default };
+
+    var broker = new DefaultHttpContext();
+    broker.Request.Scheme = "http";
+    broker.Request.ContentType = "application/json";
+    broker.Request.Headers.Authorization = "Bearer " + handoffToken;
+    Check(await authority.HandleAsync(broker) is IStatusCodeHttpResult { StatusCode: 403 } && storage.Reads == 0);
+    Pass("the receiver refuses plaintext before reading the checkpoint");
+    broker.Request.Scheme = "https";
+    broker.Request.Headers.Authorization = "Bearer wrong-receiver-token";
+    Check(await authority.HandleAsync(broker) is IStatusCodeHttpResult { StatusCode: 403 } && storage.Reads == 0);
+    Pass("the receiver refuses a wrong handoff bearer before reading the checkpoint");
+    using (var directFrame = new MemoryStream(Envelope(permit, key)))
+    {
+        var direct = new DedicatedProviderSender(state.FullName, new TestClock(now), (_, _) =>
+            throw new InvalidOperationException("An ungated request accessed provider transport."));
+        Check((await direct.ExecuteAsync(directFrame, default)).Status == ExecutionStatus.PolicyUnavailable);
+        Pass("committed sender refuses the one-shot CLI even with a correctly signed permit");
+    }
+
+    Check(await Receive(permit with { RequestSha256 = new string('C', 64) }) is null && storage.Reads == 0 && requests == 0);
+    Pass("authority rejects the mutated complete wire before custody or scheduler access");
+    Check(await Receive(permit with { DispatchBinding = binding with { Qualification = new string('C', 64) } }) is null &&
+        storage.Reads == 0 && requests == 0);
+    Pass("authority rejects an unrelated signed gateway qualification");
+    Check(await Receive(permit with { DispatchBinding = binding with { ReservationDigest = new string('D', 64) } }) is null &&
+        storage.Reads == 1 && requests == 0);
+    Pass("authority rejects a mismatched committed reservation before signing");
+    storage.Allowed = false;
+    Check((await Receive(permit)) is { Status: ExecutionStatus.AuthenticationUnavailable or ExecutionStatus.PolicyUnavailable } &&
+        requests == 0 && !Directory.EnumerateFileSystemEntries(ledger.FullName).Any());
+    Pass("effect-time scheduler denial prevents egress and leaves the permit unconsumed");
+    storage.Allowed = true;
+    broker.Request.Headers.Authorization = "Bearer " + handoffToken;
+    using var requestBody = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json));
+    broker.Request.Body = requestBody;
+    Check(await authority.HandleAsync(broker) is IValueHttpResult
+        { Value: DedicatedSubscriptionHandoff.Receipt { Status: ExecutionStatus.Succeeded } } && requests == 1 &&
+        Directory.Exists(Path.Combine(ledger.FullName, $"{scope.WorkId:N}.inference-permit")));
+    Pass("exact committed reservation signs and launches one provider send within the authoritative fence");
+    Check((await Receive(permit)) is { Status: not ExecutionStatus.Succeeded } && requests == 1);
+    Pass("replaying the exact committed reservation cannot send twice");
+
+    await using var registry = new ProviderRegistry();
+    qualification.Register(registry);
+    var registration = registry.ListRegistered().Single();
+    Check(registration.Enabled && registration.Capabilities.ProviderId == native.Id);
+    Pass("the signed dedicated route registers without an ordinary gateway or Worker-local permit ledger");
+    return;
+
+    async Task<DedicatedSubscriptionHandoff.Receipt?> Receive(DedicatedProviderSender.Permit value)
+    {
+        using var stream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value, QualifiedGateway.Json));
+        return await authority.ExecuteAsync(stream, default);
+    }
+    void Store(string name, byte[] value)
+    {
+        using var stream = new FileStream(Path.Combine(state.FullName, name), new FileStreamOptions
+            { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode });
+        stream.Write(value);
+    }
+    void Pass(string assertion)
+    {
+        used++;
+        Console.WriteLine("PASS " + assertion);
+    }
+}
+
+static byte[] Envelope<T>(T value, ECDsa signer)
+{
+    var body = JsonSerializer.SerializeToUtf8Bytes(value, QualifiedGateway.Json);
+    return JsonSerializer.SerializeToUtf8Bytes(new QualifiedGateway.Envelope(1, "ES256", body,
+        signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)), QualifiedGateway.Json);
+}
+
+static HttpResponseMessage CreateSubscriptionResponse(string model)
+{
+    var completed = JsonSerializer.Serialize(new { type = "response.completed", response = new
+    {
+        @object = "response", model, status = "completed",
+        usage = new { input_tokens = 13, input_tokens_details = new { cached_tokens = 0 }, output_tokens = 3, total_tokens = 16 },
+        output = new[] { new { type = "message", role = "assistant", status = "completed",
+            content = new[] { new { type = "output_text", text = "fixture" } } } }
+    } });
+    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("data: " + completed + "\n\n",
+        Encoding.UTF8, "text/event-stream") };
+}
+
 async Task Exercise(string label, DedicatedProviderSender.Configuration configuration, byte[] wire, bool permitted,
     Func<DedicatedProviderSender.Permit, DedicatedProviderSender.Permit>? mutate = null, ECDsa? signer = null, bool withdrawn = false, bool grantRead = false, bool swapLedger = false)
 {
@@ -336,4 +495,35 @@ sealed class TestClock(DateTimeOffset value) : TimeProvider
 sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => send(request, ct);
+}
+
+sealed class TestHandoffStorage(JobCheckpoint checkpoint) : ISchedulingReads, ISubscriptionInputDispatchHandoffStorage
+{
+    internal int Reads { get; private set; }
+    internal bool Allowed { get; set; } = true;
+    internal bool InLaunch { get; private set; }
+    internal SubscriptionInputDispatchCheck? Check { get; private set; }
+
+    public Task<bool> MayHaveWorkAsync(SchedulingProbe probe, CancellationToken token) => throw new NotSupportedException();
+
+    public Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token)
+    {
+        Reads++;
+        return Task.FromResult(checkpoint);
+    }
+
+    public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token) => throw new NotSupportedException();
+
+    public async Task<Task<T>?> BeginSubscriptionInputHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        SubscriptionInputDispatchCheck check, Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    {
+        Check = check;
+        if (!Allowed || checkpoint.Current?.ProviderDispatch != check.CommittedDispatch ||
+            checkpoint.Job?.Lease != lease || checkpoint.Job?.DispatchId != dispatch)
+            return null;
+        InLaunch = true;
+        try { return Task.FromResult(await begin(token)); }
+        finally { InLaunch = false; }
+    }
 }
