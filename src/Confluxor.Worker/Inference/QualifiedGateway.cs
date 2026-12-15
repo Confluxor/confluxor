@@ -38,7 +38,7 @@ public sealed class QualifiedGateway
         public DedicatedMeteredQualification? DedicatedMetered { get; init; }
     }
     internal sealed record DedicatedSubscriptionQualification(string ConfigurationSha256, string AuthorityKeySha256);
-    internal sealed record DedicatedMeteredQualification(string ConfigurationSha256, string AuthorityKeySha256);
+    internal sealed record DedicatedMeteredQualification(string ConfigurationSha256, string AuthorityKeySha256, byte[] AuthorityPublicKey);
     internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
         bool OrdinaryUsageAllowed, bool SpendControlReached);
 
@@ -226,8 +226,9 @@ public sealed class QualifiedGateway
                     e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement is null &&
                     e.DedicatedMetered is { } metered && ValidDigest(metered.ConfigurationSha256) &&
                     ValidDigest(metered.AuthorityKeySha256) &&
-                    metered.AuthorityKeySha256 != Convert.ToHexString(SHA256.HashData(e.InstrumentPublicKey)) &&
-                    metered.AuthorityKeySha256 != Convert.ToHexString(SHA256.HashData(spki)) &&
+                    CanonicalEs256(metered.AuthorityPublicKey, metered.AuthorityKeySha256) &&
+                    !SameEs256(metered.AuthorityPublicKey, e.InstrumentPublicKey) &&
+                    !SameEs256(metered.AuthorityPublicKey, spki) &&
                     e.EffectiveInput is null && e.TransportPolicy == "tls13" &&
                     ProviderPreventiveLimits.BedrockExposure(e.BedrockPricing, e.Native, e.PriceVersion,
                         e.InputTokens, e.OutputTokens, e.MaximumUsd, e.StatusExpiresAt) is not null,
@@ -344,6 +345,23 @@ public sealed class QualifiedGateway
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
             usageCreditEvidence: null, outcomeAuthority: outcomes,
             committedDispatchQualification: Evidence.DedicatedSubscription is null ? null : EvidenceDigest);
+    }
+
+    private static bool CanonicalEs256(byte[] encoded, string digest)
+    {
+        if (encoded is not { Length: > 0 and <= 4096 } || Convert.ToHexString(SHA256.HashData(encoded)) != digest)
+            return false;
+        using var key = ECDsa.Create();
+        key.ImportSubjectPublicKeyInfo(encoded, out var consumed);
+        return consumed == encoded.Length && key.ExportParameters(false).Curve.Oid.Value == "1.2.840.10045.3.1.7" &&
+            key.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(encoded);
+    }
+
+    private static bool SameEs256(byte[] canonical, byte[] other)
+    {
+        using var key = ECDsa.Create();
+        key.ImportSubjectPublicKeyInfo(other, out var consumed);
+        return consumed != other.Length || key.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(canonical);
     }
 
     internal static bool ValidDigest(string? value) => value is { Length: 64 } &&
