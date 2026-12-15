@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import re
+import struct
 import subprocess
 import tarfile
 import xml.etree.ElementTree as ET
@@ -311,6 +312,85 @@ def available_crypto_boundaries(repo, revision):
     return result
 
 
+
+def native_subscription_ingress(repo, revision, payload, version, sbom):
+    source = "deploy/native/subscription-ingress.swift"
+    executable = "Confluxor.SubscriptionIngress"
+    rid = "osx-arm64"
+    product = "runtime"
+    root = payload / product / rid
+    producer = root / "distribution.json"
+    items = [item for item in read_json(producer)["files"] if item["path"] == executable]
+    if not items and not git(repo, "ls-tree", revision, "--", source):
+        return None
+
+    # These exact files establish the source controls and the opt-in producer
+    # path. The existing package and archive verification establishes byte
+    # correspondence, not compiler reproducibility or deployed trust.
+    anchors = {
+        source: (
+            b"import CryptoKit", b"import Network", b"import Security",
+            b"set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)",
+            b"set_max_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)",
+            b"set_tls_resumption_enabled(tls.securityProtocolOptions, false)",
+            b"SecPKCS12Import", b"kSecImportToMemoryOnly: true", b"SHA256.hash",
+        ),
+        "src/Confluxor.Worker/Confluxor.Worker.csproj": (
+            b"PublishMacSubscriptionIngress", b"/usr/bin/xcrun swiftc",
+            b"deploy/native/subscription-ingress.swift", b"$(PublishDir)Confluxor.SubscriptionIngress",
+        ),
+        "scripts/distribution/build.py": (
+            b"-p:ConfluxorPublishMacSubscriptionIngress=true",
+            b'assembly == "Confluxor.Worker" and rid.startswith("osx-")',
+        ),
+    }
+    sources = []
+    for path, markers in sorted(anchors.items()):
+        raw = git_bytes(repo, revision, path)
+        require(all(marker in raw for marker in markers), "Native subscription ingress source or producer controls differ")
+        sources.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest()})
+
+    boundary = {
+        "boundary": "native-subscription-ingress",
+        "mechanismsForReview": [
+            "Network.framework TLS 1.3 minimum and maximum", "TLS session resumption disabled",
+            "Security.framework memory-only PKCS#12 import requested", "CryptoKit SHA-256 certificate pin",
+        ],
+        "scope": "source capability only",
+        "observedSources": sources,
+    }
+    if not items:
+        return boundary
+
+    require(len(items) == 1 and items[0]["mode"] == "0755", "Native ingress executable manifest entry differs")
+    item = items[0]
+    artifact = referenced_file(root, item)
+    with artifact.open("rb") as stream:
+        header = stream.read(32)
+    require(len(header) == 32, "Native subscription ingress Mach-O header is truncated")
+    magic, cpu_type, _, file_type = struct.unpack_from("<IIII", header)
+    require((magic, cpu_type, file_type) == (0xFEEDFACF, 0x0100000C, 2),
+            "Native subscription ingress is not an ARM64 Mach-O executable")
+
+    portable_name = f"confluxor-{product}-{version}-{rid}.tar.gz"
+    portable, = [row for row in sbom["producerArtifacts"] if row["path"] == portable_name]
+    native, = [row for row in sbom["nativePackages"] if row["rid"] == rid and row["product"] == product]
+    require(portable["members"].get(executable) == item["sha256"] and
+            native["format"] == "pkg" and native["producerManifestSha256"] == digest(producer),
+            "Native ingress portable or independently verified package linkage differs")
+    boundary["scope"] = "source capability and verified artifact correspondence"
+    boundary["artifactEvidence"] = {
+        "rid": rid,
+        "product": product,
+        "format": "Mach-O 64-bit ARM64 executable",
+        "stagedMember": {key: item[key] for key in ("path", "sha256", "size", "mode")},
+        "portableArchive": {key: portable[key] for key in ("path", "sha256")},
+        "nativePackage": {key: native["artifact"][key] for key in ("path", "sha256")},
+        "producerManifestSha256": native["producerManifestSha256"],
+        "nativePackageReceiptSha256": native["receiptSha256"],
+    }
+    return boundary
+
 def build(args):
     repo, payload, sealed, cache = (p.resolve(strict=True) for p in (args.source, args.payload, args.sealed, args.nuget_cache))
     revision = args.revision
@@ -334,9 +414,13 @@ def build(args):
                      "External runtime, base image, platform and install channels require exact target inventories.",
                      "Release signing, legal attribution and public disclosure approval remain separate."]}
     canonical = "docs/architecture/cryptographic-inventory.md"
+    boundaries = available_crypto_boundaries(repo, revision)
+    ingress = native_subscription_ingress(repo, revision, payload, manifest["version"], sbom)
+    if ingress is not None:
+        boundaries.append(ingress)
     cbom = {"schema": "confluxor-cbom-v1", "identity": identity, "canonicalSource": canonical,
             "canonicalSha256": hashlib.sha256(git_bytes(repo, revision, canonical)).hexdigest(),
-            "boundaries": available_crypto_boundaries(repo, revision),
+            "boundaries": boundaries,
             "open": ["Source anchors are review inputs rather than proof of deployed primitives.",
                      "Exact selected algorithms, peer trust, system libraries, key custody and runtime configuration vary by deployment.",
                      "External provider and OS cryptography are outside the software artifact graph."]}

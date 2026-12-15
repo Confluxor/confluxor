@@ -11,10 +11,13 @@ targets and live-provider routes retain their own qualification gates.
 
 1. Install only the operator-approved CLI and runtime artifacts for your
    target. Check the pin, environment prerequisites, and settings in the
-   [distribution guide](deployment/distribution.md). For a configured host,
-   use the management startup and listener checks in
-   [installation](installation.md#native-startup). The service must start
-   its management listener and verify its database and identity settings.
+   [runtime installation guide](deployment/distribution.md#install-a-runtime).
+   On the personal Apple Silicon Mac, use the bundled local setup helper
+   described there. For a configured host, follow the
+   [management startup runbook](deployment/portable-hosting.md#management-candidate).
+   The published Worker starts the management listener with `manage`.
+   Confirm HTTPS readiness using the configured certificate trust before
+   connecting the CLI. The developer heartbeat does not open this listener.
 2. For the personal Mac installation, open a session with `confluxor local`.
    To select a configured named installation, add `--profile NAME`. The
    service uses your ordinary local OS account. For a managed installation,
