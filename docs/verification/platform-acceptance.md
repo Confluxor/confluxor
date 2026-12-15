@@ -1,5 +1,7 @@
 # Platform acceptance
 
+> **Current V1 sequencing.** V09 stays closed. V09.1–V09.3 retain complete provider, hosted and integrated local engineering acceptance. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](../audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
+
 ## V1 owner disposition, 9 December 2026
 
 The owner closed cross-platform qualification for V1 and accepted the residual risk of platform regressions after the recorded runs. This decision applies to V06 and V06.1, V06.2 through V12, and the public V1 acceptance decision. Retain each receipt's original host, revision, configuration, result and exclusions. Classify the platform obligation as closed by owner risk acceptance. Reserve a current-revision pass for a workload actually run on that revision.

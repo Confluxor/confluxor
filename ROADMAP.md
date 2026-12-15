@@ -90,14 +90,15 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | V06.2 | Mechanical technical rename and affected regression |
 | V07 | Private installation, packaging and distribution candidate. [Evidence and native acceptance](docs/verification/v07-distribution.md) |
 | [V08](milestones/milestone-v08-execution.md) | End-to-end architecture reconciliation and multi-project execution |
-| [V09](milestones/milestone-v09-execution.md) | Integrated installed reference-Mac acceptance |
-| [V09.1](milestones/milestone-v09.1-execution.md) | Verify durable one-use permits, subscription word and serialized input limits, independently signed Bedrock tariffs, entitlement windows, and accounting recovery for fully observed native outcomes. Qualify the deployed sender and its independent proof inputs. Qualify native subscription credential custody and activation, exclusive sender egress, signed permit issuance and the transmission-time check against the original committed reservation. Separately qualify actual ChatGPT subscription and Bedrock authorization, preventive financial limits and live usage. Track post-V1 enforcement of the ChatGPT subscription preview upstream output limit in [issue #19](https://github.com/mmeshref/confluxor/issues/19). |
-| [V09.2](milestones/milestone-v09.2-execution.md) | Hosted EC2 portal and engineer CLI verification |
-| [V09.3](milestones/milestone-v09.3-execution.md) | Targeted real-world remediation and affected requalification |
+| [V09](milestones/milestone-v09-execution.md) | Closed and integrated. Installed reference-Mac acceptance remains in its exact historical scope. |
+| [V09.1](milestones/milestone-v09.1-execution.md) | Provider engineering and deterministic qualification. Preserve subscription limits, strict metered limits and effect-time financial and authorization controls. |
+| [V09.2](milestones/milestone-v09.2-execution.md) | Hosted deployment engineering and deterministic qualification of remote CLI, portal, infrastructure, SCM and governed delivery. |
+| [V09.3](milestones/milestone-v09.3-execution.md) | Remediation, security servicing and integrated local verification. |
 | [V10](milestones/milestone-v10-execution.md) | Documentation and README reconciliation, public readiness, cleanup, SBOM and CBOM |
 | [V11](milestones/milestone-v11-execution.md) | Strict governance restoration and exact private release-candidate freeze |
-| [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and reverification |
-| Public V1 | Successful V12 acceptance and explicit owner authorisation for the exact candidate |
+| [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance and exact-candidate remediation. |
+| [V12.1](milestones/milestone-v12.1-execution.md) | Mandatory consolidated live deployment and end-to-end acceptance on the exact V12-assessed candidate. |
+| [V13](milestones/milestone-v13-execution.md) | Public V1 release and distribution after V12.1 acceptance and exact owner authorisation. |
 
 V08 uses versioned project and profile bindings, sealed local and
 remote source, the existing scheduler, and independent protected
@@ -350,7 +351,8 @@ Public release is not complete until:
 - [ ] Governance self-modification and bypass attempts are tested.
 - [ ] Third-party licensing and security audits are complete.
 - [ ] V11 freezes the approved private candidate and distribution identities.
-- [ ] V12 acceptance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
+- [ ] V12 assurance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
+- [ ] V12.1 independently accepts every applicable transferred live gate on the exact V12-assessed candidate before V13 publication.
 - [ ] Both custody exceptions are resolved and remediation has independently re-qualified affected evidence.
 - [ ] The owner authorises public release of the exact V12-accepted candidate.
 

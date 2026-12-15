@@ -17,18 +17,19 @@
 | Preparation | One-time update | [00-roadmap-reconciliation.md](00-roadmap-reconciliation.md) | Reconcile prospective internal +1 mapping, public V2 distributed model, old V2→V3 and V3→V4, website/diagrams and canonical branding. Invoked by V08. |
 | V08 | New | [milestone-v08-execution.md](milestone-v08-execution.md) | General-purpose multi-user/multi-project/multi-repository local/remote V1. All A01–A26 and AT01–AT12 tracked. |
 | V09 | V08 | [milestone-v09-execution.md](milestone-v09-execution.md) | Actual installed reference-Mac/local deterministic acceptance. |
-| V09.1 | V08.1 | [milestone-v09.1-execution.md](milestone-v09.1-execution.md) | Real Sign in with ChatGPT/subscription and Bedrock qualification, funding and reconciliation. |
-| V09.2 | V08.2 | [milestone-v09.2-execution.md](milestone-v09.2-execution.md) | Actual authorized EC2 deployment, remote CLI/portal, multi-repo/ticket/source and hosted draft PR. |
-| V09.3 | V08.3 | [milestone-v09.3-execution.md](milestone-v09.3-execution.md) | Evidence-driven defect remediation and affected requalification. |
+| V09.1 | V08.1 | [milestone-v09.1-execution.md](milestone-v09.1-execution.md) | Provider engineering and deterministic qualification. |
+| V09.2 | V08.2 | [milestone-v09.2-execution.md](milestone-v09.2-execution.md) | Hosted deployment engineering and deterministic qualification. |
+| V09.3 | V08.3 | [milestone-v09.3-execution.md](milestone-v09.3-execution.md) | Remediation, security servicing and integrated local verification. |
 | V10 | V09 | [milestone-v10-execution.md](milestone-v10-execution.md) | Docs, README/onboarding, website, cleanup, public readiness, SBOM and CBOM. |
 | V11 | V10 | [milestone-v11-execution.md](milestone-v11-execution.md) | Strict governance restoration and exact private release-candidate freeze. |
 | V12 | V11 | [milestone-v12-execution.md](milestone-v12-execution.md) | Independent cybersecurity assurance, approved remediation, re-freeze and owner release decision packet. |
+| V12.1 | New | [milestone-v12.1-execution.md](milestone-v12.1-execution.md) | Consolidated final live deployment and end-to-end acceptance on the exact V12-assessed release candidate. |
 | V13 | New | [milestone-v13-execution.md](milestone-v13-execution.md) | Public release and distribution of the approved V1 candidate: production signing/notarization, release artifacts and provenance, mandatory project-managed Homebrew tap, conditional official Homebrew Cask submission, clean installation/upgrade/uninstall, public verification and maintenance handoff. |
 | Evidence | Historical, unchanged | [references/v08-read-only-audit.md](references/v08-read-only-audit.md) | Original user-supplied audit, verbatim, at `61e6339b80c46d79b5d0c2368694a5868172d6ae`. |
 
 V06, V06.1, V06.2 and V07 retain their original numbering and historical scopes. No prior receipt, test ID, migration identity or Git history is rewritten by this pack. Public V1 is the simplified architecture, new V2 is fully distributed/hybrid orchestration, V3 retains the previous V2 scope (AI PR gate), and V4 retains previous V3 scope (AI augmentation). The roadmap reconciliation verifies exact former public scopes from actual site source. V2 is deliberately not a V1 implementation dependency.
 
-**Release sequence:** V07 establishes packaging foundations; V10 prepares public documentation and distribution readiness; V11 freezes the exact private release candidate under strict governance; V12 independently assesses that candidate (or its approved re-frozen successor); [V13](milestone-v13-execution.md) executes public release only after V12 closure, exact-candidate approval and separate owner authorization of public effects. A verified project-managed Homebrew tap is mandatory; official upstream Homebrew Cask submission is conditional on eligibility and separate approval, and upstream acceptance is not a closure prerequisite. V13 does not start public product V2 or change package version numbering.
+**Release sequence:** V07 establishes packaging foundations; V10 prepares public documentation and distribution readiness; V11 freezes the exact private release candidate under strict governance; V12 independently assesses that candidate (or its approved re-frozen successor); [V13](milestone-v13-execution.md) executes public release only after V12 and V12.1 closure, exact-candidate approval and separate owner authorization of public effects. A verified project-managed Homebrew tap is mandatory; official upstream Homebrew Cask submission is conditional on eligibility and separate approval, and upstream acceptance is not a closure prerequisite. V13 does not start public product V2 or change package version numbering.
 
 ## Suggested main-agent starting instruction
 

@@ -1,5 +1,7 @@
 # One-time roadmap reconciliation - before V08 implementation
 
+> **Current V1 sequencing.** V09 stays closed. V09.1–V09.3 retain complete provider, hosted and integrated local engineering acceptance. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](milestone-v12.1-execution.md) before V13 release. The [transfer matrix](../docs/audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
+
 **Entry:** [V08](milestone-v08-execution.md) invokes this preparatory task. This is not an extra engineering milestone or authorization to begin V08 development.  
 **Scope:** one coordinated change to prospective internal milestone records, public product-version roadmap and affected website diagrams; preserve history.  
 **Predecessor:** a safe V07 checkpoint and owner authorization of the documentation/website candidate. V08 product work waits for actual V07 closure.

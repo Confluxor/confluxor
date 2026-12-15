@@ -1,5 +1,7 @@
 # Dependency-ordered V1 completion plan
 
+> **Current V1 sequencing.** V09 stays closed. V09.1–V09.3 retain complete provider, hosted and integrated local engineering acceptance. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
+
 For remaining V1 work apply the [V1 qualification scope](v1-qualification-contracts.md#binding-v1-qualification-scope) to all historical milestone allocations and release-blocking statements below. An owner-withdrawn programme carries its recorded residual risk through public release.
 
 Current scope is the union of the original milestone rows and the [versioned V06–V11 contracts](v1-qualification-contracts.md). The matrix contains 248 IDs. Historical counts below refer to the original milestone allocation.
@@ -115,9 +117,9 @@ draft effects belong to V09.2 and require separate authority.
 
 **Scope** The 25 requirements and corresponding gap IDs in the V09 register section are the deliverable checklist. Exclude other milestone deliverables except preventive prerequisites required before the first effect. End each phase with the security and documentation evidence above.
 
-## V09.1 · Native Mac mini acceptance
+## V09.1 · Native Mac mini provider engineering
 
-Run the complete native control plane. V09.1 owns the outstanding V07 transfer:
+Rehearse the complete native control plane with the production components and deterministic fixtures. V12.1 executes the outstanding actual V07 transfer:
 exercise actual supported ChatGPT subscription authentication and actual Amazon
 Bedrock authentication, explicitly select provider and funding, verify
 authorization and enforcement, and demonstrate subscription-first operation.
@@ -126,7 +128,7 @@ usage and continue to reject unauthorized paid execution. Capture protocol,
 identity, funding, accounting and recovery receipts for the exact candidate.
 These exercises remain open. [Qualification contract](v1-qualification-contracts.md#v091-provider-and-funding-acceptance-transferred-from-v07)
 
-## V09.2 · AWS EC2 acceptance
+## V09.2 · AWS EC2 deployment engineering
 
 Exercise the complete EC2 deployment chosen at V06, secure service lifecycle, recovery and engineer CLI from a separate authorized machine.
 
@@ -186,5 +188,5 @@ V05 candidate implementation now includes receipt-bound reconciliation, signing-
 V11 freezes the independently verified private candidate. V12 assesses the
 complete release candidate on the authorised scope, validates findings
 independently and requalifies the exact candidate after remediation. Check documentation drift introduced by later release-candidate and remediation changes.
-Public V1 requires successful V12 acceptance, closure of both custody
+Public V1 requires successful V12 assurance and V12.1 live acceptance, closure of both custody
 exceptions and explicit release authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)

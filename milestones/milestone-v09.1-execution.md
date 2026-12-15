@@ -1,16 +1,16 @@
-# V09.1 - Live AI Provider and Funding Acceptance
+# V09.1 — Provider Engineering and Deterministic Qualification
 
 Apply [durable engineering custody](../docs/operating-rules.md#durable-engineering-custody) to candidate and recovery artifacts, native and provider evidence, and each independent verification receipt.
 
 **Former identifier:** V08.1.  
 **Predecessor:** [V09](milestone-v09-execution.md) - exact installed local deterministic acceptance.  
-**Successor:** [V09.2](milestone-v09.2-execution.md) - actual EC2 deployment and end-to-end acceptance.  
-**Purpose:** Qualify the real reference-Mac installation with both supported Sign in with ChatGPT/subscription execution and AWS Bedrock, using the production orchestration and accounting path.  
-**Status:** prospective target-specific qualification; live effects require explicit authorization.
+**Successor:** [V09.2](milestone-v09.2-execution.md) hosted deployment engineering.
+**Purpose:** Implement the complete ChatGPT subscription and Bedrock routes, preventive controls, administration and recovery. Qualify them deterministically and with controlled native fixtures.
+**Status:** Engineering acceptance pending. Mandatory native deployment and live effects transfer to [V12.1](milestone-v12.1-execution.md).
 
 The offline successor is permitted while the V09 owner-native checks remain open. Its [provider readiness record](../docs/verification/v09.1-provider-preparation.md) lists the production composition gaps and exact prerequisites for a callable live procedure.
 
-## Transferred V07 acceptance
+## Original V07 transfer and V12.1 destination
 
 The owner accepted the provider-free and unfunded personal installation for
 V07. This plan, under its canonical V08.1 identity, owns actual ChatGPT
@@ -18,13 +18,14 @@ subscription authentication, actual Amazon Bedrock authentication, explicit
 provider and funding selection, funding authorization and enforcement,
 subscription-first operation, actual supported invocation and usage
 reconciliation, and continued rejection of unauthorized paid execution.
-All are outstanding. Existing provider, security, financial and accounting
-requirements and separate live-effect authority apply.
+The original acceptance predicates retain their required behavior. Their actual-provider execution now belongs to [V12.1](milestone-v12.1-execution.md). Previously accepted receipts keep their verified scope. Existing provider, security, financial and accounting requirements remain mandatory.
 [V07 disposition and scope transfer](../docs/audit/v07-requirement-dispositions.md)
 
 ## 1. Entry and boundaries
 
-Execute the mandatory execution contract below. Read the canonical live acceptance register, current provider adapters, actual authentication mechanisms, provider qualification and financial contracts, owner-approved scope and V09 receipt. Confirm the exact installed candidate, reference Mac profile, authorized identity, selected isolated backend, expected source/profile and real management host. Reuse V08/V09 deterministic evidence; do not repeat the entire local acceptance or installation qualification without identified impact. No broad cross-platform, container, performance/soak, transport or launchd program. Provider-specific live effects are the reason for this milestone.
+The original P091 predicates and live procedure remain below as required campaign inputs. Their actual credential, installed and provider effects execute only in [V12.1](milestone-v12.1-execution.md). Retain the exact production route, scoped identity, committed reservation, transmission fence, cancellation, egress and custody implementation, provider configuration, migration and financial controls. Demonstrate complete seeded native/isolated runs, independent checks, hostile-input denial, bounded concurrency and unknown-effect recovery with deterministic fixtures. Fully qualify the sender engineering and supported deployment mechanism before transfer. The [transfer matrix](../docs/audit/v12.1-acceptance-transfers.csv) separates P091 engineering evidence from actual target evidence.
+
+Execute the mandatory execution contract below. Read the canonical live acceptance register, current provider adapters, actual authentication mechanisms, provider qualification and financial contracts, owner-approved scope and V09 receipt. Confirm the exact installed candidate, reference Mac profile, authorized identity, selected isolated backend, expected source/profile and real management host. Reuse V08/V09 deterministic evidence; do not repeat the entire local acceptance or installation qualification without identified impact. No broad cross-platform, container, performance/soak, transport or launchd program. Provider-specific live effects are reserved for V12.1.
 
 The owner requires both subscription-based Sign in with ChatGPT and API-based operation; practical live acceptance must cover ChatGPT subscription and Bedrock. Preserve existing API support and independently reconcile its registered coverage; do not treat a ChatGPT sign-in as an interchangeable API key, claim a subscription covers arbitrary OpenAI API calls, or silently replace the requested path with metered API inference. Use only the official supported authentication/execution path actually implemented and authorized. Determine the precise supported endpoint, model/runtime identity, recipient, provider contract and billing/usage semantics from the current product and provider configuration; do not hardcode guessed model IDs or create unsupported integrations. If an entitlement or provider mechanism is unavailable, report the actual blocker rather than bypass it or substitute a mock. A qualified adapter is not live acceptance by itself.
 
@@ -48,7 +49,7 @@ Document the difference between local control-plane budget/reservation, provider
 
 Prepare a single owner approval request for necessary live effects not already explicitly authorized: exact account/region/endpoint/model/recipient and fixture data disclosure, selected authentication operation, bounded run/request/token/time/spend envelope, expected external effects, independently verifiable evidence, termination condition and safe cancellation procedure. Distinguish subscription usage allowance from AWS charges. An approved bounded batch can run without repeated prompts within its envelope; a new provider, recipient, budget, run count, fixture, credential operation or publication effect outside that envelope requires fresh authorization. Do not enable live inference just because deterministic acceptance passed. If already authorized, reference actual recorded grant. Verify all grants and reservations are scoped to actual principal/task/revision/profile/run/mode/provider. No external publishing required here.
 
-**Gate A:** exact candidate and configuration pinned; both intended live paths identified; qualification, funding, recipient, tool/backend and data policy prerequisites known; owner approval recorded; expected independent usage evidence and stop policy specified. If either provider cannot be authorized, continue independent permitted preparation and record incomplete live acceptance rather than declaring the milestone passed.
+**Original live gate A, retained in V12.1:** exact candidate and configuration pinned; both intended live paths identified; qualification, funding, recipient, tool/backend and data policy prerequisites known; owner approval recorded; expected independent usage evidence and stop policy specified. If either provider cannot be authorized, continue independent permitted preparation and record incomplete live acceptance rather than declaring the milestone passed.
 
 ## 3. Workstream V09.1-B - Subscription live path
 
@@ -58,7 +59,7 @@ Exercise the dedicated service identity, grant refresh and the offline activatio
 
 Before dispatch, independently observe the provider-saved paid-credit restriction for the exact selected app/account and disable alternate paid routes. Verify the exact sender refuses malformed text and either local input limit violation before transmission. Confirm the approved word and serialized byte limits on the exact assembled request using [ADR 0050](../docs/adr/0050-provider-control-boundary-for-bounded-live-inference.md). Record provider-reported input token usage afterward when available. Reject oversized subscription output locally, withhold it from candidate processing and retain authoritative usage or an uncertain hold. Record provider response identity and actual usage/allowance evidence to the extent supported; reconcile scheduler reservation, execution count, attribution to the requesting member, local usage ledger and terminal state. Verify entitlement denied/unavailable or expired session refuses safely; use controlled local fixtures for negative/expiry/fault scenarios where real repeat calls or account changes would be wasteful or unsafe. Do not intentionally exhaust the user's subscription, revoke real credentials or force chargeable provider failures. Do not log sign-in secrets. Any actual uncertain external invocation must enter existing reconciliation/hold state and prevent duplicate retries. No silent fallback to another provider.
 
-**Gate B:** actual supported subscription path receives and returns a live qualified request under approved envelope, produces the expected exact governed engineering outcome and independently reconciled usage disposition, with no false accounting claim. Record precise limitations of provider usage observability. If the path supports fewer operations than required, document the refused capability and route actual defect or owner scope decision; do not represent a mock pass as subscription acceptance.
+**Original live gate B, retained in V12.1:** actual supported subscription path receives and returns a live qualified request under approved envelope, produces the expected exact governed engineering outcome and independently reconciled usage disposition, with no false accounting claim. Record precise limitations of provider usage observability. If the path supports fewer operations than required, document the refused capability and route actual defect or owner scope decision; do not represent a mock pass as subscription acceptance.
 
 ## 4. Workstream V09.1-C - Bedrock live API path
 
@@ -66,7 +67,7 @@ Before dispatch, independently observe the provider-saved paid-credit restrictio
 
 Submit the real qualified engineering task using the installed normal client path. Confirm exact run intent, provider selection, funding reservation, real API invocation/response, actual approved model identity, bounded input/output, independent review/checks and exact verified result. Record usage and provider request/receipt identity, independently attributable charges or supported usage evidence and configured pricing/units used by the existing ledger. A pricing estimate is not the provider bill. Reconcile the local ledger against authorized available authoritative usage/charge evidence; if billing is delayed, distinguish terminal usage observation from final charge confirmation and retain the required pending disposition. No unnecessary repeat calls to obtain a receipt; use existing read-only lookup where supported and approved. Verify local policy refuses mismatched model/recipient, exhausted configured allowance or unapproved requests before dispatch using safe fixtures, not live billing experiments.
 
-**Gate C:** real Bedrock API effect on the approved endpoint/model, correct user attribution, valid qualified engineering outcome, independently reconciled funding/usage disposition, no overspend outside the envelope or credential exposure. Record delayed/unknown effects explicitly. The owner's approved live envelope is a maximum, not a target to consume.
+**Original live gate C, retained in V12.1:** real Bedrock API effect on the approved endpoint/model, correct user attribution, valid qualified engineering outcome, independently reconciled funding/usage disposition, no overspend outside the envelope or credential exposure. Record delayed/unknown effects explicitly. The owner's approved live envelope is a maximum, not a target to consume.
 
 ## 5. Workstream V09.1-D - Financial correctness, recovery and independent verification
 
@@ -86,9 +87,9 @@ Demonstrate exact-boundary acceptance and over-limit and malformed-input refusal
 
 These IDs are proposed plan labels; use actual approved registrations and live register entries. V08 A16/A18 and AT09/12 are qualified here only for the exact real effects observed. Do not extend qualification to all models, provider accounts, endpoints or platforms.
 
-## 6. Exit and handoff
+## 6. Engineering closure and handoff
 
-V09.1 closes only with both required live paths and all applicable canonical provider/funding gates independently accepted, or an explicit owner-approved change to the promised scope (never silent). A real unsettled effect can remain a legitimate operator-held state only when the governing acceptance criteria allow it; do not equate held exposure with a fully settled pass. Preserve precise evidence, limitations, secret-redacted configuration and spend totals, stop/disable temporary live authorization when its approved scope expires, leave retained evidence and installation intact. Use focused repair/requalification for actual defects and record impacted V09 evidence; no repeat of all local qualification for a provider-only prerequisite. Prepare V09.2 exact deployable candidate and target-specific provider configuration/qualification differences; separate cloud/SCM/spending approvals still required. Do not start EC2 work automatically, modify README, release or merge. Output the mandatory phase report.
+V09.1 closes after independent acceptance of the complete provider implementation, deterministic and controlled native qualification, affected regressions, and an exact transfer of every live predicate. Preserve grant, reservation, one-use dispatch, price, recipient, authoritative settlement and unknown-effect contracts. Record the approved ChatGPT subscription input/output exceptions without extending them to metered routes. V12.1 must accept both required live paths, independent final attribution, and the end-to-end installed receipt. Real exposure remains open until the governing evidence resolves it. Transfer deployment prerequisites and evidence to V09.2 and V12.1 without accepting a real effect on the basis of a fixture. Exact integration still needs separate approval.
 
 ---
 
