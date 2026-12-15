@@ -1,9 +1,7 @@
 {
   "schema": 1,
-  "profile": "private-v1-autonomous",
+  "profile": "strict",
   "repository": "mmeshref/confluxor",
-  "authority": "repository-owner-standing-directive-2026-12-04",
-  "expires": "v1-pre-public-release",
-  "remote_verification": "disabled",
+  "remote_verification": "pending-v13",
   "strict_release_gate": "governance/development.py release"
 }

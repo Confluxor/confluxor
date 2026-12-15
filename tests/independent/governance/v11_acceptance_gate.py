@@ -365,7 +365,11 @@ class AcceptanceGateTests(unittest.TestCase):
 
     def test_private_profile_and_missing_signed_packet_are_release_blockers(self):
         self.sign(self.receipt("release"))
-        code, _, message = self.cli("release", ROOT)
+        private = self.directory / "private-candidate"
+        (private / "governance").mkdir(parents=True)
+        original_profile = committed(POLICY_FILE, "31dfb88bc06a959c421e9e114a013ea92cf0e133")
+        (private / POLICY_FILE).write_bytes(original_profile)
+        code, _, message = self.cli("release", private)
         self.assertEqual(code, 2)
         self.assertIn("restore strict development governance", message)
         code, _, message = self.cli("release", complete=False)

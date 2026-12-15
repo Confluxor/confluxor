@@ -27,7 +27,10 @@ class V11ReadinessTests(unittest.TestCase):
         (self.repo / 'LICENSE').write_text('immutable licence')
         (self.repo / 'tests').mkdir()
         (self.repo / 'tests/existing.py').write_text('assert True\n')
-        self.profile = json.loads((ROOT / 'governance/development-profile.json').read_text())
+        self.profile = json.loads(subprocess.check_output([
+            'git', '-C', str(ROOT), 'show',
+            '31dfb88bc06a959c421e9e114a013ea92cf0e133:governance/development-profile.json',
+        ]))
         self.write_profile()
         self.git('add', '.')
         self.git('commit', '-qm', 'fixture')
