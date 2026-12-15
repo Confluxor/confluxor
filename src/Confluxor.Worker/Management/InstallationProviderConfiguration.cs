@@ -50,7 +50,7 @@ internal sealed partial class InstallationManagementApi
                 new(input.Operation, input.ExpectedRevision, input.Provider, limits), Current, ct);
             if (status != 200) return new(status);
         }
-        var state = await store.ReadSubscriptionInputLimitsAsync(deployment, ct);
+        var state = await store.ReadSubscriptionInputLimitsAsync(deployment, ct, input is null ? null : input.ExpectedRevision + 1);
         var routes = providers.Values.OrderBy(route => route.Route.ProviderId, StringComparer.Ordinal).Select(route =>
         {
             var stored = state.Ceilings.SingleOrDefault(entry => entry.Provider == route.Route.ProviderId);

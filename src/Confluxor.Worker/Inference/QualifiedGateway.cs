@@ -94,7 +94,7 @@ public sealed class QualifiedGateway
         (Evidence.Native.Model == "amazon.nova-lite-v1:0" || Evidence.BedrockPricing is not null);
     internal bool HasPreventiveLimits(DateTimeOffset deadline) =>
         (!RequiresSubscriptionInputBound || OutputTokens <= 1024 &&
-            (LegacySubscriptionBound is null || ProviderPreventiveLimits.SubscriptionInput(LegacySubscriptionBound,
+            (Evidence.SubscriptionInputLimits is not null || ProviderPreventiveLimits.SubscriptionInput(LegacySubscriptionBound,
                 Evidence.ModelRevision, "a", InputTokens, deadline).HasValue)) &&
         (!RequiresBedrockExposureBound || ProviderPreventiveLimits.BedrockExposure(Evidence.BedrockPricing,
             Evidence.Native!, PriceVersion, InputTokens, OutputTokens, MaximumUsd, deadline).HasValue);

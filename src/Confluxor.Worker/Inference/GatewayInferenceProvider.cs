@@ -144,7 +144,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (gateway.LegacySubscriptionBound is { } legacy)
                 effectiveInput = ProviderPreventiveLimits.SubscriptionInput(legacy,
                     gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
-            if (subscriptionPayload is null || gateway.LegacySubscriptionBound is not null && effectiveInput is null ||
+            if (subscriptionPayload is null || gateway.Evidence.SubscriptionInputLimits is null && effectiveInput is null ||
                 ExclusiveDispatch is null || gateway.OutputTokens > 1024)
                 return Failure(ExecutionStatus.PolicyUnavailable);
         }
@@ -202,7 +202,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
             using var response = await gateway.StartQualifiedOperationAsync(request,
                 ct => ExclusiveDispatch is not null && gateway.RequiresSubscriptionInputBound
-                    ? ExclusiveDispatch.SendAsync(scope.Dispatch, deadline, input, () => gateway.ModelQualificationCurrent, Send, ct)
+                    ? ExclusiveDispatch.SendAsync(gateway.LegacySubscriptionBound is null ? scope.WorkId : scope.Dispatch,
+                        deadline, input, () => gateway.ModelQualificationCurrent, Send, ct)
                     : Send(ct), budget.Token, subscriptionCheck);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));
             if (response.Content.Headers.ContentType?.MediaType != "application/json"

@@ -128,7 +128,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             var legacyProof = route.SubscriptionInputLimits is null ? configuration.EffectiveInput : null;
             int? inputBound = legacyProof is null ? null : ProviderPreventiveLimits.SubscriptionInput(legacyProof,
                 configuration.ModelRevision, permit.Prompt, permit.InputTokens, permit.Deadline);
-            if (permit.ReservedUsd != 0 || payload is null || legacyProof is not null && inputBound is null ||
+            if (permit.ReservedUsd != 0 || payload is null || route.SubscriptionInputLimits is null && inputBound is null ||
                 Digest(payload) != permit.RequestSha256)
                 return Refused();
             var credentialBytes = Read(root, "subscription.json", 16384);
@@ -141,7 +141,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 using var outbound = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(bytes) };
                 outbound.Headers.Authorization = message.Headers.Authorization;
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
-                return await claims.SendAsync(scope.Dispatch, permit.Deadline, bytes, Current,
+                var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
+                return await claims.SendAsync(claimIdentity, permit.Deadline, bytes, Current,
                     sendToken => SendTransport(outbound, uri, sendToken), ct);
             }), _ => credential, clock);
             var result = await subscription.ExecuteAsync(request, deadline.Token);

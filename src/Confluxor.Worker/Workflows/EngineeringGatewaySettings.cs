@@ -181,6 +181,9 @@ internal sealed class EngineeringGatewayRoutes
         foreach (var choices in grants.Values)
         {
             var first = choices[0].Grant;
+            if (first.FallbackFrom is { } predecessor && grants.TryGetValue(predecessor, out var older) &&
+                older.Any(choice => choice.Service.LocalSubscriptionLimits is not null))
+                throw new InvalidDataException("A qualified ChatGPT subscription run cannot trigger fallback.");
             var defaults = choices.Where(c => c.Grant.Role is null).ToArray();
             if (choices.GroupBy(c => c.Grant.Role).Any(g => g.Select(c => (c.Grant.MinimumInputTokens,
                     c.Grant.MinimumOutputTokens)).Distinct().Count() > 1) || defaults.Length == 0 || choices.Any(c => c.Grant.Member != first.Member || c.Grant.Task != first.Task ||

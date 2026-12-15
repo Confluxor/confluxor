@@ -11,12 +11,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISubscriptionIn
 {
     private const string InputCeilingTable = "orchestration.subscription_input_ceiling_events";
 
-    private static async Task<SubscriptionInputLimitState> ReadInputCeilings(Session db, Guid deployment, CancellationToken token)
+    private static async Task<SubscriptionInputLimitState> ReadInputCeilings(Session db, Guid deployment, CancellationToken token, long throughRevision = long.MaxValue)
     {
         using var command = db.Command($"""
             SELECT DISTINCT ON (provider_ref) provider_ref,maximum_words,maximum_serialized_bytes,revision
-            FROM {InputCeilingTable} WHERE deployment_id=$1 ORDER BY provider_ref,revision DESC
-            """, Uuid(deployment));
+            FROM {InputCeilingTable} WHERE deployment_id=$1 AND revision <= $2 ORDER BY provider_ref,revision DESC
+            """, Uuid(deployment), Big(throughRevision));
         await using var reader = await command.ExecuteReaderAsync(token);
         var ceilings = new List<SubscriptionInputCeiling>();
         long revision = 0;
@@ -31,8 +31,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISubscriptionIn
         return new(revision, ceilings.ToArray());
     }
 
-    public Task<SubscriptionInputLimitState> ReadSubscriptionInputLimitsAsync(Guid deployment, CancellationToken token) =>
-        ReadAsync((db, ct) => ReadInputCeilings(db, deployment, ct), token);
+    public Task<SubscriptionInputLimitState> ReadSubscriptionInputLimitsAsync(Guid deployment, CancellationToken token, long? throughRevision = null) =>
+        ReadAsync((db, ct) => ReadInputCeilings(db, deployment, ct, throughRevision ?? long.MaxValue), token);
 
     public Task<SubscriptionInputLimits> ResolveSubscriptionInputLimitsAsync(Guid deployment, Guid workspace, string provider,
         SubscriptionInputLimits baseline, CancellationToken token) =>

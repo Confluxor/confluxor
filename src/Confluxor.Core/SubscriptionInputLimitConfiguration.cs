@@ -6,7 +6,7 @@ public sealed record SubscriptionInputLimitChange(Guid Operation, long ExpectedR
 
 public interface ISubscriptionInputLimitConfiguration
 {
-    Task<SubscriptionInputLimitState> ReadSubscriptionInputLimitsAsync(Guid deployment, CancellationToken token);
+    Task<SubscriptionInputLimitState> ReadSubscriptionInputLimitsAsync(Guid deployment, CancellationToken token, long? throughRevision = null);
     Task<SubscriptionInputLimits> ResolveSubscriptionInputLimitsAsync(Guid deployment, Guid workspace, string provider,
         SubscriptionInputLimits baseline, CancellationToken token);
     Task<int> ChangeSubscriptionInputLimitsAsync(Guid deployment, Guid actor, string grantRevision,
