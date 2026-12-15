@@ -72,9 +72,11 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
     {
         var messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } };
         var inferenceConfig = new { maxTokens = outputTokens };
-        return schema == null ? JsonContent.Create(new { messages, inferenceConfig }) :
-            JsonContent.Create(new { messages, inferenceConfig, outputConfig = new { textFormat = new {
-                type = "json_schema", structure = new { jsonSchema = new { name = schema.Name, schema = schema.Schema.GetRawText() } } } });
+        if (schema is null)
+            return JsonContent.Create(new { messages, inferenceConfig });
+        var jsonSchema = new { name = schema.Name, schema = schema.Schema.GetRawText() };
+        var textFormat = new { type = "json_schema", structure = new { jsonSchema } };
+        return JsonContent.Create(new { messages, inferenceConfig, outputConfig = new { textFormat } });
     }
 
     public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken cancellationToken = default)
