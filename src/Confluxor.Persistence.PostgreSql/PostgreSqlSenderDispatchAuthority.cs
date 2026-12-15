@@ -156,7 +156,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
         root.Dispose();
     }
 
-    private static bool ImportedAuthorityCurrent(EngineeringRunIntent? intent, DispatchAuthorityEvidence evidence,
+    internal static bool ImportedAuthorityCurrent(EngineeringRunIntent? intent, DispatchAuthorityEvidence evidence,
         DateTimeOffset now)
     {
         if (intent is not { Imported: true })
