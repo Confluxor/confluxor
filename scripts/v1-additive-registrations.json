@@ -752,5 +752,13 @@
     "command": ["tests/independent/reporting/postgres/v09_delayed_reporting.py"],
     "platform": "darwin-arm64",
     "tools": ["dotnet", "git", "openssl", "initdb", "postgres", "psql"]
+  },
+  {
+    "id": "v11-governance-readiness",
+    "count": 5,
+    "mode": "python",
+    "command": [
+      "tests/independent/governance/v11_readiness.py"
+    ]
   }
 ]

@@ -775,3 +775,7 @@ truncated-response denial pass offline. Preserve all three native failure
 receipts. The subsequent AT05-only native case passed at `b047322c`,
 confirming the complete deterministic request sequence and acceptance
 predicates under the corrected exact candidate.
+
+## V11 preparation inventory
+
+`governance/development.py readiness` returning 0 means inventory collection succeeded. Its permanent unverified blockers keep freeze and release unavailable. Missing or failed canonical selectors are errors, never empty successful inventories. Preserve the private receipt and repair the reported input. See [preparation scope](implementation/milestone-v11-preparation.md).
