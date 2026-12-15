@@ -195,5 +195,16 @@
     "platform": "posix64",
     "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
     "terminal": "PASS V09.1 exclusive provider dispatch (20 checks)"
+  },
+  {
+    "id": "v09.1-dedicated-provider-sender",
+    "count": 17,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091DedicatedProviderSender/V091DedicatedProviderSender.csproj",
+    "platform": "posix64",
+    "envRequired": [
+      "CONFLUXOR_ENGINEERING_CUSTODY"
+    ],
+    "terminal": "PASS Dedicated provider sender (17 checks)"
   }
 ]

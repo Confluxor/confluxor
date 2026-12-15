@@ -232,6 +232,11 @@ internal static class PosixPrivateStorage
         throw Refused();
     }
 
+    internal static void RequireExclusiveAcl(SafeFileHandle entry)
+    {
+        if (Mac && !HasDenyOnlyDarwinAcl(entry)) throw Refused();
+    }
+
     internal static void Sync(SafeFileHandle directory)
     {
         if (Fsync(Fd(directory)) != 0) throw Refused();

@@ -5,6 +5,14 @@ using Confluxor.Worker.WorkSources;
 if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-reauthorize" or "provider-refresh")
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
 
+if (args is ["provider-send", var senderDirectory])
+{
+    if (!OperatingSystem.IsWindows())
+        return await Confluxor.Worker.Inference.DedicatedProviderSender.RunAsync(senderDirectory);
+    Console.Error.WriteLine("The dedicated provider sender requires supported POSIX storage.");
+    return 2;
+}
+
 if (args.Length > 0 && args[0] == "owner-revocations")
     return await OwnerRevocationActivation.Run(args[1..]);
 

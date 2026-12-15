@@ -1,5 +1,10 @@
 # Changelog
 
+## V09.1 dedicated provider sender
+
+- Add a separately operated POSIX sender that reads scoped credentials from private state, accepts one signed request bound to an exact provider, and uses a separate durable permit ledger. Reject granting ACLs, changed payloads, mismatched identities and unqualified framing or tariffs.
+- Keep signed permit issuance, deployed credential and egress qualification, and authoritative settlement as separate gates.
+
 ## V09.1 preventive provider dispatch
 
 - Refuse unqualified subscription input framing and Bedrock exposure before contacting the configured gateway. Bind the exact subscription wire digest and calculate a conservative USD ceiling from independently signed tariff inputs.

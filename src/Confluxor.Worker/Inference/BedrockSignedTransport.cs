@@ -50,7 +50,7 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
             try
             {
                 counter = ParseMounted(countCredential, route.CountTokensEndpoint);
-                input = CountedInput(content);
+                input = CountedInput(content, route.OutputTokens, dispatch!.Prompt);
             }
             catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
             {
@@ -84,27 +84,27 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
             ? identity.SessionToken != null && identity.Expiration >= exactDeadline && now < exactDeadline
             : !(identity.Expiration <= now.AddSeconds(route.TimeoutSeconds)));
 
-    private byte[] CountedInput(byte[] inference)
+    internal static byte[] CountedInput(byte[] inference, int maximumOutput, string prompt)
     {
         using var json = JsonDocument.Parse(inference, new() { AllowDuplicateProperties = false, MaxDepth = 8 });
         var root = json.RootElement;
         var messages = root.GetProperty("messages");
         var config = root.GetProperty("inferenceConfig");
         if (root.EnumerateObject().Count() != 2 || messages.GetArrayLength() != 1 ||
-            config.EnumerateObject().Count() != 1 || config.GetProperty("maxTokens").GetInt32() != route.OutputTokens)
+            config.EnumerateObject().Count() != 1 || config.GetProperty("maxTokens").GetInt32() != maximumOutput)
             throw new InvalidDataException("Only the bounded text-only Converse request can be counted.");
         var message = messages[0];
         var parts = message.GetProperty("content");
         if (message.EnumerateObject().Count() != 2 || message.GetProperty("role").GetString() != "user" ||
             parts.GetArrayLength() != 1 || parts[0].EnumerateObject().Count() != 1 ||
-            parts[0].GetProperty("text").GetString() != dispatch!.Prompt)
+            parts[0].GetProperty("text").GetString() != prompt)
             throw new InvalidDataException("The inference text differs from the exact authorized CountTokens input.");
         // Take CountTokens input from the immutable inference bytes. Never
         // reconstruct the messages from a second copy of the caller prompt.
         return JsonSerializer.SerializeToUtf8Bytes(new { input = new { converse = new { messages } } });
     }
 
-    private static async Task<int?> ReadBoundedCount(HttpResponseMessage response, int maximum, CancellationToken token)
+    internal static async Task<int?> ReadBoundedCount(HttpResponseMessage response, int maximum, CancellationToken token)
     {
         if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json" ||
             response.Content.Headers.ContentEncoding.Count != 0)

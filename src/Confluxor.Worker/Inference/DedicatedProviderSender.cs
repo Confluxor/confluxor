@@ -1,0 +1,259 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Runtime.Versioning;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Management;
+using Confluxor.Worker.Transport;
+using Microsoft.Win32.SafeHandles;
+
+namespace Confluxor.Worker.Inference;
+
+/// <summary>One operation in a dedicated OS identity. The controller possesses neither upstream credential.</summary>
+[UnsupportedOSPlatform("windows")]
+internal sealed class DedicatedProviderSender(string directory, TimeProvider clock, Func<Uri, string, HttpMessageHandler> transport)
+{
+    internal sealed record Configuration(int Version, uint SenderUid, uint WorkerUid, NativeInferenceRoute Route,
+        string AuthorizationKeySha256, int InputTokens, string? ModelRevision, string PriceVersion,
+        ProviderPreventiveLimits.SubscriptionBound? EffectiveInput, ProviderPreventiveLimits.BedrockTariff? Tariff,
+        string? SubscriptionCredentialSha256 = null, AwsIdentityBinding? Counter = null, AwsIdentityBinding? Sender = null,
+        string TransportPolicy = "tls13", string? PermitLedgerDirectory = null, string? PermitLedgerIdentity = null);
+
+    internal sealed record AwsIdentityBinding(string AssumedRoleArn, string CredentialSha256);
+
+    internal sealed record Permit(int Version, string Operation, ScheduledProviderScope Scope, string ConfigurationSha256,
+        string Endpoint, string Model, string Prompt, string RequestSha256, int InputTokens, int OutputTokens,
+        string PriceVersion, decimal ReservedUsd, DateTimeOffset Issued, DateTimeOffset Deadline, ProviderDispatchBinding DispatchBinding);
+
+    // There is no filesystem or environment credential fallback. Invocation from the Worker UID
+    // cannot read the dedicated sender directory even if it guesses every pathname.
+    internal static async Task<int> RunAsync(string directory)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        try
+        {
+            var sender = new DedicatedProviderSender(directory, TimeProvider.System, (endpoint, policy) => policy switch
+            {
+                "tls13" => NativeInferenceRoute.Transport(endpoint, SslProtocols.Tls13),
+                "hybrid-required" => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint),
+                _ => throw new InvalidOperationException("Unsupported dedicated transport policy.")
+            });
+            var result = await sender.ExecuteAsync(Console.OpenStandardInput(), cancellation.Token);
+            if (result.Status == ExecutionStatus.Succeeded)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(result, QualifiedGateway.Json));
+                return 0;
+            }
+            Console.Error.WriteLine("Provider sender status: " + result.Status);
+            return 1;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or
+            UnauthorizedAccessException or CryptographicException or JsonException or OperationCanceledException or ArgumentException)
+        {
+            Console.Error.WriteLine("Provider sender refused the operation.");
+            return 1;
+        }
+    }
+
+    internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token)
+    {
+        ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
+            new(status, null, null, null, TimeSpan.Zero, null);
+
+        using var root = PosixPrivateStorage.OpenDirectory(directory);
+        PosixPrivateStorage.RequireExclusiveAcl(root);
+        var encoded = Read(root, "configuration.json", 16384);
+        var configurationDigest = Digest(encoded);
+        var configuration = JsonSerializer.Deserialize<Configuration>(encoded, QualifiedGateway.Json)
+            ?? throw new InvalidDataException("Missing dedicated sender configuration.");
+        var route = configuration.Route;
+        route.Validate();
+        if (configuration.PermitLedgerDirectory is not { Length: > 0 } ledgerPath ||
+            configuration.PermitLedgerIdentity is not { Length: > 0 } ledgerIdentity ||
+            ledgerPath == directory || ledgerPath.StartsWith(directory + "/", StringComparison.Ordinal) ||
+            directory.StartsWith(ledgerPath + "/", StringComparison.Ordinal))
+            return Refused();
+        if (configuration.Version != 1 || configuration.SenderUid == 0 || configuration.SenderUid != PosixPrivateStorage.User ||
+            configuration.SenderUid == configuration.WorkerUid || configuration.WorkerUid == 0 ||
+            configuration.InputTokens is < 1 or > 4096 || route.OutputTokens is < 1 or > 1024 ||
+            route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
+            configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
+            route.Protocol is not (NativeInferenceRoute.ChatGpt or NativeInferenceRoute.Converse) || !Current())
+            return Refused();
+
+        var key = Read(root, "authorization.der", 4096);
+        if (Digest(key) != configuration.AuthorizationKeySha256)
+            return Refused();
+        using var verifier = ECDsa.Create();
+        verifier.ImportSubjectPublicKeyInfo(key, out var consumed);
+        if (consumed != key.Length || verifier.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7")
+            return Refused();
+        byte[] frame = new byte[65537];
+        var length = await input.ReadAtLeastAsync(frame, frame.Length, throwOnEndOfStream: false, token);
+        if (length == frame.Length) return Refused();
+        var signed = JsonSerializer.Deserialize<QualifiedGateway.Envelope>(frame.AsSpan(0, length), QualifiedGateway.Json);
+        var permit = NativeInstrumentExecution.VerifyAttestation<Permit>(signed, key);
+        var now = clock.GetUtcNow();
+        if (permit is not { Version: 1, Operation: "exclusive-provider-send-v1", Scope: { } scope } ||
+            scope.Dispatch == Guid.Empty || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty ||
+            permit.DispatchBinding is not { LeaseEpoch: > 0, ReservationDigest.Length: 64 } binding ||
+            binding.Dispatch != scope.Dispatch || binding.Workspace != scope.Workspace || binding.Principal != scope.Member ||
+            binding.Job != scope.WorkId || binding.WorkRevision != scope.Revision || binding.Model != route.Model ||
+            binding.Provider != route.Id || binding.Funding != route.FundingBasis || !binding.ReservationDigest.All(char.IsAsciiHexDigit) ||
+            permit.ConfigurationSha256 != configurationDigest || permit.Endpoint != route.Endpoint.AbsoluteUri ||
+            permit.Model != route.Model || permit.InputTokens != configuration.InputTokens ||
+            permit.OutputTokens != route.OutputTokens || permit.PriceVersion != configuration.PriceVersion ||
+            permit.Issued > now || now >= permit.Deadline || permit.Deadline - permit.Issued > TimeSpan.FromSeconds(30) ||
+            string.IsNullOrWhiteSpace(permit.Prompt) || permit.Prompt.Length > route.InputBytes)
+            return Refused();
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(permit.Deadline - now);
+        var claims = new ExclusiveProviderDispatch(ledgerPath, clock);
+        var request = ExecutionRequest.ForPureInference(permit.Prompt, route.Model, permit.Deadline - now);
+        if (route.Protocol == NativeInferenceRoute.ChatGpt)
+        {
+            var payload = OpenAiResponsesProvider.SubscriptionPayload(route.Model, permit.Prompt);
+            int? inputBound = ProviderPreventiveLimits.SubscriptionInput(configuration.EffectiveInput, configuration.ModelRevision,
+                permit.Prompt, permit.InputTokens, permit.Deadline);
+            if (permit.ReservedUsd != 0 || inputBound is null || Digest(payload) != permit.RequestSha256)
+                return Refused();
+            var credentialBytes = Read(root, "subscription.json", 16384);
+            if (Digest(credentialBytes) != configuration.SubscriptionCredentialSha256)
+                return Refused(ExecutionStatus.AuthenticationUnavailable);
+            string credential = System.Text.Encoding.UTF8.GetString(credentialBytes);
+            var subscription = new OpenAiResponsesProvider(route, uri => new SenderTransport(async (message, ct) =>
+            {
+                var bytes = await ExactBody(message, permit, uri, ct);
+                using var outbound = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(bytes) };
+                outbound.Headers.Authorization = message.Headers.Authorization;
+                outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
+                return await claims.SendAsync(scope.Dispatch, permit.Deadline, bytes, Current,
+                    sendToken => SendTransport(outbound, uri, sendToken), ct);
+            }), _ => credential, clock);
+            var result = await subscription.ExecuteAsync(request, deadline.Token);
+            return result.Usage?.InputTokens > inputBound ? result with
+                { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;
+        }
+
+        if (!route.RequireInputTokenCount || ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route,
+            permit.PriceVersion, permit.InputTokens, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
+            return Refused();
+        string? counterRole = Role(configuration.Counter, configuration.Tariff!.Account);
+        string? senderRole = Role(configuration.Sender, configuration.Tariff.Account);
+        if (counterRole is null || senderRole is null || counterRole == senderRole)
+            return Refused(ExecutionStatus.AuthenticationUnavailable);
+        var counter = ReadAws("bedrock-counter.json", configuration.Counter!);
+        var sender = ReadAws("bedrock-sender.json", configuration.Sender!);
+        if (!Usable(counter) || !Usable(sender) || counter.AccessKeyId == sender.AccessKeyId || counter.SessionToken == sender.SessionToken)
+            return Refused(ExecutionStatus.AuthenticationUnavailable);
+
+        int? counted = null;
+        using var bedrock = new BedrockConverseProvider(route.Region!, route.Model, route.InputBytes, route.OutputTokens,
+            permit.Deadline - now, new SenderTransport(async (message, ct) =>
+            {
+                var bytes = await ExactBody(message, permit, route.Endpoint, ct);
+                var countedRequest = BedrockSignedTransport.CountedInput(bytes, permit.OutputTokens, permit.Prompt);
+                using var countReply = await claims.SendCountAsync(scope.Dispatch, permit.Deadline, countedRequest,
+                    () => Current() && Usable(counter), sendToken => SendAws(route.CountTokensEndpoint, countedRequest, counter, sendToken), ct);
+                var tokens = await BedrockSignedTransport.ReadBoundedCount(countReply, permit.InputTokens, ct);
+                if (tokens is not { } count || ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route,
+                    permit.PriceVersion, count, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                counted = count;
+                return await claims.SendAsync(scope.Dispatch, permit.Deadline, bytes, () => Current() && Usable(sender),
+                    sendToken => SendAws(route.Endpoint, bytes, sender, sendToken), ct);
+            }), route.Id);
+        // This path reports observed use. Settlement awaits a separately authenticated provider receipt.
+        var observed = await bedrock.ExecuteAsync(request, deadline.Token);
+        return observed.Status == ExecutionStatus.Succeeded && observed.Usage?.InputTokens != counted
+            ? observed with { Status = ExecutionStatus.InvalidOutput, FinalResponse = null }
+            : observed;
+
+        bool Current()
+        {
+            using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
+            if (withdrawal is not null || Digest(Read(root, "configuration.json", 16384)) != configurationDigest)
+                return false;
+            // The credential directory may be restored independently. The
+            // signed permit still names the original, separately retained ledger.
+            using var ledger = PosixPrivateStorage.OpenDirectory(ledgerPath);
+            PosixPrivateStorage.RequireExclusiveAcl(ledger);
+            return PosixPrivateStorage.Identity(ledger) == ledgerIdentity;
+        }
+
+        BedrockSignedTransport.Credential ReadAws(string name, AwsIdentityBinding binding)
+        {
+            var bytes = Read(root, name, 16384);
+            if (Digest(bytes) != binding.CredentialSha256)
+                throw new InvalidDataException("Bedrock credential differs from the qualified identity.");
+            return JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(bytes, QualifiedGateway.Json)
+                ?? throw new InvalidDataException("Missing private Bedrock identity.");
+        }
+
+        bool Usable(BedrockSignedTransport.Credential identity) =>
+            GatewayInferenceProvider.ValidToken(identity.AccessKeyId) && GatewayInferenceProvider.ValidToken(identity.SecretAccessKey) &&
+            GatewayInferenceProvider.ValidToken(identity.SessionToken) && identity.Expiration >= permit.Deadline &&
+            clock.GetUtcNow() < permit.Deadline;
+
+        async Task<HttpResponseMessage> SendAws(Uri endpoint, byte[] body, BedrockSignedTransport.Credential cred, CancellationToken ct)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(body) };
+            message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            BedrockSignedTransport.Sign(message, body, route.Region!, cred, clock.GetUtcNow());
+            return await SendTransport(message, endpoint, ct);
+        }
+        async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct)
+        {
+            using var client = new HttpClient(transport(endpoint, configuration.TransportPolicy))
+                { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
+            return await client.SendAsync(message, ct);
+        }
+    }
+
+    private static string? Role(AwsIdentityBinding? binding, string account)
+    {
+        var prefix = $"arn:aws:sts::{account}:assumed-role/";
+        if (binding?.AssumedRoleArn is not { } arn || !arn.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+        var parts = arn[prefix.Length..].Split('/');
+        return parts.Length == 2 && parts.All(part => part is { Length: > 0 and <= 64 } &&
+            part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '@' or '+' or '=' or ','))
+            ? parts[0] : null;
+    }
+
+    private static async Task<byte[]> ExactBody(HttpRequestMessage message, Permit permit, Uri endpoint, CancellationToken token)
+    {
+        if (message.RequestUri != endpoint || endpoint.AbsoluteUri != permit.Endpoint || message.Method != HttpMethod.Post ||
+            message.Content?.Headers.ContentType?.MediaType != "application/json")
+            throw new InvalidDataException("Dispatch endpoint or content differs from its permit.");
+        var bytes = await message.Content.ReadAsByteArrayAsync(token);
+        if (Digest(bytes) != permit.RequestSha256)
+            throw new InvalidDataException("Dispatch bytes differ from the authorized request.");
+        return bytes;
+    }
+
+    private static byte[] Read(SafeFileHandle root, string name, int maximum)
+    {
+        var file = PosixPrivateStorage.OpenReceipt(root, name) ?? throw new InvalidDataException("Missing sender input.");
+        using var stream = new FileStream(file, FileAccess.Read);
+        PosixPrivateStorage.RequireExclusiveAcl(file);
+        if (stream.Length is <= 0 || stream.Length > maximum)
+            throw new InvalidDataException("Invalid sender input size.");
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Sender input grew.");
+        return bytes;
+    }
+
+    internal static string Digest(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
+
+    private sealed class SenderTransport(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            send(request, cancellationToken);
+    }
+}
