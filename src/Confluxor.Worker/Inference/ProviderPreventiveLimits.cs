@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using Confluxor.Core;
 
 namespace Confluxor.Worker.Inference;
 
@@ -12,6 +14,36 @@ internal static class ProviderPreventiveLimits
         string SourceSha256, DateTimeOffset ExpiresAt);
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits) =>
+        LocalSubscriptionPayload(model, input, limits, out _);
+
+    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, out int words)
+    {
+        words = 0;
+        if (!limits.Valid || string.IsNullOrWhiteSpace(input) || input.Length > limits.MaximumSerializedBytes)
+            return null;
+        // Count each run of Unicode letters or numbers as one word. Combining marks extend
+        // an existing word. All other characters delimit words, regardless of locale.
+        var inWord = false;
+        var remaining = input.AsSpan();
+        while (!remaining.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(remaining, out var rune, out var consumed) != System.Buffers.OperationStatus.Done)
+                return null;
+            remaining = remaining[consumed..];
+            var category = Rune.GetUnicodeCategory(rune);
+            if (Rune.IsLetterOrDigit(rune) || category is UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber)
+            {
+                if (!inWord && ++words > limits.MaximumWords) return null;
+                inWord = true;
+            }
+            else if (category is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark))
+                inWord = false;
+        }
+        var payload = OpenAiResponsesProvider.SubscriptionPayload(model, input);
+        return payload.Length <= limits.MaximumSerializedBytes ? payload : null;
+    }
 
     internal static int? SubscriptionInput(SubscriptionBound? bound, string? modelRevision, string input, int limit, DateTimeOffset deadline)
     {

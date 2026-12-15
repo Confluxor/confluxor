@@ -22,14 +22,27 @@ public interface IDispatchHandoffStorage
         Func<CancellationToken, Task<T>> begin, CancellationToken token);
 }
 
+public sealed record SubscriptionInputDispatchCheck(string Provider, SubscriptionInputLimits Baseline, int Words, int Bytes, Guid Deployment = default)
+{
+    public bool AllowedBy(SubscriptionInputLimits limits) => limits.Valid &&
+        Words >= 0 && Words <= limits.MaximumWords && Bytes > 0 && Bytes <= limits.MaximumSerializedBytes;
+}
+
+public interface ISubscriptionInputDispatchHandoffStorage : IDispatchHandoffStorage
+{
+    Task<Task<T>?> BeginSubscriptionInputHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        SubscriptionInputDispatchCheck check, Func<CancellationToken, Task<T>> begin, CancellationToken token);
+}
+
 internal sealed class ProviderHandoffDeniedException : Exception;
 
 internal sealed class ProviderHandoff(DurableScheduling scheduler, LeaseIdentity lease, Guid dispatch, Func<bool> current)
 {
-    internal async Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    internal async Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token,
+        SubscriptionInputDispatchCheck? subscription = null)
     {
         token.ThrowIfCancellationRequested();
-        var pending = await scheduler.BeginDispatchHandoffAsync(lease, dispatch, Begin, token).ConfigureAwait(false);
+        var pending = await scheduler.BeginDispatchHandoffAsync(lease, dispatch, Begin, token, subscription).ConfigureAwait(false);
         return await (pending ?? throw new ProviderHandoffDeniedException()).ConfigureAwait(false);
 
         Task<T> Begin(CancellationToken launchToken)
@@ -112,8 +125,12 @@ public sealed partial class DurableScheduling
     }
 
     internal Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
-        Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
-        storage is IDispatchHandoffStorage scoped
+        Func<CancellationToken, Task<T>> begin, CancellationToken token, SubscriptionInputDispatchCheck? subscription = null) =>
+        subscription is not null
+            ? storage is ISubscriptionInputDispatchHandoffStorage subscriptionStorage
+                ? subscriptionStorage.BeginSubscriptionInputHandoffAsync(lease, dispatch, subscription, begin, token)
+                : Task.FromResult<Task<T>?>(null)
+            : storage is IDispatchHandoffStorage scoped
             ? scoped.BeginDispatchHandoffAsync(lease, dispatch, begin, token)
             : Task.FromResult<Task<T>?>(null);
 

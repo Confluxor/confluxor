@@ -69,7 +69,11 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         var maximum = new MonetaryAmount(service.MaximumUsd, "USD");
         var subscription = service.Funding == ExecutionFunding.Subscription;
         var spending = new SpendingAuthorisation { SubscriptionInference = subscription, RequireNoUsageCreditConsumption = subscription };
-        var budget = new BudgetPolicy { MaximumInputTokens = service.InputTokens, MaximumOutputTokens = service.OutputTokens,
+        var budget = new BudgetPolicy
+        {
+            MaximumInputTokens = service.LocalSubscriptionLimits is not null && service.LegacySubscriptionBound is null
+                ? null : service.InputTokens,
+            MaximumOutputTokens = service.OutputTokens,
             MaximumDuration = TimeSpan.FromSeconds(30) };
         if (IsPaid)
         {
@@ -164,6 +168,7 @@ internal sealed class EngineeringGatewayRoutes
                 grant.FallbackFrom == Guid.Empty || grant.FallbackFrom == grant.Run ||
                 grant.FallbackFrom is not null && MonetaryExecutionPolicy.IsMonetary(service.Funding) && !grant.AllowPaidFallback ||
                 grant.AllowPaidFallback && grant.FallbackFrom is null ||
+                service.LocalSubscriptionLimits is not null && grant.FallbackFrom is not null ||
                 grant.MinimumInputTokens < 0 || grant.MinimumOutputTokens < 0 ||
                 grant.Role is not null && (grant.Mode != "Build" || !roles.Contains(grant.Role, StringComparer.Ordinal)))
                 throw new InvalidDataException("Gateway run authority does not match the qualified deployment.");
@@ -252,7 +257,11 @@ internal sealed class EngineeringGatewayRoutes
         // An expired, denied or missing capability on an explicit role never widens its scope.
         var candidates = (exact.Length == 0 ? choices.Where(c => c.Grant.Role is null) : exact)
             .Where(c => (controls?.MayDispatch(c.Grant.Provider) ?? true) && Authorized(c, actor, parent.HasValue ? WorkflowMode.Build : mode, now) &&
-                c.Service.InputBytes >= mandatoryBytes && c.Service.InputTokens >= Math.Max(mandatoryBytes + 256, c.Grant.MinimumInputTokens) &&
+                (c.Service.LocalSubscriptionLimits is not null && c.Service.LegacySubscriptionBound is null
+                    ? mandatoryBytes <= SubscriptionInputLimits.MaximumSupportedSerializedBytes &&
+                      c.Service.InputTokens >= c.Grant.MinimumInputTokens
+                    : c.Service.InputBytes >= mandatoryBytes &&
+                      c.Service.InputTokens >= Math.Max(mandatoryBytes + 256, c.Grant.MinimumInputTokens)) &&
                 c.Service.OutputTokens >= c.Grant.MinimumOutputTokens).ToArray();
         if (candidates.Length == 0 || !Guid.TryParseExact(actor.Scope.Workspace, "D", out var workspace)) return null;
         // If every otherwise-qualified route is busy, bind the choice and let atomic lease admission queue it.
@@ -281,10 +290,10 @@ internal sealed class EngineeringGatewayRoutes
     }
 
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody = null,
-        FileEngineeringCandidateStore? artifacts = null)
+        FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
     {
         custody?.RequireCoverage(services.Values);
-        foreach (var service in services.Values) service.Register(registry, custody, artifacts);
+        foreach (var service in services.Values) service.Register(registry, custody, artifacts, inputLimits, deployment);
     }
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)

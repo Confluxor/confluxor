@@ -233,7 +233,8 @@ public static class ManagementHost
                         candidate.RequireModelQualifications(modelQualifications);
                 }
                 var artifacts = new FileEngineeringCandidateStore(catalog.OutputDirectory, catalog.Workspace);
-                catalog.Register(engineeringProviders!, providerCredentials, artifacts);
+                catalog.Register(engineeringProviders!, providerCredentials, artifacts, scheduling as ISubscriptionInputLimitConfiguration,
+                    operationConfiguration.Deployment ?? Guid.Empty);
                 var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
                 if (rehearsalPublisher is not null && !catalog.AllowsSyntheticPublisher)
                     throw new InvalidOperationException("A synthetic publisher requires offline or loopback-only inference.");
@@ -707,13 +708,27 @@ public static class ManagementHost
                     if (identity.Owner != null && scheduling is PostgreSqlOrchestrationPersistence exceptionHistory)
                         GuardrailHistoryApi.Map(app, identity, exceptionHistory, Transport, epoch is null ? null : epoch.HoldActiveEpoch);
                     var providerGrants = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");
-                    WorkspaceProviderPolicyApi.Baseline? InstalledProviders() =>
-                        engineeringProviders == null || catalog == null || !infrastructure.Current() ? null :
-                            WorkspaceProviderPolicyApi.FromInstallation(engineeringProviders, catalog.RunningFileDigest,
-                                operationConfiguration, workflow?.Controls, provider =>
-                                    catalog.QualifiedRegistrationCurrent(provider) &&
-                                    catalog.CredentialRoute(provider) is { Evidence.ModelRevision: { } modelRevision } route
-                                        ? new WorkspaceModelRevision(provider, route.Route.Model, modelRevision, route.EvidenceDigest.ToLowerInvariant(), route.Funding.ToString()) : null);
+                    WorkspaceProviderPolicyApi.Baseline? InstalledProviders()
+                    {
+                        if (engineeringProviders == null || catalog == null || !infrastructure.Current()) return null;
+                        var state = operationConfiguration.Deployment is { } deployment &&
+                            scheduling is ISubscriptionInputLimitConfiguration limits
+                            ? limits.ReadSubscriptionInputLimitsAsync(deployment, CancellationToken.None).GetAwaiter().GetResult()
+                            : null;
+                        return WorkspaceProviderPolicyApi.FromInstallation(engineeringProviders, catalog.RunningFileDigest,
+                            operationConfiguration, workflow?.Controls, provider =>
+                                catalog.QualifiedRegistrationCurrent(provider) &&
+                                catalog.CredentialRoute(provider) is { Evidence.ModelRevision: { } modelRevision } route
+                                    ? new WorkspaceModelRevision(provider, route.Route.Model, modelRevision, route.EvidenceDigest.ToLowerInvariant(), route.Funding.ToString()) : null,
+                            provider =>
+                            {
+                                var route = catalog.CredentialRoute(provider);
+                                if (route?.LocalSubscriptionLimits is not { } defaults) return null;
+                                var configured = state?.Ceilings.SingleOrDefault(item => item.Provider == provider);
+                                return new(provider, configured?.Limits ?? defaults,
+                                    configured is null && route.Evidence.SubscriptionInputLimits is null ? "default" : "route");
+                            });
+                    }
                     CryptoEvidence ProviderTransport(HttpContext context) =>
                         epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context);
                     WorkspaceProviderPolicyApi.Map(app, identity, scheduling!, providerGrants,

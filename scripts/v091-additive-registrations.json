@@ -206,5 +206,13 @@
       "CONFLUXOR_ENGINEERING_CUSTODY"
     ],
     "terminal": "PASS Dedicated provider sender (17 checks)"
+  },
+  {
+    "id": "v09.1-local-subscription-input-limits",
+    "count": 17,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V091SubscriptionInputLimits/V091SubscriptionInputLimits.csproj",
+    "platform": "posix64",
+    "terminal": "Subscription input limits: 17 passed, 0 failed, 0 skipped."
   }
 ]

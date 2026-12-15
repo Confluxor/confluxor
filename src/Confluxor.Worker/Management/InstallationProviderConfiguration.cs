@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 
 namespace Confluxor.Worker.Management;
@@ -12,6 +14,54 @@ internal sealed partial class InstallationManagementApi
 {
     internal const string ProviderConfigurationRead = "installation.providers.configure";
     private const string ProviderConfigurationPath = "/api/v1/platform/provider-configuration";
+    private sealed record ProviderInputLimitRequest(
+        [property: JsonRequired] int Version, [property: JsonRequired] Guid Operation,
+        [property: JsonRequired] long ExpectedRevision, [property: JsonRequired] string Provider,
+        [property: JsonRequired] int MaximumWords, [property: JsonRequired] int MaximumSerializedBytes);
+    private sealed record ProviderInputLimitView(string Provider, int MaximumWords, int MaximumSerializedBytes, string Source);
+    private sealed record ProviderInputLimitResponse(int Version, long Revision, ProviderInputLimitView[] Routes);
+
+    private static async Task<GenerationReply> ProviderInputLimitsLifecycle(HttpContext context, bool change,
+        Guid deployment, Guid actor, string grant, ProviderRegistry? registry,
+        Func<string, Confluxor.Worker.Inference.QualifiedGateway?>? qualifiedRoute,
+        ISubscriptionInputLimitConfiguration? store, Func<bool> current, Func<IDisposable> hold)
+    {
+        if (context.Request.Query.Count != 0 || !change &&
+            context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true) return new(400);
+        if (registry is null || qualifiedRoute is null || store is null) return new(409);
+        var providers = registry.ListRegistered().Select(provider => qualifiedRoute(provider.Capabilities.ProviderId))
+            .OfType<Confluxor.Worker.Inference.QualifiedGateway>()
+            .Where(route => route.LocalSubscriptionLimits is not null)
+            .ToDictionary(route => route.Route.ProviderId, StringComparer.Ordinal);
+        var input = change ? await ReadProviderChange(context, ProviderConfigWire.Default.ProviderInputLimitRequest) : null;
+        using var grantLease = hold();
+        bool Current() => current();
+        if (!Current()) return new(403);
+        var ct = context.RequestAborted;
+        if (change)
+        {
+            if (input is not { Version: 1, ExpectedRevision: >= 0 and < long.MaxValue } || input.Operation == Guid.Empty ||
+                !WorkspaceProviderPolicy.ValidProvider(input.Provider))
+                return new(400);
+            var limits = new SubscriptionInputLimits(input.MaximumWords, input.MaximumSerializedBytes);
+            if (!limits.Valid) return new(400);
+            if (!providers.ContainsKey(input.Provider)) return new(422);
+            var status = await store.ChangeSubscriptionInputLimitsAsync(deployment, actor, grant,
+                new(input.Operation, input.ExpectedRevision, input.Provider, limits), Current, ct);
+            if (status != 200) return new(status);
+        }
+        var state = await store.ReadSubscriptionInputLimitsAsync(deployment, ct);
+        var routes = providers.Values.OrderBy(route => route.Route.ProviderId, StringComparer.Ordinal).Select(route =>
+        {
+            var stored = state.Ceilings.SingleOrDefault(entry => entry.Provider == route.Route.ProviderId);
+            var limits = stored?.Limits ?? route.LocalSubscriptionLimits!;
+            return new ProviderInputLimitView(route.Route.ProviderId, limits.MaximumWords, limits.MaximumSerializedBytes,
+                stored is null && route.Evidence.SubscriptionInputLimits is null ? "default" : "route");
+        }).ToArray();
+        return Current() ? new(200, JsonSerializer.SerializeToUtf8Bytes(new ProviderInputLimitResponse(1, state.Revision, routes),
+            ProviderConfigWire.Default.ProviderInputLimitResponse)) : new(403);
+    }
+
     private sealed record ProviderPlanRequest([property: JsonRequired] int Version, [property: JsonRequired] long ExpectedVersion,
         [property: JsonRequired] string ExpectedInventory, [property: JsonRequired] Guid Generation);
     private sealed record ProviderStageRequest([property: JsonRequired] int Version, [property: JsonRequired] Guid Operation,
@@ -32,6 +82,8 @@ internal sealed partial class InstallationManagementApi
         string Revision, string PlanDigest, bool RestartRequired);
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    [JsonSerializable(typeof(ProviderInputLimitRequest))]
+    [JsonSerializable(typeof(ProviderInputLimitResponse))]
     [JsonSerializable(typeof(ProviderPlanRequest))]
     [JsonSerializable(typeof(ProviderStageRequest))]
     [JsonSerializable(typeof(ProviderConfigurationState))]

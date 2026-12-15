@@ -409,12 +409,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     public void Register(ProviderRegistry registry) => Register(registry, null);
 
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
-        FileEngineeringCandidateStore? artifacts = null)
+        FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
     {
         if (custody != null && (gateways == null || settings.NativeRoutes is { Length: > 0 }))
             throw new InvalidDataException("A provider epoch requires qualified gateway custody for all configured inference routes.");
         foreach (var route in settings.NativeRoutes ?? []) route.Register(registry);
-        if (gateways is not null) gateways.Register(registry, custody, artifacts);
+        if (gateways is not null) gateways.Register(registry, custody, artifacts, inputLimits, deployment);
         else if (IsOfflineRehearsal) OfflineEngineeringProvider.Register(registry);
         else if (ProviderId == AppleFoundationModelsProvider.ProviderId) AppleFoundationModelsProvider.RegisterDisabled(registry);
         else CodexProvider.Register(registry, enabled: false);
@@ -643,9 +643,13 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         var responseContract = granted is null || parent is not null ? null : mode == WorkflowMode.Analyze
             ? "Return only JSON with arrays of strings findings, breakdown, reproduction, acceptance, risks, and a string automationVersusAssistance."
             : "Return only JSON with a nextAction string and a risks array of strings.";
-        var budgetLimit = new ExecutionContextBudget(Math.Min(granted?.Service.InputBytes ?? PromptLimit,
-            settings.Context?.MaximumInputBytes ?? PromptLimit), granted?.Service.InputTokens ?? PromptLimit,
-            granted?.Service.OutputTokens ?? OutputLimit, granted is null ? 0 : 256);
+        var selected = granted?.Service;
+        var localInput = selected?.LocalSubscriptionLimits is not null && selected.LegacySubscriptionBound is null;
+        var localMaximum = SubscriptionInputLimits.MaximumSupportedSerializedBytes;
+        var budgetLimit = new ExecutionContextBudget(Math.Min(localInput ? localMaximum : selected?.InputBytes ?? PromptLimit,
+            settings.Context?.MaximumInputBytes ?? (localInput ? localMaximum : PromptLimit)),
+            localInput ? localMaximum : selected?.InputTokens ?? PromptLimit,
+            selected?.OutputTokens ?? OutputLimit, granted is null || localInput ? 0 : 256);
         var assembled = await AssembleContextAsync(plan, current.Authority, issue, evaluation, files, priorDrafts,
             responseContract, granted?.Service.Route.Model ?? OfflineEngineeringProvider.Model,
             granted?.Service.Recipient ?? ProviderId, role ?? mode.ToString(), budgetLimit, parent, token);

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.Inference;
@@ -23,6 +24,9 @@ public sealed class QualifiedGateway
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ProviderPreventiveLimits.SubscriptionBound? EffectiveInput { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SubscriptionInputLimits? SubscriptionInputLimits { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ProviderPreventiveLimits.BedrockTariff? BedrockPricing { get; init; }
@@ -54,7 +58,8 @@ public sealed class QualifiedGateway
             Evidence.Provider, Evidence.Model, Evidence.ModelRevision, Evidence.Recipient, Evidence.Endpoint,
             Evidence.CertificateSha256, Evidence.AssessmentSha256, JsonSerializer.Serialize(Evidence.Native, Json) }
             .Concat(Evidence.EffectiveInput is null && Evidence.BedrockPricing is null ? [] :
-                new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) }))));
+                new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) })
+            .Concat(Evidence.SubscriptionInputLimits is null ? [] : new[] { JsonSerializer.Serialize(Evidence.SubscriptionInputLimits, Json) }))));
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -80,13 +85,17 @@ public sealed class QualifiedGateway
     public DateTimeOffset StatusExpiresAt => Evidence.StatusExpiresAt;
     public RouteComparison Comparison { get; }
     internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
-        (Route.Model == "gpt-6.2-sol" || Evidence.EffectiveInput is not null);
+        (Route.Model == "gpt-6.2-sol" || Evidence.EffectiveInput is not null || Evidence.SubscriptionInputLimits is not null);
+    internal SubscriptionInputLimits? LocalSubscriptionLimits => RequiresSubscriptionInputBound
+        ? Evidence.SubscriptionInputLimits ?? SubscriptionInputLimits.Default : null;
+    internal ProviderPreventiveLimits.SubscriptionBound? LegacySubscriptionBound =>
+        Evidence.SubscriptionInputLimits is null ? Evidence.EffectiveInput : null;
     internal bool RequiresBedrockExposureBound => Evidence.Native is { RequireInputTokenCount: true } &&
         (Evidence.Native.Model == "amazon.nova-lite-v1:0" || Evidence.BedrockPricing is not null);
     internal bool HasPreventiveLimits(DateTimeOffset deadline) =>
         (!RequiresSubscriptionInputBound || OutputTokens <= 1024 &&
-            ProviderPreventiveLimits.SubscriptionInput(Evidence.EffectiveInput, Evidence.ModelRevision,
-                "a", InputTokens, deadline).HasValue) &&
+            (LegacySubscriptionBound is null || ProviderPreventiveLimits.SubscriptionInput(LegacySubscriptionBound,
+                Evidence.ModelRevision, "a", InputTokens, deadline).HasValue)) &&
         (!RequiresBedrockExposureBound || ProviderPreventiveLimits.BedrockExposure(Evidence.BedrockPricing,
             Evidence.Native!, PriceVersion, InputTokens, OutputTokens, MaximumUsd, deadline).HasValue);
 
@@ -109,11 +118,16 @@ public sealed class QualifiedGateway
     internal bool RequiresIndependentReview => modelQualification is not null;
 
     internal Task<T> StartQualifiedOperationAsync<T>(ExecutionRequest request, Func<CancellationToken, Task<T>> begin,
-        CancellationToken token) => request.StartProviderOperationAsync(ct =>
+        CancellationToken token, SubscriptionInputDispatchCheck? subscription = null)
+    {
+        Task<T> Start(CancellationToken ct)
         {
             if (!ModelQualificationCurrent) throw new ModelQualificationUnavailableException();
             return begin(ct);
-        }, token);
+        }
+        return subscription is null ? request.StartProviderOperationAsync(Start, token) :
+            request.StartSubscriptionProviderOperationAsync(subscription, Start, token);
+    }
 
     private QualifiedGateway(Document evidence, string digest, ExecutionFunding funding, InferenceLocation location,
         Uri endpoint, TimeProvider clock)
@@ -165,6 +179,8 @@ public sealed class QualifiedGateway
                 _ => throw Invalid()
             };
             var subscription = funding == ExecutionFunding.Subscription;
+            if (e.SubscriptionInputLimits is { } subscriptionLimits && (!subscription || !subscriptionLimits.Valid))
+                throw Invalid();
             bool nativeChat = e.Version == 3;
             var protocol = (e.Version, e.Contract, funding) switch
             {
@@ -248,7 +264,7 @@ public sealed class QualifiedGateway
     public void Register(ProviderRegistry registry) => Register(registry, null);
 
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
-        Workflows.FileEngineeringCandidateStore? artifacts = null)
+        Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
     {
         if (!BaseCurrent) throw Invalid();
         var yes = CapabilitySupport.Supported;
@@ -279,7 +295,7 @@ public sealed class QualifiedGateway
             ct.ThrowIfCancellationRequested();
             if (!Current || !Ready()) throw Invalid();
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
-                { EpochCredentials = custody, OutcomeJournal = outcomes, ExclusiveDispatch = exclusive });
+                { EpochCredentials = custody, OutcomeJournal = outcomes, ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
             outcomeAuthority: outcomes);
     }

@@ -48,6 +48,8 @@ public sealed record ExecutionRequest(
     public ScheduledProviderScope? ScheduledScope { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Scheduling.ProviderDispatchBinding? DurableProviderDispatch { get; internal init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SubscriptionInputLimits? WorkspaceSubscriptionInputLimits { get; internal init; }
     /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTimeOffset? AuthorityExpiresAt { get; init; }
@@ -63,6 +65,10 @@ public sealed record ExecutionRequest(
     /// <summary>Starts a credential or transport operation under the scheduled authority, when present.</summary>
     public Task<T> StartProviderOperationAsync<T>(Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
         ProviderHandoff is { } handoff ? handoff.StartAsync(begin, token) : begin(token);
+
+    public Task<T> StartSubscriptionProviderOperationAsync<T>(Scheduling.SubscriptionInputDispatchCheck check,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        ProviderHandoff is { } handoff ? handoff.StartAsync(begin, token, check) : begin(token);
 
     /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>
     public static ExecutionRequest ForPureInference(string prompt, string model, TimeSpan? timeout = null) =>

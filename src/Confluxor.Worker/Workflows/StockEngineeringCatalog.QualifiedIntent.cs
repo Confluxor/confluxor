@@ -156,7 +156,10 @@ public sealed partial class StockEngineeringCatalog
             if (policy.Baseline.BaseFiles.Values.Any(bytes => ContextDisclosure.ContainsCredential(LocalUtf8.GetString(bytes.AsSpan()))))
                 return null;
             var prompt = BuildIntentPrompt(policy, source, instruction, DirectBuildResponseContract);
-            var budget = new ExecutionContextBudget(route.InputBytes, route.InputTokens, route.OutputTokens, 256);
+            var maximum = SubscriptionInputLimits.MaximumSupportedSerializedBytes;
+            var budget = route.LocalSubscriptionLimits is not null && route.LegacySubscriptionBound is null
+                ? new ExecutionContextBudget(maximum, maximum, route.OutputTokens, 0)
+                : new ExecutionContextBudget(route.InputBytes, route.InputTokens, route.OutputTokens, 256);
             return budget.Fits(prompt) ? (prompt, budget) : null;
         }
         catch (DecoderFallbackException) { return null; }

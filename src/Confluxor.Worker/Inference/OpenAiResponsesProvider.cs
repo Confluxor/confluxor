@@ -48,8 +48,18 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         if (request.Mode != ExecutionMode.PureInference) return Result(ExecutionStatus.UnsupportedExecutionMode);
         if (request.Model != route.Model || request.Sandbox != null || request.WorkingDirectory != null ||
             request.ReasoningEffort != null || string.IsNullOrWhiteSpace(request.Prompt) ||
-            request.Prompt.Length > route.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > route.InputBytes - (route.OutputSchema?.BudgetBytes ?? 0))
+            route.Protocol != NativeInferenceRoute.ChatGpt &&
+                (request.Prompt.Length > route.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > route.InputBytes - (route.OutputSchema?.BudgetBytes ?? 0)))
             return Result(ExecutionStatus.PolicyUnavailable);
+        bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
+        byte[]? subscriptionPayload = null;
+        if (subscription)
+        {
+            var limits = route.SubscriptionInputLimits ?? SubscriptionInputLimits.Default;
+            if (request.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
+            subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, request.Prompt, limits);
+            if (subscriptionPayload is null) return Result(ExecutionStatus.PolicyUnavailable);
+        }
         var duration = TimeSpan.FromSeconds(route.TimeoutSeconds);
         if (request.Timeout is { } timeout && timeout < duration) duration = timeout;
         if (duration <= TimeSpan.Zero) return Result(ExecutionStatus.PolicyUnavailable);
@@ -63,10 +73,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             var auth = await StartAsync(_ => Task.FromResult(ReadCredential(duration)));
             if (auth == null) return Result(ExecutionStatus.AuthenticationUnavailable);
             var input = new[] { new { role = "user", content = request.Prompt } };
-            bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
-            byte[] payload = subscription
-                ? SubscriptionPayload(route.Model, request.Prompt)
-                : JsonSerializer.SerializeToUtf8Bytes(new { model = route.Model, input, store = false, stream = false,
+            byte[] payload = subscriptionPayload ?? JsonSerializer.SerializeToUtf8Bytes(new { model = route.Model, input, store = false, stream = false,
                     max_output_tokens = route.OutputTokens, tool_choice = "none", truncation = "disabled" });
             if (route.OutputSchema is { } schema)
                 payload = JsonSerializer.SerializeToUtf8Bytes(new { model = route.Model, input, store = false, stream = false,

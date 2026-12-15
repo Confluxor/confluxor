@@ -32,6 +32,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireInputTokenCount { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SubscriptionInputLimits? SubscriptionInputLimits { get; init; }
+
     internal Uri CountTokensEndpoint => new(Endpoint.AbsoluteUri[..^"converse".Length] + "count-tokens");
 
     internal string CredentialVariable => "CONFLUXOR_INFERENCE_" + Convert.ToHexString(SHA256.HashData(
@@ -42,6 +45,8 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
         if (!Identifier(Id) || !Identifier(Model) || InputBytes is < 1 or > 65536 ||
             OutputTokens is < 1 or > 8192 || TimeoutSeconds is < 1 or > 300 || FundingBasis == ExecutionFunding.Unknown)
             throw new InvalidDataException("Invalid native inference limits or identity.");
+        if (SubscriptionInputLimits is { } subscriptionLimits && (Protocol != ChatGpt || !subscriptionLimits.Valid))
+            throw new InvalidDataException("Invalid local subscription input limits.");
         if (RegistrationDirectory != null && (Protocol != ChatGpt || !Path.IsPathFullyQualified(RegistrationDirectory) ||
             Path.GetFullPath(RegistrationDirectory) != RegistrationDirectory))
             throw new InvalidDataException("Invalid OAuth registration directory.");

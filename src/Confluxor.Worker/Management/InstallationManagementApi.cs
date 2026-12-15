@@ -620,6 +620,11 @@ internal sealed partial class InstallationManagementApi
                             : providerRegistration
                             ? await ProviderRegistrationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,generations,
                                 journal as IProviderRegistrationChangeStore,Current,() => InstallationGrantActivation.Hold(path,writer:false), holdRegistrationEpoch)
+                            : operation == ProviderConfigurationRead && providerAction == "input-limits"
+                            ? await ProviderInputLimitsLifecycle(context, HttpMethods.IsPost(context.Request.Method), deployment, actor.PrincipalId,
+                                activeGrant, providers, qualifiedRoute, journal as ISubscriptionInputLimitConfiguration,
+                                () => Current() && infrastructure?.Current() != false && generations?.CurrentFiles() != false,
+                                () => InstallationGrantActivation.Hold(path,writer:false))
                             : operation == ProviderConfigurationRead
                             ? await ProviderConfigurationLifecycle(context,providerAction,deployment,actor.PrincipalId,activeGrant,config,generations,
                                 journal as IEngineeringGenerationStore,Current,() => InstallationGrantActivation.Hold(path,writer:false))
@@ -755,6 +760,8 @@ internal sealed partial class InstallationManagementApi
             app.MapPost(ProviderRegistrationPath + "/" + effect, (Func<HttpContext, Task<IResult>>)
                 (context => Handle(context, ProviderRegistrationManage, providerAction: effect)));
         app.MapGet(ProviderConfigurationPath, (Func<HttpContext, Task<IResult>>)(c => Handle(c, ProviderConfigurationRead)));
+        app.MapMethods(ProviderConfigurationPath + "/input-limits", [HttpMethods.Get, HttpMethods.Post],
+            (Func<HttpContext, Task<IResult>>)(c => Handle(c, ProviderConfigurationRead, providerAction: "input-limits")));
         foreach (var action in new[] { "plan", "stage", "activate", "rollback" })
             app.MapPost(ProviderConfigurationPath + "/" + action, (Func<HttpContext, Task<IResult>>)
                 (c => Handle(c, ProviderConfigurationRead, providerAction: action)));

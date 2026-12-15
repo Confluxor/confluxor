@@ -26,7 +26,11 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
 
     internal sealed record Permit(int Version, string Operation, ScheduledProviderScope Scope, string ConfigurationSha256,
         string Endpoint, string Model, string Prompt, string RequestSha256, int InputTokens, int OutputTokens,
-        string PriceVersion, decimal ReservedUsd, DateTimeOffset Issued, DateTimeOffset Deadline, ProviderDispatchBinding DispatchBinding);
+        string PriceVersion, decimal ReservedUsd, DateTimeOffset Issued, DateTimeOffset Deadline, ProviderDispatchBinding DispatchBinding)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public SubscriptionInputLimits? WorkspaceSubscriptionInputLimits { get; init; }
+    }
 
     // There is no filesystem or environment credential fallback. Invocation from the Worker UID
     // cannot read the dedicated sender directory even if it guesses every pathname.
@@ -91,7 +95,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         verifier.ImportSubjectPublicKeyInfo(key, out var consumed);
         if (consumed != key.Length || verifier.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7")
             return Refused();
-        byte[] frame = new byte[65537];
+        byte[] frame = new byte[2 * SubscriptionInputLimits.MaximumSupportedSerializedBytes + 8193];
         var length = await input.ReadAtLeastAsync(frame, frame.Length, throwOnEndOfStream: false, token);
         if (length == frame.Length) return Refused();
         var signed = JsonSerializer.Deserialize<QualifiedGateway.Envelope>(frame.AsSpan(0, length), QualifiedGateway.Json);
@@ -107,7 +111,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             permit.Model != route.Model || permit.InputTokens != configuration.InputTokens ||
             permit.OutputTokens != route.OutputTokens || permit.PriceVersion != configuration.PriceVersion ||
             permit.Issued > now || now >= permit.Deadline || permit.Deadline - permit.Issued > TimeSpan.FromSeconds(30) ||
-            string.IsNullOrWhiteSpace(permit.Prompt) || permit.Prompt.Length > route.InputBytes)
+            string.IsNullOrWhiteSpace(permit.Prompt) ||
+            route.Protocol != NativeInferenceRoute.ChatGpt && permit.Prompt.Length > route.InputBytes)
             return Refused();
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -116,10 +121,15 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         var request = ExecutionRequest.ForPureInference(permit.Prompt, route.Model, permit.Deadline - now);
         if (route.Protocol == NativeInferenceRoute.ChatGpt)
         {
-            var payload = OpenAiResponsesProvider.SubscriptionPayload(route.Model, permit.Prompt);
-            int? inputBound = ProviderPreventiveLimits.SubscriptionInput(configuration.EffectiveInput, configuration.ModelRevision,
-                permit.Prompt, permit.InputTokens, permit.Deadline);
-            if (permit.ReservedUsd != 0 || inputBound is null || Digest(payload) != permit.RequestSha256)
+            var limits = route.SubscriptionInputLimits ?? SubscriptionInputLimits.Default;
+            if (permit.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
+            var payload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, permit.Prompt, limits);
+            // Evidence enrolled with the previous contract may still elect to enforce its stricter bound.
+            var legacyProof = route.SubscriptionInputLimits is null ? configuration.EffectiveInput : null;
+            int? inputBound = legacyProof is null ? null : ProviderPreventiveLimits.SubscriptionInput(legacyProof,
+                configuration.ModelRevision, permit.Prompt, permit.InputTokens, permit.Deadline);
+            if (permit.ReservedUsd != 0 || payload is null || legacyProof is not null && inputBound is null ||
+                Digest(payload) != permit.RequestSha256)
                 return Refused();
             var credentialBytes = Read(root, "subscription.json", 16384);
             if (Digest(credentialBytes) != configuration.SubscriptionCredentialSha256)

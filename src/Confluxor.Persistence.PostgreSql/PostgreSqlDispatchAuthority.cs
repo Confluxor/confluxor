@@ -7,7 +7,7 @@ using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthorityReader, IDispatchHandoffStorage
+public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthorityReader, ISubscriptionInputDispatchHandoffStorage
 {
     public Task<DispatchAuthorityEvidence?> ReadDispatchAuthorityAsync(LeaseIdentity lease, Guid dispatch, CancellationToken token) =>
         UseAsync(async (connection, _, ct) =>
@@ -21,8 +21,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             return evidence;
         }, token);
 
-    public async Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
-        Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        BeginDispatchHandoffAsync(lease, dispatch, null, begin, token);
+
+    public Task<Task<T>?> BeginSubscriptionInputHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        SubscriptionInputDispatchCheck check, Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        BeginDispatchHandoffAsync(lease, dispatch, check, begin, token);
+
+    private async Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+        SubscriptionInputDispatchCheck? check, Func<CancellationToken, Task<T>> begin, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(begin);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -40,6 +48,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             // The existing durable intent survives failure or loss of the transient handoff.
             await CheckSchedulingFormatAsync(db, true, ct);
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
+            if (check is not null)
+            {
+                if (evidence is null || evidence.Job.Work.Funding != Confluxor.Core.ExecutionFunding.Subscription ||
+                    check.Provider != evidence.Job.Work.ProviderId ||
+                    !Guid.TryParseExact(evidence.Registered.Inputs.Authority.Scope.Workspace, "D", out var workspace))
+                    return null;
+                var ceiling = check.Deployment == Guid.Empty ? check.Baseline :
+                    (await ReadInputCeilings(db, check.Deployment, ct)).Ceilings.SingleOrDefault(entry => entry.Provider == check.Provider)?.Limits ?? check.Baseline;
+                if (!check.AllowedBy(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, ceiling) ?? ceiling))
+                    return null;
+            }
             var sampleStarted = Stopwatch.GetTimestamp();
             var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));

@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using Confluxor.Providers.OpenAICompatible;
 using Confluxor.Worker.Transport;
 
@@ -95,6 +96,9 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     public Task<ExecutionResult> ExecuteWithMonetaryLimitAsync(ExecutionRequest request, TaskExecutionRequirements requirements,
         ServiceTier? tier, MonetaryInvocationLimit limit, CancellationToken token) => SendAsync(request, requirements, tier, limit, token);
 
+    internal ISubscriptionInputLimitConfiguration? InputLimits { get; init; }
+    internal Guid Deployment { get; init; }
+
     private async Task<ExecutionResult> SendAsync(ExecutionRequest request, TaskExecutionRequirements requirements,
         ServiceTier? tier, MonetaryInvocationLimit? limit, CancellationToken token)
     {
@@ -108,8 +112,9 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             || request.WorkingDirectory != null || request.Sandbox != null || request.ReasoningEffort != null
             || request.Timeout is not { } duration || duration <= TimeSpan.Zero || duration > TimeSpan.FromSeconds(30)
             || request.AuthorityExpiresAt is not { } grantExpiry || now + duration > grantExpiry || now + duration > gateway.ExpiresAt
-            || string.IsNullOrWhiteSpace(request.Prompt) || request.Prompt.Length > gateway.InputBytes
-            || Encoding.UTF8.GetByteCount(request.Prompt) > gateway.InputBytes || requirements.Mode != ExecutionMode.PureInference
+            || string.IsNullOrWhiteSpace(request.Prompt) || gateway.LocalSubscriptionLimits is null &&
+                (request.Prompt.Length > gateway.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > gateway.InputBytes)
+            || requirements.Mode != ExecutionMode.PureInference
             || requirements.RequiredAccess is not { Access: ExecutionAccess.None, WorkspaceRoot: null,
                 ReadPaths.Length: 0, WritePaths.Length: 0, McpServers.Length: 0, McpTools.Length: 0 }
             || requirements.Enforcement is not { Sandbox: null, RequireToolActivityTelemetry: false }
@@ -119,11 +124,28 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
 
         var deadline = now + duration;
         int? effectiveInput = null;
-        if (gateway.RequiresSubscriptionInputBound)
+        byte[]? subscriptionPayload = null;
+        SubscriptionInputDispatchCheck? subscriptionCheck = null;
+        if (gateway.LocalSubscriptionLimits is { } baseline)
         {
-            effectiveInput = ProviderPreventiveLimits.SubscriptionInput(gateway.Evidence.EffectiveInput,
-                gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
-            if (effectiveInput is null || ExclusiveDispatch is null || gateway.OutputTokens > 1024)
+            SubscriptionInputLimits limits;
+            try
+            {
+                limits = InputLimits is not null && Deployment != Guid.Empty
+                    ? await InputLimits.ResolveSubscriptionInputLimitsAsync(Deployment, scope.Workspace,
+                        gateway.Route.ProviderId, baseline, token)
+                    : baseline;
+            }
+            catch (Confluxor.Persistence.PostgreSql.PostgreSqlPersistenceException) { return Failure(ExecutionStatus.PolicyUnavailable); }
+            if (request.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
+            subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, request.Prompt, limits, out var words);
+            if (subscriptionPayload is not null)
+                subscriptionCheck = new(gateway.Route.ProviderId, baseline, words, subscriptionPayload.Length, Deployment);
+            if (gateway.LegacySubscriptionBound is { } legacy)
+                effectiveInput = ProviderPreventiveLimits.SubscriptionInput(legacy,
+                    gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
+            if (subscriptionPayload is null || gateway.LegacySubscriptionBound is not null && effectiveInput is null ||
+                ExclusiveDispatch is null || gateway.OutputTokens > 1024)
                 return Failure(ExecutionStatus.PolicyUnavailable);
         }
         if (gateway.RequiresBedrockExposureBound &&
@@ -156,9 +178,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 deadline, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes, request.Prompt)
             {
                 EffectiveInputUpperBound = effectiveInput,
-                UpstreamRequestSha256 = effectiveInput.HasValue
-                    ? Convert.ToHexString(SHA256.HashData(OpenAiResponsesProvider.SubscriptionPayload(request.Model, request.Prompt)))
-                    : null
+                UpstreamRequestSha256 = subscriptionPayload is not null
+                    ? Convert.ToHexString(SHA256.HashData(subscriptionPayload)) : null
             };
             byte[] input = gateway.NativeChat
                 ? JsonSerializer.SerializeToUtf8Bytes(new { model = argument.Model, n = 1, stream = false,
@@ -182,7 +203,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             using var response = await gateway.StartQualifiedOperationAsync(request,
                 ct => ExclusiveDispatch is not null && gateway.RequiresSubscriptionInputBound
                     ? ExclusiveDispatch.SendAsync(scope.Dispatch, deadline, input, () => gateway.ModelQualificationCurrent, Send, ct)
-                    : Send(ct), budget.Token);
+                    : Send(ct), budget.Token, subscriptionCheck);
             if (response.StatusCode != HttpStatusCode.OK) return Failure(NativeInferenceRoute.Map(response.StatusCode));
             if (response.Content.Headers.ContentType?.MediaType != "application/json"
                 || response.Content.Headers.ContentEncoding.Count != 0) return Failure(ExecutionStatus.InvalidOutput);
@@ -217,7 +238,9 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 && result.CachedInputTokens <= result.InputTokens && result.CacheWriteInputTokens is not < 0
                 && !(result.CacheWriteInputTokens > result.InputTokens) && result.ReasoningOutputTokens is not < 0
                 && !(result.ReasoningOutputTokens > result.OutputTokens);
-            var valid = metered && result.InputTokens is >= 1 && result.InputTokens <= (effectiveInput ?? gateway.InputTokens)
+            var valid = metered && result.InputTokens is >= 1 &&
+                (effectiveInput is { } legacyMaximum ? result.InputTokens <= legacyMaximum :
+                    subscriptionPayload is not null || result.InputTokens <= gateway.InputTokens)
                 && result.OutputTokens is >= 1 && result.OutputTokens <= gateway.OutputTokens && !string.IsNullOrWhiteSpace(result.Text)
                 && Encoding.UTF8.GetByteCount(result.Text) <= gateway.OutputBytes && result.ActualUsd <= argument.MaximumUsd
                 && result.AdditionalUsageCredits is null or 0;
