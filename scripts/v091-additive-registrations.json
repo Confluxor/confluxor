@@ -8,6 +8,15 @@
     "terminal": "PASS V09.1 committed subscription dispatch (6 checks)"
   },
   {
+    "id": "v09.1-scoped-postgresql-sender-authority",
+    "count": 10,
+    "mode": "postgres",
+    "project": "tests/independent/persistence/V091CommittedSubscriptionDispatch/V091CommittedSubscriptionDispatch.csproj",
+    "assembly": "V091CommittedSubscriptionDispatch.dll",
+    "variants": {"scoped": 10},
+    "terminal": "PASS V09.1 committed subscription dispatch (10 checks)"
+  },
+  {
     "id": "v09.1-subscription-admission-window",
     "count": 4,
     "mode": "dotnet",
