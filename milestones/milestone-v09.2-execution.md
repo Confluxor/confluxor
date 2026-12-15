@@ -10,6 +10,10 @@
 
 Retain the complete implementation of deployment automation, IAM and trust definitions, signed artifact delivery, target isolation, SSM, remote CLI and portal, authenticated SCM/webhook ingestion, concurrency, accounting, exact publication and recovery/lifetime controls. Run local and native production-equivalent rehearsals with isolated deterministic inputs. Keep scope and implementation failures open.
 
+Use the [staged Linux release selector](../docs/deployment/staged-linux-runtime.md)
+to qualify archive identity, drained and masked service selection and rollback
+without external commissioning or approval to start a service.
+
 Sections 2–7 preserve the original target campaign predicates. Their live actions and live gate outcomes are executed only in [V12.1](milestone-v12.1-execution.md). The [transfer matrix](../docs/audit/v12.1-acceptance-transfers.csv) links every H092 ID to its local engineering and final live halves.
 
 Apply the mandatory execution contract. Verify accepted source/candidate and predecessor receipts, current deployment and live acceptance registers, exact V08 Axx/ATxx matrix, existing installation and hosting procedures and platform disposition. Use the actual owner-approved EC2 account, region, host/instance, architecture, network, database, issuer, provider and test repositories. Do not invent an instance type, region, budget, public IP, IAM role or new infrastructure design. Preserve deployment architecture and use existing supported provisioning where practical. Do not reopen withdrawn broad cross-platform, remote-transport, container, launchd or performance/soak qualification programs. This is one actual target end-to-end exercise with essential containment, TLS, identity, finance, recovery and publication checks, not an exhaustive enterprise infrastructure program.
