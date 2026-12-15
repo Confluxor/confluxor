@@ -151,7 +151,7 @@ and database settings. [Current configuration](configuration.md#worker-and-provi
 | --- | --- |
 | The SDK cannot write its file-based app cache | Use `python3 -I -B scripts/check-portable.py check` or its Windows equivalent. It builds the portable SDK project with temporary build outputs. |
 | Configuration fails with an unknown, incomplete or duplicate setting | Compare the file with the current examples. Credential values belong in the selected backend. |
-| The PostgreSQL identity has no supported lineage | Select `legacy` for an existing installation, or explicitly set `database.lineage` to `portableV1` for a fresh Confluxor or custom map. [Transition plan](deployment/confluxor-identifier-transition.md) |
+| The PostgreSQL identity has no supported lineage | Select `legacy` for an existing installation, or explicitly set `database.lineage` to `portableV1` for a fresh Confluxor or custom map. [Transition plan](deployment/orchestrix-identifier-transition.md) |
 | Portable migration reports an identity or infrastructure error | Check the database and authenticated login, owner NOLOGIN, effective membership, ACLs, absence of partial provisioning and expected history. Examine uncertain outcomes with `status` before retrying. [Portable database procedure](deployment/portable-postgresql.md) |
 | Mounted credential unavailable | Check the configured purpose and basename, direct path, ownership, link count, 0400/0600 mode and the filesystem and ACL requirements. Use an explicitly configured supported backend on Windows. [Credential configuration](configuration.md#postgresql) |
 | NuGet reports `NU1900` | Package content came from the local cache. The advisory endpoint could not be reached. Re-run the audited build in an authorised environment with access to the configured feed before release. |
@@ -711,7 +711,7 @@ workspace identity and the runtime database's exact migration and privileges.
 A deployment at legacy 35 or portable 1035 can still run its prior endpoints
 with project mode unset. For project mode, use the paired 36/1036 migration
 for the configured lineage and the existing verified migration procedure.
-[Project policy and commands](implementation/milestone-v08.md#project-metadata-checkpoint)
+[Project policy and commands](implementation/milestone-v08.md#project-administration-and-profile-configuration)
 
 If the CLI loses the response to a project creation request, repeat the command
 with the same operation UUID, name and visibility. The existing project receipt

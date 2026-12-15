@@ -35,7 +35,7 @@ no live inference or production operation occurred.
 
 Both test-purpose .NET Keychain reads passed interactively, exit 0 each.
 Local database, TLS/SCRAM, role isolation and migration-fault evidence was reused.
-The [original platform resume](../../diagnostics/platform-acceptance-20261203T162023Z-495cbd61eb0b/summary.md)
+The original platform resume (private receipt `diagnostics/platform-acceptance-20261203T162023Z-495cbd61eb0b/summary.md`)
 and earlier FAIL receipt are preserved. Raw historical integrity exit 1 remains
 separate from exact-approval reconciliation exit 0. Remote integrity App activation
 failed before evaluation and remains H's documented enforcement gate.
