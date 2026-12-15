@@ -3,9 +3,12 @@
 import base64
 import csv
 from datetime import datetime, timezone
+import grp
 import hashlib
 import io
 import json
+import os
+import stat
 from pathlib import Path
 import re
 import subprocess
@@ -76,13 +79,31 @@ def exact_scope(repo, revision):
     }
 
 
+def trusted_github_cli():
+    # Use installed tooling, independent of the repository and caller's PATH.
+    administrator_group = grp.getgrnam("admin").gr_gid if sys.platform == "darwin" else None
+    for name in ("/usr/bin/gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"):
+        path = Path(name)
+        if not path.is_file():
+            continue
+        executable = path.resolve(strict=True)
+        for candidate in {executable, *executable.parents, *path.parents}:
+            info = candidate.stat()
+            require(info.st_uid in {0, os.geteuid()} and not info.st_mode & stat.S_IWOTH
+                    and (not info.st_mode & stat.S_IWGRP or info.st_gid == administrator_group),
+                    "GitHub CLI is writable outside the trusted OS identities")
+        return executable
+    raise ValueError("trusted installed GitHub CLI is unavailable")
+
+
 def authorized_trust(repo):
     """Read the separately adopted public trust roots from actual enforced main."""
     root = f"repos/{REPOSITORY}/"
+    cli = trusted_github_cli()
 
     def read(path):
         return json.loads(subprocess.check_output(
-            ["gh", "api", "--hostname", "github.com", root + path], cwd=repo, timeout=20),
+            [str(cli), "api", "--hostname", "github.com", root + path], cwd=repo, timeout=20),
             object_pairs_hook=unique_fields)
 
     expected = json.loads((repo / "governance/main-ruleset.json").read_bytes(), object_pairs_hook=unique_fields)
@@ -94,6 +115,14 @@ def authorized_trust(repo):
             and actual.get("bypass_actors") == []
             and actual.get("conditions", {}).get("ref_name") == expected["conditions"]["ref_name"],
             "strict main enforcement or unauthorized bypass remains unresolved")
+    entry = read(f"contents/{TRUST_FILE}?ref=refs/heads/main")
+    require(entry.get("encoding") == "base64" and entry.get("type") == "file" and entry.get("path") == TRUST_FILE,
+            "the approved trust policy is missing from strict main")
+    policy = base64.b64decode("".join(entry["content"].split()), validate=True)
+    authority = json.loads(policy, object_pairs_hook=unique_fields)
+    require(isinstance(authority, dict) and authority.get("repository") == REPOSITORY,
+            "the approved trust roots target a different repository")
+    publishers = authority.get("publishers")
     rules = {row["type"]: row.get("parameters", {}) for row in actual["rules"]}
     for row in expected["rules"]:
         name = row["type"]
@@ -102,9 +131,11 @@ def authorized_trust(repo):
         require(observed is not None, f"required remote rule is missing: {name}")
         if name == "required_status_checks":
             actual_checks = {check["context"]: check.get("integration_id") for check in observed["required_status_checks"]}
-            require(set(actual_checks) >= {check["context"] for check in parameters["required_status_checks"]}
-                    and all(type(app) is int and app > 0 for app in actual_checks.values()),
-                    "mandatory remote checks require explicitly bound publishers")
+            contexts = {check["context"] for check in parameters["required_status_checks"]}
+            require(isinstance(publishers, dict) and set(publishers) == contexts
+                    and all(type(app) is int and app > 0 and actual_checks.get(context) == app
+                            for context, app in publishers.items()),
+                    "mandatory remote checks differ from the authorized publisher identities")
         require(all(observed.get(key) == value for key, value in parameters.items() if key != "required_status_checks"),
                 f"required remote rule parameters differ: {name}")
     branch_rules = read("rules/branches/main")
@@ -114,12 +145,7 @@ def authorized_trust(repo):
     require(all(workflows.get(path) == "active" for path in
                 (".github/workflows/test-integrity.yml", ".github/workflows/offline-regression.yml")),
             "required remote workflows are inactive")
-    entry = read(f"contents/{TRUST_FILE}?ref=refs/heads/main")
-    require(entry.get("encoding") == "base64" and entry.get("type") == "file" and entry.get("path") == TRUST_FILE,
-            "the approved trust policy is missing from strict main")
-    policy = base64.b64decode("".join(entry["content"].split()), validate=True)
-    require(json.loads(policy, object_pairs_hook=unique_fields).get("repository") == REPOSITORY,
-            "the approved trust roots target a different repository")
+
     return policy
 
 
@@ -128,7 +154,7 @@ def signed_evidence(packet_path, trust_path, policy_sha256):
     policy_bytes = read_bytes(trust_path, 64 * 1024)
     require(digest(policy_bytes) == policy_sha256, "trust policy differs from the approved digest")
     policy = json.loads(policy_bytes, object_pairs_hook=unique_fields)
-    require(isinstance(policy, dict) and set(policy) == {"schema", "repository", *ROLES}
+    require(isinstance(policy, dict) and set(policy) == {"schema", "repository", "publishers", *ROLES}
             and policy["schema"] == 1 and isinstance(policy["repository"], str), "invalid trust policy")
     keys = [policy[role] for role in ROLES]
     require(all(isinstance(key, str) and re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]{68}", key) for key in keys)
@@ -179,8 +205,8 @@ def validate(repo, stage, receipt, repository, policy_sha256, candidate, now):
 
 
 def check(repo, stage, evidence, trust, policy, candidate, strict_receipt):
-    require(read_bytes(trust, 64 * 1024) == authorized_trust(repo),
-            "local signing roots differ from separately adopted strict main policy")
+    require(policy == digest(authorized_trust(repo)),
+            "approved trust policy digest differs from separately adopted strict main policy")
     receipt, repository = signed_evidence(evidence, trust, policy)
     validate(repo, stage, receipt, repository, policy, candidate, datetime.now(timezone.utc))
     require(receipt["controls"]["strict-remote-enforcement"] == digest(strict_receipt),

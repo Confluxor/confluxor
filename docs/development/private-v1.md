@@ -108,14 +108,49 @@ authorisation. [V12 specification](../../milestones/milestone-v12-execution.md)
    publisher-bound checks, PR-only integration, stale-review invalidation and no
    unauthorized bypass. Retained account-permission and spending boundaries apply;
    request operator action where needed. Remote CI remains disabled until this gate.
-5. Independently collect a receipt for the exact candidate with `profile: strict`,
-   `result: verified`, distinct `reviewer` and `implementer`, an `evidence_reference`
-   and `remote_enforcement_verified: true`. Its provenance must be checked by the
-   release operator. A self-authored JSON receipt is not independent verification.
-6. Run `python3 -I -B governance/development.py release --evidence RECEIPT` and the
-   existing H release-evidence guard. The new gate always rejects an active private
-   profile, even with a nominally successful receipt. Neither command grants public
-   release authority. Obtain explicit operator approval before visibility/release.
+5. Independently collect the exact strict-enforcement receipt and the separate
+   acceptance packet. The same receipt bytes must match the signed
+   `strict-remote-enforcement` digest. Keep the evidence in private custody.
+6. Adopt `governance/strict-v1/acceptance-trust.json` separately through authorized
+   strict main governance. The policy contains `schema: 1`, the exact
+   `repository` name, and the distinct `reviewer` and `verifier` public
+   `ssh-ed25519` keys without comments, and a `publishers` mapping from the
+   canonical protected-check contexts to their exact GitHub App integration IDs.
+   Record the independently approved SHA-256.
+   Each signer must hold their own private key and validate the underlying
+   evidence. The gate reads the effective ruleset, publisher-bound checks,
+   workflow state and public trust policy through authenticated GitHub readback.
+7. Run the appropriate gate using the exact evidence and the existing H
+   release-evidence guard. Run this from independently controlled, verified source.
+
+   ```sh
+   python3 -I -B governance/development.py freeze \
+     --evidence "$STRICT_RECEIPT" --acceptance-packet "$PACKET" \
+     --trust-policy "$PUBLIC_TRUST_POLICY" --trust-policy-sha256 "$APPROVED_TRUST_SHA256"
+   ```
+
+   For V13 eligibility, run the same command with `release` and the distinct
+   final packet. Obtain explicit owner approval before acting on release eligibility.
+
+Each packet binds the repository, commit, tree, phase, approved-policy digest,
+and a validity window using UTC timestamps. The exact `inputs` digests cover
+the cumulative listing, transfer matrix and canonical requirements. Record
+a SHA-256 for every independently verified canonical requirement disposition
+in `canonicalRequirements`. Include each mandatory retained selector in
+`retainedSuites` with the actual `passed` status and `receiptSha256`. Set the
+`controls` evidence digests for predecessor engineering, effective strict remote
+enforcement, protected integrity, source-to-artifact correspondence and the
+assurance manifest. Final review also requires V12 and independent V12.1 evidence.
+
+The `transferred` map lists every `Original milestone:Requirement ID` transfer
+row, the eleven L121 gates and the three external selector successors. A
+freeze packet records these as `pending`, `not-run` or `blocked`. A final packet
+requires each to carry `passed` and its independently authenticated actual
+receipt hash. Separate `reviewer` and `verifier` sign the same packet bytes
+with the SSH signature namespace `v1-acceptance@confluxor.org`. Place the
+detached signatures beside the packet as `PACKET.reviewer.sig` and
+`PACKET.verifier.sig`. The eligible result is a review input and confers no
+authority to publish.
 
 ## Current progress
 
