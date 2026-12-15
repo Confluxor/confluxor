@@ -115,7 +115,8 @@ public sealed partial class SchedulingTransaction
         var reference = observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;
         if (settlements.Values.Any(row => row.Evidence.JobId == binding.Job && row.Evidence.TerminalConfirmed &&
                 (row.Evidence.EvidenceReference.StartsWith(prefix, StringComparison.Ordinal) ||
-                 row.Evidence.EvidenceReference == execution) && row.Evidence.EvidenceReference != reference))
+                 observation.RetainedEngineeringOutputVerified && row.Evidence.EvidenceReference == execution) &&
+                row.Evidence.EvidenceReference != reference))
             return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
         var amounts = observation.Observations;
         if (ProviderCostKind(job.Work.Funding) is null && reservations.Values.Any(row => row.JobId == binding.Job &&
