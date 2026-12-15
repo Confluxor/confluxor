@@ -4,6 +4,9 @@ internal static class PortableBoundarySql
 {
     private const string SenderAuthoritySignature = "orchestration.read_subscription_sender_dispatch(uuid,uuid,text,text,uuid,uuid,bigint,uuid,uuid,text,text,text,text,timestamptz)";
 
+    internal const string SenderAuthorityStandaloneBody = "db1459fecffb453e7cb7398c401f7244dc04901b196eb18fce6ac149f416319d";
+    internal const string SenderAuthorityEngineeringBody = "494ea7eaa362990d870b5f6a4e98e0926efd3868420adb9ae6654ad68bd9d6de";
+
     internal const string Session = """
         WITH expected(name, login, connection_limit) AS (
             VALUES ($2::text, false, -1), ($3::text, true, 3), ($4::text, true, $7::int)
@@ -770,7 +773,7 @@ internal static class PortableBoundarySql
                SELECT FROM sender_function p
                WHERE p.proowner <> i.owner_oid OR NOT p.prosecdef OR p.proretset IS NOT TRUE
                   OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
-                  OR encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') <> 'db1459fecffb453e7cb7398c401f7244dc04901b196eb18fce6ac149f416319d'
+                  OR encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') NOT IN ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}')
                   OR p.proacl IS NULL
            )
            AND NOT EXISTS (

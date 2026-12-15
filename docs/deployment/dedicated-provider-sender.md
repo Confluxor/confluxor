@@ -144,8 +144,10 @@ provider limits. Retain the caller transaction during the bounded launch
 prefix. Treat no row, malformed evidence or any error as denial. A database
 row supplies evidence for the existing C# authorization predicates.
 
-The initial scoped read denies generated stages, retained engineering
-intents and imported work until their current parent, source and project
-authority projections have equivalent exact coverage. Keep native deployment
-fenced at these boundaries. Fixture enrollment or an accepted standalone read
-does not qualify an operating sender.
+Migration 1043 extends the same grant to current direct, imported and generated
+engineering evidence. The read checks the generated parent checkpoint, visible
+project membership, current profile, saved intent and immutable source
+baseline. For imported work, the reader projects only the bound task and
+relevant account mappings; existing Core backlog authority still checks current
+assignment and freshness in the caller. Fixture enrollment or an authorized
+standalone read does not qualify an operating sender.
