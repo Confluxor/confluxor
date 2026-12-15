@@ -1,0 +1,12 @@
+{
+  "publishers": {
+    "Orchestrix Core dependencies": 15368,
+    "Orchestrix independent tests": 15368,
+    "Orchestrix offline regression": 15368,
+    "Orchestrix test integrity": 6061117
+  },
+  "repository": "mmeshref/confluxor",
+  "reviewer": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEIPPFFYbT039AT1HTtAmFRaJnqvyj/ZUKpMrT9QlysJ",
+  "schema": 1,
+  "verifier": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINoX+WuWCJs4ZjBqYuobfd4K6S7ul5w4O+MVTV972fhO"
+}
