@@ -121,3 +121,54 @@ Qualify a separately scoped role for that authority operation or use an
 isolated authority broker, then qualify the native service package and
 end-to-end egress. Keep this route fenced until those gates pass. The existing disclosure,
 funding, usage reconciliation and live approval requirements also apply.
+
+## Native HTTPS receiver
+
+Run the receiver as the dedicated, non-root service UID. The ordinary Worker
+runs under a different UID. The service directory and files are owned by the
+sender and use modes 0700 and 0600, respectively. Place the original claim
+ledger in a separate private directory outside sender configuration restores.
+
+```sh
+Confluxor.Worker provider-check-subscription-receiver "$SENDER_CONFIGURATION_DIRECTORY"
+Confluxor.Worker provider-serve-subscription "$SENDER_CONFIGURATION_DIRECTORY"
+```
+
+The check validates private custody, pins, key matching and local receiver
+configuration without loading the OAuth bearer, opening a database connection
+or starting a listener. Only after qualification should the operator start the
+listener and supply the separately approved grant. The receiver binds the
+explicit IPv4 loopback port and requires TLS 1.3. The pinned certificate must
+contain the literal loopback IP in its subject alternative name. The receiver
+does not register the management API or inherit its listener configuration.
+[.NET certificate name matching](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509certificate2.matcheshostname?view=net-10.0)
+
+Supply the version 1 `native-receiver.json` with the loopback `port`,
+`deployment`, `qualificationKeySha256`, `reviewedRuntimeVersion`,
+`listenerCertificateSha256`, `minimumVerifiedAt`, `databaseHost`,
+`databasePort`, `database`, `databaseUsername`, `databaseRootSha256` and
+`authorityEpoch`. Digest fields use uppercase SHA-256. The current signed
+`qualification.json` and its pinned public key `qualification.der` are
+separate from the listener's `listener.pem` and `listener.key`. Keep the
+sender's permit key, public key and handoff bearer hash in the existing
+private files. Store the scoped authority password in `database-password`
+and its pinned TLS trust root in `database-ca.pem`. The host uses only the
+dedicated sender authority client. It never loads the ordinary management
+database credentials.
+
+Renew entitlement by atomically replacing the signed qualification with a
+newer independently verified observation for the pinned reviewed runtime
+version. The receiver reloads it per request, fences previously selected
+requests when the signed bytes change, and rejects a rollback behind the
+latest observation in that process. Before a restart or restore, reconcile
+the minimum verification time with the durable deployment record. A reviewed
+configuration or certificate change requires a separately approved
+configuration cutover.
+
+On the reference Mac, creating the dedicated service UID, assigning ownership
+of protected state, and installing and loading a system LaunchDaemon require
+native administrator authority. Host egress policy is a separate deployment
+control. Qualify it for the actual service and verify the ordinary Worker
+cannot connect directly to the provider before transferring or refreshing
+the account grant. An approved receiver configuration alone does not
+authorize inference.

@@ -162,8 +162,20 @@ public sealed class QualifiedGateway
     {
         try
         {
-            var envelope = JsonSerializer.Deserialize<Envelope>(ReadTrustedFile(evidencePath, 32768), Json);
-            var spki = ReadTrustedFile(publicKeyPath, 4096);
+            return Load(ReadTrustedFile(evidencePath, 32768), ReadTrustedFile(publicKeyPath, 4096), clock, credentialEpoch, publicKeyDigest);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw Invalid();
+        }
+    }
+
+    internal static QualifiedGateway Load(byte[] evidence, byte[] spki, TimeProvider? clock, Func<bool>? credentialEpoch,
+        string? publicKeyDigest = null)
+    {
+        try
+        {
+            var envelope = JsonSerializer.Deserialize<Envelope>(evidence, Json);
             if (publicKeyDigest is not null && Convert.ToHexStringLower(SHA256.HashData(spki)) != publicKeyDigest)
                 throw Invalid();
             using var key = ECDsa.Create();

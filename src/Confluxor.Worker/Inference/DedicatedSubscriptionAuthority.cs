@@ -8,10 +8,8 @@ using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Management;
 using Confluxor.Worker.Transport;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.AspNetCore.Routing;
 
 namespace Confluxor.Worker.Inference;
 
@@ -19,12 +17,9 @@ namespace Confluxor.Worker.Inference;
 [UnsupportedOSPlatform("windows")]
 internal sealed class DedicatedSubscriptionAuthority(
     string directory, QualifiedGateway gateway, Guid deployment,
-    ISchedulingReads checkpointStore, ISubscriptionInputDispatchHandoffStorage handoff)
+    ISenderDispatchAuthority handoff)
 {
     internal Func<Uri, string, HttpMessageHandler>? FixtureTransport { get; init; }
-
-    internal void Map(IEndpointRouteBuilder routes) =>
-        routes.MapPost(DedicatedSubscriptionHandoff.Path, (Func<HttpContext, Task<IResult>>)HandleAsync);
 
     internal async Task<IResult> HandleAsync(HttpContext context)
     {
@@ -75,12 +70,6 @@ internal sealed class DedicatedSubscriptionAuthority(
         if (payload is null || DedicatedProviderSender.Digest(payload) != intent.RequestSha256)
             return null;
 
-        var checkpoint = await checkpointStore.ReadCheckpointAsync(binding.Job, binding.LeaseEpoch, token);
-        if (checkpoint.Current?.ProviderDispatch != binding || checkpoint.Job is not
-            { State: ScheduledState.Dispatching, DispatchId: { } dispatch, Lease: { } lease } ||
-            dispatch != binding.Dispatch || lease.JobId != binding.Job || lease.Epoch != binding.LeaseEpoch ||
-            checkpoint.Job.Work.TaskId != scope.Task || checkpoint.Job.Work.WorkVersion != scope.Revision)
-            return null;
         var check = new SubscriptionInputDispatchCheck(gateway.Route.ProviderId, baseline, words, payload.Length, deployment)
         { CommittedDispatch = binding };
 
@@ -123,7 +112,7 @@ internal sealed class DedicatedSubscriptionAuthority(
 
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
         {
-            var pending = await handoff.BeginSubscriptionInputHandoffAsync(lease, binding.Dispatch, check, Begin, ct);
+            var pending = await handoff.BeginAsync(binding, scope.Task, check, intent.Deadline, Begin, ct);
             return pending is null ? new HttpResponseMessage(HttpStatusCode.Forbidden) : await pending;
 
             Task<HttpResponseMessage> Begin(CancellationToken launchToken)
