@@ -38,6 +38,10 @@ Demonstrate deterministic strict negatives: unapproved protected test/registrati
 
 Run required deterministic and local strict checks, including simulations of the remote oracle and trusted workflow behavior. Record exact check and runner configuration. Verify effective remote settings, identities and behavior at V13-G01 after separate visibility authority. A local test cannot satisfy that actual gate.
 
+### Operator comprehension and independent adversarial acceptance
+
+V11 independently verifies implementation and deterministic approval, denial, privileged-exception and authorization behavior. R-GOV-008 exact-candidate independent adversarial verification remains mandatory in V11. The actual R-GOV-009 participant exercise remains pending in V12.1 under L121-11. Its original criteria remain mandatory for release.
+
 ### Assurance freeze versus final release eligibility
 
 The original requirement for complete exact-candidate verification and actual external successor acceptance is retained at final release. Implement or reconcile typed, independently verified separation between:

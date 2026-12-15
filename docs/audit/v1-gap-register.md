@@ -23,7 +23,7 @@ The current inventory contains 248 requirements. The 21 newly registered gaps be
 | G-GOV-006 | R-GOV-006 | V06 | Audit durability and protection |
 | G-GOV-007 | R-GOV-007 | V07 | Deterministic operator timeline |
 | G-GOV-008 | R-GOV-008 | V11 | Independent adversarial acceptance |
-| G-GOV-009 | R-GOV-009 | V11 | Operator comprehension |
+| G-GOV-009 | R-GOV-009 | V11 engineering; V12.1 actual acceptance (L121-11) | Deterministic approval, denial, privileged-exception and authorization verification in V11. Independent nontechnical participant exercise pending in V12.1. |
 | G-SCL-010 | R-SCL-010 | V06 | Verified checkout and database cost attribution |
 
 Each ID identifies the residual gap for one requirement. Related facets share remediation and dependencies in the linked [completion plan](v1-completion-plan.md). Counts measure requirement-level findings, not unique software defects. A decision flag holds scope open. Severity reflects the supported product claim.
