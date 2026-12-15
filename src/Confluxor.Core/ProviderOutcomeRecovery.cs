@@ -35,7 +35,10 @@ public interface IProviderOutcomeAuthority
 }
 
 /// <summary>Resolves a previously staged engineering result using independent final provider evidence.</summary>
-public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeAuthority;
+public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeAuthority
+{
+    Task<string?> ReadRetainedEngineeringOutputAsync(ProviderDispatchBinding dispatch, CancellationToken token);
+}
 
 public sealed partial class DurableScheduling
 {
@@ -76,7 +79,8 @@ public sealed partial class DurableScheduling
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
         (!observed.RetainedEngineeringOutputVerified ||
-            original.Funding == ExecutionFunding.MeteredMonetary && observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
+            original.Funding == ExecutionFunding.MeteredMonetary &&
+            observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
         !observed.Observations.IsDefault && observed.Observations.Length <= 32 &&
         !observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
             row.Resource == SchedulingTransaction.MemberAllowanceUsd) &&
@@ -110,6 +114,10 @@ public sealed partial class SchedulingTransaction
         var binding = observation.Dispatch;
         if (!jobs.TryGetValue(binding.Job, out var job) || !MatchesProviderDispatch(job, binding))
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        if (observation.RetainedEngineeringOutputVerified &&
+            clarifications.LastOrDefault(item => item.JobId == binding.Job && item.Kind == ClarificationEventKind.Dispatched)
+                is not { RetainsEngineeringOutput: true })
+            return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         var prefix = $"late-provider:{binding.Dispatch:N}:";
         var execution = $"execution:{binding.Dispatch:N}";
         var reference = observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;

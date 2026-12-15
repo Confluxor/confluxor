@@ -122,36 +122,51 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
 
     public async Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token)
     {
-        if (await ReadObservedAsync(dispatch, token) is not { } observed)
-            return null;
-
-        var path = FinalizationPath(dispatch.Dispatch);
-        var bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
-        if (bytes is null && FinalizationAbsent(path))
-        {
-            var inbox = Path.Combine(directory, $"{dispatch.Dispatch:N}.dedicated-metered-debit-inbox");
-            var staged = await artifacts.ReadArtifactAsync(inbox, 1, MaximumEvidenceBytes, token);
-            bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
-            if (bytes is null && FinalizationAbsent(path))
-                bytes = staged;
-        }
-        if (bytes is null || VerifyDebit(bytes, observed) is not { } debit)
+        if (await ReadObservedAsync(dispatch, token) is not { } observed ||
+            await ReadVerifiedDebitAsync(observed, token) is not { } debit)
             return null;
 
         return new(dispatch, debit.TerminalReceipt, debit.Outcome,
             [new(new(ResourceKind.MonetarySpend, debit.Currency), debit.Amount),
              new(new(ResourceKind.OutputTokens), debit.OutputTokens)])
         {
-            RetainedEngineeringOutputVerified = await VerifyRetainedOutputAsync(observed, token)
+            RetainedEngineeringOutputVerified = await ReadVerifiedOutputAsync(observed, token) is not null
         };
     }
 
-    private async Task<bool> VerifyRetainedOutputAsync(ObservedUsage observed, CancellationToken token)
+    public async Task<string?> ReadRetainedEngineeringOutputAsync(ProviderDispatchBinding dispatch, CancellationToken token)
+    {
+        if (await ReadObservedAsync(dispatch, token) is not { } observed ||
+            await ReadVerifiedDebitAsync(observed, token) is null)
+            return null;
+
+        return await ReadVerifiedOutputAsync(observed, token);
+    }
+
+    private async Task<FinalizedDebit?> ReadVerifiedDebitAsync(ObservedUsage observed, CancellationToken token)
+    {
+        var dispatch = observed.Dispatch.Dispatch;
+        var path = FinalizationPath(dispatch);
+        var bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
+        if (bytes is null && FinalizationAbsent(path))
+        {
+            var inbox = Path.Combine(directory, $"{dispatch:N}.dedicated-metered-debit-inbox");
+            var staged = await artifacts.ReadArtifactAsync(inbox, 1, MaximumEvidenceBytes, token);
+            bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
+            if (bytes is null && FinalizationAbsent(path))
+                bytes = staged;
+        }
+
+        return bytes is null ? null : VerifyDebit(bytes, observed);
+    }
+
+    private async Task<string?> ReadVerifiedOutputAsync(ObservedUsage observed, CancellationToken token)
     {
         if (observed.Outcome != ProviderTerminalOutcome.Succeeded || !IsDigest(observed.OutputSha256))
-            return false;
+            return null;
+
         var response = await ((IEngineeringOutputStore)artifacts).ReadAsync(observed.Dispatch.Dispatch, token);
-        return OutputDigest(response) == observed.OutputSha256;
+        return OutputDigest(response) == observed.OutputSha256 ? response : null;
     }
 
     private string? OutputDigest(string? response)

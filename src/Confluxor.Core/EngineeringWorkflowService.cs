@@ -194,7 +194,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 if (definition.Mode != WorkflowMode.Build)
                 {
                     var response = outputs is not null && job.DispatchId is { } dispatch
-                        ? await outputs.ReadAsync(dispatch, token) : null;
+                        ? await ReadPersistedOutputAsync(evidence, dispatch, token) : null;
                     var recoveredOutput = EngineeringModeOutput.Parse(definition.Mode, response);
                     return recoveredOutput is null
                         ? (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, job), null)
@@ -235,7 +235,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                         return (new(claim, claim == SchedulingStatus.Deferred
                             ? SchedulingReason.PolicyDeferred : SchedulingReason.None), null);
                 }
-                if (!await MayDiscloseAsync() || await outputs.ReadAsync(dispatchId, token) is not { } response)
+                if (!await MayDiscloseAsync() || await ReadPersistedOutputAsync(evidence, dispatchId, token) is not { } response)
                     return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
                 var verified = await localBuild.VerifyIntentBuildAsync(intent, dispatchId, response, MayDiscloseAsync, token);
                 if (verification is not null &&

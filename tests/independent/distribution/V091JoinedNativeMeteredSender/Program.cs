@@ -119,6 +119,9 @@ try
     var held = await RunAsync();
     var checkpoint = await store.ReadCheckpointAsync(held.Job, 0, token);
     var binding = checkpoint.Current?.ProviderDispatch ?? throw new InvalidOperationException($"No committed metered dispatch: {Describe(held.Result)}");
+    Require(checkpoint.Current is { RetainsEngineeringOutput: true } &&
+        !JsonSerializer.Serialize(binding).Contains("RetainsEngineeringOutput", StringComparison.Ordinal),
+        "disclosure mode persists outside the exact SQL provider binding");
     var observedPath = Path.Combine(native.WorkerArtifacts, $"{binding.Dispatch:N}.dedicated-metered-usage");
     Require(held.Result.Execution is { ProviderStatus: ExecutionStatus.UnknownProviderOutcome, FinalResponse: null } &&
         counts == 1 && sends == 1 && File.Exists(observedPath), $"definitive use remains held without debit: {Describe(held.Result)}");
@@ -311,7 +314,12 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
         gateway.Route, ExecutionFunding.MeteredMonetary, gateway.PriceVersion, new(MeteredFixture.MaximumUsd, "USD"),
         now.AddSeconds(-1), gateway.StatusExpiresAt);
     var request = new CoordinatedExecutionRequest(provider, work.TaskId,
-        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with { AuthorityExpiresAt = gateway.StatusExpiresAt },
+        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with
+        {
+            AuthorityExpiresAt = gateway.StatusExpiresAt,
+            ContextReceipt = new(1, "fixture", new string('F', 64), model, gateway.Recipient, "analyze",
+                new(4096, 4096, 10, 1), [], new string('0', 64))
+        },
         new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] }, new() { MaximumOutputTokens = 10 },
         new() { MonetaryApiSpending = true, MonetaryRoute = authorized, MonetaryCeiling = authorized.Maximum },
         new() { MeteredSpend = authorized.Maximum, InputTokens = 4096, OutputTokens = 10 },

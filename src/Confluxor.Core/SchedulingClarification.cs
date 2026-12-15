@@ -52,6 +52,9 @@ public sealed record ClarificationEvent(Guid Id, Guid JobId, long Version, Clari
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProviderDispatchBinding? ProviderDispatch { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RetainsEngineeringOutput { get; init; }
 }
 
 public sealed partial class SchedulingTransaction
@@ -67,7 +70,7 @@ public sealed partial class SchedulingTransaction
             }, []);
 
     internal SchedulingResult DispatchGoverned(ScheduledJob leased, Guid dispatchId, ScheduledStepInputs inputs,
-        ProviderDispatchBinding? provider = null, bool integratedVerification = false)
+        ProviderDispatchBinding? provider = null, bool integratedVerification = false, bool retainsEngineeringOutput = false)
     {
         if (leased.Lease is not { } lease)
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
@@ -106,7 +109,8 @@ public sealed partial class SchedulingTransaction
             if (provider is not null)
                 clarifications[^1] = clarifications[^1] with
                 {
-                    ProviderDispatch = provider with { ReservationDigest = ReservationDigest(lease) }
+                    ProviderDispatch = provider with { ReservationDigest = ReservationDigest(lease) },
+                    RetainsEngineeringOutput = retainsEngineeringOutput
                 };
         }
         return result;

@@ -112,6 +112,7 @@ public abstract record SchedulingMutation
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation
     {
         internal ProviderDispatchBinding? Provider { get; init; }
+        internal bool RetainsEngineeringOutput { get; init; }
     }
     public sealed record RecordProviderOutcome : SchedulingMutation
     {
@@ -152,7 +153,7 @@ public abstract record SchedulingMutation
         DraftReceipt r => new(tx.RecordDraftReceipt(r.Run, r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
         Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration, a.EngineeringIntent),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
-        GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs, g.Provider),
+        GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs, g.Provider, retainsEngineeringOutput: g.RetainsEngineeringOutput),
         RecordProviderOutcome p => tx.RecordProviderOutcome(p.Observation),
         ResumeGeneratedBuild r => tx.ResumeEligibleGeneratedBuild(r.Job),
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),

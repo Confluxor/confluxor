@@ -158,7 +158,8 @@ public sealed class ScheduledExecution(
             Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var workspace)
             ? new(dispatchId, workspace, inputs.Authority.Requester, jobId, job.Work.TaskId, job.Work.WorkVersion) : null;
         if (requiredQualification is not null &&
-            (scope is null || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty))
+            (scope is null || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty ||
+                inputs?.ContextReceipt?.PromptSha256 is not { Length: 64 }))
             return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.ExecutionPolicy, inputs)
                 .ConfigureAwait(false);
 
@@ -171,7 +172,10 @@ public sealed class ScheduledExecution(
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
             : await scheduling.ApplyAsync(new SchedulingMutation.GovernedDispatch(job, dispatchId, inputs)
-                { Provider = proposedBinding }, cancellationToken).ConfigureAwait(false);
+                {
+                    Provider = proposedBinding,
+                    RetainsEngineeringOutput = recoveryAuthority is IProviderRetainedEngineeringOutputAuthority
+                }, cancellationToken).ConfigureAwait(false);
         if (dispatch.Status != SchedulingStatus.Applied) return new(dispatch);
         var committedBinding = proposedBinding is null ? null :
             (await scheduling.ReadCheckpointAsync(jobId, job.Lease!.Epoch, cancellationToken).ConfigureAwait(false))

@@ -71,7 +71,7 @@ internal sealed class DedicatedSubscriptionAuthority(
             return null;
 
         var check = new SubscriptionInputDispatchCheck(gateway.Route.ProviderId, baseline, words, payload.Length, deployment)
-        { CommittedDispatch = binding };
+        { CommittedDispatch = binding, PromptSha256 = DedicatedProviderSender.PromptDigest(intent.Prompt) };
 
         using var root = PosixPrivateStorage.OpenDirectory(directory);
         PosixPrivateStorage.RequireExclusiveAcl(root);

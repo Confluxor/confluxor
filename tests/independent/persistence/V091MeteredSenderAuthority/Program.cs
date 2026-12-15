@@ -163,13 +163,18 @@ Require(acquired.Status == SchedulingStatus.Applied && acquired.Job?.Lease is no
 var lease = acquired.Job!.Lease!;
 var proposed = new ProviderDispatchBinding(workspace, member, work.Id, Guid.NewGuid(), lease.Epoch, route, model,
     ExecutionFunding.MeteredMonetary, qualification, fundingAuthority, work.WorkVersion, "");
-var dispatch = new SchedulingMutation.GovernedDispatch(acquired.Job, proposed.Dispatch, inputs);
+var promptSha256 = Convert.ToHexString(SHA256.HashData("committed synthetic prompt"u8));
+var context = new ExecutionContextReceipt(1, work.WorkVersion, new string('D', 64), model,
+    "fixture-recipient", "analysis", new(128, 128, 10, 4), [], promptSha256);
+var dispatch = new SchedulingMutation.GovernedDispatch(acquired.Job, proposed.Dispatch,
+    inputs with { ContextReceipt = context });
 typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider",
     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(dispatch, proposed);
 Require((await store.ApplyAsync(dispatch, token)).Status == SchedulingStatus.Applied, "production dispatch commit");
 var checkpoint = await store.ReadCheckpointAsync(work.Id, lease.Epoch, token);
 var binding = checkpoint.Current?.ProviderDispatch ?? throw new InvalidOperationException("Missing committed dispatch.");
-Require(binding.ReservationDigest.Length == 64, "durable reservation commitment");
+Require(binding.ReservationDigest.Length == 64 && checkpoint.Current?.Inputs.ContextReceipt?.PromptSha256 == promptSha256,
+    "durable reservation and exact prompt commitment");
 
 var rootHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ca)));
 var options = new PostgreSqlMeteredSenderAuthorityOptions("127.0.0.1", port, identity.Test.Database, senderRole, ca,
@@ -181,8 +186,10 @@ Task<int> Start(CancellationToken stage)
     stage.ThrowIfCancellationRequested();
     return Task.FromResult(++starts);
 }
-Task<Task<int>?> Begin(ProviderDispatchBinding candidate, decimal amount = maximumUsd, string price = priceVersion)
-    => sender.BeginAsync(candidate, work.TaskId, amount, price, DateTimeOffset.UtcNow.AddSeconds(20), Start, token);
+Task<Task<int>?> Begin(ProviderDispatchBinding candidate, decimal amount = maximumUsd, string price = priceVersion,
+    string? prompt = null)
+    => sender.BeginAsync(candidate, work.TaskId, prompt ?? promptSha256, amount, price,
+        DateTimeOffset.UtcNow.AddSeconds(20), Start, token);
 
 foreach (var tampered in new[] { binding with { FundingAuthority = new string('C', 64) },
     binding with { Qualification = new string('C', 64) }, binding with { ReservationDigest = new string('C', 64) },
@@ -190,13 +197,19 @@ foreach (var tampered in new[] { binding with { FundingAuthority = new string('C
     Require(await Begin(tampered) is null, "changed binding reached launch");
 Require(await Begin(binding, maximumUsd + 0.001m) is null &&
     await Begin(binding, maximumUsd, "other-pricing") is null && starts == 0, "changed price or ceiling reached launch");
-Console.WriteLine("PASS changed identity, funding, reservation, ceiling and pricing refused before launch");
+var changedPrompt = Convert.ToHexString(SHA256.HashData("different synthetic prompt"u8));
+Require(await Begin(binding, prompt: changedPrompt) is null && await Begin(binding, prompt: "") is null && starts == 0,
+    "changed or absent prompt digest reached launch with an otherwise exact held dispatch");
+await SetPromptCommitmentAsync(null);
+Require(await Begin(binding) is null && starts == 0, "missing committed prompt hash reached launch");
+await SetPromptCommitmentAsync(promptSha256);
+Console.WriteLine("PASS changed identity, funding, reservation, ceiling, pricing and prompt commitment refused before launch");
 
 await using (var wrongEpoch = new PostgreSqlMeteredSenderDispatchAuthority(
     options with { AuthorityEpoch = Guid.NewGuid() }, senderPassword))
-    Require(await wrongEpoch.BeginAsync(binding, work.TaskId, maximumUsd, priceVersion,
+    Require(await wrongEpoch.BeginAsync(binding, work.TaskId, promptSha256, maximumUsd, priceVersion,
         DateTimeOffset.UtcNow.AddSeconds(20), Start, token) is null && starts == 0, "foreign epoch reached launch");
-Require(await sender.BeginAsync(binding, work.TaskId, maximumUsd, priceVersion,
+Require(await sender.BeginAsync(binding, work.TaskId, promptSha256, maximumUsd, priceVersion,
     DateTimeOffset.UtcNow.AddSeconds(-1), Start, token) is null && starts == 0, "expired handoff reached launch");
 Console.WriteLine("PASS separately pinned epoch and current handoff deadline required");
 
@@ -204,7 +217,7 @@ await using var observer = FixtureConnection("postgres", password);
 await observer.OpenAsync(token);
 await using var locked = new NpgsqlCommand(
     "SELECT singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE NOWAIT", observer);
-var launched = await sender.BeginAsync(binding, work.TaskId, maximumUsd, priceVersion,
+var launched = await sender.BeginAsync(binding, work.TaskId, promptSha256, maximumUsd, priceVersion,
     DateTimeOffset.UtcNow.AddSeconds(20), stage =>
     {
         try { locked.ExecuteScalar(); }
@@ -224,6 +237,25 @@ await SetEnrollmentAsync(false);
 Require(await Begin(binding) is null && starts == 1, "withdrawn identity reached launch");
 Console.WriteLine("PASS current hold loss and enrollment withdrawal refuse a second stage");
 Console.WriteLine("PASS V09.1 scoped PostgreSQL metered sender authority (5 checks)");
+
+async Task SetPromptCommitmentAsync(string? digest)
+{
+    await using var provisioner = FixtureConnection("postgres", password);
+    await provisioner.OpenAsync(token);
+    await using var transaction = await provisioner.BeginTransactionAsync(token);
+    await using (var gate = new NpgsqlCommand(
+        "SELECT singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE", provisioner, transaction))
+        await gate.ExecuteScalarAsync(token);
+    await using var command = new NpgsqlCommand("""
+        UPDATE orchestration.clarification_events
+        SET payload = jsonb_set(payload, '{Inputs,ContextReceipt,PromptSha256}', coalesce(to_jsonb($1::text), 'null'::jsonb))
+        WHERE job_id=$2 AND event_kind=7
+        """, provisioner, transaction);
+    command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text, Value = (object?)digest ?? DBNull.Value });
+    command.Parameters.Add(new NpgsqlParameter { Value = binding.Job });
+    Require(await command.ExecuteNonQueryAsync(token) == 1, "controlled mutation of fixture prompt commitment");
+    await transaction.CommitAsync(token);
+}
 
 async Task SetProviderHoldAsync(decimal amount)
 {

@@ -35,6 +35,10 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SubscriptionInputLimits? SubscriptionInputLimits { get; init; }
 
+    internal const string DefaultLocalSubscriptionModel = "gpt-6.2-sol";
+    internal bool UsesLocalSubscriptionLimits => Protocol == ChatGpt &&
+        (SubscriptionInputLimits is not null || Model == DefaultLocalSubscriptionModel);
+
     internal Uri CountTokensEndpoint => new(Endpoint.AbsoluteUri[..^"converse".Length] + "count-tokens");
 
     internal string CredentialVariable => "CONFLUXOR_INFERENCE_" + Convert.ToHexString(SHA256.HashData(

@@ -167,7 +167,7 @@ var provider = new FixtureProvider(route, async (request, ct) =>
     Console.WriteLine("PASS ordinary governed scheduling supplies the persisted subscription binding without an outcome authority");
 
     var check = new SubscriptionInputDispatchCheck(route, SubscriptionInputLimits.Default, 1, 16)
-        { CommittedDispatch = binding };
+        { CommittedDispatch = binding, PromptSha256 = Convert.ToHexString(SHA256.HashData("fixture"u8)) };
     foreach (var tampered in new[] { binding with { ReservationDigest = new string('0', 64) },
         binding with { Qualification = new string('B', 64) }, binding with { Principal = Guid.NewGuid() } })
         Require(await store.BeginSubscriptionInputHandoffAsync(lease, binding.Dispatch,
@@ -208,6 +208,10 @@ var provider = new FixtureProvider(route, async (request, ct) =>
                 until, Send, token) is null && transmitted == 1, "forged or foreign committed identity started transport");
         Require(await sender.BeginAsync(binding, work.TaskId, scoped, DateTimeOffset.UtcNow.AddSeconds(-1), Send, token) is null &&
             transmitted == 1, "expired authority started transport");
+        Require(await sender.BeginAsync(binding, work.TaskId, scoped with { PromptSha256 = new string('0', 64) },
+            until, Send, token) is null && transmitted == 1, "changed exact prompt started transport");
+        Require(await sender.BeginAsync(binding, work.TaskId, scoped with { PromptSha256 = null },
+            until, Send, token) is null && transmitted == 1, "missing committed prompt started transport");
         Console.WriteLine("PASS scoped entry refuses forged reservation, foreign workspace, changed dispatch and expired authority");
 
         if (engineeringScopeTest)
@@ -266,7 +270,8 @@ var provider = new FixtureProvider(route, async (request, ct) =>
 await using var registry = new ProviderRegistry();
 registry.Register(provider.Capabilities, true, _ => Task.FromResult<IProviderCapabilitySource>(provider),
     null, null, null, qualification);
-var run = new CoordinatedExecutionRequest(route, work.TaskId, ExecutionRequest.ForPureInference("fixture", model),
+var run = new CoordinatedExecutionRequest(route, work.TaskId, ExecutionRequest.ForPureInference("fixture", model) with
+    { ContextReceipt = new(1, "fixture", new string('F', 64), model, route, "analyze", new(64, 64, 10, 1), [], new string('0', 64)) },
     new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] },
     new() { MaximumOutputTokens = 10 }, new() { SubscriptionInference = true, RequireNoUsageCreditConsumption = true },
     new() { OutputTokens = 10 }, TimeSpan.FromSeconds(10));
