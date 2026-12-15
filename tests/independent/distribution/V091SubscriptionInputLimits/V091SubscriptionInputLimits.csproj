@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../../Confluxor.Workflows.Tests/QualifiedGatewayChecks.cs" Link="QualifiedGatewayChecks.cs" />
     <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
     <ProjectReference Include="../../../../src/Confluxor.Core/Confluxor.Core.csproj" />
   </ItemGroup>

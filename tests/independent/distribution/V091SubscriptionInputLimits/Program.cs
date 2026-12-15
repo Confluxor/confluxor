@@ -69,6 +69,7 @@ var outcome = await provider.ExecuteAsync(ExecutionRequest.ForPureInference(byte
 Check(sends == 1 && sent!.SequenceEqual(Payload(bytes)!), "canonical checked bytes are exact transmitted bytes");
 Check(outcome.Status == ExecutionStatus.Succeeded && outcome.Usage?.InputTokens == 11234,
     "provider-reported input recorded above former token ceiling");
+await SubscriptionAdministrationChecks.RunAsync(Check);
 Console.WriteLine($"Subscription input limits: {passed} passed, 0 failed, 0 skipped.");
 return 0;
 

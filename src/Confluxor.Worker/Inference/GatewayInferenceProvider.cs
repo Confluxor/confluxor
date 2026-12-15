@@ -19,10 +19,13 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     internal sealed record Credential(string Endpoint, string CertificateSha256, string Provider, string Token);
     internal sealed record Invocation(int Version, string Qualification, string Provider, string Model, string Recipient,
         string Funding, string PriceVersion, string Currency, decimal MaximumUsd, ScheduledProviderScope Scope,
-        DateTimeOffset Deadline, int MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes, string Input)
+        DateTimeOffset Deadline, int? MaximumInputTokens, int MaximumOutputTokens, int MaximumOutputBytes, string Input)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? EffectiveInputUpperBound { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SubscriptionInputLimits? LocalSubscriptionInputLimits { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? UpstreamRequestSha256 { get; init; }
@@ -126,6 +129,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         int? effectiveInput = null;
         byte[]? subscriptionPayload = null;
         SubscriptionInputDispatchCheck? subscriptionCheck = null;
+        SubscriptionInputLimits? localLimits = null;
         if (gateway.LocalSubscriptionLimits is { } baseline)
         {
             SubscriptionInputLimits limits;
@@ -138,6 +142,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             }
             catch (Confluxor.Persistence.PostgreSql.PostgreSqlPersistenceException) { return Failure(ExecutionStatus.PolicyUnavailable); }
             if (request.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
+            if (gateway.Evidence.SubscriptionInputLimits is not null) localLimits = limits;
             subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, request.Prompt, limits, out var words);
             if (subscriptionPayload is not null)
                 subscriptionCheck = new(gateway.Route.ProviderId, baseline, words, subscriptionPayload.Length, Deployment);
@@ -175,9 +180,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                     transport, reconciliationTransport, nativeTransport, budget.Token, OutcomeJournal, ExclusiveDispatch);
             var argument = new Invocation(gateway.Evidence.Version, gateway.EvidenceDigest, gateway.Route.ProviderId, gateway.Route.Model, gateway.Recipient,
                 gateway.Evidence.Funding, gateway.PriceVersion, "USD", limit?.Authorisation.Maximum.Amount ?? 0, scope,
-                deadline, gateway.InputTokens, gateway.OutputTokens, gateway.OutputBytes, request.Prompt)
+                deadline, localLimits is null ? gateway.InputTokens : null, gateway.OutputTokens, gateway.OutputBytes, request.Prompt)
             {
                 EffectiveInputUpperBound = effectiveInput,
+                LocalSubscriptionInputLimits = localLimits,
                 UpstreamRequestSha256 = subscriptionPayload is not null
                     ? Convert.ToHexString(SHA256.HashData(subscriptionPayload)) : null
             };
