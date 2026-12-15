@@ -93,6 +93,51 @@ def verify_private_ref(repo, ref):
     require(result.returncode == 0, "The private backup ref is malformed.")
 
 
+def verify_integrated_assurance(repo, custody, context):
+    """Verify post-consolidation source custody for the V12 assurance entry."""
+    require(context["milestone"] == "V12", "Integrated main custody is limited to V12 assurance.")
+    branch = command(repo, "git", "symbolic-ref", "HEAD")
+    common = Path(command(repo, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    require(branch == "refs/heads/main" and common.resolve() == repo / ".git",
+            "Integrated assurance requires the primary main checkout.")
+    local = command(repo, "git", "for-each-ref", "--format=%(refname)", "refs/heads")
+    require(local == "refs/heads/main", "Consolidate local branches before V12 assurance.")
+    worktrees = command(repo, "git", "worktree", "list", "--porcelain")
+    require(worktrees.splitlines() == [f"worktree {repo}", f"HEAD {context['candidate']['commit']}",
+                                      "branch refs/heads/main"],
+            "Consolidate primary worktrees before V12 assurance.")
+    remote = command(repo, "git", "ls-remote", "--heads", "origin")
+    require(remote.split() == [context["candidate"]["commit"], "refs/heads/main"],
+            "Verify exactly one integrated private main branch for V12 assurance.")
+
+    from datetime import datetime, timezone
+    sys.path.insert(0, str(repo / "governance"))
+    from acceptance_gate import read_bytes, signed_evidence, validate
+    from development import release_check
+    assurance = context["backups"]["integratedAssurance"]
+    packet = Path(assurance["freezePacket"])
+    trust = Path(assurance["trustPolicy"])
+    strict = Path(assurance["strictLocalReceipt"])
+    verify(custody, [packet, trust, strict, *(packet.with_name(packet.name + "." + role + ".sig")
+                                             for role in ("reviewer", "verifier"))])
+    expected = context["candidate"]
+    pin = assurance["trustPolicySha256"]
+    trusted = subprocess.check_output(["git", "show", f"{expected['commit']}:governance/strict-v1/acceptance-trust.json"],
+                                      cwd=repo, timeout=30)
+    require(sha256(trusted).hexdigest() == pin, "The freeze policy differs from integrated private main.")
+    receipt, repository = signed_evidence(packet, trust, pin)
+    issued = datetime.fromisoformat(receipt["issuedUtc"])
+    require(issued.tzinfo is not None and issued <= datetime.now(timezone.utc),
+            "Historical freeze issuance follows the current time.")
+    # Verify a historical freeze at its signed issuance. This confers no new
+    # signing, enforcement, integration or release authority.
+    validate(repo, "freeze", receipt, repository, pin, (expected["commit"], expected["tree"]), issued)
+    snapshot = read_bytes(strict, 128 * 1024)
+    require(receipt["controls"]["strict-local-enforcement"] == sha256(snapshot).hexdigest(),
+            "The retained strict-local receipt differs from the signed freeze.")
+    release_check(repo, strict, snapshot=snapshot, remote_required=False)
+
+
 def verify_backup(repo, custody, context):
     backup = context["backups"]
     bundle = Path(backup["bundle"])
@@ -110,7 +155,9 @@ def verify_backup(repo, custody, context):
     require(any(line.split()[0] == commit for line in advertised.splitlines()), "Backup bundle lacks the exact candidate ref.")
     verify_bundle_restore(repo, bundle, context["candidate"])
     ref = backup["privateRef"]
-    verify_private_ref(repo, ref)
+    integrated = ref == "refs/heads/main" and "integratedAssurance" in backup
+    if not integrated:
+        verify_private_ref(repo, ref)
     remote = command(repo, "git", "remote", "get-url", "origin")
     require(remote == "https://github.com/mmeshref/confluxor.git", "The backup remote is not the authorized repository.")
     privacy = command(repo, "gh", "api", "repos/mmeshref/confluxor", "--jq", ".private")
@@ -119,6 +166,8 @@ def verify_backup(repo, custody, context):
     require(remote_head.split() == [commit, ref], "Private backup ref does not match the candidate.")
     remote_tree = command(repo, "gh", "api", f"repos/mmeshref/confluxor/git/commits/{commit}", "--jq", ".tree.sha")
     require(remote_tree == context["candidate"]["tree"], "Private backup tree does not match the candidate.")
+    if integrated:
+        verify_integrated_assurance(repo, custody, context)
 
 
 def main():

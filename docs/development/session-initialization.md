@@ -23,6 +23,14 @@ bundle SHA-256 and private ref), `completedRequirements`,
 blocked. Record missing identities and backups explicitly. Persist a new
 checkpoint after each meaningful change or verified result.
 
+After V11 integration and approved consolidation, the V12 assurance checkpoint
+uses the sole private main ref and the independently restored local bundle.
+Set its backup ref to refs/heads/main and supply integratedAssurance with the
+retained freezePacket, trustPolicy, trustPolicySha256 and strictLocalReceipt.
+The gate requires the primary strict main checkout and the authenticated
+historical freeze for the exact commit and tree. Ordinary development
+checkpoints still require a separate private candidate backup ref.
+
 Review any nested or override instruction before enabling it. Install the
 [global policy](global-agents-policy.md) under the effective Codex home, while
 preserving existing instructions. Inspect the selected override and byte
