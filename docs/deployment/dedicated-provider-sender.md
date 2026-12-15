@@ -106,13 +106,18 @@ The receiver authenticates the handoff bearer against the private
 The private `permit-authority.pkcs8` key signs the exact validated intent.
 The scheduler rechecks the committed binding, current authority and input
 ceilings at provider launch. The sender consumes the original ledger claim
-before contacting the provider. Set `requireCommittedHandoff` in the reviewed
+before contacting the provider. If the current scheduler launch expires
+during local claim publication, the sender retains that claim but refuses
+transport. Valid provider-reported usage remains attributable when the
+returned text exceeds the accepted limit. Set `requireCommittedHandoff` in the reviewed
 sender configuration to fence the one-shot CLI for this route.
 
 Deployment must provide the independently qualified HTTPS listener and an
 explicitly scoped scheduler access path for the receiving service. The
 implementation exposes a receiving handler and reuses the scheduler's
-authority interfaces. A native service package, isolated database identity
-or authority broker, and end-to-end egress qualification remain deployment
-gates. Keep this route fenced until those gates pass. The existing disclosure,
+authority interfaces. The PostgreSQL launch fence acquires a row lock on
+`orchestration.scheduler_state`. A read-only database role cannot serve it.
+Qualify a separately scoped role for that authority operation or use an
+isolated authority broker, then qualify the native service package and
+end-to-end egress. Keep this route fenced until those gates pass. The existing disclosure,
 funding, usage reconciliation and live approval requirements also apply.

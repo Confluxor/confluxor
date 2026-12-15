@@ -114,21 +114,43 @@ internal sealed class DedicatedSubscriptionAuthority(
             new QualifiedGateway.Envelope(1, "ES256", exactBody, signature), QualifiedGateway.Json));
         var sender = new DedicatedProviderSender(directory, gateway.Clock, FixtureTransport ?? CreateTransport);
         var result = await sender.ExecuteAsync(frame, token, Launch);
-        var valid = result.Status == ExecutionStatus.Succeeded && DedicatedSubscriptionHandoff.ValidUsage(result.Usage, gateway) &&
+        var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
+        var valid = result.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&
             !string.IsNullOrWhiteSpace(result.FinalResponse) && System.Text.Encoding.UTF8.GetByteCount(result.FinalResponse) <= gateway.OutputBytes;
         var status = result.Status == ExecutionStatus.Succeeded && !valid ? ExecutionStatus.InvalidOutput : result.Status;
         return new(scope.Dispatch, DedicatedProviderSender.Digest(exactBody), status,
-            valid ? result.FinalResponse : null, valid ? result.Usage : null);
+            valid ? result.FinalResponse : null, usage);
 
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
         {
-            var pending = await handoff.BeginSubscriptionInputHandoffAsync(lease, binding.Dispatch, check, launchToken =>
-            {
-                launchToken.ThrowIfCancellationRequested();
-                ct.ThrowIfCancellationRequested();
-                return Qualified(scope, intent) ? start(ct) : Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-            }, ct);
+            var pending = await handoff.BeginSubscriptionInputHandoffAsync(lease, binding.Dispatch, check, Begin, ct);
             return pending is null ? new HttpResponseMessage(HttpStatusCode.Forbidden) : await pending;
+
+            Task<HttpResponseMessage> Begin(CancellationToken launchToken)
+            {
+                var operation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                try
+                {
+                    using var cutoff = launchToken.UnsafeRegister(
+                        static state => _ = ((CancellationTokenSource)state!).CancelAsync(), operation);
+                    launchToken.ThrowIfCancellationRequested();
+                    operation.Token.ThrowIfCancellationRequested();
+                    var started = Qualified(scope, intent) ? start(operation.Token)
+                        : Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                    return AwaitOperationAsync(started, operation);
+                }
+                catch
+                {
+                    operation.Dispose();
+                    throw;
+                }
+            }
+
+            static async Task<HttpResponseMessage> AwaitOperationAsync(Task<HttpResponseMessage> pending, CancellationTokenSource operation)
+            {
+                using (operation)
+                    return await pending;
+            }
         }
     }
 

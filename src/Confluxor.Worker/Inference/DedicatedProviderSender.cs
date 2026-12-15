@@ -235,6 +235,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         }
         async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             using var client = new HttpClient(transport(endpoint, configuration.TransportPolicy))
                 { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
             return await client.SendAsync(message, ct);

@@ -21,11 +21,10 @@ internal static class DedicatedSubscriptionHandoff
         binding.Funding == ExecutionFunding.Subscription && binding.Qualification == gateway.EvidenceDigest &&
         binding.FundingAuthority is null && QualifiedGateway.ValidDigest(binding.ReservationDigest);
 
-    internal static bool ValidUsage(TokenUsage? usage, QualifiedGateway gateway) =>
+    internal static bool ValidUsage(TokenUsage? usage) =>
         usage is { InputTokens: > 0, OutputTokens: > 0, CachedInputTokens: >= 0, CacheWriteInputTokens: null or >= 0,
             ReasoningOutputTokens: null or >= 0 } && usage.CachedInputTokens <= usage.InputTokens &&
-        !(usage.CacheWriteInputTokens > usage.InputTokens) && !(usage.ReasoningOutputTokens > usage.OutputTokens) &&
-        usage.OutputTokens <= gateway.OutputTokens;
+        !(usage.CacheWriteInputTokens > usage.InputTokens) && !(usage.ReasoningOutputTokens > usage.OutputTokens);
 
     internal static async Task<ExecutionResult> SendAsync(QualifiedGateway gateway, ExecutionRequest request,
         DedicatedProviderSender.Permit permit, string authorityToken, Func<HttpMessageHandler> transport,
@@ -62,14 +61,12 @@ internal static class DedicatedSubscriptionHandoff
             receipt.Dispatch != permit.Scope.Dispatch || receipt.PermitSha256 != DedicatedProviderSender.Digest(body) ||
             !Enum.IsDefined(receipt.Status))
             return Failure(ExecutionStatus.UnknownProviderOutcome);
-        if (receipt.Status != ExecutionStatus.Succeeded)
-            return Failure(receipt.Status);
-        if (!ValidUsage(receipt.Usage, gateway) || string.IsNullOrWhiteSpace(receipt.Text) ||
-            Encoding.UTF8.GetByteCount(receipt.Text) > gateway.OutputBytes)
-            return Failure(ExecutionStatus.InvalidOutput);
-
-        // The independently reviewed subscription-only path has no additional-credit mechanism.
-        return new ExecutionResult(ExecutionStatus.Succeeded, null, receipt.Text, receipt.Usage, TimeSpan.Zero, null)
-        { AdditionalUsageCreditsConsumed = 0 };
+        var usage = ValidUsage(receipt.Usage) ? receipt.Usage : null;
+        bool validOutput = receipt.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&
+            !string.IsNullOrWhiteSpace(receipt.Text) && Encoding.UTF8.GetByteCount(receipt.Text) <= gateway.OutputBytes;
+        var status = receipt.Status == ExecutionStatus.Succeeded && !validOutput ? ExecutionStatus.InvalidOutput : receipt.Status;
+        // Preserve measured usage even when the bounded output cannot be accepted.
+        return new ExecutionResult(status, null, validOutput ? receipt.Text : null, usage, TimeSpan.Zero, null)
+        { AdditionalUsageCreditsConsumed = usage is null ? null : 0 };
     }
 }

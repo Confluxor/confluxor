@@ -250,8 +250,9 @@ async Task CheckCommittedHandoff()
         DedicatedSubscription = new(configurationDigest, configuration.AuthorizationKeySha256)
     };
     Store("qualification.json", Envelope(document, approvalKey));
+    var clock = new TestClock(now);
     var qualification = QualifiedGateway.Load(Path.Combine(state.FullName, "qualification.json"),
-        Path.Combine(state.FullName, "qualification.der"), new TestClock(now));
+        Path.Combine(state.FullName, "qualification.der"), clock);
     var scope = new ScheduledProviderScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "task", "revision");
     var binding = new ProviderDispatchBinding(scope.Workspace, scope.Member, scope.WorkId, scope.Dispatch, 5,
         native.Id, native.Model, ExecutionFunding.Subscription, qualification.EvidenceDigest, null, scope.Revision, new string('B', 64));
@@ -268,16 +269,18 @@ async Task CheckCommittedHandoff()
     var deployment = Guid.NewGuid();
     byte[] wire = OpenAiResponsesProvider.SubscriptionPayload(native.Model, prompt);
     int requests = 0;
+    int reportedOutput = 3;
+    var expectedBinding = binding;
     var authority = new DedicatedSubscriptionAuthority(state.FullName, qualification, deployment, storage, storage)
     {
         FixtureTransport = (_, _) => new Handler(async (message, ct) =>
         {
-            Check(storage.InLaunch && storage.Check is { CommittedDispatch: { } held } && held == binding &&
+            Check(storage.InLaunch && storage.Check is { CommittedDispatch: { } held } && held == expectedBinding &&
                 storage.Check.Deployment == deployment && storage.Check.Bytes == wire.Length);
             Check(message.RequestUri == native.Endpoint && message.Headers.Authorization?.Parameter == appToken &&
                 (await message.Content!.ReadAsByteArrayAsync(ct)).SequenceEqual(wire));
             requests++;
-            return CreateSubscriptionResponse(native.Model);
+            return CreateSubscriptionResponse(native.Model, reportedOutput);
         })
     };
     var permit = new DedicatedProviderSender.Permit(1, "exclusive-provider-send-v1", scope, configurationDigest,
@@ -326,12 +329,45 @@ async Task CheckCommittedHandoff()
     Check((await Receive(permit)) is { Status: not ExecutionStatus.Succeeded } && requests == 1);
     Pass("replaying the exact committed reservation cannot send twice");
 
+    var cancellation = NewDispatch();
+    string cancelledClaim = Path.Combine(ledger.FullName, $"{cancellation.Scope.WorkId:N}.inference-permit");
+    bool cancelledDuringClaim = false;
+    clock.BeforeRead = () =>
+    {
+        if (storage.InLaunch && Directory.Exists(cancelledClaim))
+        {
+            cancelledDuringClaim = true;
+            storage.CancelLaunch();
+        }
+    };
+    Check((await Receive(cancellation)) is { Status: not ExecutionStatus.Succeeded } &&
+        cancelledDuringClaim && requests == 1 && Directory.Exists(cancelledClaim));
+    clock.BeforeRead = null;
+    Pass("a launch deadline cancelled during synchronous claim publication prevents transport");
+
+    var oversizeOutput = NewDispatch();
+    reportedOutput = native.OutputTokens + 1;
+    Check(await Receive(oversizeOutput) is
+        { Status: ExecutionStatus.InvalidOutput, Text: null, Usage: { } observed } &&
+        observed.OutputTokens == reportedOutput && requests == 2);
+    Pass("locally rejected output retains attributable validated provider usage");
+
     await using var registry = new ProviderRegistry();
     qualification.Register(registry);
     var registration = registry.ListRegistered().Single();
     Check(registration.Enabled && registration.Capabilities.ProviderId == native.Id);
     Pass("the signed dedicated route registers without an ordinary gateway or Worker-local permit ledger");
     return;
+
+    DedicatedProviderSender.Permit NewDispatch()
+    {
+        var nextScope = scope with { WorkId = Guid.NewGuid(), Dispatch = Guid.NewGuid() };
+        expectedBinding = binding with { Job = nextScope.WorkId, Dispatch = nextScope.Dispatch };
+        var nextLease = lease with { JobId = nextScope.WorkId, Token = Guid.NewGuid() };
+        var nextJob = job with { Work = work with { Id = nextScope.WorkId }, Lease = nextLease, DispatchId = nextScope.Dispatch };
+        storage.Checkpoint = new(nextJob, checkpoint with { JobId = nextScope.WorkId, ProviderDispatch = expectedBinding }, null, []);
+        return permit with { Scope = nextScope, DispatchBinding = expectedBinding };
+    }
 
     async Task<DedicatedSubscriptionHandoff.Receipt?> Receive(DedicatedProviderSender.Permit value)
     {
@@ -358,12 +394,12 @@ static byte[] Envelope<T>(T value, ECDsa signer)
         signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)), QualifiedGateway.Json);
 }
 
-static HttpResponseMessage CreateSubscriptionResponse(string model)
+static HttpResponseMessage CreateSubscriptionResponse(string model, int outputTokens)
 {
     var completed = JsonSerializer.Serialize(new { type = "response.completed", response = new
     {
         @object = "response", model, status = "completed",
-        usage = new { input_tokens = 13, input_tokens_details = new { cached_tokens = 0 }, output_tokens = 3, total_tokens = 16 },
+        usage = new { input_tokens = 13, input_tokens_details = new { cached_tokens = 0 }, output_tokens = outputTokens, total_tokens = 13 + outputTokens },
         output = new[] { new { type = "message", role = "assistant", status = "completed",
             content = new[] { new { type = "output_text", text = "fixture" } } } }
     } });
@@ -490,7 +526,12 @@ static void Check(bool condition) { if (!condition) throw new InvalidOperationEx
 
 sealed class TestClock(DateTimeOffset value) : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => value;
+    internal Action? BeforeRead { get; set; }
+    public override DateTimeOffset GetUtcNow()
+    {
+        BeforeRead?.Invoke();
+        return value;
+    }
 }
 sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
 {
@@ -499,6 +540,8 @@ sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpRespon
 
 sealed class TestHandoffStorage(JobCheckpoint checkpoint) : ISchedulingReads, ISubscriptionInputDispatchHandoffStorage
 {
+    private CancellationTokenSource? launch;
+    internal JobCheckpoint Checkpoint { get; set; } = checkpoint;
     internal int Reads { get; private set; }
     internal bool Allowed { get; set; } = true;
     internal bool InLaunch { get; private set; }
@@ -509,8 +552,10 @@ sealed class TestHandoffStorage(JobCheckpoint checkpoint) : ISchedulingReads, IS
     public Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token)
     {
         Reads++;
-        return Task.FromResult(checkpoint);
+        return Task.FromResult(Checkpoint);
     }
+
+    internal void CancelLaunch() => launch!.Cancel();
 
     public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
         Func<CancellationToken, Task<T>> begin, CancellationToken token) => throw new NotSupportedException();
@@ -519,11 +564,13 @@ sealed class TestHandoffStorage(JobCheckpoint checkpoint) : ISchedulingReads, IS
         SubscriptionInputDispatchCheck check, Func<CancellationToken, Task<T>> begin, CancellationToken token)
     {
         Check = check;
-        if (!Allowed || checkpoint.Current?.ProviderDispatch != check.CommittedDispatch ||
-            checkpoint.Job?.Lease != lease || checkpoint.Job?.DispatchId != dispatch)
+        if (!Allowed || Checkpoint.Current?.ProviderDispatch != check.CommittedDispatch ||
+            Checkpoint.Job?.Lease != lease || Checkpoint.Job?.DispatchId != dispatch)
             return null;
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        launch = budget;
         InLaunch = true;
-        try { return Task.FromResult(await begin(token)); }
-        finally { InLaunch = false; }
+        try { return Task.FromResult(await begin(budget.Token)); }
+        finally { InLaunch = false; launch = null; }
     }
 }
