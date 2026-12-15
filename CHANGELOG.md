@@ -1,5 +1,10 @@
 # Changelog
 
+## V09.1 local subscription input limits
+
+- Bound the ChatGPT subscription preview by its assembled input word count and complete serialized request size. Scoped installation and workspace administrators can inspect and configure the effective limits through the portal or standalone CLI. Workspace overrides can only tighten installation limits.
+- Preserve exact metered input and generation checks. Deployed exclusive sender and live usage qualification remain open.
+
 ## V09.1 dedicated provider sender
 
 - Add a separately operated POSIX sender that reads scoped credentials from private state, accepts one signed request bound to an exact provider, and uses a separate durable permit ledger. Reject granting ACLs, changed payloads, mismatched identities and unqualified framing or tariffs.

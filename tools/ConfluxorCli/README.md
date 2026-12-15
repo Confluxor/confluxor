@@ -20,7 +20,7 @@ Use `confluxor platform provider-registration` to review approved single-provide
 
 Use `confluxor platform trust` before workspace selection to inspect the installed identity policy, current request transport evidence and optional retained 401/403 counts. [Trust access and response](../../docs/frontend/v06.1/installation-trust.md)
 
-Use `confluxor platform provider-config` and its `plan`, `stage`, `activate` and `rollback` subcommands for operator-enrolled provider and model configurations. [Provider configuration contract](../../docs/frontend/v06.1/provider-configuration.md)
+Use `confluxor platform provider-config` and its `plan`, `stage`, `activate` and `rollback` subcommands for operator-enrolled provider and model configurations. Use `platform provider-config input-limits` to read subscription input limits and add `set OP REV PROVIDER WORDS BYTES` to change a route. Use `workspace providers` to read workspace limits and `workspace provider-input-limits OP REV INSTALLATION_SHA256 EFFECTIVE_PROVIDERS_CSV_OR_DASH [PROVIDER WORDS BYTES]...` to replace the complete override list without changing provider eligibility. [Provider configuration and authority](../../docs/frontend/v06.1/provider-configuration.md#subscription-request-limits)
 
 The macOS tool package includes the .NET 10 outbound TLS startup setting. Keep the published runtime configuration beside the executable when using an unpacked build. [Transport prerequisites](../../docs/adr/0044-macos-client-transport-initialization.md)
 

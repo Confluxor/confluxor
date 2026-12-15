@@ -127,6 +127,59 @@ using (var slowOutput = new StringWriter())
 }
 Console.WriteLine($"CLI publication deadline checks: {checks - beforePublicationChecks} passed; 0 failed.");
 
+var subscriptionChecks = checks;
+const string capsRoute = "/api/v1/platform/provider-configuration/input-limits";
+const string routeRef = "chatgpt:preview/fixture";
+const string routeEntry = """{"provider":"chatgpt:preview/fixture","maximumWords":1500,"maximumSerializedBytes":8192,"source":"route"}""";
+var operation = Guid.NewGuid().ToString("D");
+var installation = new string('a', 64);
+handler.Reply = _ => (200, $$"""{"version":1,"revision":0,"routes":[{{routeEntry}}]}""");
+Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits"], true, true) == 0 &&
+    handler.Paths.Last() == capsRoute, "installation subscription limits route");
+handler.Reply = _ => (201, $$"""{"version":1,"revision":1,"routes":[{{routeEntry}}]}""");
+handler.BeforeResponse = async (request, token) =>
+{
+    using var requestBody = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+    var row = requestBody.RootElement;
+    if (request.Method != HttpMethod.Post || request.RequestUri!.AbsolutePath != capsRoute ||
+        row.GetProperty("operation").GetString() != operation || row.GetProperty("expectedRevision").GetInt64() != 0 ||
+        row.GetProperty("provider").GetString() != routeRef || row.GetProperty("maximumWords").GetInt32() != 1500 ||
+        row.GetProperty("maximumSerializedBytes").GetInt32() != 8192)
+        throw new Exception("Installation input-limit request mismatch");
+};
+Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits", "set", operation, "0", routeRef,
+    "1500", "8192"], true, true) == 0, "installation subscription limits exact revision and values");
+handler.Reply = _ => (200, $$"""{"version":1,"revision":2,"routes":[{{routeEntry}}]}""");
+Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits", "set", operation, "0", routeRef,
+    "1500", "8192"], true, true) == 2, "installation mismatched revision refused");
+before = handler.Paths.Count;
+Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits", "set", operation, "0", routeRef,
+    "65537", "8192"], true, true) != 0 && handler.Paths.Count == before, "invalid maximum sends no request");
+var clearOverride = true;
+handler.Reply = _ => (200, $$"""{"version":1,"workspace":"{{w}}","operation":"{{operation}}","revision":4,"installationRevision":"{{installation}}","allowedProviderRefs":null,"subscriptionInputLimitOverrides":[]}""");
+handler.BeforeResponse = async (request, token) =>
+{
+    using var requestBody = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+    var row = requestBody.RootElement;
+    var overrides = row.GetProperty("subscriptionInputLimitOverrides");
+    if (request.Method != HttpMethod.Post || request.RequestUri!.AbsolutePath != $"/api/v1/configuration/workspaces/{w}/providers/eligibility" ||
+        row.GetProperty("operation").GetString() != operation || row.GetProperty("expectedRevision").GetInt64() != 3 ||
+        row.GetProperty("expectedInstallationRevision").GetString() != installation ||
+        !row.GetProperty("preserveProviderEligibility").GetBoolean() ||
+        row.GetProperty("allowedProviderRefs")[0].GetString() != routeRef ||
+        overrides.GetArrayLength() != (clearOverride ? 0 : 1) ||
+        (!clearOverride && (overrides[0].GetProperty("provider").GetString() != routeRef ||
+            overrides[0].GetProperty("maximumWords").GetInt32() != 1500 ||
+            overrides[0].GetProperty("maximumSerializedBytes").GetInt32() != 8192)))
+        throw new Exception("Workspace input-limit request mismatch");
+};
+Check(await client.ExecuteAsync(["workspace", "provider-input-limits", operation, "3", installation,
+    routeRef], true, true) == 0, "workspace clear preserves inherited eligibility through the exact endpoint");
+clearOverride = false;
+Check(await client.ExecuteAsync(["workspace", "provider-input-limits", operation, "3", installation,
+    routeRef, routeRef, "1500", "8192"], true, true) != 0, "override list differs from the receipt");
+Console.WriteLine($"CLI subscription input limit checks: {checks - subscriptionChecks} passed; 0 failed.");
+
 sealed class Handler : HttpMessageHandler
 {
     internal List<string> Paths = [];

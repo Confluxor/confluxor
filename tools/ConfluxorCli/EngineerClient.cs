@@ -190,6 +190,15 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = "api/v1/platform/provider-registrations/activate"; break;
                 case ["platform", "provider-config"]:
                     path = "api/v1/platform/provider-configuration"; break;
+                case ["platform", "provider-config", "input-limits"]:
+                    path = SubscriptionInputLimitCommand.InstallationPath;
+                    expectedWorkspaceResponse = SubscriptionInputLimitCommand.ReadInstallation;
+                    break;
+                case ["platform", "provider-config", "input-limits", "set", var operation, var revision, var provider, var words, var bytes]:
+                    path = SubscriptionInputLimitCommand.InstallationPath;
+                    body = SubscriptionInputLimitCommand.Installation(operation, revision, provider, words, bytes, out expectedWorkspaceResponse);
+                    method = HttpMethod.Post;
+                    break;
                 case ["platform", "provider-config", "plan", var version, var inventory, var generation]:
                     body = StopPolicyPlan.ProviderConfiguration(null, version, inventory, generation, null);
                     method = HttpMethod.Post;
@@ -411,6 +420,11 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     break;
                 case ["workspace", "providers"]:
                     path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
+                    break;
+                case ["workspace", "provider-input-limits", var operation, var revision, var installation, var effective, .. var limits]:
+                    path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
+                    body = SubscriptionInputLimitCommand.Workspace(workspace, operation, revision, installation, effective, limits, out expectedWorkspaceResponse);
+                    method = HttpMethod.Post;
                     break;
                 case ["workspace", "restrict-providers", var providerOperation, var providerRevision, var installationRevision, .. var providers]:
                     body = WorkspaceProviderCommand.Encode(providerOperation, providerRevision, installationRevision, providers);

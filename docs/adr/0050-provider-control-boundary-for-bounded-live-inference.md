@@ -3,12 +3,12 @@
 **Status:** Accepted for preventive boundary design. Provider and deployed
 boundary qualification remain open and this decision grants no live authority.
 
-The operator's one-request reference envelope is one upstream inference,
-4,096 input tokens, up to 1,024 locally accepted output tokens and a
-30-second dispatch window. The ChatGPT subscription envelope requires
-zero paid-credit use and zero monetary exposure. Bedrock additionally
-requires a preventive upstream cap of 1,024 generated output tokens
-and at most USD 0.025 total exposure. The product treats a lost acknowledgement as a held
+The operator's reference envelope permits one upstream inference, up to
+1,024 locally accepted output tokens and a 30-second dispatch window.
+The ChatGPT subscription preview requires a local word ceiling and a
+serialized request byte ceiling, zero paid-credit use and zero monetary
+exposure. Bedrock retains its 4,096-input-token ceiling, the preventive
+upstream cap of 1,024 generated output tokens and USD 0.025 total exposure. The product treats a lost acknowledgement as a held
 exposure for the original dispatch. It does not acquire a replacement
 mandate to find out what happened.
 
@@ -29,7 +29,7 @@ claimed restrictions.
 |---|---|
 | Principal, entitlement, intent, deadline and exact request binding | Confluxor admits and reserves atomically under current authorization. The exclusive sender rechecks the current immutable permit, revocation and total request deadline before its first possible transmission, including any separately authorized input-count disclosure. The provider owns its actual entitlement and credential enforcement. |
 | Single inference, no retry, no fallback | The exclusive sender holds the sole route credential and permitted egress. Every potential send first durably consumes its one-use permit. After an ambiguous response, no send retry, lease reclaim, failover or newly minted permit may create a second upstream request. Reconciliation uses the original effect identity. Prove concurrent duplicate denial, crash before and after transmit, configuration withdrawal and absence of alternate credential or egress paths. |
-| Input ceiling | Count the exact effective provider input for the exact model and framing, using the provider's exact counter or a conservatively proven bound. The sender binds that result to the authorized canonical effective request before effect and rejects unknown limits or drift. A byte count or prompt hash alone is insufficient. |
+| Input ceiling | For the ChatGPT subscription preview, enforce the approved local word and serialized byte limits on the exact assembled request before transmission. For metered and prepaid routes, establish exact effective provider input using the exact counter or an independently proven conservative token bound. Bind the applicable check to the authorized canonical request and reject drift. |
 | Output ceilings | Confluxor rejects results above the local output token or byte limit, preserves attributable usage, and withholds over-limit output from verification and delivery. Metered and prepaid routes must also prove a preventive generation bound. Confluxor may enforce that bound itself when it controls actual generation. For the ChatGPT subscription preview only, the upstream generation ceiling is deferred until after public V1. |
 | Monetary or subscription ceiling | Use an independently qualified provider spend instrument, or prove the sender's worst-case total exposure from exact qualified limits and authoritative effective pricing for every billable dimension. The financial hold is made before provider contact. A 30-second client window bounds authorized dispatch and does not promise upstream compute stops at timeout. Included subscription entitlement and prevention of additional credits are provider terms and controls. Disable metered fallback and any paid extras. |
 | Outcome and settlement | Independently bind upstream effect, scope, usage, and authoritative attributable debit or included usage to the original permit. Persist signed outcome and exact accounting once. Reconcile unknown or delayed effects read-only against that operation. Hold unresolved exposure. A computed estimate or self-asserted signed charge is not authoritative evidence. |
@@ -45,15 +45,24 @@ and deployment-independent.
 
 ## Reference implementation
 
-The qualified route can carry a verified model-revision framing contract and
-Bedrock tariff in its independently signed assessment. The subscription bound
-is the exact user text's UTF-8 length plus a certified maximum for all framing.
-This calculation applies only when each input token covers at least one
-unchanged byte and the qualifying sender proves that no unaccounted context
-is added. The bound and SHA-256 of the official stateless text request are
-carried with the exact dispatch. The preview's public contract does not supply
-this framing proof for the reference deployment. A generic commercial token
-counter and the account's model listing do not fill that gap.
+The ChatGPT subscription preview evaluates the assembled user text and the
+exact outgoing JSON before any provider effect. Count maximal runs of Unicode
+letters and numbers as words. Combining marks continue an existing word. All
+other Unicode scalars delimit words. Refuse malformed UTF-16. The UTF-8 byte
+limit covers the complete serialized JSON body, including escaped content and
+request fields. The default is 2,000 words and 16,384 bytes. Each configured
+maximum is an integer from 1 through 65,536. Installation limits apply to an
+eligible route and a workspace override can only tighten them. The independent
+sender must enforce the bound on the exact bytes it transmits. The limits
+provide no upstream token guarantee. Token usage for the subscription preview
+is the provider-reported value obtained after inference when available.
+
+Existing signed exact-framing evidence retains its original stronger token
+scope and historical verification. The V09.1 local input contract removes
+the need for a provider framing proof for the approved subscription preview
+path using this contract. Deployed exclusive sender authority, credential and
+egress isolation, current entitlement, authorized single use, and independent
+accounting still require qualification.
 
 The Bedrock calculation covers the maximum qualified text input, provider
 output cap and separately verified accessory ceiling, rounded upward to USD
@@ -87,8 +96,8 @@ or verify that any remote gateway follows the same contract.
   purchases disabled for the qualified operation. Observe the provider's
   saved per-app lower-than-100% cap or explicit paid-credit prohibition,
   current included allowance and exact account/registration before
-  dispatch. The trusted sender still fences one exact request, bounded
-  effective input, deadline, revocation, cancellation and recovery.
+  dispatch. The trusted sender still fences one exact request, the local
+  word and serialized byte limits, deadline, revocation, cancellation and recovery.
   A bare OAuth registration is insufficient to enable engineering.
 - **Bedrock.** For the proposed Standard in-region Nova Lite Converse route,
   use the exact provider-equivalent input with CountTokens and a Converse
