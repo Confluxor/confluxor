@@ -524,6 +524,37 @@ clears them. No browser or CLI vendor credentials, direct database access or mod
 configuration exists. The [standalone CLI](../tools/ConfluxorCli/README.md) needs
 only a public registration and the shared API; web assets are optional.
 
+### Management console and readiness
+
+The bundled console uses a separate registration from the optional team
+portal. Give the installed management process a trusted absolute
+`CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS` directory. For managed workspaces, set
+`CONFLUXOR_MANAGEMENT_CONSOLE_REGISTRATION` to the public issuer client
+registration. The callback must match the configured management origin
+followed by `/console/callback`. A separately permitted owner session can
+use `CONFLUXOR_MANAGEMENT_CONSOLE_OWNER_REGISTRATION`. When a deployment
+has an approved public origin, `CONFLUXOR_MANAGEMENT_CONSOLE_PUBLIC_ORIGIN`
+sets the origin for those matching checks. It does not open a public listener.
+The `disabled` portal profile omits the bundled console. Do not put client
+secrets or provider credentials into these public registrations.
+
+Start the configured engineering service using the installed Worker's
+`manage` entry point. A heartbeat or the diagnostic queue alone does not
+establish engineering readiness. The installed Worker `ready` operation
+checks the loopback HTTPS readiness endpoint with the configured trust
+policy. Use `/console/` to check the browser UI. A readiness response can
+have an empty body. Passing readiness does not exercise membership or an
+engineering request. Before ordinary admission check the expected workspace
+visibility using the selected user's CLI or console session.
+
+For a remote host, provision the service's own PostgreSQL, TLS identity and
+credentials, retain the reviewed source link and workload isolation, and
+qualify the exact client/issuer path. A client can disconnect while server
+work continues. The remote path must acquire the approved repository and its
+exact revision independently. Workstation paths or snapshots are not the
+remote source authority. [Portable hosting](deployment/portable-hosting.md)
+· [Recovery](deployment/recovery.md)
+
 ### Private HTTPS issuer trust for the CLI
 
 The managed CLI uses platform TLS trust by default. When an operator selects a
