@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import subprocess
+import tarfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -89,8 +90,61 @@ def referenced_file(root, item):
     return path
 
 
-def native_packages(directory, payload, source):
+def portable_artifacts(payload, manifest):
+    records = []
+    for artifact in manifest["artifacts"]:
+        path = referenced_file(payload / "artifacts", artifact)
+        if path.name.endswith(".tar.gz"):
+            name = path.name.removesuffix(".tar.gz")
+            version = re.escape(manifest["version"])
+            parts = re.fullmatch(rf"confluxor-(cli|runtime)-{version}-(linux-arm64|osx-arm64)", name)
+            require(parts is not None, "Unexpected portable product or RID")
+            root = payload / parts[1] / parts[2]
+            expected = {member.relative_to(root).as_posix(): digest(member) for member in root.rglob("*") if member.is_file()}
+            seen = {}
+            with tarfile.open(path, "r|gz") as archive:
+                for member in archive:
+                    entry = relative(member.name)
+                    require(len(entry.parts) > 1 and entry.parts[0] == name and member.isfile(),
+                            "Unexpected archive entry or nonregular payload")
+                    key = PurePosixPath(*entry.parts[1:]).as_posix()
+                    require(key in expected and key not in seen, "Unknown or duplicate portable archive member")
+                    with archive.extractfile(member) as stream:
+                        seen[key] = hashlib.file_digest(stream, "sha256").hexdigest()
+            require(seen == expected, "Portable archive contents differ from staged artifact")
+            records.append({**artifact, "scope": "portable bundle", "members": seen})
+            continue
+        require(path.suffix == ".nupkg", "Unexpected distribution artifact format")
+        with zipfile.ZipFile(path) as archive:
+            names = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
+            require(len(set(names)) == len(names), "Duplicate package entry")
+            for name in names:
+                relative(name)
+            nuspec, = [name for name in names if "/" not in name and name.endswith(".nuspec")]
+            metadata = ET.fromstring(archive.read(nuspec)).find("{*}metadata")
+            require(metadata is not None and metadata.findtext("{*}id") == "Confluxor.Engineer.Cli" and
+                    metadata.findtext("{*}version") == manifest["version"], "Tool package identity differs")
+            licenses = metadata.find("{*}license")
+            graph, = [name for name in names if name.endswith(".deps.json")]
+            graph_input = json.loads(archive.read(graph), object_pairs_hook=unique_object)
+            target = graph_input["runtimeTarget"]["name"]
+            members = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in names}
+            records.append({**artifact, "scope": "framework-dependent CLI tool", "members": members,
+                            "dependencies": [data.attrib for data in metadata.findall(".//{*}dependency")],
+                            "resolvedLibraries": graph_input["targets"][target],
+                            "license": licenses.text if licenses is not None else None,
+                            "hasDebugSymbols": any(name.endswith(".pdb") for name in names)})
+    require(len(records) == 5, "Expected four portable bundles and one CLI tool package")
+    return records
+
+
+def native_packages(directory, payload, source, readback, cache):
     manifest = read_json(directory / "native-packages.json")
+    outputs = {}
+    for line in readback.read_text().splitlines():
+        match = re.fullmatch(r"([a-zA-Z0-9_.-]+) ([a-f0-9]{64}) ([0-9]+) source payload files verified", line)
+        require(match is not None and match[1] not in outputs, "Invalid or duplicate independent package readback")
+        outputs[match[1]] = (match[2], int(match[3]))
     rows = []
     wanted = {(platform, product) for platform in ("linux-arm64", "osx-arm64") for product in ("cli", "runtime")}
     for record in manifest["packages"]:
@@ -113,9 +167,20 @@ def native_packages(directory, payload, source):
         require(all(receipt[key] == record[key] for key in (
             "sourceRevision", "producerManifestSha256", "rid", "product", "artifact", "signature", "format")),
             "Native package metadata differs from receipt")
+        require(outputs.pop(artifact.name, None) == (record["artifact"]["sha256"], len(expected) + 1),
+                "Independent extraction receipt differs from the producer file count or native package digest")
+        notices = {}
+        for item in producer["files"]:
+            parts = relative(item["path"]).parts
+            if len(parts) > 3 and parts[0] == "third-party":
+                identity = f"{parts[1]}/{parts[2]}"
+                notices.setdefault(identity, {})["/".join(parts[3:])] = item["sha256"]
+        package_inputs = [{"identity": name, "packagedNoticeFiles": files,
+                           "evidence": nuget_evidence(cache, name, {"type": "package"})}
+                          for name, files in sorted(notices.items())]
         wanted.remove(dimensions)
-        rows.append(record)
-    require(not wanted, "Missing required private package for the selected ARM64 reference artifacts")
+        rows.append({**record, "extractedPayloadFiles": len(expected) + 1, "packagedNoticeComponents": package_inputs})
+    require(not wanted and not outputs, "Missing package or unexpected readback for the selected ARM64 reference artifacts")
     return sorted(rows, key=lambda row: (row["rid"], row["product"]))
 
 
@@ -243,18 +308,18 @@ def build(args):
     manifest_path = payload / "artifacts/distribution.json"
     manifest = read_json(manifest_path)
     require(manifest["sourceRevision"] == revision and manifest["portal"], "Distribution producer differs")
-    for artifact in manifest["artifacts"]:
-        referenced_file(payload / "artifacts", artifact)
     identity = {"revision": revision, "tree": tree, "producer": digest(manifest_path),
-                "nativeInventory": digest(sealed / "native-packages.json")}
-    sbom = {"schema": "confluxor-sbom-v1", "identity": identity, "producerArtifacts": manifest["artifacts"],
-            "nativePackages": native_packages(sealed, payload, revision),
+                "nativeInventory": digest(sealed / "native-packages.json"),
+                "independentPackageReadback": digest(args.package_readback)}
+    sbom = {"schema": "confluxor-sbom-v1", "identity": identity, "producerArtifacts": portable_artifacts(payload, manifest),
+            "nativePackages": native_packages(sealed, payload, revision, args.package_readback, cache),
             "runtimeGraphs": resolved_graphs(payload, cache),
             "javascriptLocks": [lock_graph(repo, revision, path, scope) for path, scope in LOCKS.items()],
             "notices": {path: hashlib.sha256(git_bytes(repo, revision, path)).hexdigest()
                         for path in ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")},
             "open": ["Portal/npm dependency reachability is not bundle-byte attribution.",
                      "Missing license expressions require review of packaged license terms.",
+                     "CLI tool package carries debug symbols. Public provenance/privacy review remains required.",
                      "External runtime, base image, platform and install channels require exact target inventories.",
                      "Release signing, legal attribution and public disclosure approval remain separate."]}
     canonical = "docs/architecture/cryptographic-inventory.md"
@@ -270,7 +335,7 @@ def build(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("generate", "verify"))
-    for name in ("source", "payload", "sealed", "nuget-cache", "output"):
+    for name in ("source", "payload", "sealed", "package-readback", "nuget-cache", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--revision", required=True)
     args = parser.parse_args()
