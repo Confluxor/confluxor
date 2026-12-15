@@ -60,6 +60,10 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
                AND (to_regclass('orchestration.remote_build_verification') IS NOT NULL) = $18
                AND (to_regclass('orchestration.subscription_input_ceiling_events') IS NOT NULL) = $19
                AND (to_regclass('orchestration.subscription_sender_authority') IS NOT NULL) = $20
+               AND (SELECT encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')
+                    FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid
+                    WHERE n.nspname='orchestration' AND p.proname='read_subscription_sender_dispatch')
+                    IS NOT DISTINCT FROM $21
             """, connection, transaction);
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1020 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1021 });
@@ -81,6 +85,15 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1040 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1041 });
         stage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1042 });
+        stage.Parameters.Add(new NpgsqlParameter<string?>
+        {
+            TypedValue = lastMigration switch
+            {
+                >= 1043 => PortableBoundarySql.SenderAuthorityEngineeringBody,
+                1042 => PortableBoundarySql.SenderAuthorityStandaloneBody,
+                _ => null
+            }
+        });
         if (await stage.ExecuteScalarAsync(token) is not true) return false;
         using var personalIndexes = new NpgsqlCommand("""
             SELECT (to_regclass('observability.personal_governance_actor_seek') IS NOT NULL)=$1
