@@ -95,7 +95,7 @@ def readiness(repo):
             "freezeEligible": False, "releaseAuthorized": False}
 
 
-def release_check(repo, evidence):
+def release_check(repo, evidence, *, snapshot=None):
     if profile(repo) != "strict":
         raise ValueError("public release blocked: restore strict development governance first")
     if git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip():
@@ -112,7 +112,7 @@ def release_check(repo, evidence):
             raise ValueError("strict implementation differs from preserved baseline; independent re-review required")
     if evidence is None:
         raise ValueError("independent strict-enforcement verification receipt is required")
-    receipt = json.loads(evidence.read_text(), object_pairs_hook=unique_fields)
+    receipt = json.loads(evidence.read_bytes() if snapshot is None else snapshot, object_pairs_hook=unique_fields)
     if (receipt.get("candidate") != head or receipt.get("profile") != "strict"
             or receipt.get("result") != "verified"
             or not all(isinstance(receipt.get(key), str) and receipt[key].strip() for key in ("reviewer", "implementer"))
@@ -126,13 +126,16 @@ def release_check(repo, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "release", "readiness"))
+    parser.add_argument("action", choices=("check", "freeze", "release", "readiness"))
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--base")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--head")
     target.add_argument("--worktree", action="store_true")
     parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--acceptance-packet", type=Path)
+    parser.add_argument("--trust-policy", type=Path)
+    parser.add_argument("--trust-policy-sha256")
     args = parser.parse_args()
     try:
         repo = args.repo.resolve()
@@ -140,8 +143,20 @@ def main():
         if args.action == "readiness":
             print(json.dumps(readiness(repo), indent=2))
             return 0
-        if args.action == "release":
-            print(json.dumps(release_check(repo, args.evidence), indent=2))
+        if args.action in {"freeze", "release"}:
+            from acceptance_gate import check, read_bytes
+            if profile(repo) != "strict":
+                raise ValueError("public release blocked: restore strict development governance first")
+            if args.evidence is None:
+                raise ValueError("independent strict-enforcement verification receipt is required")
+            snapshot = read_bytes(args.evidence, 128 * 1024)
+            readiness_result = release_check(repo, args.evidence, snapshot=snapshot)
+            if not (args.acceptance_packet and args.trust_policy and args.trust_policy_sha256):
+                raise ValueError("signed exact-candidate acceptance packet and owner-pinned trust policy are required")
+            head = readiness_result["candidate"]
+            tree = git(repo, "rev-parse", f"{head}^{{tree}}").decode().strip()
+            print(json.dumps(check(repo, args.action, args.acceptance_packet, args.trust_policy,
+                                   args.trust_policy_sha256, (head, tree), snapshot), indent=2))
             return 0
         if not args.base or not (args.head or args.worktree):
             parser.error("check requires --base and either --head or --worktree")
