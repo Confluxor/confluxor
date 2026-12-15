@@ -13,7 +13,6 @@ using Microsoft.Win32.SafeHandles;
 namespace Confluxor.Worker.Inference;
 
 /// <summary>One operation in a dedicated OS identity. The controller possesses neither upstream credential.</summary>
-[UnsupportedOSPlatform("windows")]
 internal sealed class DedicatedProviderSender(string directory, TimeProvider clock, Func<Uri, string, HttpMessageHandler> transport)
 {
     internal sealed record Configuration(int Version, uint SenderUid, uint WorkerUid, NativeInferenceRoute Route,
@@ -22,7 +21,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         string? SubscriptionCredentialSha256 = null, AwsIdentityBinding? Counter = null, AwsIdentityBinding? Sender = null,
         string TransportPolicy = "tls13", string? PermitLedgerDirectory = null, string? PermitLedgerIdentity = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        string? SubscriptionGrantBindingSha256 = null);
+        string? SubscriptionGrantBindingSha256 = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        bool RequireCommittedHandoff = false);
 
     internal sealed record AwsIdentityBinding(string AssumedRoleArn, string CredentialSha256);
 
@@ -36,6 +37,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
 
     // There is no filesystem or environment credential fallback. Invocation from the Worker UID
     // cannot read the dedicated sender directory even if it guesses every pathname.
+    [UnsupportedOSPlatform("windows")]
     internal static async Task<int> RunAsync(string directory)
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(35));
@@ -64,7 +66,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         }
     }
 
-    internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token)
+    [UnsupportedOSPlatform("windows")]
+    internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token,
+        Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null)
     {
         ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
             new(status, null, null, null, TimeSpan.Zero, null);
@@ -84,6 +88,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             return Refused();
         if (configuration.Version != 1 || configuration.SenderUid == 0 || configuration.SenderUid != PosixPrivateStorage.User ||
             configuration.SenderUid == configuration.WorkerUid || configuration.WorkerUid == 0 ||
+            configuration.RequireCommittedHandoff && (route.Protocol != NativeInferenceRoute.ChatGpt || committedLaunch is null) ||
             configuration.InputTokens is < 1 or > 4096 || route.OutputTokens is < 1 or > 1024 ||
             route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
@@ -150,8 +155,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 outbound.Headers.Authorization = message.Headers.Authorization;
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
-                return await claims.SendAsync(claimIdentity, permit.Deadline, bytes, Current,
-                    sendToken => SendTransport(outbound, uri, sendToken), ct);
+                Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
+                    permit.Deadline, bytes, Current, transportToken => SendTransport(outbound, uri, transportToken), sendToken);
+                return committedLaunch is null ? await Start(ct) : await committedLaunch(Start, ct);
             }), _ => credential, clock);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
@@ -229,6 +235,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         }
         async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             using var client = new HttpClient(transport(endpoint, configuration.TransportPolicy))
                 { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
             return await client.SendAsync(message, ct);
@@ -257,6 +264,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         return bytes;
     }
 
+    [UnsupportedOSPlatform("windows")]
     internal static byte[] Read(SafeFileHandle root, string name, int maximum)
     {
         var file = PosixPrivateStorage.OpenReceipt(root, name) ?? throw new InvalidDataException("Missing sender input.");

@@ -89,3 +89,35 @@ The offline activation command and its interruption recovery are exercised
 with synthetic session data. The deployed reference service identity,
 credential transfer, native egress and scheduler permit issuance still
 require deployment qualification.
+
+## Committed subscription handoff
+
+The dedicated route uses a signed `dedicated-subscription-v1` gateway
+qualification at `/v1/dedicated-subscription`. It pins the sender configuration
+digest, ES256 authority public-key digest and authenticated HTTPS peer. Route
+registration requests a committed scheduler binding. The Worker verifies that
+binding and submits the exact upstream body digest and permit intent under
+the scheduler handoff fence. The Worker holds only the HTTPS handoff bearer.
+The sender's subscription bearer and signing key stay under its service
+identity.
+
+The receiver authenticates the handoff bearer against the private
+`handoff-token.sha256` receipt and reads the original committed dispatch.
+The private `permit-authority.pkcs8` key signs the exact validated intent.
+The scheduler rechecks the committed binding, current authority and input
+ceilings at provider launch. The sender consumes the original ledger claim
+before contacting the provider. If the current scheduler launch expires
+during local claim publication, the sender retains that claim but refuses
+transport. Valid provider-reported usage remains attributable when the
+returned text exceeds the accepted limit. Set `requireCommittedHandoff` in the reviewed
+sender configuration to fence the one-shot CLI for this route.
+
+Deployment must provide the independently qualified HTTPS listener and an
+explicitly scoped scheduler access path for the receiving service. The
+implementation exposes a receiving handler and reuses the scheduler's
+authority interfaces. The PostgreSQL launch fence acquires a row lock on
+`orchestration.scheduler_state`. A read-only database role cannot serve it.
+Qualify a separately scoped role for that authority operation or use an
+isolated authority broker, then qualify the native service package and
+end-to-end egress. Keep this route fenced until those gates pass. The existing disclosure,
+funding, usage reconciliation and live approval requirements also apply.
