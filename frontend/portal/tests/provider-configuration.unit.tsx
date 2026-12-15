@@ -174,3 +174,33 @@ it('rejects a rollback receipt that changes the enrolled destination for the cho
   expect((await screen.findByRole('alert')).textContent).toBe('Provider configuration could not be verified.');
   expect(screen.queryByText('Recorded rollback as version 5.')).toBeNull();
 });
+
+it('shows effective subscription input limits and verifies the revision and saved values', async () => {
+  const route = '/api/v1/platform/provider-configuration/input-limits';
+  const original = { provider: 'subscription-fixture', maximumWords: 2000, maximumSerializedBytes: 16384, source: 'default' };
+  let current = { version: 1, revision: 0, routes: [original] };
+  const requests: Record<string, unknown>[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (new URL(String(input)).pathname !== route) return reply(page);
+    if (init?.method !== 'POST') return reply(current);
+    const body = JSON.parse(String(init.body));
+    requests.push(body);
+    if (requests.length === 1) return reply({ ...current, revision: 1 });
+    current = { ...current, revision: 1, routes: [{ ...original, maximumWords: body.maximumWords, source: 'route' }] };
+    return reply(current);
+  });
+  show(new Set([providerConfigurationGrant]));
+  await screen.findByRole('heading', { name: 'Subscription input limits' });
+  expect(screen.getByText('Default')).toBeTruthy();
+  const words = screen.getByLabelText('Maximum input words');
+  const save = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save installation input limits' });
+  fireEvent.change(words, { target: { value: '65537' } });
+  expect(save().disabled).toBe(true);
+  fireEvent.change(words, { target: { value: '1500' } });
+  confirm('Save installation input limits');
+  expect((await screen.findByRole('alert')).textContent).toBe('Provider configuration could not be verified.');
+  confirm('Save installation input limits');
+  await screen.findByText('Installation route');
+  expect(requests).toEqual(Array(2).fill({ version: 1, operation: requests[0]?.operation, expectedRevision: 0,
+    provider: original.provider, maximumWords: 1500, maximumSerializedBytes: 16384 }));
+});

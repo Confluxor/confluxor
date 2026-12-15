@@ -74,3 +74,60 @@ it.each(['.leading',':leading','/leading','_leading','-leading','a\u202eprivate'
   ('rejects noncanonical provider identifier %#',bad=>{
     expect(()=>workspaceProviderPolicy({...policy,eligibleProviderRefs:[bad],effectiveProviderRefs:[bad]},workspace)).toThrow();
   });
+
+it('shows effective subscription caps and submits only workspace overrides within the installation ceilings', async()=>{
+  const limit={provider:'x',maximumWords:2000,maximumSerializedBytes:16384,source:'default',
+    ceilingWords:2000,ceilingSerializedBytes:16384};
+  const responses={...policy,operation,revision:1,allowedProviderRefs:['x','y'],subscriptionInputLimits:[limit],
+    subscriptionInputLimitOverrides:[]};
+  const sends:Array<Record<string,unknown>>=[];
+  mount(body=>{
+    if(!body)return reply(responses);
+    sends.push(body);
+    return reply({...receipt,operation:body.operation,revision:2,allowedProviderRefs:['x','y'],
+      subscriptionInputLimitOverrides:[]});
+  });
+  await screen.findByRole('heading',{name:'Subscription input limits'});
+  expect(screen.getByText('Default')).toBeTruthy();
+  const save=()=>screen.getByRole<HTMLButtonElement>('button',{name:'Save provider restriction'});
+  expect(save().disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Override input limits for x'));
+  const wordInput=screen.getByLabelText('Maximum input words');
+  fireEvent.change(wordInput,{target:{value:'2001'}});
+  expect(save().disabled).toBe(true);
+  fireEvent.change(wordInput,{target:{value:'1999'}});
+  expect(save().disabled).toBe(false);
+  await submit();
+  expect((await screen.findByRole('alert')).textContent).toBe('Workspace provider eligibility could not be verified.');
+  expect(sends).toEqual([{version:1,operation:expect.any(String),expectedRevision:1,expectedInstallationRevision:revision,
+    allowedProviderRefs:['x','y'],preserveProviderEligibility:true,
+    subscriptionInputLimitOverrides:[{provider:'x',maximumWords:1999,maximumSerializedBytes:16384}]}]);
+});
+
+it('clears a workspace override explicitly and shows the inherited source from the refreshed policy',async()=>{
+  const saved={provider:'x',maximumWords:1000,maximumSerializedBytes:8192};
+  const limit={...saved,source:'workspace',ceilingWords:2000,ceilingSerializedBytes:16384};
+  const initial={...policy,operation,revision:1,allowedProviderRefs:null,subscriptionInputLimits:[limit],
+    subscriptionInputLimitOverrides:[saved]};
+  let current=initial;
+  mount(body=>{
+    if(!body)return reply(current);
+    expect(body).toMatchObject({allowedProviderRefs:['x','y'],preserveProviderEligibility:true,subscriptionInputLimitOverrides:[]});
+    current={...initial,operation:body.operation,revision:2,subscriptionInputLimitOverrides:[],subscriptionInputLimits:[
+      {...limit,source:'route',maximumWords:2000,maximumSerializedBytes:16384}]};
+    return reply(current);
+  });
+  await screen.findByText('Workspace override');
+  fireEvent.click(screen.getByLabelText('Override input limits for x'));
+  await submit();
+  await screen.findByText('Installation route');
+  expect(screen.getByText('This workspace inherits the eligible installation providers.')).toBeTruthy();
+});
+
+it.each([
+  {maximumWords:0}, {maximumSerializedBytes:16385}, {source:'unknown'}, {ceilingWords:1.5}
+])('rejects malformed effective subscription limits %#',fields=>{
+  const limit={provider:'x',maximumWords:2000,maximumSerializedBytes:16384,source:'default',
+    ceilingWords:2000,ceilingSerializedBytes:16384,...fields};
+  expect(()=>workspaceProviderPolicy({...policy,subscriptionInputLimits:[limit]},workspace)).toThrow();
+});

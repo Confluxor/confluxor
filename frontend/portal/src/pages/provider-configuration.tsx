@@ -1,16 +1,105 @@
 import { useRef, useState } from 'react';
-import { ApiError, digest, record, rows, sameId, type Row, uuid, version } from '../api';
+import { accessDenied, ApiError, digest, record, rows, sameId, type Row, uuid, version } from '../api';
 import { useAction, useRead } from '../session';
 import { Refresh, Confirm, Facts, Feedback, Panel, Table } from '../ui';
 
 const route = '/api/v1/platform/provider-configuration';
-export { providerConfigurationGrant } from './installation-grants';
+import { providerConfigurationGrant } from './installation-grants';
+export { providerConfigurationGrant };
 const invalid = () => new ApiError(0, 'Provider configuration could not be verified.');
 const sha = (value: unknown): value is string => digest(value) && value === value.toLowerCase();
 const label = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 const providerRef = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value);
 const optionalLabel = (value: unknown): value is string | null => value === null || label(value);
 const optionalTime = (value: unknown): value is string | null => value === null || typeof value === 'string' && Number.isFinite(Date.parse(value));
+const inputLimitsRoute = route + '/input-limits';
+export const subscriptionInputMaximum = 65_536;
+export type SubscriptionInputLimit = { provider: string; maximumWords: number; maximumSerializedBytes: number };
+export type SubscriptionInputSource = 'default' | 'route' | 'workspace';
+
+export function inputLimitValue(value: unknown, ceiling = subscriptionInputMaximum): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= ceiling;
+}
+
+export function subscriptionInputLimit(raw: Row, fail: () => Error): SubscriptionInputLimit {
+  const { provider, maximumWords, maximumSerializedBytes } = raw;
+  if (!providerRef(provider) || !inputLimitValue(maximumWords) || !inputLimitValue(maximumSerializedBytes)) throw fail();
+  return { provider, maximumWords, maximumSerializedBytes };
+}
+
+export function inputLimitSource(source: SubscriptionInputSource) {
+  return { default: 'Default', route: 'Installation route', workspace: 'Workspace override' }[source];
+}
+
+export function inputLimitList<T extends SubscriptionInputLimit>(raw: unknown, decode: (entry: Row) => T, fail: () => Error) {
+  const entries = rows(raw).map(decode);
+  if (entries.length > 64 || new Set(entries.map(entry => entry.provider)).size !== entries.length) throw fail();
+  return entries;
+}
+
+function installationInputLimits(raw: unknown) {
+  const { version: schema, revision, routes } = record(raw);
+  if (schema !== 1 || !version(revision)) throw invalid();
+  return { revision, routes: inputLimitList(routes, (entry): SubscriptionInputLimit & { source: 'default' | 'route' } => {
+    const { source } = entry;
+    if (source !== 'default' && source !== 'route') throw invalid();
+    return { ...subscriptionInputLimit(entry, invalid), source };
+  }, invalid) };
+}
+
+type InstallationLimits = ReturnType<typeof installationInputLimits>;
+type InputLimitIntent = SubscriptionInputLimit & { version: 1; operation: string; expectedRevision: number };
+
+function InstallationInputLimitEditor({ route, revision, busy, save }: {
+  route: InstallationLimits['routes'][number]; revision: number; busy: boolean; save: (intent: InputLimitIntent) => void;
+}) {
+  const [words, setWords] = useState(String(route.maximumWords));
+  const [bytes, setBytes] = useState(String(route.maximumSerializedBytes));
+  const prior = useRef<InputLimitIntent | null>(null);
+  const valid = inputLimitValue(Number(words)) && inputLimitValue(Number(bytes));
+  const unchanged = Number(words) === route.maximumWords && Number(bytes) === route.maximumSerializedBytes;
+  return <fieldset disabled={busy}>
+    <legend>{route.provider}</legend>
+    <Facts data={{ maximumWords: route.maximumWords, maximumSerializedBytes: route.maximumSerializedBytes, source: inputLimitSource(route.source) }}/>
+    <label>Maximum input words<input type="number" min="1" max={subscriptionInputMaximum} value={words}
+      onChange={event => setWords(event.target.value)}/></label>
+    <label>Maximum serialized input bytes<input type="number" min="1" max={subscriptionInputMaximum} value={bytes}
+      onChange={event => setBytes(event.target.value)}/></label>
+    <Confirm label="Save installation input limits" disabled={!valid || unchanged} action={() => {
+      if (!valid || unchanged) return;
+      const previous = prior.current;
+      const intent: InputLimitIntent = previous?.maximumWords === Number(words) && previous.maximumSerializedBytes === Number(bytes) ? previous :
+        { version: 1, operation: crypto.randomUUID(), expectedRevision: revision, provider: route.provider,
+          maximumWords: Number(words), maximumSerializedBytes: Number(bytes) };
+      prior.current = intent;
+      save(intent);
+    }}>
+      <p>Set {route.provider} to {words} input words and {bytes} serialized input bytes.</p>
+    </Confirm>
+  </fieldset>;
+}
+
+function InstallationSubscriptionInputLimits() {
+  const view = useRead(inputLimitsRoute, installationInputLimits);
+  const change = useAction<InstallationLimits>();
+  if (accessDenied(view.error)) return null;
+  const state = view.error ? undefined : view.data;
+  return <>
+    {!!state?.routes.length && <h3>Subscription input limits</h3>}
+    <Feedback error={view.error ?? change.error}/>
+    {change.result && !view.error && <p role="status">Installation input limits saved.</p>}
+    {!accessDenied(change.error) && state?.routes.map(entry => <InstallationInputLimitEditor key={entry.provider + '/' + state.revision}
+      route={entry} revision={state.revision} busy={change.busy || change.result?.revision === state.revision + 1} save={intent => {
+        void change.run(call => call(inputLimitsRoute, raw => {
+          const result = installationInputLimits(raw);
+          if (result.revision !== intent.expectedRevision + 1 || !result.routes.some(route => route.provider === intent.provider &&
+              route.source === 'route' && route.maximumWords === intent.maximumWords && route.maximumSerializedBytes === intent.maximumSerializedBytes)) throw invalid();
+          return result;
+        }, { method: 'POST', body: intent }));
+      }}/>)}
+  </>;
+}
+
 type Change = 'stage' | 'activate' | 'rollback';
 const actions: Change[] = ['stage', 'activate', 'rollback'];
 const selectionActions = new Set<string>(actions);
@@ -179,5 +268,6 @@ export function ProviderConfiguration({ grants, actor }: { grants: Set<string>; 
       {state.selected && state.selected.version !== state.loadedVersion && <p>The selected configuration awaits Worker restart.</p>}
       <Profiles key={state.inventory} state={state} grants={grants} actor={actor}/>
     </>}
+    {state && grants.has(providerConfigurationGrant) && <InstallationSubscriptionInputLimits/>}
   </Panel>;
 }
