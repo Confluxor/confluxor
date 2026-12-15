@@ -9,9 +9,9 @@ files. Every entry below has a disposition. “Private” describes the intended
 audience and does not itself establish that the file is safe to publish. The
 repository remains private; the table is not a release allowlist.
 
-The [full-path repository inventory](v10-repository-inventory.csv) records all
-2,380 tracked paths at the baseline and the two non-ignored documentation
-artifacts added in this candidate. It assigns every path a file class, public
+The [full-path repository inventory](v10-repository-inventory.csv) records
+2,492 tracked paths at the reconciled V10 candidate, with baseline Git blob
+identities where those paths existed in the accepted V09 source. It assigns every path a file class, public
 surface class, disposition, rationale and accountable review role. Baseline Git
 blob IDs and current worktree SHA-256 values distinguish source bytes; the
 manifest omits its own worktree digest to avoid a recursive hash. Its
@@ -52,8 +52,8 @@ retained pending the named V10 coordinator's semantic and disclosure review.
 
 | README statement | Source of truth and limit |
 | --- | --- |
-| Accepted local scope | Owner closure disposition at the exact commit/tree above. The text limits the claim to V09 local acceptance and keeps V09.1–V09.3 open. |
-| V09.1–V09.3 remain separate | [V09.1](../../milestones/milestone-v09.1-execution.md), [V09.2](../../milestones/milestone-v09.2-execution.md), [V09.3](../../milestones/milestone-v09.3-execution.md), and the [acceptance register](../verification/v03-live-acceptance-register.md). The open V09.1 candidate is not represented as integrated or accepted. |
+| Accepted local scope | Owner closure disposition at the exact commit and tree above establishes V09 local acceptance. |
+| V09.1–V09.3 engineering accepted | The [current status](../project-context.md) records the three integrated identities and their retained engineering scopes. Actual external qualification remains pending in [V12.1](../../milestones/milestone-v12.1-execution.md). |
 | Offline configuration command | `scripts/check-portable.py` accepts `check [configuration]`, requires stable .NET 10.0.300+, builds a disposable probe, and does not invoke the provider. NuGet restore/audit may contact configured feeds. |
 | Provider qualification | [Provider contracts](../architecture/providers.md) distinguishes source adapters and wire components from accepted live routes and deployment funding. |
 | Public release status | [Milestone sequence](../../milestones/00-index.md) assigns freeze, independent security assurance and public release to separate later gates. The repository and product are not presented as public downloads. |
