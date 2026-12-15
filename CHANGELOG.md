@@ -2,7 +2,7 @@
 
 ## V12 assurance planning
 
-- Define confidential issue tracking for each confirmed V1 security finding, required evidence and severity, independent remediation verification, and finding reconciliation before target acceptance and public release.
+- Require a sanitized ordinary issue in the private Confluxor repository for each distinct confirmed V1 vulnerability, including low severity. Keep sensitive supporting evidence restricted and independently review issue redaction before public release.
 
 ## V11 independent preparation
 

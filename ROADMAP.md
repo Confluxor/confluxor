@@ -108,7 +108,7 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | [V09.3](milestones/milestone-v09.3-execution.md) | Remediation, security servicing and integrated local verification. |
 | [V10](milestones/milestone-v10-execution.md) | Documentation and README reconciliation, public readiness, cleanup, SBOM and CBOM |
 | [V11](milestones/milestone-v11-execution.md) | Strict governance restoration and exact private release-candidate freeze |
-| [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, confidential tracking of every confirmed vulnerability, and exact-candidate remediation and verification. |
+| [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, sanitized ordinary issues in the private Confluxor repository for every confirmed vulnerability, and exact-candidate remediation and verification. |
 | [V12.1](milestones/milestone-v12.1-execution.md) | Mandatory consolidated live deployment and end-to-end acceptance on the exact V12-assessed candidate. |
 | [V13](milestones/milestone-v13-execution.md) | Public V1 release and distribution after V12.1 acceptance and exact owner authorisation. |
 
