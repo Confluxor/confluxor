@@ -40,6 +40,29 @@ class HybridBridgeReceipt(unittest.TestCase):
                     receipts.HYBRID_SHA256: self.digest,
                 })
 
+        alternate = self.bridge.with_name("https-revocation.dylib")
+        alternate.write_bytes(b"synthetic reviewed revocation fixture")
+        alternate.chmod(0o500)
+        pin = hashlib.sha256(alternate.read_bytes()).hexdigest()
+        with patch.object(receipts, "REFERENCE_MAC_HYBRID_REVOCATION_SHA256", pin):
+            for env in [
+                {receipts.CURRENT_HYBRID_LIBRARY: str(alternate), receipts.CURRENT_HYBRID_SHA256: pin},
+                {receipts.HYBRID_LIBRARY: str(alternate), receipts.HYBRID_SHA256: pin},
+            ]:
+                with self.subTest(alternate=env), patch.dict(runner.os.environ, env, clear=True):
+                    self.assertEqual(runner.native_hybrid_bridge(), {
+                        receipts.CURRENT_HYBRID_LIBRARY: str(alternate),
+                        receipts.CURRENT_HYBRID_SHA256: pin,
+                        receipts.HYBRID_LIBRARY: str(alternate),
+                        receipts.HYBRID_SHA256: pin,
+                    })
+            for bridge, digest in ((self.bridge, pin), (alternate, self.digest)):
+                with self.subTest(bridge=bridge), patch.dict(runner.os.environ, {
+                    receipts.CURRENT_HYBRID_LIBRARY: str(bridge),
+                    receipts.CURRENT_HYBRID_SHA256: digest,
+                }, clear=True):
+                    self.assertIsNone(runner.native_hybrid_bridge())
+
     def test_conflicting_declared_inputs_refuse(self):
         current = {receipts.CURRENT_HYBRID_LIBRARY: str(self.bridge),
                    receipts.CURRENT_HYBRID_SHA256: self.digest}

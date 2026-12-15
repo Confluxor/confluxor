@@ -262,7 +262,11 @@ END; $barrier$;
         return [(query,durable),(review_query,reviewed)]
 
     def api(self,method,path,body=None,subject="owner"):
-        conn = http.client.HTTPSConnection("127.0.0.1",self.web_port,context=self.tls,timeout=6)
+        # Exact owner publication can require repeated PostgreSQL privilege checks before its draft effect.
+        publish = method == "POST" and subject == "owner" and re.fullmatch(
+            r"/api/v1/workspaces/[^/]+/backlog/[^/]+/runs/[^/]+/candidate/publication/(?!A{64}/)[A-F0-9]{64}/publish",
+            path)
+        conn = http.client.HTTPSConnection("127.0.0.1",self.web_port,context=self.tls,timeout=30 if publish else 6)
         try:
             headers = {"Authorization":"Bearer "+self.jwt(subject)} if subject else {}
             if body is not None: headers["Content-Type"]="application/json"

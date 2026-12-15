@@ -1,7 +1,7 @@
 """Disposable Git branch lifecycle and synthetic GitHub checks."""
+import hashlib
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,7 +31,14 @@ class BranchLifecycleTests(unittest.TestCase):
         self.git("init", "--bare", "-q", str(self.remote))
         self.git("remote", "add", "origin", str(self.remote))
         (self.repo / "governance").mkdir()
-        shutil.copy(ROOT / "governance/development-profile.json", self.repo / "governance")
+        # Exercise private lifecycle authority in the disposable fixture even when the caller is strict.
+        policy = subprocess.check_output([
+            "git", "-C", str(ROOT), "show",
+            "31dfb88bc06a959c421e9e114a013ea92cf0e133:governance/development-profile.json",
+        ])
+        self.assertEqual("75dc492fbd6bd9ebd00bf1c7c0ac70591568b1269ff17e1cbd065b5c56bba791",
+                         hashlib.sha256(policy).hexdigest())
+        (self.repo / "governance/development-profile.json").write_bytes(policy)
         self.git("add", ".")
         self.git("commit", "-qm", "Baseline")
         self.git("push", "-q", "origin", "main")

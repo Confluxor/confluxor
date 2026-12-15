@@ -32,6 +32,7 @@ HYBRID_LOCAL_FIXTURES = {"integrated-work-source-hybrid-loopback", NATIVE_HYBRID
                          "integrated-provider-runtime-withdrawal"}
 # Reviewed installed-wire bridge for the reference Mac fixtures. Rotation requires a reviewed input.
 REFERENCE_MAC_HYBRID_SHA256 = "f550624019ad2d75476943efc99fed547982b7c36c4ec0f05fb182109711b03e"
+REFERENCE_MAC_HYBRID_REVOCATION_SHA256 = "575934422d8f4029cb8a73962ccd9ca26f14b6fbd70d2cefc7ed6444c681b128"
 HYBRID_LIBRARY = "ORCHESTRIX_HYBRID_CURL_LIBRARY"
 HYBRID_SHA256 = "ORCHESTRIX_HYBRID_CURL_SHA256"
 CURRENT_HYBRID_LIBRARY = "CONFLUXOR_HYBRID_CURL_LIBRARY"
@@ -190,10 +191,10 @@ def approved_hybrid_environment(environment):
             and all(environment.get(name, digest) == digest for name in (HYBRID_SHA256, CURRENT_HYBRID_SHA256)),
             "Conflicting reference hybrid fixture inputs")
     path = Path(library)
-    require(digest == REFERENCE_MAC_HYBRID_SHA256 and path.is_absolute()
+    require(digest in (REFERENCE_MAC_HYBRID_SHA256, REFERENCE_MAC_HYBRID_REVOCATION_SHA256) and path.is_absolute()
             and path.resolve(strict=True) == path, "Reference hybrid fixture requires the reviewed bridge")
     info = path.lstat()
-    require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o022 and sha(path) == REFERENCE_MAC_HYBRID_SHA256,
+    require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o022 and sha(path) == digest,
             "Reference hybrid fixture bridge differs")
     return {HYBRID_LIBRARY: str(path), CURRENT_HYBRID_LIBRARY: str(path),
             HYBRID_SHA256: digest, CURRENT_HYBRID_SHA256: digest}

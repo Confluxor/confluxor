@@ -610,6 +610,7 @@ class V06RegistrationOracle(unittest.TestCase):
             v06-recovered-membership
             """.split())
         extra_bodies = {
+            'tests-independent-pilot-test_staged_runtime_install': ('pilot/test_staged_runtime_install.py', 10),
             'integrated-clarification-authority-native': ('governance/clarification-authority/test_native.py', 2),
             'integrated-clarification-backlog-delivery-native': ('governance/clarification-backlog-delivery/test_native.py', 2),
             'integrated-envoy-preflight': ('crypto/installed-envoy/test_preflight.py', 4),
@@ -663,6 +664,10 @@ class V06RegistrationOracle(unittest.TestCase):
                 self.assertEqual([sys.executable, "-I", "-B", "scripts/platform/v06-focused-suite.py",
                                   fixture.parent.as_posix(), fixture.name, *selected], s.command)
                 self.assertEqual((count,"test bodies",{}), (s.expected_test_bodies,s.unit,s.summaries))
+                if name == "tests-independent-pilot-test_staged_runtime_install":
+                    self.assertFalse(s.postgres)
+                    self.assertFalse(module["uses_browser"](s))
+                    self.assertEqual("" if posix else "Requires POSIX release custody and file locks", s.prerequisite)
                 if name in ("integrated-provider-registration-native", "integrated-work-source-hybrid-native"):
                     self.assertTrue(s.postgres)
                     self.assertEqual(("dotnet", "openssl") if "hybrid" in name else ("dotnet",), s.tools)
@@ -677,16 +682,26 @@ class V06RegistrationOracle(unittest.TestCase):
         self.assertEqual(len(suites), len(by_name))
         self.assertEqual(36, sum(s.postgres for s in original))
         self.assertEqual(58, sum(s.postgres for s in suites))
-        self.assertEqual(5, sum(module["uses_browser"](s) for s in original))
-        self.assertEqual(5, sum(module["uses_browser"](s) for s in suites))
+        browser = {
+            "browser-PortalBrowserChecks",
+            "browser-ReportingPortalBrowserChecks",
+            "tests-independent-engineering-test_v06_clients_postgresql",
+            "tests-independent-engineering-test_v06_draft_attribution_postgresql",
+            "tests-independent-engineering-test_v06_effect_attribution_postgresql",
+            "tests-independent-engineering-test_v06_governance_effect_postgresql",
+            "tests-independent-engineering-test_v06_pilot_postgresql",
+            "tests-independent-engineering-v06_joined_pilot_refusals_postgresql",
+        }
+        self.assertEqual(browser & original_names, {s.name for s in original if module["uses_browser"](s)})
+        self.assertEqual(browser, {s.name for s in suites if module["uses_browser"](s)})
         new_sources = {"tests/independent/" + path for path, _ in extra_bodies.values() if Path(path).name.startswith("test_")}
         new_sources.add("tests/independent/governance/work-source-invocation/test_hybrid_loopback.py")
-        self.assertEqual(15, len(new_sources))
+        self.assertEqual(16, len(new_sources))
         self.assertTrue(new_sources.issubset(module["PY_SOURCES"]))
         self.assertEqual(64, len(set(module["PY_SOURCES"]) - new_sources))
-        self.assertEqual(79, len(module["PY_SOURCES"]))
+        self.assertEqual(80, len(module["PY_SOURCES"]))
         self.assertEqual(9, sum(s.expected_test_bodies or 0 for s in original))
-        self.assertEqual(94, sum(s.expected_test_bodies or 0 for s in suites))
+        self.assertEqual(104, sum(s.expected_test_bodies or 0 for s in suites))
         self.assertEqual(7, len({str(Path(path)) for _, path, *_ in self.PYTHON}))
         for name, path, count, tools, pg, browser, posix_only, lifecycle_count in self.PYTHON:
             with self.subTest(suite=name):

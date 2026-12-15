@@ -170,6 +170,9 @@ class Suite:
 def uses_browser(suite):
     return suite.name.startswith("browser-") or suite.name in {"v08-admission", "tests-independent-engineering-test_v06_clients_postgresql",
         "tests-independent-engineering-test_v06_pilot_postgresql",
+        "tests-independent-engineering-test_v06_governance_effect_postgresql",
+        "tests-independent-engineering-test_v06_draft_attribution_postgresql",
+        "tests-independent-engineering-test_v06_effect_attribution_postgresql",
         "tests-independent-engineering-v06_joined_pilot_refusals_postgresql"}
 
 

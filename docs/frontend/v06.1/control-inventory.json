@@ -1727,12 +1727,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "7813f3b35387-1",
+      "id": "15e1bf793987-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
       "line": 320,
       "element": "select",
-      "labelHint": "<select style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetching} onChange={event =>",
+      "labelHint": "<select aria-label=\"Project\" style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetchin",
       "capabilityIds": [
         "engineer.intent-record"
       ],
@@ -3452,10 +3452,55 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "e976082bd4c2-1",
+      "component": "InstallationInputLimitEditor",
+      "source": "pages/provider-configuration.tsx",
+      "line": 64,
+      "element": "input",
+      "labelHint": "<input type=\"number\" min=\"1\" max={subscriptionInputMaximum} value={words} onChange={event => setWords(event.target.value)}/>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "351501667823-1",
+      "component": "InstallationInputLimitEditor",
+      "source": "pages/provider-configuration.tsx",
+      "line": 66,
+      "element": "input",
+      "labelHint": "<input type=\"number\" min=\"1\" max={subscriptionInputMaximum} value={bytes} onChange={event => setBytes(event.target.value)}/>",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "2f388b3595c9-1",
+      "component": "InstallationInputLimitEditor",
+      "source": "pages/provider-configuration.tsx",
+      "line": 68,
+      "element": "Confirm",
+      "labelHint": "<Confirm label=\"Save installation input limits\" disabled={!valid || unchanged} action={() => { if (!valid || unchanged) return; const previous = prior",
+      "capabilityIds": [
+        "platform.provider-configuration"
+      ],
+      "authoredScenarios": [
+        "provider-configuration.unit.tsx, independent Kestrel and stock registry lifecycle, and native published Worker transaction fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "7b24fab25541-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 125,
+      "line": 214,
       "element": "select",
       "labelHint": "<select value={generation} disabled={effect.busy} onChange={event => { setGeneration(event.target.value); preview.clear(); }}>",
       "capabilityIds": [
@@ -3470,7 +3515,7 @@
       "id": "b211e1ddf75e-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 139,
+      "line": 228,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={preview.busy || effect.busy} onClick={() => { void preview.run(call => call(route + '/plan', raw => plan(raw, state, c",
       "capabilityIds": [
@@ -3485,7 +3530,7 @@
       "id": "e68a25f4aa81-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 143,
+      "line": 232,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Stage provider configuration\" disabled={effect.busy} action={() => change('stage', 0, generation, verifiedPlan.proof)}>",
       "capabilityIds": [
@@ -3500,7 +3545,7 @@
       "id": "7e4f63123047-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 148,
+      "line": 237,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Activate provider configuration\" disabled={effect.busy} action={() => change('activate', staged.version, null, undefined, staged.gener",
       "capabilityIds": [
@@ -3515,7 +3560,7 @@
       "id": "90f122682cb4-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 153,
+      "line": 242,
       "element": "select",
       "labelHint": "<select value={rollback} onChange={event => setRollback(event.target.value)}>",
       "capabilityIds": [
@@ -3530,7 +3575,7 @@
       "id": "363d1d305b23-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 158,
+      "line": 247,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Roll back provider configuration\" disabled={effect.busy || !rollbackTarget} action={() => { if (rollbackTarget) change('rollback', rol",
       "capabilityIds": [
@@ -3545,7 +3590,7 @@
       "id": "ae19bce39a78-1",
       "component": "Profiles",
       "source": "pages/provider-configuration.tsx",
-      "line": 165,
+      "line": 254,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={effect.busy} onClick={() => { if (last.current) send(last.current); }}>",
       "capabilityIds": [
@@ -3560,7 +3605,7 @@
       "id": "927740e2bbb9-1",
       "component": "ProviderConfiguration",
       "source": "pages/provider-configuration.tsx",
-      "line": 173,
+      "line": 262,
       "element": "Refresh",
       "labelHint": "<Refresh query={view}>",
       "capabilityIds": [
@@ -5073,7 +5118,7 @@
       "id": "548360f298c2-1",
       "component": "ProviderRestriction",
       "source": "pages/workspace-providers.tsx",
-      "line": 50,
+      "line": 97,
       "element": "input",
       "labelHint": "<input type=\"checkbox\" checked={allow.includes(provider)} onChange={event=>setAllow(current=>event.target.checked?[...current,provider].sort():current",
       "capabilityIds": [
@@ -5085,12 +5130,57 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "4a5f2a45607c-1",
+      "id": "4b814c3fbba0-1",
       "component": "ProviderRestriction",
       "source": "pages/workspace-providers.tsx",
-      "line": 52,
+      "line": 106,
+      "element": "input",
+      "labelHint": "<input type=\"checkbox\" checked={!!draft} onChange={event=>edit(limit.provider,event.target.checked? {provider:limit.provider,words:String(limit.maximu",
+      "capabilityIds": [
+        "workspace.provider-eligibility"
+      ],
+      "authoredScenarios": [
+        "Direct and browser cases with a real Worker/CLI/disposable PostgreSQL integrated journey"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "bfb68b83f50a-1",
+      "component": "ProviderRestriction",
+      "source": "pages/workspace-providers.tsx",
+      "line": 110,
+      "element": "input",
+      "labelHint": "<input type=\"number\" min=\"1\" max={limit.ceilingWords} value={draft.words} onChange={event=>edit(limit.provider,{...draft,words:event.target.value})}/>",
+      "capabilityIds": [
+        "workspace.provider-eligibility"
+      ],
+      "authoredScenarios": [
+        "Direct and browser cases with a real Worker/CLI/disposable PostgreSQL integrated journey"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "a9bb31cff06b-1",
+      "component": "ProviderRestriction",
+      "source": "pages/workspace-providers.tsx",
+      "line": 112,
+      "element": "input",
+      "labelHint": "<input type=\"number\" min=\"1\" max={limit.ceilingSerializedBytes} value={draft.bytes} onChange={event=>edit(limit.provider,{...draft,bytes:event.target.",
+      "capabilityIds": [
+        "workspace.provider-eligibility"
+      ],
+      "authoredScenarios": [
+        "Direct and browser cases with a real Worker/CLI/disposable PostgreSQL integrated journey"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c35ef68e11ba-1",
+      "component": "ProviderRestriction",
+      "source": "pages/workspace-providers.tsx",
+      "line": 119,
       "element": "Confirm",
-      "labelHint": "<Confirm label=\"Save provider restriction\" disabled={same || !!change.result} action={save}>",
+      "labelHint": "<Confirm label=\"Save provider restriction\" disabled={same && !limitsChanged || limitsChanged && !valid || !!change.result} action={save}>",
       "capabilityIds": [
         "workspace.provider-eligibility"
       ],
@@ -5103,7 +5193,7 @@
       "id": "2e3e13065ef5-1",
       "component": "WorkspaceProviders",
       "source": "pages/workspace-providers.tsx",
-      "line": 63,
+      "line": 132,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={()=>opened?void view.refetch():setOpened(true)}>",
       "capabilityIds": [

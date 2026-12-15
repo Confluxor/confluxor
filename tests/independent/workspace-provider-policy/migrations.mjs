@@ -10,15 +10,29 @@ const sql = new URL('../../Orchestrix.Persistence.PostgreSql/Migrations/Sql/', d
 const adapter = await readFile(new URL('../PostgreSqlWorkspaceProviderPolicies.cs', directory), 'utf8');
 const history = await readFile(new URL('MigrationHistorySql.cs', directory), 'utf8');
 const literal = (source, marker) => source.slice(source.indexOf(marker)).match(/"""\s*([\s\S]*?)\s*"""/)[1];
-const append = literal(adapter, 'await RequireOneAsync(db,');
-const columns = adapter.match(/const string ProviderPolicyColumns =\s*"([^"]+)"/)[1];
+const append = literal(adapter, 'else await RequireOneAsync(db,');
+const columnDeclaration = adapter.match(/const string ProviderPolicyColumns =\s*("(?:[^"\\]|\\.)*"(?:\s*\+\s*"(?:[^"\\]|\\.)*")*);/);
+assert(columnDeclaration, 'Missing production provider policy column declaration');
+const columns = Array.from(columnDeclaration[1].matchAll(/"(?:[^"\\]|\\.)*"/g), portion => JSON.parse(portion[0])).join('');
 const tables = adapter.match(/const string ProviderPolicyTables = "([^"]+)"\s*\+\s*"([^"]+)";/).slice(1).join('');
 const latest = literal(adapter, 'private static async Task<ImmutableArray<WorkspaceProviderPolicy>> ReadProviderPoliciesAsync')
     .replace('{ProviderPolicyColumns}', columns).replace('{ProviderPolicyTables}', tables);
 const metadata = 'orchestrix:portable-v1:migration-metadata', table = 'orchestrix:portable-v1:schema-migrations';
-const boundary = literal(await readFile(new URL('PortableBoundarySql.cs', directory), 'utf8'), 'static string Schema')
+function bindSenderAuthorityConstants(sql, source) {
+    const names = ['SenderAuthoritySignature', 'MeteredSenderAuthoritySignature', 'MeteredSenderAuthorityBody',
+        'SenderAuthorityStandaloneBody', 'SenderAuthorityEngineeringBody', 'SenderAuthorityScalarBody'];
+    for (const name of names) {
+        const match = source.match(new RegExp('const string ' + name + ' = "([^"]+)";'));
+        assert(match, 'Missing production portable boundary constant ' + name);
+        sql = sql.replaceAll('{{' + name + '}}', match[1]);
+    }
+    assert(!sql.includes('{{'), 'Unresolved production portable boundary interpolation');
+    return sql;
+}
+const boundarySource = await readFile(new URL('PortableBoundarySql.cs', directory), 'utf8');
+const boundary = bindSenderAuthorityConstants(literal(boundarySource, 'static string Schema')
     .replaceAll('{{MigrationHistorySql.PortableMarker}}', metadata)
-    .replaceAll('{{MigrationHistorySql.PortableTableMarker}}', table);
+    .replaceAll('{{MigrationHistorySql.PortableTableMarker}}', table), boundarySource);
 const bootstrap = literal(history, 'const string BootstrapSchema') + metadata +
     literal(history, 'const string BootstrapTable') + table + "';";
 
@@ -75,12 +89,12 @@ for (const portable of [false, true]) {
         check(await query(latest, [[workspace]]), []);
         await insert(workspace, 1, first, ['primary']);
         await insert(foreign, 1, first, ['alternate']);
-        check(await query(latest, [[workspace]]), [[workspace, 1, first, ['primary'], hash, null, null, null]]);
+        check(await query(latest, [[workspace]]), [[workspace, 1, first, ['primary'], hash, null, null, null, null, false]]);
         await assert.rejects(insert(workspace, 2, first, []), error => error.code === '23505'); checks++;
         await assert.rejects(insert(workspace, 1, second, []), error => error.code === '23505'); checks++;
         await insert(workspace, 2, second, []);
-        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash, null, null, null]]);
-        check(await query(latest, [[foreign]]), [[foreign, 1, first, ['alternate'], hash, null, null, null]]);
+        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash, null, null, null, null, false]]);
+        check(await query(latest, [[foreign]]), [[foreign, 1, first, ['alternate'], hash, null, null, null, null, false]]);
         for (const statement of ['UPDATE orchestration.workspace_provider_policy_events SET revision=105',
             'DELETE FROM orchestration.workspace_provider_policy_events', 'TRUNCATE orchestration.workspace_provider_policy_events']) {
             await assert.rejects(db.exec(statement), error => error.code === '42501'); checks++;
@@ -88,7 +102,7 @@ for (const portable of [false, true]) {
         const snapshot = await db.dumpDataDir();
         await db.close();
         db = new PGlite({loadDataDir: snapshot, database});
-        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash, null, null, null]]);
+        check(await query(latest, [[workspace]]), [[workspace, 2, second, [], hash, null, null, null, null, false]]);
         console.log(`${fixture} provider policy SQL and physical snapshot: ${checks} checks passed.`);
     } finally {
         await db.close();
