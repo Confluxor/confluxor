@@ -64,7 +64,11 @@ internal static class DedicatedSubscriptionNativeHost
         }
     }
 
-    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority)
+    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority) =>
+        Build(state, authority, fixtureTransport: null);
+
+    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority,
+        Func<Uri, string, HttpMessageHandler>? fixtureTransport)
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
         builder.Configuration.Sources.Clear();
@@ -120,7 +124,8 @@ internal static class DedicatedSubscriptionNativeHost
             try
             {
                 var gateway = state.LoadQualification();
-                var receiver = new DedicatedSubscriptionAuthority(state.Directory, gateway, state.Configuration.Deployment, authority);
+                var receiver = new DedicatedSubscriptionAuthority(state.Directory, gateway, state.Configuration.Deployment, authority)
+                { FixtureTransport = fixtureTransport };
                 return await receiver.HandleAsync(context);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
