@@ -28,6 +28,9 @@ RUNNERS = {
     "scripts/check-portable.py", "scripts/check-portable-p2.py",
     "tools/orchestrixhost/orchestrixhost.cs",
     "src/orchestrix.persistence.postgresql/portableverificationaccess.cs",
+    "scripts/verify-v02.py", "scripts/v1-additive-registrations.json",
+    "tools/confluxorhost/confluxorhost.cs",
+    "src/confluxor.persistence.postgresql/portableverificationaccess.cs",
     "scripts/milestone_report.py", "scripts/postgresql/verify-milestone.sh",
     "scripts/postgresql/verify-security.sh",
 }
@@ -37,7 +40,7 @@ BUILD_INPUT = re.compile(
 )
 INDEPENDENT_TEST = re.compile(r"tests/independent/[a-z0-9_-]+/test_[a-z0-9_]+\.py\Z")
 
-PORTABLE_TEST = re.compile(r"tools/OrchestrixHost/tests/[A-Z][A-Za-z0-9]*Checks\.cs\Z")
+PORTABLE_TEST = re.compile(r"tools/(?:Orchestrix|Confluxor)Host/tests/[A-Z][A-Za-z0-9]*Checks\.cs\Z")
 
 
 def independently_added_test(path):
@@ -57,9 +60,9 @@ def protected(path, previous):
     name = normalized(path)
     if governance(path) or name in RUNNERS or BUILD_INPUT.fullmatch(name.rsplit("/", 1)[-1]):
         return True
-    if name.startswith("tools/orchestrixhost/verification/"):
+    if name.startswith(("tools/orchestrixhost/verification/", "tools/confluxorhost/verification/")):
         return True
-    if name.startswith(("tests/", "tools/orchestrixhost/tests/")):
+    if name.startswith(("tests/", "tools/orchestrixhost/tests/", "tools/confluxorhost/tests/")):
         # Isolated files are launched separately. Once accepted, they are protected too.
         return previous is not None or independently_added_test(path) is None
     if name.startswith("scripts/postgresql/"):
