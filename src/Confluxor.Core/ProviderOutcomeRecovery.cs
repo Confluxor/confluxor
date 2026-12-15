@@ -10,11 +10,7 @@ public enum ProviderTerminalOutcome { Succeeded, Failed }
 /// <summary>Original scheduler and provider identities. Contains no credential or execution content.</summary>
 public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Guid Job, Guid Dispatch,
     long LeaseEpoch, string Provider, string Model, ExecutionFunding Funding, string Qualification,
-    string? FundingAuthority, string WorkRevision, string ReservationDigest)
-{
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool RetainsEngineeringOutput { get; init; }
-}
+    string? FundingAuthority, string WorkRevision, string ReservationDigest);
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
 public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispatch, Guid Receipt,
@@ -83,7 +79,7 @@ public sealed partial class DurableScheduling
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
         (!observed.RetainedEngineeringOutputVerified ||
-            original.RetainsEngineeringOutput && original.Funding == ExecutionFunding.MeteredMonetary &&
+            original.Funding == ExecutionFunding.MeteredMonetary &&
             observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
         !observed.Observations.IsDefault && observed.Observations.Length <= 32 &&
         !observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
@@ -118,6 +114,10 @@ public sealed partial class SchedulingTransaction
         var binding = observation.Dispatch;
         if (!jobs.TryGetValue(binding.Job, out var job) || !MatchesProviderDispatch(job, binding))
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        if (observation.RetainedEngineeringOutputVerified &&
+            clarifications.LastOrDefault(item => item.JobId == binding.Job && item.Kind == ClarificationEventKind.Dispatched)
+                is not { RetainsEngineeringOutput: true })
+            return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         var prefix = $"late-provider:{binding.Dispatch:N}:";
         var execution = $"execution:{binding.Dispatch:N}";
         var reference = observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;

@@ -168,12 +168,14 @@ public sealed class ScheduledExecution(
             ? new ProviderDispatchBinding(bindingWorkspace, inputs.Authority.Requester, jobId, dispatchId,
                 job.Lease!.Epoch, job.Work.ProviderId, request.Execution.Model, job.Work.Funding,
                 bindingQualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
-                { RetainsEngineeringOutput = recoveryAuthority is IProviderRetainedEngineeringOutputAuthority }
             : null;
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
             : await scheduling.ApplyAsync(new SchedulingMutation.GovernedDispatch(job, dispatchId, inputs)
-                { Provider = proposedBinding }, cancellationToken).ConfigureAwait(false);
+                {
+                    Provider = proposedBinding,
+                    RetainsEngineeringOutput = recoveryAuthority is IProviderRetainedEngineeringOutputAuthority
+                }, cancellationToken).ConfigureAwait(false);
         if (dispatch.Status != SchedulingStatus.Applied) return new(dispatch);
         var committedBinding = proposedBinding is null ? null :
             (await scheduling.ReadCheckpointAsync(jobId, job.Lease!.Epoch, cancellationToken).ConfigureAwait(false))

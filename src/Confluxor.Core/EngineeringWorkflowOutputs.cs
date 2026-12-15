@@ -40,9 +40,9 @@ public sealed partial class EngineeringWorkflowService
     {
         if (evidence.Job?.DispatchId != dispatch)
             return Task.FromResult<string?>(null);
-        if (evidence.Current?.ProviderDispatch is not { RetainsEngineeringOutput: true } committed)
+        if (evidence.Current is not { RetainsEngineeringOutput: true } current)
             return outputs?.ReadAsync(dispatch, token) ?? Task.FromResult<string?>(null);
-        return committed.Dispatch == dispatch &&
+        return current.ProviderDispatch is { } committed && committed.Dispatch == dispatch &&
             registry.FindRegistration(committed.Provider)?.OutcomeAuthority is IProviderRetainedEngineeringOutputAuthority authority &&
             authority.Qualification == committed.Qualification
             ? authority.ReadRetainedEngineeringOutputAsync(committed, token)
