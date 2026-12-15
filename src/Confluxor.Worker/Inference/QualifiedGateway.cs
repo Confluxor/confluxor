@@ -337,7 +337,8 @@ public sealed class QualifiedGateway
         var meteredOutcomes = Evidence.DedicatedMetered is { } metered && artifacts is not null
             ? artifacts.CreateDedicatedMeteredOutcomeJournal(new(EvidenceDigest, EvidenceDigest, Route.ProviderId, Route.Model,
                 PriceVersion, "USD", InputTokens, OutputTokens, MaximumUsd,
-                Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256),
+                Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256)
+                { MaximumOutputBytes = OutputBytes },
                 Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
             : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);

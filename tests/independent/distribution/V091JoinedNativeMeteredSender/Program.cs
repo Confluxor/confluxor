@@ -180,6 +180,13 @@ try
         File.Exists(inbox) && !File.Exists(finalPath) && counts == 1 && sends == 1,
         "settlement releases exact monetary hold while read-only journal leaves the inbox and never invokes upstream again");
     Console.WriteLine("PASS independently signed debit settles PostgreSQL exactly without publishing a journal finalization or retrying a provider");
+    var recovered = await store.ReadEngineeringRunAsync(held.Job, token);
+    var retainedOutputs = (IEngineeringOutputStore)new FileEngineeringCandidateStore(native.WorkerArtifacts, workspace);
+    Require(recovered.HasExactReceipt && !recovered.HasConflictingReceipt &&
+        recovered.Job is { State: ScheduledState.Completed, TerminalConfirmed: true } &&
+        await retainedOutputs.ReadAsync(binding.Dispatch, token) == "synthetic proof" && counts == 1 && sends == 1,
+        "the authorized continuation has the exact retained output and execution receipt without another dispatch");
+    Console.WriteLine("PASS authentic delayed settlement preserves the originally staged result for protected continuation");
     Require(File.ReadLines(serverEvidence).Any(line => line.Contains(
         "connection authorized: user=v091_joined_metered database=orchestrix_test application_name=ConfluxorMeteredSender",
         StringComparison.Ordinal) && line.Contains("SSL enabled (protocol=TLSv1.3,", StringComparison.Ordinal)),
@@ -204,7 +211,7 @@ finally
     if (!frontend.HasExited) frontend.Kill();
     await listener.StopAsync();
 }
-Console.WriteLine("PASS V09.1 joined native metered authority (4 checks)");
+Console.WriteLine("PASS V09.1 joined native metered authority (5 checks)");
 return 0;
 
 static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)

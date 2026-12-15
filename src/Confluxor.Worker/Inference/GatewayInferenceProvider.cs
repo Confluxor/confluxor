@@ -314,7 +314,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             ? ProviderTerminalOutcome.Succeeded : ProviderTerminalOutcome.Failed;
         using var observe = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await MeteredOutcomeJournal!.WriteObservedAsync(permit.DispatchBinding, result.PermitSha256, providerRequest,
-            outcome, use, permit.ReservedUsd, observe.Token);
+            outcome, use, permit.ReservedUsd, observe.Token,
+            response: outcome == ProviderTerminalOutcome.Succeeded ? result.Text : null);
         var terminal = await MeteredOutcomeJournal.LookupAsync(permit.DispatchBinding, observe.Token);
         if (terminal?.Observations.SingleOrDefault(row => row.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD"))?.Amount
             is not { } debit)
