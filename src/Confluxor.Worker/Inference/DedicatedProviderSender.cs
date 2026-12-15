@@ -68,7 +68,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
 
     [UnsupportedOSPlatform("windows")]
     internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token,
-        Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null)
+        Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null,
+        Action<Guid>? observeProviderRequest = null)
     {
         ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
             new(status, null, null, null, TimeSpan.Zero, null);
@@ -241,7 +242,13 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             using var message = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(body) };
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             BedrockSignedTransport.Sign(message, body, route.Region!, cred, clock.GetUtcNow());
-            return await SendTransport(message, endpoint, ct);
+            var response = await SendTransport(message, endpoint, ct);
+            if (observeProviderRequest is not null && endpoint == route.Endpoint &&
+                response.Headers.TryGetValues("x-amzn-requestid", out var identifiers) &&
+                identifiers.Take(2).ToArray() is [var identity] &&
+                Guid.TryParseExact(identity, "D", out var parsed) && parsed != Guid.Empty)
+                observeProviderRequest(parsed);
+            return response;
         }
         async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct)
         {
