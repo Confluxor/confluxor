@@ -1,5 +1,9 @@
 # Changelog
 
+## V12 assurance planning
+
+- Define confidential issue tracking for each confirmed V1 security finding, required evidence and severity, independent remediation verification, and finding reconciliation before target acceptance and public release.
+
 ## V11 independent preparation
 
 - Add a read-only governance readiness inventory with explicit unverified provenance, remote-enforcement and predecessor blockers. Preserve private development, strict implementations and release controls.

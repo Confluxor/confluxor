@@ -4,6 +4,8 @@
 
 Contact a project maintainer privately through an established private channel. Include the affected revision, a concise reproduction using synthetic data, and the potential impact. Redact credentials, account and session identifiers, private paths, prompts, responses and balances. Keep reports containing sensitive material out of public issues and Git. A dedicated reporting address has yet to be established.
 
+Maintainers track confirmed V1 assurance vulnerabilities under the [V12 finding tracking and remediation contract](milestones/milestone-v12-execution.md#4-v12-c---finding-register-severity-and-remediation). Keep findings in the approved restricted tracker until any separate disclosure approval. Review issue content, discussion, attachments, links and actual visibility before publishing a security disclosure or changing repository visibility.
+
 ## Local data and execution
 
 - Keep authentication state, provider overrides, raw probe output, logs and workspaces outside Git. Review candidate filenames and reviewed public files before staging. Git ignore rules do not affect files already tracked or override force-add.
