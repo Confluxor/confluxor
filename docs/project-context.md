@@ -146,8 +146,9 @@ Assigned-run provider evidence links a retained attributed dispatch event to its
 
 The V09.1 dedicated sender can activate a refreshed subscription grant offline under its own service identity. Installed custody, native egress and scheduler permit issuance remain qualification gates. [Activation procedure](deployment/dedicated-provider-sender.md#subscription-credential-activation)
 
-V09.1 retains live ChatGPT subscription and Bedrock acceptance with distinct
-funding controls. The owner deferred only the ChatGPT subscription preview
+V09.1 retains deterministic ChatGPT subscription and Bedrock engineering
+with distinct funding controls. V12.1 accepts the deployed routes and their
+actual funding evidence. The owner deferred only the ChatGPT subscription preview
 upstream output generation ceiling until after public V1. Acceptable
 output remains locally bounded, and preventive zero additional charges
 and paid-credit use remain required for this route. Refer to

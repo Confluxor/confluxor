@@ -8,7 +8,7 @@ The owner closed cross-platform qualification for V1 and accepted the residual r
 
 The existing native Windows x64/ARM64, Linux x64/ARM64, Intel macOS and container receipts are sufficient for this disposition. Earlier lists of outstanding platform batches are historical. Do not schedule additional target runs, environments or qualification matrices. A difference between the receipt revision and the current revision alone cannot hold integration or release.
 
-Continue the approved Apple Silicon reference-Mac cumulative run. Preserve platform compatibility and address demonstrated security, correctness or compatibility defects through the ordinary defect process. The practical Mac and EC2 deployment exercises retain their V09.1 and V09.2 purposes and existing operational controls. Independent security assurance, custody, financial integrity, recovery and explicit public-release approval retain their own acceptance criteria.
+Continue the approved Apple Silicon reference-Mac cumulative run. Preserve platform compatibility and address demonstrated security, correctness or compatibility defects through the ordinary defect process. The practical Mac and EC2 deployment exercises in V12.1 retain their original purposes and operational controls. V09.1 and V09.2 retain their controlled engineering exercises. Independent security assurance, custody, financial integrity, recovery and explicit public-release approval retain their own acceptance criteria.
 
 ## Historical execution evidence
 
