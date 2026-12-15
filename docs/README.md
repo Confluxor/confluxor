@@ -44,3 +44,5 @@ review of the source, artifacts, licensing or supply chain.
 The [team-platform specification](team-platform/spec.md) and the
 [product roadmap](../ROADMAP.md) describe prospective scope. Treat those
 capabilities as planned until their exact acceptance evidence is recorded.
+
+[V1 release notes draft](release-notes-v1.md) records the locally accepted scope and pending release evidence.

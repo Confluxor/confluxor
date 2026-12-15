@@ -159,7 +159,7 @@ gate, approved mechanical rebrand and onboarding are already present; do not
 restart them. The approved recovery, runner correction and final local P.2
 governance patches are also applied. Remote merge enforcement remains an H
 gate. [Current decisions and evidence](docs/project-context.md) ·
-[Historical foundation evidence](docs/verification/confluxor-foundation.md)
+[Historical foundation evidence](docs/verification/orchestrix-foundation.md)
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
