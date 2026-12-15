@@ -42,10 +42,10 @@ class IntegratedPilot(clients.IntegratedClients):
         finally:
             self.tools["dotnet"] = dotnet
 
-    def api(self, method, path, body=None, subject="owner"):
+    def api(self, method, path, body=None, subject="owner", *, wait_for_publication=False):
         if method == "POST" and path.endswith("?mode=Build"):
             self.build = path.split("?", 1)[0]
-        return super().api(method, path, body, subject)
+        return super().api(method, path, body, subject, wait_for_publication=wait_for_publication)
 
     def test_integrated_pilot(self):
         self.start_worker()
@@ -74,7 +74,7 @@ class IntegratedPilot(clients.IntegratedClients):
         self.assertIn(self.api("POST", publication + "/" + "A" * 64 + "/publish")[0], (404, 409, 422, 503))
         self.assertFalse((self.remote / "pull.json").exists())
 
-        self.assertEqual(503, self.api("POST", destination + "/publish")[0])
+        self.assertEqual(503, self.api("POST", destination + "/publish", wait_for_publication=True)[0])
         pull = self.remote / "pull.json"
         sent = json.loads(pull.read_bytes())[0]
         self.assertTrue(sent["draft"])

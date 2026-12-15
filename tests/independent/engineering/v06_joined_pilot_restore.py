@@ -86,12 +86,12 @@ class JoinedPilotRecovery(JoinedPilotRefusals):
         self.assertIn("dispatches=0", self.state(run))
         self.assertEqual(balances, self.balances())
 
-    def api(self, method, path, body=None, subject="owner"):
+    def api(self, method, path, body=None, subject="owner", *, wait_for_publication=False):
         if method == "PUT" and "/disabled?revision=" in path and subject == "admin":
             self.stop()
             self.start_worker()
             self.exhaust_output_quota()
-        return super().api(method, path, body, subject)
+        return super().api(method, path, body, subject, wait_for_publication=wait_for_publication)
 
     def test_joined_restore(self):
         self.capture_cutoff = True

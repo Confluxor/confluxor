@@ -9,7 +9,7 @@ class GovernanceEffect(pilot.IntegratedPilot):
     log_directory = "v06/governance-effect"
     injected = False
 
-    def api(self, method, path, body=None, subject="owner"):
+    def api(self, method, path, body=None, subject="owner", *, wait_for_publication=False):
         match = re.search(r"/([A-F0-9]{64})/publish$", path)
         if (method == "POST" and subject == "owner" and match and
                 match[1] != "A" * 64 and not self.injected):
@@ -25,7 +25,7 @@ class GovernanceEffect(pilot.IntegratedPilot):
                     orchestration.draft_publication_events WHERE digest='{match[1]}'""").stdout.strip())
             finally:
                 self.sql("orchestrix_test", f"ALTER TABLE observability.governance_archive DROP CONSTRAINT {constraint}")
-        return super().api(method, path, body, subject)
+        return super().api(method, path, body, subject, wait_for_publication=wait_for_publication)
 
     def test_governance_effect(self):
         db = "orchestrix_test"

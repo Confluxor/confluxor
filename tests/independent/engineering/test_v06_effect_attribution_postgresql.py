@@ -31,7 +31,7 @@ class EffectAttribution(pilot.IntegratedPilot):
             raise TimeoutError("Publication manifest response timed out.") from None
         path = review_path + "/" + review["digest"]
         try:
-            publication_status = self.api("POST", path + "/publish")[0]
+            publication_status = self.api("POST", path + "/publish", wait_for_publication=True)[0]
         except TimeoutError:
             raise TimeoutError("Publication attempt response timed out.") from None
         self.assertEqual(503, publication_status)

@@ -476,7 +476,7 @@ class PublicationCommitAcknowledgements(JoinedMonetaryPilot):
         self.assertEqual([], self.event_rows(digest))
         self.assertEqual([], self.continuation_rows(digest))
         with self.interrupt_exact_commit(digest, receipt=True) as proxy:
-            status, body = self.api("POST", destination + "/publish")
+            status, body = self.api("POST", destination + "/publish", wait_for_publication=True)
             proxy.http_status = status
             self.assertEqual((503, {"state": "Retry", "pullRequest": None}), (status, body))
             self.assertEqual([False, True], self.event_rows(digest))

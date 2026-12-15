@@ -15,8 +15,8 @@ class RecoveredMembership(JoinedPilotRecovery):
         if collecting and not self.capture_cutoff:
             self.membership_cutoff = self.sql("orchestrix_test", "SELECT clock_timestamp()").stdout.strip()
 
-    def api(self, method, path, body=None, subject="owner"):
-        result = super().api(method, path, body, subject)
+    def api(self, method, path, body=None, subject="owner", *, wait_for_publication=False):
+        result = super().api(method, path, body, subject, wait_for_publication=wait_for_publication)
         if method == "PUT" and "/disabled?revision=" in path and subject == "admin" and result[0] == 204:
             rows = self.sql("orchestrix_test", """
                 SELECT json_build_object('Membership', json_build_object('Workspace', workspace_id,

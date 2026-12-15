@@ -147,7 +147,7 @@ class JoinedMonetaryPilot(IntegratedPilot):
         self.assertEqual(409, self.api("POST", destination + "/publish")[0])
         self.assertFalse((self.remote / "pull.json").exists())
         self.assertEqual(202, self.api("POST", destination + "/approve")[0])
-        self.assertEqual(503, self.api("POST", destination + "/publish")[0])
+        self.assertEqual(503, self.api("POST", destination + "/publish", wait_for_publication=True)[0])
         pull = self.remote / "pull.json"
         draft, = json.loads(pull.read_bytes())
         self.assertTrue(draft["draft"])

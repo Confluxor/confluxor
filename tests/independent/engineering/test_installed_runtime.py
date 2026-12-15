@@ -261,12 +261,12 @@ END; $barrier$;
         self.start_worker()
         return [(query,durable),(review_query,reviewed)]
 
-    def api(self,method,path,body=None,subject="owner"):
+    def api(self,method,path,body=None,subject="owner",*,wait_for_publication=False):
         # Exact owner publication can require repeated PostgreSQL privilege checks before its draft effect.
         publish = method == "POST" and subject == "owner" and re.fullmatch(
             r"/api/v1/workspaces/[^/]+/backlog/[^/]+/runs/[^/]+/candidate/publication/(?!A{64}/)[A-F0-9]{64}/publish",
             path)
-        conn = http.client.HTTPSConnection("127.0.0.1",self.web_port,context=self.tls,timeout=30 if publish else 6)
+        conn = http.client.HTTPSConnection("127.0.0.1",self.web_port,context=self.tls,timeout=30 if wait_for_publication and publish else 6)
         try:
             headers = {"Authorization":"Bearer "+self.jwt(subject)} if subject else {}
             if body is not None: headers["Content-Type"]="application/json"
@@ -423,7 +423,7 @@ END; $barrier$;
                     "summary":"Regression evidence for the approved settings change.",
                     "expiresAt":(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=1)).isoformat()
                 }]}))
-                self.assertEqual(503,self.api("POST",publication+"/"+digest+"/publish")[0])
+                self.assertEqual(503,self.api("POST",publication+"/"+digest+"/publish",wait_for_publication=True)[0])
             else:
                 status,output=self.api("GET",path+"/output")
                 self.assertEqual(200,status)

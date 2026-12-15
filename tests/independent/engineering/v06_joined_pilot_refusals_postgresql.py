@@ -49,7 +49,7 @@ class JoinedPilotRefusals(IntegratedPilot):
                         f"SELECT count(*) FROM orchestration.scheduled_jobs WHERE job_id='{blocked}'").stdout.strip())
 
         # A successful replay must return the prior receipt. The effect stays singular.
-        self.assertEqual(200, self.api("POST", destination + "/publish")[0])
+        self.assertEqual(200, self.api("POST", destination + "/publish", wait_for_publication=True)[0])
         self.assertEqual(204, self.api("PUT", disable, subject="admin")[0])
         self.assertEqual(404, self.api("GET", self.build + "/graph")[0])
         self.assertEqual(404, self.api("POST", self.build + "/continue")[0])
