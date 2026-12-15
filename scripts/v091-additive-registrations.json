@@ -1,5 +1,24 @@
 [
   {
+    "id": "v09.1-joined-native-metered-authority",
+    "count": 5,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "tools": [
+      "dotnet",
+      "openssl",
+      "/opt/homebrew/opt/postgresql@17/bin/postgres"
+    ],
+    "envRequired": [
+      "CONFLUXOR_ENGINEERING_CUSTODY"
+    ],
+    "command": [
+      "tests/independent/distribution/V091JoinedNativeSubscriptionSender/run-registered.py",
+      "metered-joined"
+    ],
+    "terminal": "PASS V09.1 joined native metered authority (5 checks)"
+  },
+  {
     "id": "v09.1-scoped-postgresql-metered-authority",
     "count": 5,
     "mode": "python",
@@ -20,12 +39,12 @@
   },
   {
     "id": "v09.1-dedicated-metered-outcome",
-    "count": 9,
+    "count": 13,
     "mode": "dotnet",
     "platform": "posix64",
     "project": "tests/independent/distribution/V091DedicatedMeteredOutcome/V091DedicatedMeteredOutcome.csproj",
     "assembly": "Confluxor.Workflows.Tests.dll",
-    "terminal": "V09.1 dedicated metered outcome journal: 9 passed, 0 failed, 0 skipped."
+    "terminal": "V09.1 dedicated metered outcome journal: 13 passed, 0 failed, 0 skipped."
   },
   {
     "id": "v09.1-joined-native-subscription-authority",

@@ -10,6 +10,9 @@ def main():
     if len(sys.argv) == 1:
         fixture = runner
         assembly_name = "Confluxor.Workflows.Tests.dll"
+    elif sys.argv[1:] == ["metered-joined"]:
+        fixture = runner.parent / "V091JoinedNativeMeteredSender"
+        assembly_name = "Confluxor.Workflows.Tests.dll"
     elif sys.argv[1:] == ["metered-authority"]:
         fixture = runner.parent.parent / "persistence" / "V091MeteredSenderAuthority"
         assembly_name = "V091MeteredSenderAuthority.dll"
