@@ -1,8 +1,9 @@
 # Confluxor V1 release notes draft
 
-This draft describes the locally accepted V09 baseline. Publication, download
-channels, release signatures, and public availability remain subject to the
-separate release process. [Current status](project-context.md)
+This draft describes the locally accepted V09 baseline and the provider,
+hosting and servicing engineering accepted in V09.1–V09.3. Publication,
+download channels, release signatures and public availability remain subject
+to the separate release process. [Current status](project-context.md)
 
 ## Local engineering
 
@@ -26,8 +27,8 @@ These controls do not authorize merging. [Distribution and support](deployment/d
 | --- | --- |
 | Apple Silicon macOS | Reference local installed and native V09 acceptance. |
 | Linux and Windows | Scoped portable, packaging or native observations at their tested revisions. They do not confer identical installed workflow coverage across platforms. |
-| Remote hosting and GitHub effects | Supported architecture and independently verified local fixtures. Actual EC2 deployment, hosted provider use and governed external effects remain V09.2 gates. |
-| ChatGPT subscription and AWS Bedrock | Optional adapters and deterministic control verification. Actual bounded provider dispatch remains V09.1 acceptance. Subscription preview upstream generation limits have an approved deferred scope. |
+| Remote hosting and GitHub effects | Accepted hosted deployment engineering and independently verified local fixtures. Actual EC2 deployment, hosted provider use and governed external effects remain [V12.1 gates](../milestones/milestone-v12.1-execution.md). |
+| ChatGPT subscription and AWS Bedrock | Optional adapters with accepted deterministic control verification. Actual bounded provider dispatch remains a [V12.1 gate](../milestones/milestone-v12.1-execution.md). ChatGPT subscription requests use deterministic local word and serialized-byte input limits and a local output acceptance ceiling. The approved deferral of upstream subscription generation limits leaves Bedrock's preventive limits in force. |
 
 Keep provider and monetary settings disabled until the exact route and
 funding policy are qualified and authorized. Uncertain provider charges remain

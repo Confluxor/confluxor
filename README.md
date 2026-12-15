@@ -49,11 +49,13 @@ approved private installation, follow [the first-task walkthrough](docs/getting-
 
 V09 local acceptance is closed at commit
 `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tree
-`7e79d2635660e585d4fc7320b49e9f2ada548b4e`). V09.1–V09.3 retain provider,
-hosted deployment and integrated local engineering gates. Actual deployment,
-live provider and hosted acceptance are mandatory in
-[V12.1](milestones/milestone-v12.1-execution.md). Their targets and open evidence are listed in the
-[V1 acceptance register](docs/verification/v03-live-acceptance-register.md).
+`7e79d2635660e585d4fc7320b49e9f2ada548b4e`). V09.1 provider engineering,
+V09.2 hosted deployment engineering and V09.3 servicing and integrated
+local verification are accepted and integrated. Actual deployment, live
+provider use and hosted workflows remain mandatory in
+[V12.1](milestones/milestone-v12.1-execution.md). The
+[V1 acceptance register](docs/verification/v03-live-acceptance-register.md)
+records the outstanding target evidence.
 
 V10 prepares accurate documentation, repository hygiene and supply-chain
 inventories. It does not authorize public release. Strict governance restoration

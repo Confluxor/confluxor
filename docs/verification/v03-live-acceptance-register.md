@@ -1,6 +1,6 @@
 # External qualification and real-world acceptance
 
-> **Current V1 sequencing.** V09 stays closed. V09.1–V09.3 retain complete provider, hosted and integrated local engineering acceptance. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](../audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
+> **Current V1 sequencing.** V09 stays closed. The retained provider, hosted and integrated local engineering scopes of V09.1–V09.3 are accepted. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](../audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
 
 The [binding V1 qualification scope](../audit/v1-qualification-contracts.md#binding-v1-qualification-scope) withdraws controlled performance, dedicated remote transport and unattended/system launchd qualification in addition to further platform and container programmes. Record single-owner custody and its limitations. Retain reference-Mac functional acceptance and the representative deployment exercises in V12.1 with their existing live-operation authority boundaries.
 
@@ -14,11 +14,12 @@ V09.3 closure feeds V10 cleanup and V11 deterministic governance and exact priva
 
 V09 local acceptance is closed by owner acceptance of all applicable
 obligations at commit `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree
-`7e79d2635660e585d4fc7320b49e9f2ada548b4e`. V09.1 native provider
-acceptance, V09.2 hosted EC2 acceptance and V09.3 targeted remediation remain
-open. The per-requirement V09 notes in older verification documents preserve
-their original checkpoint and evidence scope; later owner closure supersedes
-their overall status. Do not extend V09 closure to V09.1–V09.3 or public release.
+`7e79d2635660e585d4fc7320b49e9f2ada548b4e`. The owner subsequently accepted
+the retained V09.1, V09.2 and V09.3 engineering scopes. Final actual provider,
+hosted EC2 and joined requalification evidence remains pending in
+[V12.1](../../milestones/milestone-v12.1-execution.md). The per-requirement V09
+notes in older verification documents preserve their original checkpoints and
+evidence scopes. The integrated milestones confer no public release authority.
 
 Real-provider and deployment acceptance follows V08 deterministic implementation verification and V09 installed local acceptance. Keep eight independent statuses for each candidate: implementation, deterministic verification, local infrastructure integration, native verification, provider qualification, live provider acceptance, live deployment acceptance and public release eligibility. A fixture may exercise a supported wire contract. Qualification must cover the actual endpoint, model, credentials, data boundary, capacity and funding terms.
 
@@ -32,7 +33,7 @@ Real-provider and deployment acceptance follows V08 deterministic implementation
 | Local and self-hosted | Test exact server/model, tokenizer and limits, zero upstream billing, concurrency, memory, egress, model identity and termination. Qualify optional Apple native helper separately. | Optional by deployment. Qualification precedes enablement. |
 | Work sources and context | Verify tenant-scoped Jira/GitHub identities, pagination, mapping/revocation latency and view isolation. Qualify external retrieval identity, path and disclosure policy separately if an external connector is selected. | Tenant and connector specific. |
 | V12.1 hosted system, engineering in V09.2 | Deploy the complete control plane, persistence, identity, worker, admin functions, portal, CLI, containment, observability, operations, backup/recovery and secure ingress on the selected EC2 topology. Verify remote CLI operation from an authorized engineer machine. | Planned. V06 selects OS, instance size, database placement, ingress, IAM, TLS, backup and funding. |
-| V09.3 remediation | Reproduce and repair demonstrated defects and qualify affected integrated local behavior before candidate freeze. Repeat affected actual target checks in V12.1. | Engineering acceptance pending V09.1 and V09.2. Final live requalification pending V12.1. |
+| V09.3 remediation | Reproduce and repair demonstrated defects and qualify affected integrated local behavior before candidate freeze. Repeat affected actual target checks in V12.1. | Retained engineering accepted. Final live requalification pending V12.1. |
 | Distribution and publication | Separate authority for hosted draft creation, release-governance restoration, independent enforcement verification at V11, successful V12 assurance, V12.1 acceptance and separately authorised public release. | Open. Private integration confers no release authority. |
 
 V03 used no live provider, entitlement, hosted publication, production database or cloud resource. A missing implementation or a missing preventive mechanism stays open in the [requirements matrix](../audit/v1-requirements-matrix.csv) independently of this register.
