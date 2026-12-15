@@ -18,9 +18,14 @@ def main():
     if build.returncode:
         return build.returncode
     assembly = fixture / "bin/Release/net10.0/Confluxor.Workflows.Tests.dll"
+    # The runner lends this result directory to the build as temporary space.
+    # Give the custody-checked database a separate, disposable scratch sibling.
+    scratch = evidence.with_name("joined-scratch")
+    scratch.mkdir(mode=0o700)
+    environment = {**os.environ, "TMPDIR": str(scratch)}
     return subprocess.run(
         ["/bin/bash", str(fixture / "run-postgresql.sh"), str(bin_directory), str(evidence), str(assembly)],
-        check=False,
+        env=environment, check=False,
     ).returncode
 
 
