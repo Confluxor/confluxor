@@ -28,7 +28,7 @@ internal static class ExceptionLifecycleChecks
             var result = await new MigrationRunner(catalog).RunAsync(source, new(MigrationAction.Apply, AllowMigration: true));
             if (result.Error != MigrationError.None)
                 throw new InvalidOperationException($"Exception fixture migration failed: {result.Error}, id {result.FailedMigrationId}.");
-            var expected = Enumerable.Range(legacy ? 1 : 1001, 40).Select(id => (long)id);
+            var expected = Enumerable.Range(legacy ? 1 : 1001, 41).Select(id => (long)id);
             if (!result.Committed.Select(entry => entry.Id).SequenceEqual(expected))
                 throw new InvalidOperationException("Exception fixture did not apply the complete expected migration lineage.");
             return;
