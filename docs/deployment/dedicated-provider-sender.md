@@ -121,3 +121,31 @@ Qualify a separately scoped role for that authority operation or use an
 isolated authority broker, then qualify the native service package and
 end-to-end egress. Keep this route fenced until those gates pass. The existing disclosure,
 funding, usage reconciliation and live approval requirements also apply.
+
+## Scoped PostgreSQL enrollment
+
+Migration 1042 defines an owner-managed, disabled-by-default sender enrollment
+and one scoped authority read. It creates no login or permissions for a
+sender. Use a separately authorized, dedicated login with a connection limit
+of one or two and no role memberships or elevated role properties. Enroll
+only its exact deployment, workspace, provider, signed qualification digest
+and generated authority epoch. Deny the login direct table privileges.
+The only optional grants are CONNECT to the enrolled database, USAGE on its
+orchestration schema and EXECUTE on the exact
+orchestration.read_subscription_sender_dispatch function. Do not grant
+membership in the Worker runtime, migrator, or owner roles.
+
+The database owner takes SELECT FOR UPDATE on the existing scheduler singleton
+before changing enrollment, including disabling a scope or advancing its
+epoch. Update the owner-only enrollment table in that same transaction. The
+sender takes the same scheduler lock and a share lock on the current enrollment
+while it reads the exact dispatch, current member, reserved allowance and
+provider limits. Retain the caller transaction during the bounded launch
+prefix. Treat no row, malformed evidence or any error as denial. A database
+row supplies evidence for the existing C# authorization predicates.
+
+The initial scoped read denies generated stages, retained engineering
+intents and imported work until their current parent, source and project
+authority projections have equivalent exact coverage. Keep native deployment
+fenced at these boundaries. Fixture enrollment or an accepted standalone read
+does not qualify an operating sender.

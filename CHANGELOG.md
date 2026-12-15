@@ -2,6 +2,8 @@
 
 ## V09.1 local subscription input limits
 
+- Prepare an opt-in PostgreSQL subscription sender authority read with exact enrollment, current dispatch evidence and no direct sender table access. Generated and imported authority projections remain open.
+
 - Bound the ChatGPT subscription preview by its assembled input word count and complete serialized request size. Scoped installation and workspace administrators can inspect and configure the effective limits through the portal or standalone CLI. Workspace overrides can only tighten installation limits.
 - Preserve exact metered input and generation checks. Deployed exclusive sender and live usage qualification remain open.
 
