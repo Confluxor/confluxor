@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NpgsqlTypes;
@@ -130,7 +131,9 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
                 wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding ||
                 evidence.Job is not { Lease: { } lease } || evidence.Job.Work.Id != binding.Job ||
                 evidence.Job.Work.TaskId != task || lease.Epoch != binding.LeaseEpoch ||
-                !SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, binding.Dispatch, latestPossible))
+                !SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, binding.Dispatch, latestPossible) ||
+                !ImportedAuthorityCurrent(evidence.Registered.Inputs.EngineeringIntent?.Intent, evidence, latestPossible) ||
+                !ImportedAuthorityCurrent(evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent, evidence, latestPossible))
                 return null;
             var limits = wire.DeploymentCeiling is { } ceiling ? check.Baseline.Tighten(ceiling) : check.Baseline;
             if (!check.AllowedBy(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, limits) ?? limits))
@@ -151,6 +154,19 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
     {
         await source.DisposeAsync();
         root.Dispose();
+    }
+
+    private static bool ImportedAuthorityCurrent(EngineeringRunIntent? intent, DispatchAuthorityEvidence evidence,
+        DateTimeOffset now)
+    {
+        if (intent is not { Imported: true })
+            return true;
+        if (intent.Policy.WorkSource is not { } sourceKey || evidence.TaskSource is not { } source ||
+            source.Registration.Key != sourceKey)
+            return false;
+        var authority = SchedulingTransaction.ResolveBacklogAuthority(intent.Workspace, intent.Task, intent.Principal,
+            source, evidence.Members, now);
+        return authority?.Scope.Revision == intent.TaskRevision && authority.MayAnswer(authority.Scope, intent.Principal);
     }
 
     private static bool ValidName(string? name) => name is { Length: >= 1 and <= 63 } &&
