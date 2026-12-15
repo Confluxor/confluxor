@@ -14,6 +14,7 @@ void Check(bool condition, string name)
 {
     if (!condition) throw new InvalidOperationException(name);
     passed++;
+    Console.WriteLine("PASS " + name);
 }
 
 Check(defaults is { MaximumWords: 2000, MaximumSerializedBytes: 16384 } && defaults.Valid, "defaults");
