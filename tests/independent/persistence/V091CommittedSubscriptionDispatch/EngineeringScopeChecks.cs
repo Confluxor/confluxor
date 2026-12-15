@@ -87,6 +87,57 @@ internal static class EngineeringScopeChecks
         Console.WriteLine("PASS scoped direct engineering read revalidates recorded project, profile, intent and source");
 
         await Execute("""
+            UPDATE orchestration.clarification_events
+            SET payload=jsonb_set(payload,'{Version}',to_jsonb(job_version+1)) WHERE job_id=$1 AND event_kind=5
+            """, binding.Job);
+        using (var rejected = await Read()) Require(rejected is null);
+        await Execute("""
+            UPDATE orchestration.clarification_events
+            SET payload=jsonb_set(payload,'{Version}',to_jsonb(job_version)) WHERE job_id=$1 AND event_kind=5
+            """, binding.Job);
+        Console.WriteLine("PASS registered row and payload version mismatch refuses the authority read");
+
+        await Execute("UPDATE orchestration.clarification_events SET event_kind=6 WHERE job_id=$1 AND event_kind=7", binding.Job);
+        using (var rejected = await Read()) Require(rejected is null);
+        await Execute("UPDATE orchestration.clarification_events SET event_kind=7 WHERE job_id=$1 AND event_kind=6", binding.Job);
+        Console.WriteLine("PASS latest row kind mismatch refuses the read without falling back to an older event");
+
+        await using (var writer = ownerConnection())
+        {
+            await writer.OpenAsync(token);
+            await using var transaction = await writer.BeginTransactionAsync(token);
+            await using var fence = new NpgsqlCommand("""
+                SET LOCAL ROLE orchestrix_test_owner;
+                SELECT singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE
+                """, writer, transaction);
+            await fence.ExecuteNonQueryAsync(token);
+            await using var mutation = new NpgsqlCommand("""
+                UPDATE orchestration.clarification_events
+                SET payload=jsonb_set(payload,'{Id}',to_jsonb($1::uuid)) WHERE job_id=$2 AND event_kind=7
+                """, writer, transaction);
+            mutation.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = Guid.NewGuid() });
+            mutation.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = binding.Job });
+            Require(await mutation.ExecuteNonQueryAsync(token) == 1);
+            var competing = Read();
+            await using var observer = ownerConnection();
+            await observer.OpenAsync(token);
+            using var observation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            observation.CancelAfter(TimeSpan.FromSeconds(1));
+            await using var waiting = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity a
+                WHERE a.usename='v091_fixture_sender' AND $1=ANY(pg_blocking_pids(a.pid)))
+                """, observer);
+            waiting.Parameters.Add(new NpgsqlParameter<int> { TypedValue = writer.ProcessID });
+            while (await waiting.ExecuteScalarAsync(observation.Token) is not true)
+                await Task.Delay(15, observation.Token);
+            Require(!competing.IsCompleted);
+            await transaction.RollbackAsync(token);
+            using var restored = await competing;
+            Require(restored is not null);
+        }
+        Console.WriteLine("PASS scoped authority waits for an inconsistent checkpoint write and observes its coherent rollback");
+
+        await Execute("""
             INSERT INTO orchestration.engineering_code_profiles(workspace_id,project_id,profile_id,revision,actor_id,
                 operation_id,display_name,policy_id,policy_digest)
             VALUES ($1,$2,$3,2,$4,$5,'Changed fixture profile',$6,$7);
@@ -159,6 +210,17 @@ internal static class EngineeringScopeChecks
                 authority.GetProperty("ParentCheckpoint").GetProperty("Id").GetGuid() == parentCheckpoint);
         }
         Console.WriteLine("PASS scoped generated projection reads its exact current parent and checkpoint");
+
+        await Execute("""
+            UPDATE orchestration.clarification_events SET payload=jsonb_set(payload,'{JobId}',to_jsonb($2::uuid))
+            WHERE event_id=$1
+            """, parentCheckpoint, Guid.NewGuid());
+        using (var rejected = await Read()) Require(rejected is null);
+        await Execute("""
+            UPDATE orchestration.clarification_events SET payload=jsonb_set(payload,'{JobId}',to_jsonb(job_id))
+            WHERE event_id=$1
+            """, parentCheckpoint);
+        Console.WriteLine("PASS parent row and payload job mismatch refuses the generated dispatch");
 
         await Execute("""
             INSERT INTO orchestration.clarification_events(event_id,job_id,job_version,event_kind,payload)
