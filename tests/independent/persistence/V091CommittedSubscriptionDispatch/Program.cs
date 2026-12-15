@@ -51,7 +51,8 @@ NpgsqlConnection FixtureConnection(string user, string secret) => new(new Npgsql
 {
     Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = user, Password = secret,
     RootCertificate = ca, SslMode = SslMode.VerifyFull, RequireAuth = "ScramSHA256", Pooling = false,
-    IncludeErrorDetail = false, LogParameters = false
+    // Provisioning and lock observation use separate explicit transactions during the provider callback.
+    Enlist = false, IncludeErrorDetail = false, LogParameters = false
 }.ConnectionString);
 
 async Task SetEnrollmentAsync(bool enabled, Func<int, Task>? beforeCommit = null)
