@@ -38,6 +38,16 @@ if (args is ["--chatgpt-oauth-revocation-fixture", var uri, var root, var crls, 
     await ChatGptOAuthTrustChecks.Fixture(uri, root, crls, expected);
     return;
 }
+if (args is ["--chatgpt-oauth-reauthorization"])
+{
+    await ChatGptOAuthReauthorizationChecks.RunAsync();
+    return;
+}
+if (args is ["--chatgpt-oauth-audience"])
+{
+    ChatGptOAuthAudienceChecks.Run();
+    return;
+}
 if (args is ["--chatgpt-oauth-diagnostics"])
 {
     await ChatGptOAuthDiagnosticChecks.RunAsync();

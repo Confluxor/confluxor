@@ -101,7 +101,7 @@ internal sealed class ChatGptRegistration
         progress?.Invoke(ChatGptOAuthStage.SigningKeys);
         using var keys = await Fetch(get, token);
         progress?.Invoke(ChatGptOAuthStage.IdentityToken);
-        var subject = VerifyIdentity(identity, client!, keys.RootElement);
+        var subject = VerifyIdentity(identity, client!, keys.RootElement, progress);
         if (prior != null && subject != prior.Subject) throw Invalid();
         progress?.Invoke(ChatGptOAuthStage.GrantedPermissions);
         return ReadSession(result, client!, subject);
@@ -135,14 +135,16 @@ internal sealed class ChatGptRegistration
         return new(provider, model, host, client, subject, access!, refresh!, clock.GetUtcNow().AddSeconds(seconds), scopes);
     }
 
-    private string VerifyIdentity(string compact, string client, JsonElement jwks)
+    private string VerifyIdentity(string compact, string client, JsonElement jwks, Action<ChatGptOAuthStage>? progress)
     {
         var parts = compact.Split('.');
         if (parts.Length != 3) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenHeader);
         using var header = JsonDocument.Parse(WebEncoders.Base64UrlDecode(parts[0]), Strict);
         var h = header.RootElement;
         if (h.GetProperty("alg").GetString() != "RS256" || h.TryGetProperty("crit", out _) || h.TryGetProperty("b64", out _) ||
             !Label(h.GetProperty("kid").GetString())) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenKey);
         var list = jwks.GetProperty("keys");
         if (list.GetArrayLength() is < 1 or > 64) throw Invalid();
         var matches = list.EnumerateArray().Where(k => k.TryGetProperty("kid", out var v) && v.GetString() == h.GetProperty("kid").GetString()).ToArray();
@@ -153,17 +155,35 @@ internal sealed class ChatGptRegistration
         using var rsa = RSA.Create();
         rsa.ImportParameters(new() { Modulus = WebEncoders.Base64UrlDecode(key.GetProperty("n").GetString()!),
             Exponent = WebEncoders.Base64UrlDecode(key.GetProperty("e").GetString()!) });
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenSignature);
         if (rsa.KeySize is < 2048 or > 8192 || !rsa.VerifyData(Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]),
             WebEncoders.Base64UrlDecode(parts[2]), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)) throw Invalid();
         using var claims = JsonDocument.Parse(WebEncoders.Base64UrlDecode(parts[1]), Strict);
         var body = claims.RootElement;
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenIssuer);
+        if (body.GetProperty("iss").GetString() != Issuer) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenAudience);
+        if (!HasExactAudience(body, client)) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenNonce);
+        if (!Same(body.GetProperty("nonce").GetString(), nonce)) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenLifetime);
         var now = clock.GetUtcNow().ToUnixTimeSeconds();
-        var subject = body.GetProperty("sub").GetString();
-        if (body.GetProperty("iss").GetString() != Issuer || body.GetProperty("aud").ValueKind != JsonValueKind.String ||
-            body.GetProperty("aud").GetString() != client || !Same(body.GetProperty("nonce").GetString(), nonce) ||
-            !Label(subject) || body.GetProperty("exp").GetInt64() <= now || body.GetProperty("iat").GetInt64() > now ||
+        if (body.GetProperty("exp").GetInt64() <= now || body.GetProperty("iat").GetInt64() > now ||
             body.TryGetProperty("nbf", out var nbf) && nbf.GetInt64() > now) throw Invalid();
+        progress?.Invoke(ChatGptOAuthStage.IdentityTokenSubject);
+        var subject = body.GetProperty("sub").GetString();
+        if (!Label(subject)) throw Invalid();
         return subject!;
+    }
+
+    internal static bool HasExactAudience(JsonElement claims, string client)
+    {
+        if (!claims.TryGetProperty("aud", out var audience)) return false;
+        if (audience.ValueKind == JsonValueKind.Array && audience.GetArrayLength() == 1)
+            audience = audience[0];
+        return audience.ValueKind == JsonValueKind.String && audience.GetString() == client &&
+            (!claims.TryGetProperty("azp", out var party) ||
+                party.ValueKind == JsonValueKind.String && party.GetString() == client);
     }
 
     private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, MaxDepth = 12 };

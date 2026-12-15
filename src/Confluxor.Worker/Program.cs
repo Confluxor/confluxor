@@ -2,7 +2,7 @@ using Confluxor.Worker;
 using Confluxor.Worker.Management;
 using Confluxor.Worker.WorkSources;
 
-if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-refresh")
+if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-reauthorize" or "provider-refresh")
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
 
 if (args.Length > 0 && args[0] == "owner-revocations")

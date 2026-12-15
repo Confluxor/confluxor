@@ -101,7 +101,8 @@ internal sealed class ChatGptCredentialStore
         finally { File.Delete(temporary); }
     }
 
-    internal static async Task<int> Run(string action, string directory, string id, string model)
+    internal static async Task<int> Run(string action, string directory, string id, string model,
+        Func<Uri, HttpMessageHandler>? testTransport = null, Func<Uri, CancellationToken, Task>? testBrowser = null)
     {
         var stage = ChatGptOAuthStage.CredentialStore;
         void Progress(ChatGptOAuthStage current) => stage = current;
@@ -112,14 +113,18 @@ internal sealed class ChatGptCredentialStore
             r.Validate();
             var store = new ChatGptCredentialStore(directory, r);
             stage = ChatGptOAuthStage.TransportConfiguration;
-            var transport = ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
+            var transport = testTransport ?? ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
             stage = ChatGptOAuthStage.CredentialStore;
             var lockPath = Path.Combine(directory, ".registration.lock");
             if (new FileInfo(lockPath).LinkTarget != null) throw ChatGptRegistration.Invalid();
             using var exclusive = new FileStream(lockPath, new FileStreamOptions { Mode = FileMode.OpenOrCreate,
                 Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = PrivateFile });
             var hostPath = Path.Combine(directory, "host.json");
-            if (!File.Exists(hostPath)) store.Write(hostPath, JsonSerializer.SerializeToUtf8Bytes("urn:uuid:" + Guid.NewGuid().ToString("D")), false);
+            if (!File.Exists(hostPath))
+            {
+                if (action == "provider-reauthorize") throw ChatGptRegistration.Invalid();
+                store.Write(hostPath, JsonSerializer.SerializeToUtf8Bytes("urn:uuid:" + Guid.NewGuid().ToString("D")), false);
+            }
             var host = JsonSerializer.Deserialize<string>(store.Read(hostPath, 128)) ?? throw ChatGptRegistration.Invalid();
             var prior = store.ReadSession();
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -136,8 +141,10 @@ internal sealed class ChatGptCredentialStore
             else
             {
                 var pendingClient = store.ReadPendingIssuedClient(host);
+                if (action == "provider-reauthorize" && prior == null && pendingClient == null)
+                    throw ChatGptRegistration.Invalid();
                 session = await Interactive(r, host, prior, pendingClient, transport, deadline.Token, Progress,
-                    client => store.RetainIssuedClient(host, client));
+                    client => store.RetainIssuedClient(host, client), testBrowser);
             }
             stage = ChatGptOAuthStage.CredentialPersistence;
             store.Replace(session);
@@ -173,7 +180,8 @@ internal sealed class ChatGptCredentialStore
 
     private static async Task<ChatGptRegistration.Session> Interactive(NativeInferenceRoute route, string host,
         ChatGptRegistration.Session? prior, string? pendingClient, Func<Uri, HttpMessageHandler> transport,
-        CancellationToken token, Action<ChatGptOAuthStage> progress, Action<string> retainIssuedClient)
+        CancellationToken token, Action<ChatGptOAuthStage> progress, Action<string> retainIssuedClient,
+        Func<Uri, CancellationToken, Task>? testBrowser)
     {
         progress(ChatGptOAuthStage.CallbackListenerStart);
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
@@ -203,7 +211,10 @@ internal sealed class ChatGptCredentialStore
         callback = new Uri(new Uri(listener.Urls.Single()), "/auth/callback");
         var attempt = new ChatGptRegistration(route, callback, host, prior, transport, pendingClient: pendingClient);
         progress(ChatGptOAuthStage.BrowserLaunch);
-        using var browser = Process.Start(new ProcessStartInfo(attempt.Authorization.AbsoluteUri) { UseShellExecute = true });
+        using var browser = testBrowser == null
+            ? Process.Start(new ProcessStartInfo(attempt.Authorization.AbsoluteUri) { UseShellExecute = true })
+            : null;
+        if (testBrowser != null) await testBrowser(attempt.Authorization, token);
         progress(ChatGptOAuthStage.CallbackWait);
         var redirect = await returned.Task.WaitAsync(token);
         progress(ChatGptOAuthStage.CallbackListenerStop);
@@ -227,6 +238,14 @@ internal enum ChatGptOAuthStage
     TokenRefresh,
     SigningKeys,
     IdentityToken,
+    IdentityTokenHeader,
+    IdentityTokenKey,
+    IdentityTokenSignature,
+    IdentityTokenIssuer,
+    IdentityTokenAudience,
+    IdentityTokenNonce,
+    IdentityTokenLifetime,
+    IdentityTokenSubject,
     GrantedPermissions,
     CredentialPersistence
 }

@@ -1,0 +1,165 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Confluxor.Worker.Inference;
+using Microsoft.AspNetCore.WebUtilities;
+
+internal static class ChatGptOAuthReauthorizationChecks
+{
+    private const string Client = "oaiapp_synthetic";
+    private const string Host = "urn:uuid:00000000-0000-4000-8000-000000000001";
+    private const string Subject = "synthetic-user";
+    private const string Scopes = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke";
+
+    internal static async Task RunAsync()
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        using var signer = RSA.Create(2048);
+        using var foreignSigner = RSA.Create(2048);
+        (string Name, string? Stage)[] cases =
+        [
+            ("array", null), ("string", null),
+            ("issuer", "IdentityTokenIssuer"), ("audience", "IdentityTokenAudience"),
+            ("algorithm", "IdentityTokenHeader"), ("kid", "IdentityTokenKey"),
+            ("signature", "IdentityTokenSignature"), ("nonce", "IdentityTokenNonce"),
+            ("expired", "IdentityTokenLifetime"), ("future-iat", "IdentityTokenLifetime"),
+            ("claim-type", "IdentityTokenLifetime"), ("subject-type", "IdentityTokenSubject"),
+            ("grant", "GrantedPermissions"), ("refresh-token", "GrantedPermissions"),
+            ("missing-id-token", "IdentityToken"), ("jwks", "SigningKeys"),
+            ("different-client", "CallbackValidation"), ("missing-registration", "CredentialStore")
+        ];
+
+        foreach (var (name, stage) in cases)
+        {
+            var directory = Directory.CreateTempSubdirectory("confluxor-oauth-reauth-");
+            var path = directory.FullName;
+            if (OperatingSystem.IsMacOS() && path.StartsWith("/var/", StringComparison.Ordinal)) path = "/private" + path;
+            try
+            {
+                var hostPath = Path.Combine(path, "host.json");
+                File.WriteAllText(hostPath, JsonSerializer.Serialize(Host));
+                File.SetUnixFileMode(hostPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                var route = new NativeInferenceRoute("synthetic", NativeInferenceRoute.ChatGpt, "fixture-model", "registered-oauth", 65536, 8192, 30);
+                var store = new ChatGptCredentialStore(path, route);
+                if (name != "missing-registration") store.RetainIssuedClient(Host, Client);
+
+                string? nonce = null, challenge = null;
+                int browserCalls = 0, tokenCalls = 0, keyCalls = 0;
+                var previous = Console.Error;
+                using var error = new StringWriter();
+                Console.SetError(error);
+                int result;
+                try
+                {
+                    result = await ChatGptCredentialStore.Run("provider-reauthorize", path, route.Id, route.Model,
+                        endpoint => new Handler(async (request, ct) =>
+                        {
+                            if (endpoint == ChatGptRegistration.KeysEndpoint && request.Method == HttpMethod.Get)
+                            {
+                                keyCalls++;
+                                if (name == "jwks") return Response(HttpStatusCode.ServiceUnavailable, new { error = "synthetic" });
+                                var key = signer.ExportParameters(false);
+                                return Response(HttpStatusCode.OK, new { keys = new[] { new {
+                                    kid = "issuer-key", kty = "RSA", alg = "RS256", use = "sig",
+                                    n = WebEncoders.Base64UrlEncode(key.Modulus!), e = WebEncoders.Base64UrlEncode(key.Exponent!)
+                                } } });
+                            }
+
+                            if (endpoint != ChatGptRegistration.TokenEndpoint || request.Method != HttpMethod.Post)
+                                throw new Exception("Unexpected OAuth endpoint.");
+                            tokenCalls++;
+                            var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                            var actualChallenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"].ToString())));
+                            if (form["client_id"] != Client || form["code"] != "synthetic-code" || challenge != actualChallenge ||
+                                form["resource"] != "https://api.openai.com/v1" || form["grant_type"] != "authorization_code")
+                                throw new Exception("Saved client or PKCE binding was lost.");
+
+                            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                            var claims = new Dictionary<string, object>
+                            {
+                                ["iss"] = name == "issuer" ? "https://foreign.invalid" : ChatGptRegistration.Issuer,
+                                ["aud"] = name == "string" ? Client : new[] { name == "audience" ? "foreign-client" : Client },
+                                ["sub"] = name == "subject-type" ? 42 : Subject,
+                                ["nonce"] = name == "nonce" ? "foreign-nonce" : nonce!,
+                                ["iat"] = name == "claim-type" ? "not-an-integer" : name == "future-iat" ? now + 60 : now - 2,
+                                ["exp"] = name == "expired" ? now - 1 : now + 300
+                            };
+                            var header = Part(new { alg = name == "algorithm" ? "none" : "RS256",
+                                kid = name == "kid" ? "foreign-key" : "issuer-key" });
+                            var signingInput = header + "." + Part(claims);
+                            var keyForToken = name == "signature" ? foreignSigner : signer;
+                            var jwt = signingInput + "." + WebEncoders.Base64UrlEncode(keyForToken.SignData(
+                                Encoding.ASCII.GetBytes(signingInput), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+                            var tokens = new Dictionary<string, object>
+                            {
+                                ["access_token"] = "synthetic-access", ["token_type"] = "Bearer", ["expires_in"] = 3600,
+                                ["scope"] = name == "grant" ? "offline_access resource.invoke" : Scopes,
+                                ["earliest_refresh_at"] = now + 3000
+                            };
+                            if (name != "refresh-token") tokens["refresh_token"] = "synthetic-refresh";
+                            if (name != "missing-id-token") tokens["id_token"] = jwt;
+                            return Response(HttpStatusCode.OK, tokens);
+                        }),
+                        async (authorize, ct) =>
+                        {
+                            browserCalls++;
+                            var query = QueryHelpers.ParseQuery(authorize.Query);
+                            if (query["client_id"] != Client || query["ext_agent_host_id"] != Host || query.ContainsKey("agent_name_hint"))
+                                throw new Exception("Reauthorization attempted a new client or host.");
+                            nonce = query["nonce"].ToString();
+                            challenge = query["code_challenge"].ToString();
+                            var callback = QueryHelpers.AddQueryString(query["redirect_uri"].ToString(), new Dictionary<string, string?>
+                            {
+                                ["code"] = "synthetic-code", ["state"] = query["state"].ToString(),
+                                ["client_id"] = name == "different-client" ? "foreign-client" : null
+                            });
+                            using var browser = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+                            using var response = await browser.GetAsync(callback, ct);
+                            response.EnsureSuccessStatusCode();
+                        });
+                }
+                finally { Console.SetError(previous); }
+
+                var session = store.ReadSession();
+                if (stage == null)
+                {
+                    if (result != 0 || browserCalls != 1 || tokenCalls != 1 || keyCalls != 1 ||
+                        session?.Subject != Subject || session.IssuedClientId != Client || session.HostId != Host ||
+                        !session.GrantedScopes.Contains("chatgpt.tokens.use.direct") ||
+                        session.AccessToken != "synthetic-access" || session.RefreshToken != "synthetic-refresh" ||
+                        store.ReadPendingIssuedClient(Host) != null)
+                        throw new Exception("Validated account and subscription grant were not persisted correctly.");
+                    var file = Directory.GetFiles(path, "CONFLUXOR_INFERENCE_*.json").Single();
+                    if (File.GetUnixFileMode(file) != (UnixFileMode.UserRead | UnixFileMode.UserWrite))
+                        throw new Exception("Credential persistence was not owner-only.");
+                }
+                else
+                {
+                    if (result != 1 || session != null || !error.ToString().Contains($"at {stage}:") ||
+                        error.ToString().Contains("synthetic-", StringComparison.Ordinal))
+                        throw new Exception($"Failure {name} was not fenced at {stage}.");
+                    if (name == "missing-registration" && (browserCalls != 0 || tokenCalls != 0) ||
+                        name == "different-client" && tokenCalls != 0 ||
+                        name != "missing-registration" && store.ReadPendingIssuedClient(Host) != Client)
+                        throw new Exception("A refusal did not preserve the exact registration boundary.");
+                }
+
+                Console.WriteLine($"PASS OAuth downstream {name}");
+            }
+            finally { directory.Delete(true); }
+        }
+        Console.WriteLine("PASS ChatGPT OAuth downstream reauthorization (18 checks)");
+    }
+
+    private static string Part<T>(T value) => WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(value));
+
+    private static HttpResponseMessage Response<T>(HttpStatusCode status, T data) =>
+        new(status) { Content = new StringContent(JsonSerializer.Serialize(data), Encoding.UTF8, "application/json") };
+
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            respond(request, cancellationToken);
+    }
+}

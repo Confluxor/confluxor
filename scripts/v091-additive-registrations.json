@@ -160,5 +160,23 @@
       "CONFLUXOR_HYBRID_CURL_SHA256"
     ],
     "terminal": "PASS ChatGPT native TLS revocation (10 checks)"
+  },
+  {
+    "id": "v09.1-chatgpt-oauth-audience",
+    "count": 7,
+    "mode": "dotnet",
+    "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
+    "platform": "posix64",
+    "runOptions": ["--", "--chatgpt-oauth-audience"],
+    "terminal": "PASS ChatGPT OAuth audience binding (7 checks)"
+  },
+  {
+    "id": "v09.1-chatgpt-oauth-reauthorization",
+    "count": 18,
+    "mode": "dotnet",
+    "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
+    "platform": "posix64",
+    "runOptions": ["--", "--chatgpt-oauth-reauthorization"],
+    "terminal": "PASS ChatGPT OAuth downstream reauthorization (18 checks)"
   }
 ]
