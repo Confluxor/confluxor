@@ -23,8 +23,9 @@ targets and live-provider routes retain their own qualification gates.
    [CLI issuer trust settings](configuration.md#private-https-issuer-trust-for-the-cli)
    when the issuer uses a private CA. The browser console uses its own
    approved public client registration and origin.
-3. In the CLI session, run `workspace list`, then `project list`. Verify that
-   you see the intended workspace and project. Run `project profiles PROJECT`
+3. In the CLI session, run `workspace list`, then `workspace WORKSPACE_ID`
+   using the listed workspace UUID. Run `project list` and verify the intended
+   project. Run `project profiles PROJECT`
    using the project ID shown in the list. Select the profile and current
    revision tied to the intended repository and execution policy. A missing
    project can indicate absent membership or a mismatched account. Verify
@@ -42,10 +43,15 @@ run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION task TASK REVISION
 
 Replace the uppercase fields with the selected product values. Use a distinct
 operation ID for a new intent. An admitted intent records what may be executed.
-Follow the returned source and run state before proceeding. A capture phase
-binds the approved task to the precise source used for execution. The project
-policy, capacity and provider authorization determine whether execution can
-start. Keep live or metered routes disabled until separately authorized.
+Use the operation ID from the intent and the run ID it returned to capture
+the exact source. Proceed to execution only once capture succeeds and the
+configured project policy, capacity and provider authorization permit it.
+Keep live or metered routes disabled until separately authorized.
+
+```text
+run capture-source OPERATION EXPECTED_RUN
+run execute-intent OPERATION
+```
 
 The CLI can list clarification questions and submit a scoped answer. The
 console presents task state and reviewed outputs through the same management

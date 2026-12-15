@@ -30,7 +30,9 @@ actual .NET entry-point dependency graphs, dependency edges and local license
 evidence. The extraction readback ties each packaged file count to its
 sealed hash. The packaged notice graph records host and runtime inputs
 declared in the staging inventory, including apphost components outside
-the managed dependency graphs. Portable archive members are compared
+the managed dependency graphs. When the build used an SDK apphost template,
+the inventory records its exact producer-reported template hash separately.
+This does not establish that SDK host notices are complete. Portable archive members are compared
 against their staged payload without extraction. The framework-dependent
 CLI tool's manifest, resolved libraries and member digests are recorded
 separately. A signed NuGet full archive digest can differ from its restore

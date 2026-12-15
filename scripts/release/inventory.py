@@ -234,8 +234,19 @@ def resolved_graphs(payload, cache):
             components.append({"identity": name, "kind": libraries[name]["type"], "dependencies": edges,
                                "runtimeAssets": sorted(node.get("runtime", {})), "nativeAssets": sorted(node.get("native", {})),
                                "evidence": nuget_evidence(cache, name, libraries[name])})
+        producer_path = path.with_name(path.name.removesuffix(".deps.json") + ".dependencies.json")
+        producer = read_json(producer_path)
+        require(producer["runtimeTarget"] == target, "Published producer runtime target differs")
+        host = producer["sdkAppHost"]
+        if host is not None:
+            rid = target.rsplit("/", 1)[-1]
+            require(host["name"] == f"Microsoft.NETCore.App.Host.{rid}" and
+                    re.fullmatch(r"[a-f0-9]{64}", host["templateSha256"]),
+                    "Invalid SDK apphost provenance")
         results.append({"path": path.relative_to(payload).as_posix(), "sha256": digest(path),
-                        "target": target, "components": components})
+                        "producer": {"path": producer_path.relative_to(payload).as_posix(),
+                                     "sha256": digest(producer_path)},
+                        "target": target, "components": components, "sdkAppHost": host})
     require(len(results) == 8, "Expected the CLI, Worker, host and database dependency graph on both reference RIDs")
     return results
 
