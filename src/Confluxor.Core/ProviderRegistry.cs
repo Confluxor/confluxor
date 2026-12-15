@@ -7,6 +7,7 @@ public sealed record ProviderRegistration(ProviderCapabilities Capabilities, boo
     public VerifiedUsageCreditRoute? UsageCreditEvidence { get; init; }
     public VerifiedMonetaryRoute? MonetaryEvidence { get; init; }
     public Scheduling.IProviderOutcomeAuthority? OutcomeAuthority { get; init; }
+    internal string? CommittedDispatchQualification { get; init; }
 }
 
 /// <summary>Stores provider declarations and owns instances created by its factories.</summary>
@@ -31,17 +32,32 @@ public sealed class ProviderRegistry : IAsyncDisposable
     public void Register(ProviderCapabilities capabilities, bool enabled,
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
         VerifiedUsageCreditRoute? usageCreditEvidence = null,
-        Scheduling.IProviderOutcomeAuthority? outcomeAuthority = null)
+        Scheduling.IProviderOutcomeAuthority? outcomeAuthority = null) =>
+        Register(capabilities, enabled, factory, monetaryEvidence, usageCreditEvidence, outcomeAuthority, null);
+
+    /// <summary>Register a verified route which refuses execution without a committed reservation binding.</summary>
+    public void Register(ProviderCapabilities capabilities, bool enabled,
+        Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
+        VerifiedUsageCreditRoute? usageCreditEvidence, Scheduling.IProviderOutcomeAuthority? outcomeAuthority,
+        string? committedDispatchQualification)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentException.ThrowIfNullOrWhiteSpace(capabilities.ProviderId);
         ArgumentNullException.ThrowIfNull(factory);
+        if (committedDispatchQualification is not null &&
+            (committedDispatchQualification.Length != 64 || !committedDispatchQualification.All(char.IsAsciiHexDigit) ||
+             outcomeAuthority is not null && outcomeAuthority.Qualification != committedDispatchQualification))
+            throw new ArgumentException("The committed dispatch requires the exact route qualification digest.",
+                nameof(committedDispatchQualification));
 
         lock (gate)
         {
             ThrowIfDisposing();
             var registration = new ProviderRegistration(capabilities, enabled)
-                { MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence, OutcomeAuthority = outcomeAuthority };
+            {
+                MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence,
+                OutcomeAuthority = outcomeAuthority, CommittedDispatchQualification = committedDispatchQualification
+            };
             if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory)))
                 throw new ArgumentException("The provider identifier is already registered.", nameof(capabilities));
         }

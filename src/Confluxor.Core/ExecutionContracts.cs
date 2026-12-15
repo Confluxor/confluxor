@@ -67,8 +67,12 @@ public sealed record ExecutionRequest(
         ProviderHandoff is { } handoff ? handoff.StartAsync(begin, token) : begin(token);
 
     public Task<T> StartSubscriptionProviderOperationAsync<T>(Scheduling.SubscriptionInputDispatchCheck check,
-        Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
-        ProviderHandoff is { } handoff ? handoff.StartAsync(begin, token, check) : begin(token);
+        Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    {
+        if (check.CommittedDispatch is { } binding && (ProviderHandoff is null || DurableProviderDispatch != binding))
+            throw new Scheduling.ProviderHandoffDeniedException();
+        return ProviderHandoff is { } handoff ? handoff.StartAsync(begin, token, check) : begin(token);
+    }
 
     /// <summary>Creates a tool-free request without an agent workspace, sandbox setting or reasoning control.</summary>
     public static ExecutionRequest ForPureInference(string prompt, string model, TimeSpan? timeout = null) =>

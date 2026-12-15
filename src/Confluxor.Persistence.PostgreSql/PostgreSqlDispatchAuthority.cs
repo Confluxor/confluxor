@@ -52,6 +52,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             {
                 if (evidence is null || evidence.Job.Work.Funding != Confluxor.Core.ExecutionFunding.Subscription ||
                     check.Provider != evidence.Job.Work.ProviderId ||
+                    (check.CommittedDispatch is { } binding &&
+                     (binding.Dispatch != dispatch || binding.LeaseEpoch != lease.Epoch ||
+                      binding.ReservationDigest is not { Length: 64 } || !binding.ReservationDigest.All(char.IsAsciiHexDigit) ||
+                      evidence.Latest.ProviderDispatch != binding)) ||
                     !Guid.TryParseExact(evidence.Registered.Inputs.Authority.Scope.Workspace, "D", out var workspace))
                     return null;
                 var ceiling = check.Deployment == Guid.Empty ? check.Baseline :
