@@ -14,6 +14,24 @@ import unittest
 from unittest.mock import patch
 
 module = runpy.run_path(str(Path(__file__).resolve().parents[3]/"scripts/verify-v02.py"))
+from engineering_custody import verify as verify_custody, verification_checkout
+
+
+@contextlib.contextmanager
+def custody_fixture():
+    """Exercise the real custody gate with a reproducible, isolated Git fixture."""
+    custody = Path(os.environ["CONFLUXOR_ENGINEERING_CUSTODY"]).resolve()
+    verify_custody(custody, [custody])
+    with tempfile.TemporaryDirectory(prefix="regression-fixture-", dir=custody) as directory:
+        root = Path(directory)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                        "commit", "--allow-empty", "-qm", "synthetic fixture"], check=True)
+        verification_checkout(root)
+        yield directory
+
+
 verify = module["corroborate"]
 suite = module["Suite"]("fixture", [], {"first": "First: "+module["CASES"], "second":"PASS second"})
 
@@ -51,17 +69,12 @@ class PostgreSqlRegressionGateTests(unittest.TestCase):
             suite_type("database-second", database_command, {}, postgres=True, expected_test_bodies=bodies),
         ]
         receipt = dict(status=status, detail="original diagnostic text", versions={}, ipc_before=None, ipc_after=None)
-        check_output = subprocess.check_output
-        with tempfile.TemporaryDirectory() as temporary, contextlib.ExitStack() as stack:
+        with custody_fixture() as temporary, contextlib.ExitStack() as stack:
             root = Path(temporary)
             stack.callback(os.umask, os.umask(0o077))
             stack.enter_context(patch.dict(os.environ))
             stack.enter_context(patch.dict(globals_, ROOT=root, inventory=lambda: iter(suites), reference_inventory=lambda: iter(suites), input_digest=lambda: "stable"))
             stack.enter_context(patch.object(sys, "argv", ["verify-v02.py"]))
-            def local_git(command, *args, **kwargs):
-                return "" if kwargs.get("cwd") == root else check_output(command, *args, **kwargs)
-
-            stack.enter_context(patch.object(subprocess, "check_output", side_effect=local_git))
             preflight = stack.enter_context(patch.object(globals_["postgres_fixture"], "run_preflight", return_value=receipt))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             exit_code = entry()
@@ -319,7 +332,7 @@ class FocusedAccounting(unittest.TestCase):
             ([receipt(), "SKIP unexpected"], 0, "unexpected skip"),
             ([receipt()], 4, "process exit 4"),
         ):
-            with self.subTest(lines=lines, exit=child_exit), tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:
+            with self.subTest(lines=lines, exit=child_exit), custody_fixture() as folder, contextlib.ExitStack() as stack:
                 root = Path(folder)
                 output = "\n".join(lines)
                 cmd = [sys.executable, "-I", "-B", "-c", f"print({output!r}); raise SystemExit({child_exit})"]
@@ -329,7 +342,6 @@ class FocusedAccounting(unittest.TestCase):
                 stack.enter_context(patch.dict(entry.__globals__, ROOT=root, inventory=lambda: [fixture], reference_inventory=lambda: [fixture],
                                                input_digest=lambda: "stable"))
                 stack.enter_context(patch.object(sys, "argv", ["verify-v02.py"]))
-                stack.enter_context(patch.object(subprocess, "check_output", return_value=""))
                 stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
                 self.assertEqual(int(reason is not None), entry())
                 report, = root.glob("diagnostics/v02/verification-*/summary.json")

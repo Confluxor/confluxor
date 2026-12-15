@@ -20,6 +20,8 @@ V10 documentation and supply-chain readiness work is authorized in an isolated p
 
 The sections following this status summary preserve historical implementation notes. Their revision-specific outcomes remain valid for the revisions named there; older open/closed labels are not current milestone status. The original V09 per-requirement table in the acceptance register is a historical checkpoint snapshot superseded by owner closure at the exact candidate above. Use the transfer matrix above for the pending V12.1 gates and their original milestone scope.
 
+Independent [V11 readiness preparation](implementation/milestone-v11-preparation.md) inventories local governance inputs. Strict enforcement and the V11 freeze remain pending.
+
 ## Historical implementation and verification notes
 
 ### Earlier status notes (historical checkpoint)

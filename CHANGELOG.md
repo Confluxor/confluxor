@@ -1,5 +1,10 @@
 # Changelog
 
+## V11 independent preparation
+
+- Add a read-only governance readiness inventory with explicit unverified provenance, remote-enforcement and predecessor blockers. Preserve private development, strict implementations and release controls.
+- Register five additive deterministic readiness cases; retain the historical development-profile tests unchanged.
+
 ## V10 documentation reconciliation
 
 - Update the root README and technical documentation index to distinguish closed V09 local acceptance from the open V09.1–V09.3 provider and hosted gates, and to state that the repository and product are not publicly released.

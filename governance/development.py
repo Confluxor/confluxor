@@ -50,7 +50,52 @@ def immutable_violations(repo, base, head, working, revision):
     return bad
 
 
-def release_check(repo, evidence):
+def readiness(repo):
+    """Inspect local cutover inputs; never attest acceptance or activate controls."""
+    head, tree = git(repo, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines()
+    clean = not git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip()
+    mode = profile(repo)
+    manifest_path = repo / "governance/strict-v1/baseline.json"
+    manifest = json.loads(manifest_path.read_text(), object_pairs_hook=unique_fields)
+    files = []
+    for name, expected in sorted(manifest["sha256"].items()):
+        path = repo / name
+        if Path(name).is_absolute() or ".." in Path(name).parts or not path.resolve().is_relative_to(repo):
+            raise ValueError("invalid strict baseline path")
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        files.append({"path": name, "expectedSha256": expected, "actualSha256": actual,
+                      "matchesPreservedHash": actual == expected,
+                      "matchesCandidate": path.read_bytes() == git(repo, "show", f"{head}:{name}")})
+    if not files:
+        raise ValueError("strict baseline inventory is empty")
+    # Use the canonical list entry point. This selects registrations without running suites.
+    command = [sys.executable, "-I", "-B", "scripts/verify-v02.py", "--cumulative", "--list"]
+    listing = subprocess.run(command, cwd=repo, check=True, capture_output=True, text=True).stdout
+    lines = listing.splitlines()
+    ids = [line.split()[0] for line in lines if line.strip()]
+    if not ids or len(ids) != len(lines) or len(set(ids)) != len(ids):
+        raise ValueError("missing or duplicate cumulative inventory entries")
+    blockers = ["predecessor-acceptance-unverified", "evidence-provenance-unverified",
+                "independent-remote-enforcement-unverified", "exact-candidate-verification-unverified",
+                "source-artifact-correspondence-unverified", "independent-freeze-approval-unverified"]
+    if mode != "strict":
+        blockers.append("strict-profile-not-active")
+    if not clean:
+        blockers.append("uncommitted-source")
+    if not all(row["matchesPreservedHash"] and row["matchesCandidate"] for row in files):
+        blockers.append("strict-baseline-mismatch")
+    return {"schema": 1, "status": "preparation-only", "candidate": {"commit": head, "tree": tree},
+            "clean": clean, "profile": mode,
+            "strictBaseline": {"source": manifest["baseline"],
+                               "manifestSha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+                               "files": files},
+            "cumulativeInventory": {"command": command, "ids": ids, "entries": lines,
+                                    "sha256": hashlib.sha256(listing.encode()).hexdigest()},
+            "remoteState": "not-inspected", "blockers": blockers,
+            "freezeEligible": False, "releaseAuthorized": False}
+
+
+def release_check(repo, evidence, *, snapshot=None):
     if profile(repo) != "strict":
         raise ValueError("public release blocked: restore strict development governance first")
     if git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip():
@@ -67,7 +112,7 @@ def release_check(repo, evidence):
             raise ValueError("strict implementation differs from preserved baseline; independent re-review required")
     if evidence is None:
         raise ValueError("independent strict-enforcement verification receipt is required")
-    receipt = json.loads(evidence.read_text(), object_pairs_hook=unique_fields)
+    receipt = json.loads(evidence.read_bytes() if snapshot is None else snapshot, object_pairs_hook=unique_fields)
     if (receipt.get("candidate") != head or receipt.get("profile") != "strict"
             or receipt.get("result") != "verified"
             or not all(isinstance(receipt.get(key), str) and receipt[key].strip() for key in ("reviewer", "implementer"))
@@ -81,19 +126,37 @@ def release_check(repo, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "release"))
+    parser.add_argument("action", choices=("check", "freeze", "release", "readiness"))
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--base")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--head")
     target.add_argument("--worktree", action="store_true")
     parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--acceptance-packet", type=Path)
+    parser.add_argument("--trust-policy", type=Path)
+    parser.add_argument("--trust-policy-sha256")
     args = parser.parse_args()
     try:
         repo = args.repo.resolve()
         mode = profile(repo)
-        if args.action == "release":
-            print(json.dumps(release_check(repo, args.evidence), indent=2))
+        if args.action == "readiness":
+            print(json.dumps(readiness(repo), indent=2))
+            return 0
+        if args.action in {"freeze", "release"}:
+            from acceptance_gate import check, read_bytes
+            if profile(repo) != "strict":
+                raise ValueError("public release blocked: restore strict development governance first")
+            if args.evidence is None:
+                raise ValueError("independent strict-enforcement verification receipt is required")
+            snapshot = read_bytes(args.evidence, 128 * 1024)
+            readiness_result = release_check(repo, args.evidence, snapshot=snapshot)
+            if not (args.acceptance_packet and args.trust_policy and args.trust_policy_sha256):
+                raise ValueError("signed exact-candidate acceptance packet and owner-pinned trust policy are required")
+            head = readiness_result["candidate"]
+            tree = git(repo, "rev-parse", f"{head}^{{tree}}").decode().strip()
+            print(json.dumps(check(repo, args.action, args.acceptance_packet, args.trust_policy,
+                                   args.trust_policy_sha256, (head, tree), snapshot), indent=2))
             return 0
         if not args.base or not (args.head or args.worktree):
             parser.error("check requires --base and either --head or --worktree")

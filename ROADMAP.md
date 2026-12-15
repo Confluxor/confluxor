@@ -8,6 +8,8 @@ V10 is the current documentation and repository-readiness workstream. It does no
 
 The earlier progress notes below are revision-bound historical snapshots. Retain their original evidence claims at the revisions they identify; use the current status above and linked gate records for present decisions.
 
+Independent [V11 readiness preparation](docs/implementation/milestone-v11-preparation.md) adds a local inventory only. Predecessor acceptance, strict restoration, remote enforcement and exact freeze remain open.
+
 ## Historical progress snapshots (retained)
 
 All eleven V08 deterministic native acceptance journeys passed at their

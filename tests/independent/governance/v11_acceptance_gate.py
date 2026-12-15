@@ -1,0 +1,311 @@
+"""Offline V11 assurance-freeze and release eligibility with disposable signing roots."""
+
+import base64
+from contextlib import redirect_stderr, redirect_stdout
+import copy
+import csv
+from datetime import datetime, timedelta, timezone
+import hashlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "governance"))
+import acceptance_gate
+import development
+
+REPOSITORY = "mmeshref/confluxor"
+NAMESPACE = "v1-acceptance@confluxor.org"
+EXTERNAL = {"strict-codex-live", "hosted-draft", "production-database"}
+TRANSFER_FILE = "docs/audit/v12.1-acceptance-transfers.csv"
+REQUIREMENT_FILE = "docs/audit/v1-requirements-matrix.csv"
+POLICY_FILE = "governance/development-profile.json"
+BASELINE_FILE = "governance/strict-v1/baseline.json"
+RULESET_FILE = "governance/main-ruleset.json"
+TRUST_FILE = "governance/strict-v1/acceptance-trust.json"
+real_command = subprocess.check_output
+
+
+def digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def wire(value):
+    return json.dumps(value, sort_keys=True).encode()
+
+
+def git(repo, *args):
+    return real_command(["git", "-C", str(repo), *args], timeout=20)
+
+
+def committed(name, revision="HEAD"):
+    return git(ROOT, "show", f"{revision}:{name}")
+
+
+class AcceptanceGateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.scratch = tempfile.TemporaryDirectory(prefix="confluxor-v11-synthetic-")
+        cls.addClassCleanup(cls.scratch.cleanup)
+        cls.path = Path(cls.scratch.name).resolve()
+        cls.repo = cls.path / "candidate"
+        cls.repo.mkdir()
+        git(cls.repo, "init", "-q")
+        inventory = real_command([sys.executable, "-I", "-B", str(ROOT / "scripts/verify-v02.py"),
+                                  "--cumulative", "--list"], cwd=ROOT, timeout=30)
+        inventory_rows = inventory.decode().splitlines()
+        cls.retained = {row.split()[0] for row in inventory_rows if " withdrawn: " not in row} - EXTERNAL
+        matrix = committed(TRANSFER_FILE)
+        requirements = committed(REQUIREMENT_FILE)
+        transfers = list(csv.DictReader(io.StringIO(matrix.decode())))
+        cls.transferred = {f"{row['Original milestone']}:{row['Requirement ID']}" for row in transfers}
+        cls.transferred.update(EXTERNAL)
+        cls.transferred.update(f"L121-{number:02}" for number in range(1, 12))
+        cls.requirements = {row["id"] for row in csv.DictReader(io.StringIO(requirements.decode()))}
+        cls.inputs = {"registrationSha256": digest(inventory), "transferSha256": digest(matrix),
+                      "requirementsSha256": digest(requirements)}
+        baseline = json.loads(committed(BASELINE_FILE))
+        # A disposable clean candidate carries the real canonical inventory and restored
+        # historical policy bytes. It never has a remote or executes any workflow.
+        profile = json.loads(committed(POLICY_FILE))
+        profile["profile"] = "strict"
+        files = {TRANSFER_FILE: matrix, REQUIREMENT_FILE: requirements, POLICY_FILE: wire(profile),
+                 BASELINE_FILE: committed(BASELINE_FILE),
+                 "scripts/verify-v02.py": f"import sys\nsys.stdout.buffer.write({inventory!r})\n".encode()}
+        for name, expected in baseline["sha256"].items():
+            original = committed(name, baseline["baseline"])
+            if digest(original) != expected:
+                raise AssertionError(f"Preserved strict policy differs: {name}")
+            files[name] = original
+        for name, contents in files.items():
+            target = cls.repo / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents)
+        git(cls.repo, "add", ".")
+        git(cls.repo, "-c", "user.name=Acceptance fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "core.hooksPath=/dev/null", "commit", "--no-gpg-sign", "-qm", "synthetic strict candidate")
+        cls.candidate = tuple(git(cls.repo, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines())
+        cls.keys = {}
+        for role in ("reviewer", "verifier"):
+            key = cls.path / role
+            subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                           check=True, timeout=15)
+            cls.keys[role] = key
+        rules = json.loads((cls.repo / RULESET_FILE).read_bytes())["rules"]
+        checks = next(rule["parameters"]["required_status_checks"] for rule in rules
+                      if rule["type"] == "required_status_checks")
+        publishers = {check["context"]: publisher for publisher, check in enumerate(checks, 4242)}
+        cls.policy = {"schema": 1, "repository": REPOSITORY, "publishers": publishers, **{
+            role: " ".join(path.with_suffix(".pub").read_text().split()[:2]) for role, path in cls.keys.items()}}
+        cls.policy_bytes = wire(cls.policy)
+        cls.strict_receipt = wire({"candidate": cls.candidate[0], "profile": "strict", "result": "verified",
+                                   "reviewer": "synthetic reviewer", "implementer": "synthetic implementer",
+                                   "evidence_reference": "fixture-only", "remote_enforcement_verified": True})
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp(dir=self.path))
+        self.packet = self.directory / "packet.json"
+        self.trust = self.directory / "trust.json"
+        self.strict = self.directory / "strict.json"
+        self.trust.write_bytes(self.policy_bytes)
+        self.strict.write_bytes(self.strict_receipt)
+        self.remote_policy = self.policy_bytes
+        self.remote_rules = copy.deepcopy(json.loads((self.repo / RULESET_FILE).read_bytes()))
+        self.remote_rules.update(source=REPOSITORY, id=11)
+        for rule in self.remote_rules["rules"]:
+            if rule["type"] == "required_status_checks":
+                for check in rule["parameters"]["required_status_checks"]:
+                    check["integration_id"] = self.policy["publishers"][check["context"]]
+        self.workflows_active = True
+
+    def offline_command(self, command, **options):
+        if Path(command[0]).name != "gh":
+            return real_command(command, **options)
+        self.assertTrue(Path(command[0]).is_absolute(), "remote policy must use an approved absolute CLI")
+        self.assertEqual(command[1:4], ["api", "--hostname", "github.com"])
+        request = command[4].removeprefix(f"repos/{REPOSITORY}/")
+        self.assertEqual(command[4], f"repos/{REPOSITORY}/{request}")
+        if request == "rulesets?includes_parents=false&per_page=100":
+            return wire([{"id": 11, "name": self.remote_rules["name"], "target": "branch"}])
+        if request == "rulesets/11":
+            return wire(self.remote_rules)
+        if request == "rules/branches/main":
+            return wire([{"type": rule["type"], "ruleset_id": 11} for rule in self.remote_rules["rules"]])
+        if request == "actions/workflows?per_page=100":
+            return wire({"workflows": [{"path": path, "state": "active" if self.workflows_active else "disabled_manually"}
+                         for path in (".github/workflows/test-integrity.yml", ".github/workflows/offline-regression.yml")]})
+        self.assertEqual(request, f"contents/{TRUST_FILE}?ref=refs/heads/main")
+        return wire({"encoding": "base64", "type": "file", "path": TRUST_FILE,
+                     "content": base64.b64encode(self.remote_policy).decode()})
+
+    def receipt(self, stage):
+        now = datetime.now(timezone.utc)
+        timestamp = "%Y-%m-%dT%H:%M:%SZ"
+        controls = {"predecessor-engineering", "strict-remote-enforcement", "protected-integrity",
+                    "source-artifact-correspondence", "assurance-freeze"}
+        if stage == "release":
+            controls.update({"v12-security-assurance", "v12.1-independent-final-acceptance"})
+        passed = {"status": "passed", "receiptSha256": digest(b"synthetic case evidence")}
+        evidence = {name: digest(name.encode()) for name in controls}
+        evidence["strict-remote-enforcement"] = digest(self.strict_receipt)
+        return {"schema": 1, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
+                "tree": self.candidate[1], "policySha256": digest(self.trust.read_bytes()),
+                "inputs": copy.deepcopy(self.inputs), "issuedUtc": (now - timedelta(minutes=1)).strftime(timestamp),
+                "expiresUtc": (now + timedelta(minutes=5)).strftime(timestamp), "controls": evidence,
+                "retainedSuites": {name: passed.copy() for name in self.retained},
+                "canonicalRequirements": {name: digest(name.encode()) for name in self.requirements},
+                "transferred": {name: "pending" if stage == "freeze" else passed.copy() for name in self.transferred}}
+
+    def sign(self, receipt, *, forged_role=None):
+        self.packet.write_bytes(wire(receipt))
+        for role, key in self.keys.items():
+            if role == forged_role:
+                key = self.keys["reviewer"]
+            signature = subprocess.run(["/usr/bin/ssh-keygen", "-Y", "sign", "-f", str(key), "-n", NAMESPACE],
+                                       input=self.packet.read_bytes(), capture_output=True, check=True, timeout=15)
+            self.packet.with_name(f"packet.json.{role}.sig").write_bytes(signature.stdout)
+
+    def check(self, stage, *, pin=None, strict=None):
+        with (patch.object(acceptance_gate, "trusted_github_cli", return_value=Path("/usr/bin/gh")),
+              patch.object(acceptance_gate.subprocess, "check_output", side_effect=self.offline_command)):
+            return acceptance_gate.check(self.repo, stage, self.packet, self.trust,
+                                         pin or digest(self.policy_bytes), self.candidate,
+                                         self.strict_receipt if strict is None else strict)
+
+    def cli(self, stage, repo=None, *, complete=True):
+        args = ["development.py", stage, "--repo", str(repo or self.repo), "--evidence", str(self.strict)]
+        if complete:
+            args.extend(["--acceptance-packet", str(self.packet), "--trust-policy", str(self.trust),
+                         "--trust-policy-sha256", digest(self.policy_bytes)])
+        output, errors = io.StringIO(), io.StringIO()
+        with (patch.object(sys, "argv", args),
+              patch.object(acceptance_gate, "trusted_github_cli", return_value=Path("/usr/bin/gh")),
+              patch.object(acceptance_gate.subprocess, "check_output", side_effect=self.offline_command)):
+            with redirect_stdout(output), redirect_stderr(errors):
+                result = development.main()
+        return result, output.getvalue(), errors.getvalue()
+
+    def test_signed_freeze_accepts_complete_retained_scope_and_pending_live_transfer(self):
+        self.sign(self.receipt("freeze"))
+        code, output, _ = self.cli("freeze")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output)["status"], "assurance-freeze-eligible")
+        self.assertFalse(json.loads(output)["releaseAuthorized"])
+
+    def test_signed_release_eligibility_requires_formal_operator_release_separately(self):
+        self.sign(self.receipt("release"))
+        code, output, _ = self.cli("release")
+        self.assertEqual(code, 0)
+        result = json.loads(output)
+        self.assertEqual((result["candidate"], result["tree"]), self.candidate)
+        self.assertEqual(result["status"], "eligible-for-v13-operator-review")
+        self.assertFalse(result["releaseAuthorized"])
+
+    def test_freeze_rejects_missing_retained_suite_transfer_or_canonical_requirement(self):
+        for section in ("retainedSuites", "transferred", "canonicalRequirements"):
+            with self.subTest(section=section):
+                receipt = self.receipt("freeze")
+                del receipt[section][sorted(receipt[section])[0]]
+                self.sign(receipt)
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    self.check("freeze")
+
+    def test_freeze_rejects_retained_suite_without_pass(self):
+        receipt = self.receipt("freeze")
+        receipt["retainedSuites"][sorted(self.retained)[0]]["status"] = "unavailable"
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "mandatory suite"):
+            self.check("freeze")
+
+    def test_release_rejects_unaccepted_live_status_or_missing_actual_approval(self):
+        for disposition in ("pending", "unavailable", "excluded", "not-run", None):
+            with self.subTest(disposition=disposition):
+                receipt = self.receipt("release")
+                if disposition is None:
+                    del receipt["transferred"]["L121-05"]
+                else:
+                    receipt["transferred"]["L121-05"] = disposition
+                self.sign(receipt)
+                with self.assertRaisesRegex(ValueError, "actual final acceptance|inventory is incomplete"):
+                    self.check("release")
+
+    def test_receipt_rejects_wrong_commit_tree_repository_or_policy_identity(self):
+        for field in ("commit", "tree", "repository", "policySha256"):
+            with self.subTest(field=field):
+                receipt = self.receipt("freeze")
+                receipt[field] = "wrong"
+                self.sign(receipt)
+                with self.assertRaisesRegex(ValueError, "receipt revision, repository, phase or policy"):
+                    self.check("freeze")
+
+    def test_release_rejects_stale_or_wrong_phase_approval(self):
+        receipt = self.receipt("release")
+        receipt.update(issuedUtc="2010-01-01T00:00:00Z", expiresUtc="2010-01-02T00:00:00Z")
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "validity window expired"):
+            self.check("release")
+        self.sign(self.receipt("freeze"))
+        with self.assertRaisesRegex(ValueError, "phase"):
+            self.check("release")
+
+    def test_rejects_substitute_or_duplicate_signing_authority(self):
+        self.sign(self.receipt("freeze"), forged_role="verifier")
+        with self.assertRaisesRegex(ValueError, "verifier signature"):
+            self.check("freeze")
+        duplicate = wire({**self.policy, "verifier": self.policy["reviewer"]})
+        self.trust.write_bytes(duplicate)
+        self.remote_policy = duplicate
+        self.sign(self.receipt("freeze"))
+        with self.assertRaisesRegex(ValueError, "distinct role-specific signing keys"):
+            self.check("freeze", pin=digest(duplicate))
+
+    def test_rejects_wrong_digest_unadopted_roots_and_unsigned_receipt_substitution(self):
+        self.sign(self.receipt("freeze"))
+        with self.assertRaisesRegex(ValueError, "approved trust policy digest"):
+            self.check("freeze", pin=digest(b"wrong trust policy"))
+        with self.assertRaisesRegex(ValueError, "not bound to the authenticated packet"):
+            self.check("freeze", strict=self.strict_receipt + b" ")
+        self.trust.write_bytes(self.policy_bytes + b" ")
+        self.sign(self.receipt("freeze"))
+        with self.assertRaisesRegex(ValueError, "separately adopted strict main policy"):
+            self.check("freeze", pin=digest(self.trust.read_bytes()))
+        with self.assertRaisesRegex(ValueError, "local|approved digest"):
+            self.check("freeze")
+
+    def test_rejects_inactive_remote_workflow_or_bypass(self):
+        self.sign(self.receipt("freeze"))
+        self.workflows_active = False
+        with self.assertRaisesRegex(ValueError, "workflows are inactive"):
+            self.check("freeze")
+        self.workflows_active = True
+        self.remote_rules["bypass_actors"] = [{"actor_id": 42}]
+        with self.assertRaisesRegex(ValueError, "unauthorized bypass"):
+            self.check("freeze")
+
+    def test_rejects_different_positive_publisher_for_required_status(self):
+        self.sign(self.receipt("freeze"))
+        rules = self.remote_rules["rules"]
+        checks = next(rule["parameters"]["required_status_checks"] for rule in rules
+                      if rule["type"] == "required_status_checks")
+        checks[0]["integration_id"] += 10000
+        with self.assertRaisesRegex(ValueError, "publisher"):
+            self.check("freeze")
+
+    def test_private_profile_and_missing_signed_packet_are_release_blockers(self):
+        self.sign(self.receipt("release"))
+        code, _, message = self.cli("release", ROOT)
+        self.assertEqual(code, 2)
+        self.assertIn("restore strict development governance", message)
+        code, _, message = self.cli("release", complete=False)
+        self.assertEqual(code, 2)
+        self.assertIn("signed exact-candidate acceptance packet", message)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
