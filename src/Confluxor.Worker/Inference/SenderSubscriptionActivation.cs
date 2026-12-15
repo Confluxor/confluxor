@@ -66,8 +66,7 @@ internal static class SenderSubscriptionActivation
         const string registrationLock = ".registration.lock";
         using var checkedLock = PosixPrivateStorage.OpenReceipt(grant, registrationLock) ?? throw Refused();
         PosixPrivateStorage.RequireExclusiveAcl(checkedLock);
-        using var grantLock = new FileStream(Path.Combine(grantDirectory, registrationLock), FileMode.Open,
-            FileAccess.ReadWrite, FileShare.None);
+        PosixPrivateStorage.Lock(checkedLock);
         var sessionName = route.CredentialVariable + ".json";
         using var refreshPending = PosixPrivateStorage.OpenReceipt(grant, sessionName + ".refresh-pending");
         if (refreshPending is not null)

@@ -28,10 +28,10 @@ in-place deletion. Qualification requires a sole writer and deployed egress
 and custody isolation. The process-level fixture does not establish service
 credentials, current scheduler authority or cloud IAM policy.
 
-For subscription use, the qualified full-input framing contract must cover
-the exact serialized request for the approved model revision. The public
-preview account-linkage contract alone does not supply this proof. For
-Bedrock, the exact private counter and sender credentials must be matched to
+For the approved subscription route, the local word and serialized-byte
+limits apply to the exact upstream request. Workspace overrides can tighten
+both limits. Previously enrolled legacy routes can require their signed
+full-input framing proof. For Bedrock, the exact private counter and sender credentials must be matched to
 independently verified distinct AWS role identities in the tariff's account.
 The configured identity and digest are trusted evidence inputs. The sender
 does not perform implicit STS discovery or resolve commercial billing.

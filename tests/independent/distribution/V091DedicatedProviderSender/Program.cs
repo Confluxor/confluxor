@@ -155,6 +155,14 @@ async Task CheckActivation()
     Check(Activate() == nextDigest && !File.Exists(pending));
     Passed("activation resumes after configuration persistence without repeating refresh");
 
+    File.Delete(Path.Combine(sender, "configuration.json"));
+    File.Delete(Path.Combine(sender, "subscription.json"));
+    Store(Path.Combine(sender, "configuration.json"), priorBytes);
+    Check(Activate() == nextDigest && !File.Exists(pending));
+    Check(File.ReadAllBytes(Path.Combine(sender, "configuration.json")).SequenceEqual(nextBytes));
+    Check(File.ReadAllBytes(Path.Combine(sender, "subscription.json")).SequenceEqual(snapshot));
+    Passed("fresh activation publishes the credential and configuration as one dispatch epoch");
+
     static void Store(string path, byte[] bytes)
     {
         using var writer = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew,
