@@ -33,8 +33,12 @@ public sealed class QualifiedGateway
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DedicatedSubscriptionQualification? DedicatedSubscription { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DedicatedMeteredQualification? DedicatedMetered { get; init; }
     }
     internal sealed record DedicatedSubscriptionQualification(string ConfigurationSha256, string AuthorityKeySha256);
+    internal sealed record DedicatedMeteredQualification(string ConfigurationSha256, string AuthorityKeySha256);
     internal sealed record SubscriptionWindow(string Id, int UsedPercent, int DurationMinutes, DateTimeOffset ResetsAt,
         bool OrdinaryUsageAllowed, bool SpendControlReached);
 
@@ -64,7 +68,8 @@ public sealed class QualifiedGateway
             .Concat(Evidence.EffectiveInput is null && Evidence.BedrockPricing is null ? [] :
                 new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) })
             .Concat(Evidence.SubscriptionInputLimits is null ? [] : new[] { JsonSerializer.Serialize(Evidence.SubscriptionInputLimits, Json) })
-            .Concat(Evidence.DedicatedSubscription is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedSubscription, Json) }))));
+            .Concat(Evidence.DedicatedSubscription is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedSubscription, Json) })
+            .Concat(Evidence.DedicatedMetered is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedMetered, Json) }))));
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -216,16 +221,28 @@ public sealed class QualifiedGateway
                     e.TransportPolicy is "tls13" or "hybrid-required" && e.SubscriptionInputLimits is { Valid: true } &&
                     e.EffectiveInput is null && e.InputBytes <= 65536 && e.InputTokens <= 4096 &&
                     e.OutputTokens <= 1024 && location == InferenceLocation.OutsideDeployment,
+                (6, "dedicated-metered-v1", ExecutionFunding.MeteredMonetary) =>
+                    e.Native is { Protocol: NativeInferenceRoute.Converse, RequireInputTokenCount: true, OutputSchema: null } &&
+                    e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement is null &&
+                    e.DedicatedMetered is { } metered && ValidDigest(metered.ConfigurationSha256) &&
+                    ValidDigest(metered.AuthorityKeySha256) &&
+                    metered.AuthorityKeySha256 != Convert.ToHexString(SHA256.HashData(e.InstrumentPublicKey)) &&
+                    metered.AuthorityKeySha256 != Convert.ToHexString(SHA256.HashData(spki)) &&
+                    e.EffectiveInput is null && e.TransportPolicy == "tls13" &&
+                    ProviderPreventiveLimits.BedrockExposure(e.BedrockPricing, e.Native, e.PriceVersion,
+                        e.InputTokens, e.OutputTokens, e.MaximumUsd, e.StatusExpiresAt) is not null,
                 _ => false
             };
-            if (!protocol || (e.Version != 5 && e.DedicatedSubscription != null) || (e.Version != 4 && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
+            if (!protocol || (e.Version != 5 && e.DedicatedSubscription != null) || (e.Version != 6 && e.DedicatedMetered != null) ||
+                (e.Version is not (4 or 6) && (e.Native != null || e.InstrumentPublicKey != null)) || !Identifier(e.Provider)
                 || !e.Healthy || !e.ModelReady || !Identifier(e.Model) || !Identifier(e.PriceVersion) || !Identifier(e.Recipient)
                 || e.ModelRevision is not null && !Identifier(e.ModelRevision)
                 || e.AssessmentSha256 is not { Length: 64 } || !e.AssessmentSha256.All(char.IsAsciiHexDigit)
                 || e.MaximumConcurrent is < 1 or > 1024 || e.CertificateSha256 is not { Length: 64 } || !e.CertificateSha256.All(char.IsAsciiHexDigit)
                 || !Uri.TryCreate(e.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https"
                 || endpoint.AbsoluteUri != e.Endpoint || endpoint.AbsolutePath != (nativeChat ? "/v1/chat/completions" :
-                    e.Version == 5 ? "/v1/dedicated-subscription" : "/v1/dispatch")
+                    e.Version == 5 ? "/v1/dedicated-subscription" :
+                    e.Version == 6 ? "/v1/dedicated-metered" : "/v1/dispatch")
                 || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
                 || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
                 || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
