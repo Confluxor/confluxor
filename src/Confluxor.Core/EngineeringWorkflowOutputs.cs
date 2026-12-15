@@ -26,23 +26,30 @@ public sealed partial class EngineeringWorkflowService
         if (outputs is null) return null;
         var accepted = await ResolveAsync();
         if (accepted is null) return null;
-        var evidence = await scheduler.ReadEngineeringRunAsync(run, token);
-        var response = await ReadPersistedOutputAsync(evidence, accepted.Value.Dispatch, token);
-        var output = EngineeringModeOutput.Parse(accepted.Value.Mode, response);
+        var response = await ReadPersistedOutputAsync(accepted.Dispatch, accepted.RetainsEngineeringOutput,
+            accepted.ProviderDispatch, token);
+        var output = EngineeringModeOutput.Parse(accepted.Mode, response);
         return output is not null && await ResolveAsync() == accepted
-            ? new(accepted.Value.Dispatch,accepted.Value.Mode,output) : null;
+            ? new(accepted.Dispatch, accepted.Mode, output) : null;
 
-        Task<(Guid Dispatch, WorkflowMode Mode)?> ResolveAsync() =>
-            scheduler.ReadAuthorizedOutputAsync(workspace, task, principal, run, token);
+        Task<EngineeringOutputAuthority?> ResolveAsync() =>
+            scheduler.ReadAuthorizedOutputEvidenceAsync(workspace, task, principal, run, token);
     }
 
     private Task<string?> ReadPersistedOutputAsync(EngineeringRunEvidence evidence, Guid dispatch, CancellationToken token)
     {
         if (evidence.Job?.DispatchId != dispatch)
             return Task.FromResult<string?>(null);
-        if (evidence.Current is not { RetainsEngineeringOutput: true } current)
+        return ReadPersistedOutputAsync(dispatch, evidence.Current?.RetainsEngineeringOutput == true,
+            evidence.Current?.ProviderDispatch, token);
+    }
+
+    private Task<string?> ReadPersistedOutputAsync(Guid dispatch, bool retainsEngineeringOutput,
+        ProviderDispatchBinding? committed, CancellationToken token)
+    {
+        if (!retainsEngineeringOutput)
             return outputs?.ReadAsync(dispatch, token) ?? Task.FromResult<string?>(null);
-        return current.ProviderDispatch is { } committed && committed.Dispatch == dispatch &&
+        return committed is not null && committed.Dispatch == dispatch &&
             registry.FindRegistration(committed.Provider)?.OutcomeAuthority is IProviderRetainedEngineeringOutputAuthority authority &&
             authority.Qualification == committed.Qualification
             ? authority.ReadRetainedEngineeringOutputAsync(committed, token)
