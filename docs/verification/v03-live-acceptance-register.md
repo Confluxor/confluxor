@@ -10,6 +10,16 @@ The 9 December 2026 owner decision closes V1 cross-platform qualification with t
 
 V09.3 closure feeds V10 cleanup and V11 deterministic governance and exact private candidate freeze, followed by mandatory V12 independent cybersecurity assurance. All live and provisioning authority is operation-specific. [Current acceptance contracts](../audit/v1-qualification-contracts.md)
 
+## Current milestone disposition · 15 December 2026
+
+V09 local acceptance is closed by owner acceptance of all applicable
+obligations at commit `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree
+`7e79d2635660e585d4fc7320b49e9f2ada548b4e`. V09.1 native provider
+acceptance, V09.2 hosted EC2 acceptance and V09.3 targeted remediation remain
+open. The per-requirement V09 notes in older verification documents preserve
+their original checkpoint and evidence scope; later owner closure supersedes
+their overall status. Do not extend V09 closure to V09.1–V09.3 or public release.
+
 Real-provider and deployment acceptance follows V08 deterministic implementation verification and V09 installed local acceptance. Keep eight independent statuses for each candidate: implementation, deterministic verification, local infrastructure integration, native verification, provider qualification, live provider acceptance, live deployment acceptance and public release eligibility. A fixture may exercise a supported wire contract. Qualification must cover the actual endpoint, model, credentials, data boundary, capacity and funding terms.
 
 | Gate | Environment and required evidence | Status |

@@ -1,6 +1,5 @@
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
-using Confluxor.Core.Observability;
 
 namespace Confluxor.Persistence.PostgreSql;
 

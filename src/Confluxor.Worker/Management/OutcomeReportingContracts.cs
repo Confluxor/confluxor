@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Confluxor.Core.Observability;
-using Confluxor.Core.Workflows;
 
 namespace Confluxor.Worker.Management;
 

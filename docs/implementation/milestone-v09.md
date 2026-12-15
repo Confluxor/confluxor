@@ -1,6 +1,6 @@
 # V09 corrective personal installation candidate
 
-[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) supersedes the earlier required user-presence step for ordinary local personal use. The approved [installed ledger](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) remains open. Accepted V07 and V08 artifacts, verification and profile state retain their original scope.
+[ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) supersedes the earlier required user-presence step for ordinary local personal use. The owner closed all applicable V09 local acceptance obligations at integrated commit `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`. The detailed [installed ledger](../../milestones/milestone-v09-execution.md#4-mandatory-acceptance-ledger-v09-f-independent-verifier) preserves its earlier checkpoint observations and per-run scope; later owner closure supersedes its overall status. V09.1–V09.3 remain separate gates. Accepted V07 and V08 artifacts, verification and profile state retain their original scope.
 
 ## Implemented boundaries
 

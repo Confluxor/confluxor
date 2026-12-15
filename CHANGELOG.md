@@ -1,5 +1,11 @@
 # Changelog
 
+## V10 documentation reconciliation
+
+- Update the root README and technical documentation index to distinguish closed V09 local acceptance from the open V09.1–V09.3 provider and hosted gates, and to state that the repository and product are not publicly released.
+- Add a disposition for each of the 24 tracked README files. Identify historical, private operational and public-facing material, and preserve historical evidence and its tested scope.
+- Reconcile the current status summaries in the project context, roadmap and acceptance-register introduction with the owner-accepted V09 commit and current V09.1 candidate. Add the complete tracked-path inventory. No product source, provider implementation or platform dependency changed.
+
 ## V09.1 local subscription input limits
 
 - Prepare an opt-in PostgreSQL subscription sender authority read with exact enrollment, current dispatch evidence and no direct sender table access. Generated and imported authority projections remain open.
