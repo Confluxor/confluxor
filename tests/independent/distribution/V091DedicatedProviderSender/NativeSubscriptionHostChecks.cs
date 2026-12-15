@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
@@ -11,6 +12,7 @@ using System.Text.Json;
 using Confluxor.Core;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
+using Confluxor.Worker.Transport;
 
 [UnsupportedOSPlatform("windows")]
 internal static class NativeSubscriptionHostChecks
@@ -24,19 +26,26 @@ internal static class NativeSubscriptionHostChecks
         using var enrollment = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var permitKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var tls = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var caRequest = new CertificateRequest("CN=Synthetic Confluxor Test CA", caKey, HashAlgorithmName.SHA256);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        using var tlsRoot = caRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddMinutes(20));
         var csr = new CertificateRequest("CN=Synthetic Confluxor Receiver", tls, HashAlgorithmName.SHA256);
         var san = new SubjectAlternativeNameBuilder();
-        san.AddIpAddress(IPAddress.Loopback);
+        san.AddDnsName("localhost");
         csr.CertificateExtensions.Add(san.Build());
-        csr.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-        csr.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyCertSign, true));
-        using var certificate = csr.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(10));
+        csr.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        csr.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        csr.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+        using var issued = csr.Create(tlsRoot, now.AddMinutes(-1), now.AddMinutes(10), RandomNumberGenerator.GetBytes(16));
+        using var certificate = issued.CopyWithPrivateKey(tls);
         string certPin = DedicatedProviderSender.Digest(certificate.RawData);
         var portProbe = new TcpListener(IPAddress.Loopback, 0);
         portProbe.Start();
         int port = ((IPEndPoint)portProbe.LocalEndpoint).Port;
         portProbe.Stop();
-        string endpoint = $"https://127.0.0.1:{port}{DedicatedSubscriptionHandoff.Path}";
+        string endpoint = $"https://localhost:{port}{DedicatedSubscriptionHandoff.Path}";
 
         var route = new NativeInferenceRoute("synthetic", NativeInferenceRoute.ChatGpt, "gpt-6.2-sol", "registered-oauth",
             4096, 1024, 30) { SubscriptionInputLimits = SubscriptionInputLimits.Default };
@@ -52,7 +61,7 @@ internal static class NativeSubscriptionHostChecks
             now.AddSeconds(-10), now.AddSeconds(30), now.AddMinutes(2),
             [new("first", "v1", now.AddSeconds(-10), 1, 5, true), new("second", "v1", now.AddSeconds(-10), 1, 5, true)],
             new("fixture-quota", 20, 60, now.AddMinutes(10), true, false),
-            TlsRootDer: certificate.RawData, ModelRevision: "fixture-native-v1", TransportPolicy: "tls13")
+            TlsRootDer: tlsRoot.RawData, ModelRevision: "fixture-native-v1", TransportPolicy: "tls13")
         {
             SubscriptionInputLimits = SubscriptionInputLimits.Default,
             DedicatedSubscription = new(DedicatedProviderSender.Digest(configBytes), config.AuthorizationKeySha256)
@@ -62,12 +71,22 @@ internal static class NativeSubscriptionHostChecks
         var clock = new TestClock(now);
         var original = Envelope(document);
         var reviewed = QualifiedGateway.Load(original, enrollmentPublic, clock, null).ReviewedRuntimeVersion!;
-        byte[] rootPem = Encoding.UTF8.GetBytes(certificate.ExportCertificatePem());
+        byte[] rootPem = Encoding.UTF8.GetBytes(tlsRoot.ExportCertificatePem());
+        using var socketFixture = OperatingSystem.IsMacOS() ? new PrivateSocketFixture() : null;
         var settings = new DedicatedSubscriptionNativeHost.Settings(1, port, Guid.NewGuid(),
             DedicatedProviderSender.Digest(enrollmentPublic), reviewed, certPin, now.AddSeconds(-15),
             "localhost", 5432, "fixture", "fixture_sender", DedicatedProviderSender.Digest(rootPem), Guid.NewGuid());
+        if (socketFixture is not null)
+        {
+            var ingress = Path.Combine(AppContext.BaseDirectory, "Confluxor.SubscriptionIngress");
+            settings = settings with { MacTlsIngressPath = ingress,
+                MacTlsIngressSha256 = DedicatedProviderSender.Digest(File.ReadAllBytes(ingress)), MacSocketDirectory = socketFixture.PhysicalPath };
+            const string listenerPassword = "synthetic-listener-passphrase";
+            Write("listener.p12", certificate.Export(X509ContentType.Pkcs12, listenerPassword));
+            Write("listener-password", Encoding.UTF8.GetBytes(listenerPassword));
+        }
         Write("native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json));
-        Write("listener.pem", rootPem);
+        Write("listener.pem", Encoding.UTF8.GetBytes(certificate.ExportCertificatePem()));
         Write("listener.key", Encoding.UTF8.GetBytes(tls.ExportPkcs8PrivateKeyPem()));
         Write("qualification.json", original);
         Write("qualification.der", enrollmentPublic);
@@ -98,7 +117,7 @@ internal static class NativeSubscriptionHostChecks
             using var mismatched = new DedicatedSubscriptionNativeHost.Selection(directory, clock);
         }, "native receiver rejects a listener certificate outside the pinned configuration");
         PosixPrivateStorage.PublishReceipt(rootFd, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json));
-        PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(document with { Endpoint = endpoint.Replace("127.0.0.1", "localhost") }));
+        PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(document with { Endpoint = endpoint.Replace("localhost", "127.0.0.1") }));
         Reject(() => selected.LoadQualification(), "native receiver rejects another signed listener address");
 
         var renewed = document with { VerifiedAt = now.AddSeconds(-3), StatusExpiresAt = now.AddSeconds(45),
@@ -111,35 +130,66 @@ internal static class NativeSubscriptionHostChecks
         PosixPrivateStorage.PublishReceipt(rootFd, "qualification.json", Envelope(renewed));
 
         var authority = new TestHandoffStorage(null, "task");
-        if (OperatingSystem.IsMacOS())
+        await using var nativeHost = DedicatedSubscriptionNativeHost.Build(selected, authority);
+        if (selected.MacSocket is not null)
+            selected.RequireUnusedSocket();
+        await nativeHost.StartAsync();
+        Process? frontend = null;
+        try
         {
-            Require(await DedicatedSubscriptionNativeHost.RunAsync(directory, checkOnly: true) == 2,
-                "macOS preflight refuses unavailable managed TLS 1.3 server support before database or listener startup");
-            try
+            if (selected.MacSocket is { } socket)
             {
-                await using var unavailable = DedicatedSubscriptionNativeHost.Build(selected, authority);
-                throw new InvalidOperationException("Native macOS listener did not fail closed.");
+                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+                frontend = await DedicatedSubscriptionNativeHost.StartMacIngressAsync(selected, socket, startup.Token);
+                Require(nativeHost.Urls.All(url => !url.Contains("127.0.0.1", StringComparison.Ordinal)) &&
+                    File.GetUnixFileMode(settings.MacSocketDirectory!) ==
+                        (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute),
+                    "macOS uses Network.framework TLS 1.3 with only a private managed Unix socket");
             }
-            catch (PlatformNotSupportedException) { pass("macOS cannot enable a listener that would weaken the TLS 1.3 floor"); }
-        }
-        else
-        {
-            await using var nativeHost = DedicatedSubscriptionNativeHost.Build(selected, authority);
-            await nativeHost.StartAsync();
-            try
-            {
+            else
                 Require(nativeHost.Urls.SequenceEqual(new[] { $"https://127.0.0.1:{port}" }),
                     "native receiver listens only on pinned IPv4 loopback HTTPS");
-                using var client = Client(SslProtocols.Tls13, certPin);
-                if (await Send(client, "wrong") != HttpStatusCode.Forbidden ||
-                    await Send(client, handoff, "localhost:" + port) != HttpStatusCode.Forbidden ||
-                    await Send(client, handoff) != HttpStatusCode.Forbidden || authority.Attempts != 0)
-                    throw new InvalidOperationException("Native receiver crossed its HTTPS request authority checks.");
-                await RequireTlsRefusal(SslProtocols.Tls12, certPin, "native listener refuses TLS 1.2");
-                await RequireTlsRefusal(SslProtocols.Tls13, new string('A', 64), "the HTTPS connection refuses a different certificate pin");
-                pass("real pinned TLS 1.3 enforces strict protocol, peer identity, handoff bearer, Host header and permit checks");
+            using var client = Client(SslProtocols.Tls13, certPin);
+            if (await Send(client, "wrong") != HttpStatusCode.Forbidden ||
+                await Send(client, handoff) != HttpStatusCode.Forbidden || authority.Attempts != 0)
+                throw new InvalidOperationException("Native receiver crossed its HTTPS bearer or permit checks.");
+            try
+            {
+                if (await Send(client, handoff, "127.0.0.1:" + port) != HttpStatusCode.Forbidden)
+                    throw new InvalidOperationException("Native receiver crossed its HTTPS Host check.");
             }
-            finally { await nativeHost.StopAsync(); }
+            catch (HttpRequestException)
+            {
+                // HttpClient can use a user-supplied Host value for TLS server-name validation.
+                // The deliberately wrong name is allowed to fail before the HTTP Host fence.
+            }
+            await RequireTlsRefusal(SslProtocols.Tls12, certPin, "native listener refuses TLS 1.2");
+            await RequireTlsRefusal(SslProtocols.Tls13, new string('A', 64), "the HTTPS connection refuses a different certificate pin");
+            if (selected.MacSocket is not null)
+            {
+                const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                File.SetUnixFileMode(settings.MacSocketDirectory!, ownerOnly | UnixFileMode.OtherExecute);
+                try
+                {
+                    using var exposed = Client(SslProtocols.Tls13, certPin);
+                    bool refused = false;
+                    try { await Send(exposed, "wrong"); }
+                    catch (HttpRequestException) { refused = true; }
+                    if (!refused || authority.Attempts != 0)
+                        throw new InvalidOperationException("The native ingress accepted a broadened socket directory.");
+                }
+                finally { File.SetUnixFileMode(settings.MacSocketDirectory!, ownerOnly); }
+            }
+            pass("real pinned TLS 1.3 enforces protocol, peer identity, sender-private socket custody and request authority");
+        }
+        finally
+        {
+            if (frontend is not null)
+            {
+                if (!frontend.HasExited) frontend.Kill();
+                frontend.Dispose();
+            }
+            await nativeHost.StopAsync();
         }
 
         void Reject(Action action, string label)
@@ -167,13 +217,20 @@ internal static class NativeSubscriptionHostChecks
         {
             var chain = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust,
                 RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = true };
-            chain.CustomTrustStore.Add(certificate);
-            var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, SslOptions = new()
+            chain.CustomTrustStore.Add(tlsRoot);
+            var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
+                ConnectCallback = (_, token) => PendingTlsRecordsStream.ConnectAsync(new IPEndPoint(IPAddress.Loopback, port), token),
+                SslOptions = new()
             {
                 EnabledSslProtocols = protocol,
                 CertificateChainPolicy = chain,
-                RemoteCertificateValidationCallback = (_, peer, _, errors) => errors == SslPolicyErrors.None && peer != null &&
-                    Convert.ToHexString(peer.GetCertHash(HashAlgorithmName.SHA256)) == pin
+                RemoteCertificateValidationCallback = (_, peer, _, errors) =>
+                {
+                    if (errors != SslPolicyErrors.None && pin == certPin)
+                        Console.Error.WriteLine($"Synthetic native TLS peer validation: {errors}.");
+                    return errors == SslPolicyErrors.None && peer != null &&
+                        Convert.ToHexString(peer.GetCertHash(HashAlgorithmName.SHA256)) == pin;
+                }
             } };
             return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
         }
@@ -202,5 +259,14 @@ internal static class NativeSubscriptionHostChecks
                 { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = fileMode });
             output.Write(bytes);
         }
+    }
+
+    private sealed class PrivateSocketFixture : IDisposable
+    {
+        // Only the disposable Unix socket lives here. Source, keys and receipts stay in fixture custody.
+        private readonly DirectoryInfo directory = Directory.CreateDirectory("/private/tmp/cfx-" + Guid.NewGuid().ToString("N"),
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        internal string PhysicalPath => directory.FullName;
+        public void Dispose() => directory.Delete(recursive: true);
     }
 }

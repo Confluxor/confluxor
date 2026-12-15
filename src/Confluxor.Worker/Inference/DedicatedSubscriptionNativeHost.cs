@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
@@ -23,18 +25,13 @@ internal static class DedicatedSubscriptionNativeHost
     internal sealed record Settings(int Version, int Port, Guid Deployment, string QualificationKeySha256,
         string ReviewedRuntimeVersion, string ListenerCertificateSha256, DateTimeOffset MinimumVerifiedAt,
         string DatabaseHost, int DatabasePort, string Database, string DatabaseUsername, string DatabaseRootSha256,
-        Guid AuthorityEpoch);
+        Guid AuthorityEpoch, string? MacTlsIngressPath = null, string? MacTlsIngressSha256 = null,
+        string? MacSocketDirectory = null);
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal static async Task<int> RunAsync(string directory, bool checkOnly)
     {
-        if (OperatingSystem.IsMacOS())
-        {
-            Console.Error.WriteLine("Native TLS 1.3 server transport is unavailable on this .NET macOS backend.");
-            return 2;
-        }
-
         try
         {
             using var state = new Selection(directory, TimeProvider.System);
@@ -54,12 +51,13 @@ internal static class DedicatedSubscriptionNativeHost
             await using (database)
             {
                 await using var listener = Build(state, database);
-                await listener.RunAsync();
+                await RunListenerAsync(state, listener);
             }
             return 0;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
-            JsonException or InvalidOperationException or ArgumentException or CryptographicException or PostgreSqlPersistenceException)
+            JsonException or InvalidOperationException or ArgumentException or CryptographicException or PostgreSqlPersistenceException or
+            OperationCanceledException or System.ComponentModel.Win32Exception)
         {
             Console.Error.WriteLine("Dedicated subscription receiver refused native configuration or startup.");
             return 1;
@@ -68,8 +66,6 @@ internal static class DedicatedSubscriptionNativeHost
 
     internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority)
     {
-        if (OperatingSystem.IsMacOS())
-            throw new PlatformNotSupportedException("Native TLS 1.3 server transport is unavailable on this .NET macOS backend.");
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection();
@@ -88,7 +84,10 @@ internal static class DedicatedSubscriptionNativeHost
             options.Limits.MaxConcurrentConnections = 16;
             options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
             options.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(10);
-            options.Listen(IPAddress.Loopback, state.Configuration.Port, listen =>
+            if (state.MacSocket is { } socket)
+                options.ListenUnixSocket(socket, listen => listen.Protocols = HttpProtocols.Http1);
+            else
+                options.Listen(IPAddress.Loopback, state.Configuration.Port, listen =>
             {
                 listen.Protocols = HttpProtocols.Http1;
                 listen.UseHttps(https =>
@@ -106,8 +105,17 @@ internal static class DedicatedSubscriptionNativeHost
 
         async Task<IResult> ReceiveAsync(HttpContext context)
         {
-            if (!context.Request.IsHttps || !IPAddress.Loopback.Equals(context.Connection.RemoteIpAddress) ||
-                context.Request.Host.Value != state.Endpoint.Authority || context.Request.QueryString.HasValue)
+            if (context.Request.Host.Value != state.Endpoint.Authority || context.Request.QueryString.HasValue)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (state.MacSocket is not null)
+            {
+                // This application binds only the selected private Unix socket in this profile.
+                // No header or TCP endpoint can assert the native TLS hop.
+                if (context.Connection.RemoteIpAddress is not null || context.Connection.LocalIpAddress is not null)
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                context.Request.Scheme = "https";
+            }
+            else if (!context.Request.IsHttps || !IPAddress.Loopback.Equals(context.Connection.RemoteIpAddress))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             try
             {
@@ -123,6 +131,77 @@ internal static class DedicatedSubscriptionNativeHost
         }
     }
 
+    private static async Task RunListenerAsync(Selection state, WebApplication listener)
+    {
+        if (state.MacSocket is not { } socket)
+        {
+            await listener.RunAsync();
+            return;
+        }
+
+        state.RequireUnusedSocket();
+        await listener.StartAsync();
+        using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+        using var frontend = await StartMacIngressAsync(state, socket, startup.Token);
+        try
+        {
+            var shutdown = listener.WaitForShutdownAsync();
+            var exited = frontend.WaitForExitAsync();
+            if (await Task.WhenAny(shutdown, exited) == exited && !shutdown.IsCompleted)
+                throw new IOException("The native TLS ingress stopped.");
+            await shutdown;
+        }
+        finally
+        {
+            if (!frontend.HasExited) frontend.Kill();
+        }
+    }
+
+    internal static async Task<Process> StartMacIngressAsync(Selection state, string socket, CancellationToken token)
+    {
+        var executable = state.VerifyMacIngress();
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = state.Directory, UseShellExecute = false,
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        start.Environment.Clear();
+        start.ArgumentList.Add(state.Configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        start.ArgumentList.Add(socket);
+        start.ArgumentList.Add(state.Configuration.ListenerCertificateSha256);
+        var process = Process.Start(start) ?? throw Refused();
+        try
+        {
+            byte[] identity = DedicatedProviderSender.Read(state.DirectoryHandle, "listener.p12", 32768);
+            try
+            {
+                byte[] password = DedicatedProviderSender.Read(state.DirectoryHandle, "listener-password", 256);
+                try
+                {
+                    var lengths = new byte[2 * sizeof(int)];
+                    BinaryPrimitives.WriteInt32BigEndian(lengths, identity.Length);
+                    BinaryPrimitives.WriteInt32BigEndian(lengths.AsSpan(sizeof(int)), password.Length);
+                    await process.StandardInput.BaseStream.WriteAsync(lengths, token);
+                    await process.StandardInput.BaseStream.WriteAsync(identity, token);
+                    await process.StandardInput.BaseStream.WriteAsync(password, token);
+                    await process.StandardInput.BaseStream.FlushAsync(token);
+                    process.StandardInput.Close();
+                }
+                finally { CryptographicOperations.ZeroMemory(password); }
+            }
+            finally { CryptographicOperations.ZeroMemory(identity); }
+            if (await process.StandardOutput.ReadLineAsync(token) != "READY")
+                throw Refused();
+            return process;
+        }
+        catch
+        {
+            if (!process.HasExited) process.Kill();
+            process.Dispose();
+            throw;
+        }
+    }
+
     internal sealed class Selection : IDisposable
     {
         internal string Directory { get; }
@@ -130,6 +209,8 @@ internal static class DedicatedSubscriptionNativeHost
         internal Settings Configuration { get; }
         internal X509Certificate2 Certificate { get; }
         internal Uri Endpoint { get; }
+        internal string? MacSocket { get; }
+        private readonly SafeFileHandle? socketDirectory;
         internal PostgreSqlSenderAuthorityOptions DatabaseOptions => new(Configuration.DatabaseHost, Configuration.DatabasePort,
             Configuration.Database, Configuration.DatabaseUsername, Path.Combine(Directory, "database-ca.pem"),
             Configuration.DatabaseRootSha256, Configuration.AuthorityEpoch);
@@ -163,13 +244,29 @@ internal static class DedicatedSubscriptionNativeHost
                     !DatabaseName(Configuration.Database) || !DatabaseName(Configuration.DatabaseUsername))
                     throw Refused();
                 latestVerified = Configuration.MinimumVerifiedAt;
-                Endpoint = new Uri($"https://127.0.0.1:{Configuration.Port}{DedicatedSubscriptionHandoff.Path}");
+                Endpoint = new Uri($"https://localhost:{Configuration.Port}{DedicatedSubscriptionHandoff.Path}");
                 qualificationKey = DedicatedProviderSender.Read(DirectoryHandle, "qualification.der", 4096);
                 if (DedicatedProviderSender.Digest(qualificationKey) != Configuration.QualificationKeySha256)
                     throw Refused();
+                if (OperatingSystem.IsMacOS())
+                {
+                    var socketRoot = Configuration.MacSocketDirectory ?? throw Refused();
+                    if (!OperatingSystem.IsMacOSVersionAtLeast(15) || !QualifiedGateway.ValidDigest(Configuration.MacTlsIngressSha256) ||
+                        Configuration.MacTlsIngressPath is null)
+                        throw Refused();
+                    socketDirectory = PosixPrivateStorage.OpenDirectory(socketRoot);
+                    PosixPrivateStorage.RequireExclusiveAcl(socketDirectory);
+                    MacSocket = Path.Combine(socketRoot, "receiver.sock");
+                    if (StrictUtf8.GetByteCount(MacSocket) >= 104 ||
+                        PosixPrivateStorage.Identity(socketDirectory) == PosixPrivateStorage.Identity(DirectoryHandle))
+                        throw Refused();
+                }
+                else if (Configuration.MacSocketDirectory is not null || Configuration.MacTlsIngressPath is not null ||
+                    Configuration.MacTlsIngressSha256 is not null)
+                    throw Refused();
                 Certificate = LoadListenerCertificate();
             }
-            catch { DirectoryHandle.Dispose(); throw; }
+            catch { socketDirectory?.Dispose(); DirectoryHandle.Dispose(); throw; }
         }
 
         internal QualifiedGateway LoadQualification()
@@ -204,7 +301,8 @@ internal static class DedicatedSubscriptionNativeHost
                 using var ledger = PosixPrivateStorage.OpenDirectory(ledgerPath);
                 PosixPrivateStorage.RequireExclusiveAcl(ledger);
                 if (PosixPrivateStorage.Identity(ledger) != configuration.PermitLedgerIdentity ||
-                    PosixPrivateStorage.Identity(ledger) == PosixPrivateStorage.Identity(DirectoryHandle))
+                    PosixPrivateStorage.Identity(ledger) == PosixPrivateStorage.Identity(DirectoryHandle) ||
+                    socketDirectory is not null && PosixPrivateStorage.Identity(ledger) == PosixPrivateStorage.Identity(socketDirectory))
                     throw Refused();
 
                 latestVerified = gateway.VerifiedAt;
@@ -216,6 +314,17 @@ internal static class DedicatedSubscriptionNativeHost
         internal void RequirePrivateFiles(QualifiedGateway gateway)
         {
             var sender = gateway.Evidence.DedicatedSubscription ?? throw Refused();
+            if (MacSocket is not null)
+            {
+                _ = VerifyMacIngress();
+                using var identity = PosixPrivateStorage.OpenReceipt(DirectoryHandle, "listener.p12") ?? throw Refused();
+                PosixPrivateStorage.RequireExclusiveAcl(identity);
+                using var listenerPassword = PosixPrivateStorage.OpenReceipt(DirectoryHandle, "listener-password") ?? throw Refused();
+                PosixPrivateStorage.RequireExclusiveAcl(listenerPassword);
+                if (RandomAccess.GetLength(identity) is < 1 or > 32768 ||
+                    RandomAccess.GetLength(listenerPassword) is < 1 or > 256)
+                    throw Refused();
+            }
             if (DedicatedProviderSender.Read(DirectoryHandle, "handoff-token.sha256", 32).Length != 32 ||
                 DedicatedProviderSender.Digest(DedicatedProviderSender.Read(DirectoryHandle, "authorization.der", 4096)) !=
                 sender.AuthorityKeySha256)
@@ -242,6 +351,34 @@ internal static class DedicatedSubscriptionNativeHost
                 throw Refused();
         }
 
+        internal string VerifyMacIngress()
+        {
+            if (MacSocket is null || Configuration.MacTlsIngressPath is not { } executable ||
+                PosixPrivateStorage.VerifyTool(executable) != executable)
+                throw Refused();
+            using var input = PosixPrivateStorage.OpenDeploymentFile(executable);
+            if (input.Length is < 1 or > 16 * 1024 * 1024 ||
+                Convert.ToHexString(SHA256.HashData(input)) != Configuration.MacTlsIngressSha256)
+                throw Refused();
+            return executable;
+        }
+
+        internal void RequireUnusedSocket()
+        {
+            if (socketDirectory is null || !CurrentSocketDirectory() ||
+                !PosixPrivateStorage.IsSourcePathAbsent(socketDirectory, "receiver.sock"))
+                throw Refused();
+        }
+
+        private bool CurrentSocketDirectory()
+        {
+            if (socketDirectory is null)
+                return true;
+            using var selected = PosixPrivateStorage.OpenDirectory(Configuration.MacSocketDirectory!);
+            PosixPrivateStorage.RequireExclusiveAcl(selected);
+            return PosixPrivateStorage.Identity(selected) == PosixPrivateStorage.Identity(socketDirectory);
+        }
+
         private bool CurrentEpoch(string digest)
         {
             try
@@ -258,23 +395,28 @@ internal static class DedicatedSubscriptionNativeHost
         {
             using var selected = PosixPrivateStorage.OpenDirectory(Directory);
             PosixPrivateStorage.RequireExclusiveAcl(selected);
-            return PosixPrivateStorage.Identity(selected) == PosixPrivateStorage.Identity(DirectoryHandle) &&
+            return PosixPrivateStorage.Identity(selected) == PosixPrivateStorage.Identity(DirectoryHandle) && CurrentSocketDirectory() &&
                 DedicatedProviderSender.Digest(DedicatedProviderSender.Read(selected, "native-receiver.json", 8192)) == settingsDigest;
         }
 
         private X509Certificate2 LoadListenerCertificate()
         {
             var pem = StrictUtf8.GetString(DedicatedProviderSender.Read(DirectoryHandle, "listener.pem", 32768));
+            if (MacSocket is not null)
+            {
+                var publicCertificate = X509Certificate2.CreateFromPem(pem);
+                if (ValidCertificate(publicCertificate))
+                    return publicCertificate;
+                publicCertificate.Dispose();
+                throw Refused();
+            }
             byte[] key = DedicatedProviderSender.Read(DirectoryHandle, "listener.key", 16384);
             var chars = new char[key.Length];
             try
             {
                 int count = StrictUtf8.GetChars(key, chars);
                 var certificate = X509Certificate2.CreateFromPem(pem, chars.AsSpan(0, count));
-                if (certificate.HasPrivateKey && certificate.MatchesHostname(Endpoint.Host, allowWildcards: false, allowCommonName: false) &&
-                    DedicatedProviderSender.Digest(certificate.RawData) == Configuration.ListenerCertificateSha256 &&
-                    certificate.NotBefore.ToUniversalTime() <= clock.GetUtcNow().UtcDateTime &&
-                    certificate.NotAfter.ToUniversalTime() > clock.GetUtcNow().UtcDateTime)
+                if (certificate.HasPrivateKey && ValidCertificate(certificate))
                     return certificate;
                 certificate.Dispose();
                 throw Refused();
@@ -286,12 +428,19 @@ internal static class DedicatedSubscriptionNativeHost
             }
         }
 
+        private bool ValidCertificate(X509Certificate2 certificate) =>
+            certificate.MatchesHostname(Endpoint.Host, allowWildcards: false, allowCommonName: false) &&
+            DedicatedProviderSender.Digest(certificate.RawData) == Configuration.ListenerCertificateSha256 &&
+            certificate.NotBefore.ToUniversalTime() <= clock.GetUtcNow().UtcDateTime &&
+            certificate.NotAfter.ToUniversalTime() > clock.GetUtcNow().UtcDateTime;
+
         private static bool DatabaseName(string? value) => value is { Length: > 0 and <= 63 } &&
             char.IsAsciiLetterLower(value[0]) && value.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_');
 
         public void Dispose()
         {
             Certificate.Dispose();
+            socketDirectory?.Dispose();
             DirectoryHandle.Dispose();
         }
     }

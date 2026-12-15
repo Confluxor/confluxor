@@ -139,12 +139,15 @@ configuration without loading the OAuth bearer, opening a database connection
 or starting a listener. Only after qualification should the operator start the
 listener and supply the separately approved grant. The receiver binds the
 explicit IPv4 loopback port and requires TLS 1.3. The pinned certificate must
-contain the literal loopback IP in its subject alternative name. The receiver
+contain `localhost` in its DNS subject alternative name. The Worker connects
+to literal IPv4 loopback for that TLS name without DNS lookup. The receiver
 does not register the management API or inherit its listener configuration.
-On the reference Mac, .NET 10 supports TLS 1.3 through Network.framework
-for clients. Its managed server backend cannot serve this TLS 1.3 listener.
-The check and serve commands refuse on macOS until an independently qualified
-native TLS 1.3 ingress is available. [Microsoft .NET 10 transport scope](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-enhancements)
+On macOS 15 and later, the optional native frontend uses Apple's
+Network.framework server API for the TLS 1.3 listener. The managed receiver
+binds only a sender-private Unix socket. The frontend requires the same
+effective UID on the connected peer and an owner-only socket directory.
+It imports the certificate and key in memory for each process start. The
+managed .NET 10 server does not terminate TLS on macOS. [Microsoft .NET 10 transport scope](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-enhancements) · [Apple identity import](https://developer.apple.com/documentation/security/secpkcs12import)
 [.NET certificate name matching](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509certificate2.matcheshostname?view=net-10.0)
 
 Supply the version 1 `native-receiver.json` with the loopback `port`,
@@ -153,12 +156,28 @@ Supply the version 1 `native-receiver.json` with the loopback `port`,
 `databasePort`, `database`, `databaseUsername`, `databaseRootSha256` and
 `authorityEpoch`. Digest fields use uppercase SHA-256. The current signed
 `qualification.json` and its pinned public key `qualification.der` are
-separate from the listener's `listener.pem` and `listener.key`. Keep the
+separate from the listener's `listener.pem`. The direct managed listener
+also uses `listener.key`. On macOS provide the exact signed artifact path
+and digest as `macTlsIngressPath` and `macTlsIngressSha256`, and a short
+physical 0700 `macSocketDirectory` without granting ACLs. It must be
+separate from the configuration and permit ledger. Provide the native leaf
+and private key in `listener.p12` and its nonempty passphrase in
+`listener-password`. Both remain sender-private and pass only over the
+child's private standard input. Keep the
 sender's permit key, public key and handoff bearer hash in the existing
 private files. Store the scoped authority password in `database-password`
 and its pinned TLS trust root in `database-ca.pem`. The host uses only the
 dedicated sender authority client. It never loads the ordinary management
 database credentials.
+
+Build the native frontend as an opt-in part of the Worker publish on
+macOS using `-p:ConfluxorPublishMacSubscriptionIngress=true` with the
+explicit target runtime, such as `-r osx-arm64`. Include the resulting
+`Confluxor.SubscriptionIngress` in the approved payload manifest and pin
+its exact hash in the receiver configuration. Existing Worker packages
+remain independent of this opt-in component. Install only the
+reviewed binaries under administrator-owned paths. Do not configure
+a TCP listener for the managed macOS backend.
 
 Renew entitlement by atomically replacing the signed qualification with a
 newer independently verified observation for the pinned reviewed runtime

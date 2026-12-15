@@ -11,6 +11,7 @@ using Confluxor.Worker.Management;
 using Microsoft.AspNetCore.Http;
 
 if (OperatingSystem.IsWindows()) return 77;
+if (OperatingSystem.IsMacOS()) AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
 var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY")
     ?? throw new InvalidOperationException("Persistent test fixture custody is required.");
 var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;

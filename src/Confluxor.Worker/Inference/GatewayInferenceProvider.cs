@@ -333,7 +333,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             {
                 if (current?.Invoke() == false || Interlocked.Increment(ref connections) != 1 || context.DnsEndPoint.Host != gateway.Endpoint.IdnHost
                     || context.DnsEndPoint.Port != gateway.Endpoint.Port) throw new IOException("Gateway connection rejected.");
-                return await PendingTlsRecordsStream.ConnectAsync(context, ct);
+                // The dedicated native endpoint has the TLS name localhost, but its transport cannot resolve or leave loopback.
+                return gateway.Evidence.DedicatedSubscription is not null && gateway.Endpoint.IdnHost == "localhost"
+                    ? await PendingTlsRecordsStream.ConnectAsync(new IPEndPoint(IPAddress.Loopback, gateway.Endpoint.Port), ct)
+                    : await PendingTlsRecordsStream.ConnectAsync(context, ct);
             }
         };
     }
