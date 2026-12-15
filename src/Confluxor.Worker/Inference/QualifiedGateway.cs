@@ -244,6 +244,7 @@ public sealed class QualifiedGateway
                 || endpoint.AbsoluteUri != e.Endpoint || endpoint.AbsolutePath != (nativeChat ? "/v1/chat/completions" :
                     e.Version == 5 ? "/v1/dedicated-subscription" :
                     e.Version == 6 ? "/v1/dedicated-metered" : "/v1/dispatch")
+                || e.Version == 6 && endpoint.IdnHost != "localhost"
                 || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
                 || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
                 || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
@@ -331,20 +332,30 @@ public sealed class QualifiedGateway
             PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription ? yes : CapabilitySupport.Unknown,
             PerInvocationMonetaryLimit = monetary ? yes : no
         };
-        var outcomes = Evidence.Native is not null && artifacts is not null ? new NativeOutcomeJournal(this, artifacts) : null;
+        var outcomes = Evidence.Native is not null && Evidence.DedicatedMetered is null && artifacts is not null
+            ? new NativeOutcomeJournal(this, artifacts) : null;
+        var meteredOutcomes = Evidence.DedicatedMetered is { } metered && artifacts is not null
+            ? artifacts.CreateDedicatedMeteredOutcomeJournal(new(EvidenceDigest, EvidenceDigest, Route.ProviderId, Route.Model,
+                PriceVersion, "USD", InputTokens, OutputTokens, MaximumUsd,
+                Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256),
+                Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
+            : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);
 
-        bool Ready() => Evidence.DedicatedMetered is null && (Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
+        bool Ready() => (Evidence.DedicatedMetered is not null
+            ? meteredOutcomes is not null && deployment != Guid.Empty
+            : Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
             && HasPreventiveLimits(Clock.GetUtcNow());
         registry.Register(capabilities, Ready(), ct =>
         {
             ct.ThrowIfCancellationRequested();
             if (!Current || !Ready()) throw Invalid();
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
-                { EpochCredentials = custody, OutcomeJournal = outcomes, ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
+                { EpochCredentials = custody, OutcomeJournal = outcomes, MeteredOutcomeJournal = meteredOutcomes,
+                    ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
-            usageCreditEvidence: null, outcomeAuthority: outcomes,
-            committedDispatchQualification: Evidence.DedicatedSubscription is null ? null : EvidenceDigest);
+            usageCreditEvidence: null, outcomeAuthority: (IProviderOutcomeAuthority?)meteredOutcomes ?? outcomes,
+            committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest);
     }
 
     private static bool CanonicalEs256(byte[] encoded, string digest)
