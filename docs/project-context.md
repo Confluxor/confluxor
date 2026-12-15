@@ -1,5 +1,19 @@
 # Confluxor project context
 
+## Current status · 15 December 2026
+
+V09 local acceptance is closed at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`). The owner accepted all applicable V09 local obligations at this exact integrated candidate. This does not close the separate V09.1 native provider, V09.2 hosted EC2, or V09.3 defect-remediation gates.
+
+The latest V09.1 candidate is `257a436d78e97f8c1e2d3e213ce9a55f140f2fa0` and remains separate from accepted main. Its outstanding requirements include provider qualification and separately authorized bounded runs, AWS funding and reconciliation evidence, the actual EC2 target path, and affected V09.3 requalification. Do not describe a candidate, configured provider, package, or offline fixture as live acceptance. See the [V09.1 execution plan](../milestones/milestone-v09.1-execution.md), [V09.2 plan](../milestones/milestone-v09.2-execution.md), [V09.3 plan](../milestones/milestone-v09.3-execution.md), and [V1 acceptance register](verification/v03-live-acceptance-register.md).
+
+V10 documentation and supply-chain readiness work is authorized in an isolated private candidate. It may reconcile documentation against verified implementation and record pending capabilities. It does not authorize a public release. V11 owns strict-governance restoration and exact private candidate freeze; V12 owns independent security assurance; V13 owns public release after the applicable gates and separate explicit operator approval. The [milestone index](../milestones/00-index.md) records the sequence.
+
+The sections following this status summary preserve historical implementation notes. Their revision-specific outcomes remain valid for the revisions named there; older open/closed labels are not current milestone status. The original V09 per-requirement table in the acceptance register is a historical checkpoint snapshot superseded by owner closure at the exact candidate above. Use the linked milestone plans for V09.1–V09.3 current gates.
+
+## Historical implementation and verification notes
+
+### Earlier status notes (historical checkpoint)
+
 The V09 personal engineering follow-up requires an explicitly pinned member
 allowance and compute plan before native admission or dispatch. The product
 uses the existing scheduler and PostgreSQL ledger. Follow the
@@ -59,7 +73,43 @@ The Worker and CLI implement an exact-workspace delegated provider allowlist ove
 
 Clarification and backlog reads now bind existing projections to the same scheduler revision, current recipient and source freshness at the durable response handoff. Source writes retain their current identity and epoch checks through commit. [Clarification and backlog evidence](verification/v06-clarification-backlog-delivery.md)
 
-## V06 development handoff
+Workspace response delivery now finalizes allowed and completed evidence in one bounded PostgreSQL transaction after the body handoff. The captured client cancellation could otherwise cancel post-delivery audit writes. Synthetic HTTP reproduced that cancellation. Native refusal receipt and publication effect attribution remain open. [Verification](verification/v06-residual-closure.md#completed-workspace-response-evidence)
+
+Stock GitHub and Jira reads can select the pinned split libcurl/OpenSSL ABI and hold source and credential authority through actual HTTPS writes. Eight disposable strict wire cases passed. Native PostgreSQL and target artifact custody remain separate. [Typed work-source transport](verification/v06-work-source-invocation.md)
+
+An optional POSIX provider withdrawal records an exact retired UUID and requires an independently pinned upstream denial observation. The strict stock gateway and disposable HTTPS issuer passed the interrupted recovery fixture. Third-party issuer administration and composed ingress remain open. [Provider withdrawal](verification/v06-provider-credential-withdrawal.md)
+
+The private integration includes operator-enrolled engineering generations, versioned stop controls, bounded global USD ceilings, personal provisioning, workspace naming, installed provider model discovery and bounded personal-run governance. The authenticated console and headless CLI share Worker operations. The website and delivery workflows match main at `9aedf4885c19`, including the pinned reusable publication workflow. The owner confirmed the website was deployed and verified. Integrated native and protected verification remain open. [Management and qualification](frontend/v06.1/integrated-management.md)
+
+The installed operations fixture reached the headless CLI and exposed a command check that rejected valid installation operations before credential input. The two CLI entry points now share the same command grammar. Offline checks passed and exact native qualification remains open. [CLI evidence](frontend/v06.1/installation-evaluation.md#headless-cli-verification)
+
+The installation incident read binds the configured operations source and current installation grant through an exact response handoff. Focused component and HTTP/CLI checks pass. Native PostgreSQL qualification remains open. [Installation incident evidence](frontend/v06.1/installation-incidents.md)
+
+The provider registration lifecycle can select a separate signed enrollment without changing independent recipient, funding, or execution authority. The focused fixture verifies actual stock registry state on restart and denial after removal. [Provider registration evidence](frontend/v06.1/provider-registration.md)
+
+Private integration joins the V06 product, V06.1 verification descendant and qualified website checkpoint. The owner controls subsequent website revisions and visual approval. The [current roadmap](../ROADMAP.md#approved-v06-to-public-v1-sequence) retains those gates under the reconciled numbering. [Integrated management](frontend/v06.1/integrated-management.md)
+
+Published draft receipts require current reviewer authority through the HTTP body handoff. [Verification](verification/v06-residual-closure.md#published-draft-receipt-handoff)
+
+Workspace membership and member-credit changes recheck current request authority immediately before PostgreSQL commits. Native database qualification remains open. [Commit authority evidence](verification/v06-workspace-mutation-commit.md)
+
+Outcome reporting confirms task outcomes, metadata and redactions through a bounded receipt tied to the exact committed operation and current recipient. Native database qualification remains open. [Report mutation receipt evidence](verification/v06-report-mutation-receipts.md)
+
+The R-SEC-040 follow-up adds a managed POSIX direct listener lease and durable loopback TLS observation. Focused synthetic evidence covers activation and rollback after a fence. Installed HTTPS remains gated by native qualification. [Procedure and evidence](verification/v06-management-tls-cutover.md)
+
+The optional managed OIDC path verifies exact identity artifacts and retained revocations through stock authorization before publication. A bounded same-profile transition durably withdraws one linked non-owner principal. Synthetic key, issuer, principal and interrupt recovery cases have focused evidence. Installed issuer and TLS remain separate. [OIDC review](verification/v06-management-oidc-cutover.md)
+
+V06 now records durable trusted Git and artifact ownership, qualified late provider settlement and branch-only publication continuation. The adopted Mac run passed eight scoped steps. Both publication cases stopped during the two proxy restarts because the fixture added a function and trigger refused by the portable checkout. Native qualification of the new recovery mechanisms is pending. [Recovery evidence and qualification](verification/v06-execution-recovery-completion.md)
+
+Residual V06 on the private milestone branch adds exact publication acknowledgement handling, additional effect-time checks, bounded engineering drain and POSIX CMS recipient migration resume. Batch 3 passed both scoped macOS launchd lifecycles, the installed monetary pilot and authoritative workspace recovery. The only failed Batch 3 workload was the commit-authority fixture. Windows hosting implementation covers the configured SCM/isolated Linux execution profile on both architectures. Its qualification remains open. No live, final cumulative or private integration acceptance occurred. [Residual V06 decisions, evidence and handoff](verification/v06-residual-closure.md)
+
+Stock publication reduces repeated proof preparation during repository reads. Local synthetic probes cover the 503 and reconciliation responses after an acknowledged scheduler mutation with an injected lost return. Exact installed PostgreSQL fault qualification remains open. [Publication evidence](verification/v06-native-closure-progress.md#stock-publication-remediation)
+
+The Worker and CLI implement an exact-workspace delegated provider allowlist over the running installation registry. Offline scheduler, Kestrel and PostgreSQL 17 WASM checks cover the policy slice. Synthetic concurrency checks cover provider handoff and in-flight revocation. Physical PostgreSQL handoff qualification is pending. Portal integration and native qualification remain open. [Workspace provider eligibility](frontend/v06.1/workspace-provider-policy.md)
+
+Clarification and backlog reads now bind existing projections to the same scheduler revision, current recipient and source freshness at the durable response handoff. Source writes retain their current identity and epoch checks through commit. [Clarification and backlog evidence](verification/v06-clarification-backlog-delivery.md)
+
+## V06 development handoff (historical)
 
 A current, installation-authorized Administrator can grant or withdraw a
 recipient-scoped read of effective provider eligibility in the same team
@@ -140,7 +190,7 @@ V06.1 provider administration can inspect and select independently enrolled mode
 
 Assigned-run provider evidence links a retained attributed dispatch event to its immutable checkpoint and exact persisted execution. The portal and CLI share the Worker disclosure boundary. Focused HTTP/CLI, SQL and UI fixture checks are separate from native PostgreSQL and integrated browser qualification. [Scope and evidence](frontend/v06.1/personal-provider-evidence.md)
 
-## Current roadmap authority
+## Historical roadmap authority notes (revision-scoped)
 
 The 227-row V05 planning baseline is reconciled to 248 unique requirements. All original IDs remain. V06–V10 implementation, independent qualification, private integration and release authority are separate decisions. Review covered ADRs 0016, 0020 and 0040–0042, the architecture overview, release gates, operating rules, historical milestone evidence and distribution guidance. This planning change introduces no provider or platform dependency and preserves the configurable subscription-first reference workflow. [Milestone scopes and acceptance criteria](audit/v1-qualification-contracts.md) · [Performance evidence](verification/overnight-performance.md)
 
@@ -441,7 +491,7 @@ assets were preserved byte-for-byte, including the T08 reporting diagrams,
 synthetic dashboard and fixture. Prior approvals, counts and verification
 records below retain their original meaning.
 
-## Current status · Milestone I candidate
+## Historical Milestone I candidate status
 
 I drafts an optional in-memory observability journal and scoped read views
 over G. Core projects supplied execution, resource and reviewed quality
