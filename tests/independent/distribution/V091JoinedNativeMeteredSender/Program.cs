@@ -45,6 +45,12 @@ const string senderRole = "v091_joined_metered";
 const string provider = "joined-metered";
 const string model = "fixture-model";
 const string prompt = "Confirm the bounded synthetic check.";
+const string responseText = """
+    {"findings":["synthetic proof"],"breakdown":["inspect"],"reproduction":["run fixture"],"acceptance":["pass"],"risks":[],"automationVersusAssistance":"review"}
+    """;
+const string substitutedText = """
+    {"findings":["unverified replacement"],"breakdown":["inspect"],"reproduction":["run fixture"],"acceptance":["pass"],"risks":[],"automationVersusAssistance":"review"}
+    """;
 string senderPassword = RandomNumberGenerator.GetHexString(48);
 using var native = new MeteredFixture(custody, ca, port, identity.Test.Database, senderRole, senderPassword,
     provider, model, deployment, senderEpoch, workspace);
@@ -84,7 +90,7 @@ await using var listener = DedicatedSubscriptionNativeHost.BuildMetered(native.S
             Interlocked.Increment(ref sends);
             var response = Json(new { usage = new { inputTokens = 5, outputTokens = 3, totalTokens = 8 },
                 stopReason = "end_turn", output = new { message = new { role = "assistant",
-                    content = new[] { new { text = "synthetic proof" } } } } });
+                    content = new[] { new { text = responseText } } } } });
             response.Headers.Add("x-amzn-requestid", providerReceipt.ToString("D"));
             return response;
         });
@@ -187,9 +193,35 @@ try
     var retainedOutputs = (IEngineeringOutputStore)new FileEngineeringCandidateStore(native.WorkerArtifacts, workspace);
     Require(recovered.HasExactReceipt && !recovered.HasConflictingReceipt &&
         recovered.Job is { State: ScheduledState.Completed, TerminalConfirmed: true } &&
-        await retainedOutputs.ReadAsync(binding.Dispatch, token) == "synthetic proof" && counts == 1 && sends == 1,
+        await retainedOutputs.ReadAsync(binding.Dispatch, token) == responseText && counts == 1 && sends == 1,
         "the authorized continuation has the exact retained output and execution receipt without another dispatch");
-    Console.WriteLine("PASS authentic delayed settlement preserves the originally staged result for protected continuation");
+    var workflow = new EngineeringWorkflowService(store, store, registry, null!, null!, TimeProvider.System,
+        outputs: retainedOutputs);
+    var disclosure = await workflow.ReadOutputDisclosureAsync(workspace, held.Task, member, held.Job, token);
+    Require(disclosure is { Mode: WorkflowMode.Analyze, Output: EngineeringModeOutput.Analysis analysis } &&
+        disclosure.Dispatch == binding.Dispatch && analysis.Findings.SequenceEqual(["synthetic proof"]),
+        "Core disclosure must return the original signed and hash-matched Analysis");
+    var substitute = Guid.NewGuid();
+    await retainedOutputs.StageAsync(substitute, substitutedText, token);
+    var responseReference = Path.Combine(native.WorkerArtifacts, $"{binding.Dispatch:N}.response-ref");
+    var originalReference = await File.ReadAllBytesAsync(responseReference, token);
+    try
+    {
+        var substituteReference = await File.ReadAllBytesAsync(
+            Path.Combine(native.WorkerArtifacts, $"{substitute:N}.response-ref"), token);
+        await File.WriteAllBytesAsync(responseReference, substituteReference, token);
+        Require(await retainedOutputs.ReadAsync(binding.Dispatch, token) == substitutedText &&
+            await workflow.ReadOutputDisclosureAsync(workspace, held.Task, member, held.Job, token) is null,
+            "Core disclosure must refuse a different valid Analysis after successful settlement");
+    }
+    finally
+    {
+        await File.WriteAllBytesAsync(responseReference, originalReference, CancellationToken.None);
+    }
+    Require(await workflow.ReadOutputDisclosureAsync(workspace, held.Task, member, held.Job, token) is
+        { Output: EngineeringModeOutput.Analysis restored } && restored.Findings.SequenceEqual(["synthetic proof"]) &&
+        counts == 1 && sends == 1, "read-only rejection does not alter the original result or launch another provider call");
+    Console.WriteLine("PASS authentic delayed settlement preserves exact Core disclosure and rejects post-settlement substitution");
     Require(File.ReadLines(serverEvidence).Any(line => line.Contains(
         "connection authorized: user=v091_joined_metered database=orchestrix_test application_name=ConfluxorMeteredSender",
         StringComparison.Ordinal) && line.Contains("SSL enabled (protocol=TLSv1.3,", StringComparison.Ordinal)),
@@ -293,20 +325,36 @@ async Task BootstrapAsync()
     }, token) == SchedulingStatus.Applied, "member allowance enrolled");
 }
 
-async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
+async Task<(Guid Job, Guid Task, ScheduledExecutionResult Result)> RunAsync()
 {
     var now = DateTimeOffset.UtcNow;
     now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-    var work = new ScheduledWork(Guid.NewGuid(), provider, Guid.NewGuid().ToString("D"), null, "fixture", "r1",
-        ExecutionFunding.MeteredMonetary,
+    var source = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture");
+    var taskAuthority = await store.TransactAsync(tx =>
+    {
+        tx.ConfigureWorkSources([new(source, "fixture", TimeSpan.FromMinutes(5), [member])]);
+        Require(tx.ApplyWorkSourcePage(source, admin, 0, new([
+            new("metered", "METERED-1", "https://fixture.invalid/issues/metered", now, now, "v1",
+                "Synthetic authorized metered disclosure", null, "open", ["owner"])
+        ]), now, null) == SchedulingStatus.Applied, "synthetic work source synchronized");
+        Require(tx.SetSourceMapping(source, admin, "owner", member, tx.ReadWorkSource(source, admin)!.Version) ==
+            SchedulingStatus.Applied, "disclosure requester mapped to current source owner");
+        var task = tx.ReadBacklog(workspace, member, Guid.Empty, 10)!.Value.Single();
+        return (task, authority: tx.ResolveBacklogAuthority(workspace, task.Id, member)!);
+    }, token);
+    var work = new ScheduledWork(Guid.NewGuid(), provider, taskAuthority.task.Id.ToString("D"), null, "fixture",
+        taskAuthority.task.Revision, ExecutionFunding.MeteredMonetary,
         [new(new(ResourceKind.OutputTokens), 10), new(new(ResourceKind.MonetarySpend, "USD"), MeteredFixture.MaximumUsd)], now);
     var scope = new StepInputScope(workspace.ToString("D"), work.TaskId, work.WorkVersion);
     var inputs = new ScheduledStepInputs(new(1, "fixture", "analysis", WorkflowMode.Analyze,
         [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch],
         [new("ready", "Ready?", TimeSpan.FromHours(1), [new(ContextOrigin.Repository, "fixture")], ["yes"])]),
-        new(scope, member, member, []), "fixture",
-        [new(scope, "ready", "yes", new(ContextOrigin.Repository, "fixture", now, "v1"))])
-    { UsageQuote = new(MeteredFixture.Price, now.AddMinutes(-1), now.AddMinutes(4), MeteredFixture.MaximumUsd, true) };
+        taskAuthority.authority, "fixture",
+        [new(scope, "ready", "yes", new(ContextOrigin.Repository, "fixture", now, work.WorkVersion))])
+    {
+        EngineeringPolicyDigest = new string('F', 64),
+        UsageQuote = new(MeteredFixture.Price, now.AddMinutes(-1), now.AddMinutes(4), MeteredFixture.MaximumUsd, true)
+    };
     Require(await store.RegisterTaskAsync(new TaskMetadata(work.TaskId, null, now), token) ==
         PersistenceWriteResult.Applied, "durable task registered");
     Require((await scheduler.EnqueueWorkspaceAsync(work, inputs, token)).Status == SchedulingStatus.Applied, "workspace task enqueued");
@@ -325,7 +373,7 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
         new() { MeteredSpend = authorized.Maximum, InputTokens = 4096, OutputTokens = 10 },
         TimeSpan.FromSeconds(8));
     var coordinated = new ScheduledExecution(scheduler, store, registry, new Resolver(request), TimeProvider.System);
-    return (work.Id, await coordinated.RunAsync(work.Id, "fixture-worker", TimeSpan.FromSeconds(25), token));
+    return (work.Id, taskAuthority.task.Id, await coordinated.RunAsync(work.Id, "fixture-worker", TimeSpan.FromSeconds(25), token));
 }
 
 string Describe(ScheduledExecutionResult result) =>

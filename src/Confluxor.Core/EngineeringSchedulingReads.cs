@@ -3,6 +3,8 @@ using Confluxor.Core.Workflows;
 namespace Confluxor.Core.Scheduling;
 
 public sealed record PriorEngineeringStage(Guid Job, string Reference);
+public sealed record EngineeringOutputAuthority(Guid Dispatch, WorkflowMode Mode,
+    bool RetainsEngineeringOutput, ProviderDispatchBinding? ProviderDispatch);
 public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEvent? Current,
     bool HasExactReceipt, bool HasConflictingReceipt, string? LastTerminalReference)
 {
@@ -27,6 +29,11 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         return (dispatch, inputs.Definition.Mode);
     }
 
+    public EngineeringOutputAuthority? AuthorizeOutputEvidence(StepInputAuthority? currentAuthority) =>
+        AuthorizedOutput(currentAuthority) is { } accepted
+            ? new(accepted.Dispatch, accepted.Mode, Current!.RetainsEngineeringOutput, Current.ProviderDispatch)
+            : null;
+
     public static EngineeringRunEvidence FromSnapshot(SchedulingSnapshot snapshot, Guid run)
     {
         var job = snapshot.Jobs.SingleOrDefault(j => j.Work.Id == run);
@@ -46,6 +53,11 @@ public interface IEngineeringSchedulingReads
     Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token);
     Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token);
+
+    async Task<EngineeringOutputAuthority?> ReadAuthorizedOutputEvidenceAsync(Guid workspace, Guid task, Guid requester,
+        Guid run, CancellationToken token) =>
+        await ReadAuthorizedOutputAsync(workspace, task, requester, run, token) is { } accepted
+            ? new(accepted.Dispatch, accepted.Mode, false, null) : null;
 }
 
 public sealed partial class DurableScheduling
@@ -61,9 +73,9 @@ public sealed partial class DurableScheduling
         storage is IEngineeringSchedulingReads reads ? await reads.ReadEngineeringRunAsync(run, token) :
             EngineeringRunEvidence.FromSnapshot(await storage.ReadAsync(token), run);
 
-    internal Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
+    internal Task<EngineeringOutputAuthority?> ReadAuthorizedOutputEvidenceAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token) =>
-        storage is IEngineeringSchedulingReads reads ? reads.ReadAuthorizedOutputAsync(workspace, task, requester, run, token) :
+        storage is IEngineeringSchedulingReads reads ? reads.ReadAuthorizedOutputEvidenceAsync(workspace, task, requester, run, token) :
             storage.TransactAsync(tx => EngineeringRunEvidence.FromSnapshot(tx.Snapshot, run)
-                .AuthorizedOutput(tx.ResolveBacklogAuthority(workspace, task, requester)), token);
+                .AuthorizeOutputEvidence(tx.ResolveBacklogAuthority(workspace, task, requester)), token);
 }
