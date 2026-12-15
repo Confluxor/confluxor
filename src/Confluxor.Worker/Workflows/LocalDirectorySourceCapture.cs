@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Confluxor.Core;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
 

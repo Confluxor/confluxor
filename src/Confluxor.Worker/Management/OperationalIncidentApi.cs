@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Confluxor.Core.Observability;
-using Confluxor.Core.Scheduling;
 using Confluxor.Persistence.PostgreSql;
 
 namespace Confluxor.Worker.Management;

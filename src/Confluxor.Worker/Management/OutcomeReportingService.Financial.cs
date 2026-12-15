@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using Confluxor.Core.Observability;
-using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Worker.Management;
 
