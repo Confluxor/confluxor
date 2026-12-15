@@ -28,6 +28,7 @@ VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?
 PILOT_TEMPLATES = (
     "management.launch-agent.plist.in", "management.service.in", "management-public.env.example",
 )
+RUNTIME_SERVICING_MINIMUM = 16
 NOTICE_PATTERN = re.compile(r"^(?:licen[cs]e|notice|third[-_ ]?party[-_ ]?notices|copyright)(?:\..+)?$", re.I)
 NPGSQL_LICENSE = "2e1d9cc6ed4eb7fe6fa82091846c06b4f58571a2c3b54777db6baeca10dd2d74"
 
@@ -119,6 +120,37 @@ def source_snapshot(revision, source, scratch):
             destination.chmod(entry.mode & 0o755)
 
 
+def require_serviced_sdk(version):
+    exact = re.fullmatch(r"10\.0\.([0-9]{3})", version)
+    patch = int(exact[1]) if exact else -1
+    # Microsoft shipped the December 2026 security fix in both active SDK bands.
+    if not (116 <= patch < 200 or 405 <= patch < 500):
+        raise ValueError("Distribution requires a serviced .NET 10 SDK (10.0.116 or 10.0.405 at minimum).")
+
+
+def require_serviced_runtime(observed, assembly, rid):
+    runtime_names = {f"Microsoft.NETCore.App.Runtime.{rid}"}
+    if assembly == "Confluxor.Worker":
+        runtime_names.add(f"Microsoft.AspNetCore.App.Runtime.{rid}")
+    # The publish result is authoritative for runtime selection, not the SDK version.
+    selected = {name: [] for name in runtime_names}
+    for entry, kind in observed:
+        if kind == "runtimepack":
+            name, version = entry.rsplit("/", 1)
+            if name in selected:
+                selected[name].append(version)
+    for name, versions in sorted(selected.items()):
+        if len(versions) != 1:
+            raise ValueError(f"{assembly} must publish one exact {name} pack.")
+        require_serviced_pack(versions[0], name)
+
+
+def require_serviced_pack(version, name):
+    exact = re.fullmatch(r"10\.0\.(0|[1-9][0-9]*)", version)
+    if not exact or int(exact[1]) < RUNTIME_SERVICING_MINIMUM:
+        raise ValueError(f"{name} must use a stable .NET 10.0 runtime pack at or above 10.0.{RUNTIME_SERVICING_MINIMUM}.")
+
+
 def package_inventory(publish_dir, assets_file, assembly, rid, source, sdk_root):
     assets = read_json(assets_file)
     deps = read_json(publish_dir / f"{assembly}.deps.json")
@@ -131,6 +163,7 @@ def package_inventory(publish_dir, assets_file, assembly, rid, source, sdk_root)
         for name, details in deps["libraries"].items()
         if details["type"] in {"package", "runtimepack"}
     }
+    require_serviced_runtime(observed, assembly, rid)
     apphost_name = f"Microsoft.NETCore.App.Host.{rid}"
     host_downloads = {
         dependency["name"]: dependency["version"]
@@ -140,6 +173,7 @@ def package_inventory(publish_dir, assets_file, assembly, rid, source, sdk_root)
         version_range = host_downloads[apphost_name].strip("[]").split(", ")
         if len(set(version_range)) != 1:
             raise ValueError(f"Cannot determine the exact apphost package for {rid}.")
+        require_serviced_pack(version_range[0], apphost_name)
         observed.add((f"{apphost_name}/{version_range[0]}", "apphost"))
         sdk_apphost = None
     else:
@@ -346,8 +380,7 @@ def build(args):
             NUGET_HTTP_CACHE_PATH=str(scratch / "nuget-http"),
         )
         sdk = run(["dotnet", "--version"], source, env, capture=True).strip()
-        if not sdk.startswith("10.0."):
-            raise ValueError(f"The packaging build requires the .NET 10.0 SDK. Found {sdk}.")
+        require_serviced_sdk(sdk)
         listed_sdks = run(["dotnet", "--list-sdks"], source, env, capture=True).splitlines()
         sdk_path, = (line.split(" [", 1)[1][:-1] for line in listed_sdks if line.startswith(f"{sdk} ["))
         sdk_root = Path(sdk_path).parent

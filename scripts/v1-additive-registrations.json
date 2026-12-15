@@ -752,5 +752,11 @@
     "command": ["tests/independent/reporting/postgres/v09_delayed_reporting.py"],
     "platform": "darwin-arm64",
     "tools": ["dotnet", "git", "openssl", "initdb", "postgres", "psql"]
+  },
+  {
+    "id": "v093-runtime-servicing-boundary",
+    "count": 6,
+    "mode": "python",
+    "command": ["tests/independent/distribution/v093-runtime-servicing.py"]
   }
 ]
