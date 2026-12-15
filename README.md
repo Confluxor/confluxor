@@ -17,6 +17,7 @@ execution and funding choices remain configurable behind replaceable adapters.
 - [Architecture](#architecture)
 - [Providers and Platforms](#providers-and-platforms)
 - [Documentation](#documentation)
+- [Rules everyone can rely on](#rules-everyone-can-rely-on)
 - [Contributing and Security](#contributing-and-security)
 - [Licence](#licence)
 
@@ -41,7 +42,8 @@ package auditing may contact the configured feeds.
 
 This check is for source contributors. It is not a product installation or
 deployment procedure. See [developer installation](docs/installation.md) for
-the exact supported source-checkout workflows and their limits.
+the exact supported source-checkout workflows and their limits. For an
+approved private installation, follow [the first-task walkthrough](docs/getting-started.md).
 
 ## Current Status
 
@@ -103,6 +105,22 @@ can choose different eligible providers or no inference. See the
 - [Security, governance and contribution](SECURITY.md), [governance](docs/governance.md) and [contribution guide](CONTRIBUTING.md)
 - [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
 - [Tracked README dispositions](docs/audit/v10-readme-dispositions.md) and [full repository file inventory](docs/audit/v10-repository-inventory.csv)
+
+<!-- confluxor-team:operating-rules -->
+## Rules everyone can rely on
+
+These rules describe the intended system. A capability is ready only when its milestone has evidence.
+
+1. **The task owner decides what the work means.** Confluxor checks the ticket, permitted code and reviewed evidence before each dependent step. If a required fact is missing or two sources disagree, it saves its place, asks the owner or their authorised delegate, and waits. Silence is never an answer.
+2. **Automation has a boundary.** Analyze explains the work and its risks. Assist guides the engineer through it. Build produces a reviewable change. None of these gives permission to spend outside a limit, widen scope, deploy, or publish.
+3. **The same rules apply from every client.** The portal is optional. Engineers can use the CLI, a customer portal or the API. Confluxor owns identity, permissions, execution, accounting and evidence. Ticket text, a display name or a model response cannot grant authority.
+4. **Credits and work are traceable.** The system reserves credit before paid work and records actual usage. Unknown costs stay open for reconciliation. The pilot begins with a one-off allowance; an admin can add or revoke unused credit.
+5. **A draft is not an accepted change.** An engineer reviews the exact revision and approves draft PR publication separately. Changing the revision invalidates that approval. Checks and human review precede a merge.
+
+6. **Use AI reports for coaching.** Count accepted work, show missing evidence, and distinguish a correct pause from an avoidable gap. Compare like tasks before suggesting changes.
+
+[Read the operating rules, examples and exceptions](docs/operating-rules.md).
+<!-- /confluxor-team:operating-rules -->
 
 ## Contributing and Security
 
