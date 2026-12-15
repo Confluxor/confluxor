@@ -4,8 +4,10 @@ The strict integrity evaluator and GitHub approval implementation remain unchang
 This is repository development tooling, never an Confluxor runtime policy input.
 """
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -151,6 +153,37 @@ def release_check(repo, evidence, *, snapshot=None, remote_required=True):
     return {"profile": "strict", "candidate": head, "status": "ready-for-operator-release-review"}
 
 
+def strict_transition_scope(repo, baseline, revision, tree, delta, owner_approval):
+    """Construct the only scope an authenticated transition receipt may authorize."""
+    scope = json.dumps(delta, sort_keys=True, separators=(",", ":")).encode()
+    return {"repository": repo, "base": baseline, "commit": revision, "tree": tree,
+            "protectedDeltaSha256": hashlib.sha256(scope).hexdigest(),
+            "ownerApprovalSha256": owner_approval}
+
+
+def verify_strict_transition(repo, baseline, delta, packet, owner_approval):
+    from acceptance_gate import REPOSITORY, authorized_trust, digest, is_digest, require, signed_evidence
+
+    require(is_digest(owner_approval), "pin the independently reviewed exact owner approval")
+    require(not git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip(),
+            "protected transition requires a clean exact candidate")
+    revision, tree = git(repo, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines()
+    require(changes(commit_tree(repo, baseline), commit_tree(repo, revision)) == delta,
+            "protected transition input is not the exact committed delta")
+    policy = authorized_trust(repo, "freeze", revision)
+    pin = digest(policy)
+    receipt, repository = signed_evidence(packet, packet.with_name("acceptance-trust.json"), pin)
+    scope = strict_transition_scope(REPOSITORY, baseline, revision, tree, delta, owner_approval)
+    require(repository == REPOSITORY and set(receipt) == {
+        "schema", "phase", "scope", "trustPolicySha256", "issuedUtc", "expiresUtc"
+    } and receipt["schema"] == 1 and receipt["phase"] == "strict-protected-transition"
+        and receipt["scope"] == scope and receipt["trustPolicySha256"] == pin,
+        "signed transition does not authorize this exact protected delta")
+    now = datetime.now(timezone.utc)
+    require(datetime.fromisoformat(receipt["issuedUtc"]) <= now < datetime.fromisoformat(receipt["expiresUtc"]),
+            "signed protected transition is expired or not started")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "freeze", "release", "readiness"))
@@ -206,9 +239,18 @@ def main():
         delta = changes(base, head)
         violations = immutable_violations(repo, base, head, args.worktree, args.base)
         invalid = any(item["after"] and item["after"]["mode"] not in {"100644", "100755"} for item in delta)
+        transition_approved = False
+        packet = os.environ.get("CONFLUXOR_STRICT_TRANSITION_PACKET")
+        if mode == "strict" and delta and args.worktree and not (violations or invalid) and packet:
+            earlier = git(repo, "rev-parse", f"{args.base}^{{commit}}").decode().strip()
+            verify_strict_transition(repo, earlier, delta, Path(packet),
+                                     os.environ.get("CONFLUXOR_STRICT_TRANSITION_OWNER_SHA256"))
+            transition_approved = True
+        disposition = ("standing-development-authorization" if mode == PRIVATE else
+                       "exact-independent-transition-authorized" if transition_approved else "strict-review-required")
         print(json.dumps({"profile": mode, "protected_changes": delta, "immutable_violations": violations,
-            "disposition": "standing-development-authorization" if mode == PRIVATE else "strict-review-required"}, indent=2))
-        return int(bool(violations) or invalid or (mode == "strict" and bool(delta)))
+                          "disposition": disposition}, indent=2))
+        return int(bool(violations) or invalid or (mode == "strict" and bool(delta) and not transition_approved))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"Development governance rejected: {error}", file=sys.stderr)
         return 2
