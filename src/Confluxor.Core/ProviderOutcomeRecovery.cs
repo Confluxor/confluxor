@@ -14,7 +14,10 @@ public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Gui
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
 public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispatch, Guid Receipt,
-    ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations);
+    ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations)
+{
+    public bool RetainedEngineeringOutputVerified { get; init; }
+}
 
 /// <summary>
 /// Implementations must authenticate the provider evidence and match it to the original dispatch,
@@ -31,8 +34,18 @@ public interface IProviderOutcomeAuthority
         ExecutionResult response, CancellationToken token) => Task.FromResult<AuthoritativeProviderOutcome?>(null);
 }
 
+/// <summary>Resolves a previously staged engineering result using independent final provider evidence.</summary>
+public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeAuthority;
+
 public sealed partial class DurableScheduling
 {
+    internal Task<SchedulingStatus> ReconcileRetainedEngineeringOutcomeAsync(Guid workspace, ScheduledJob job,
+        ProviderRegistry providers, CancellationToken token) =>
+        job is { State: ScheduledState.ReconciliationRequired, DispatchId: { } dispatch } &&
+        providers.FindRegistration(job.Work.ProviderId)?.OutcomeAuthority is IProviderRetainedEngineeringOutputAuthority
+            ? ReconcileProviderOutcomeAsync(workspace, job.Work.Id, dispatch, providers, token)
+            : Task.FromResult(SchedulingStatus.Deferred);
+
     /// <summary>Trusted host reconciliation. Returns a status only and never discloses provider output.</summary>
     public async Task<SchedulingStatus> ReconcileProviderOutcomeAsync(Guid workspace, Guid job, Guid dispatch,
         ProviderRegistry providers, CancellationToken token = default)
@@ -62,6 +75,8 @@ public sealed partial class DurableScheduling
 
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
+        (!observed.RetainedEngineeringOutputVerified ||
+            original.Funding == ExecutionFunding.MeteredMonetary && observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
         !observed.Observations.IsDefault && observed.Observations.Length <= 32 &&
         !observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
             row.Resource == SchedulingTransaction.MemberAllowanceUsd) &&
@@ -96,10 +111,11 @@ public sealed partial class SchedulingTransaction
         if (!jobs.TryGetValue(binding.Job, out var job) || !MatchesProviderDispatch(job, binding))
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
         var prefix = $"late-provider:{binding.Dispatch:N}:";
-        var reference = prefix + (int)observation.Outcome;
-        if (settlements.Values.Any(row => row.Evidence.JobId == binding.Job &&
-                row.Evidence.EvidenceReference.StartsWith(prefix, StringComparison.Ordinal) &&
-                row.Evidence.EvidenceReference != reference))
+        var execution = $"execution:{binding.Dispatch:N}";
+        var reference = observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;
+        if (settlements.Values.Any(row => row.Evidence.JobId == binding.Job && row.Evidence.TerminalConfirmed &&
+                (row.Evidence.EvidenceReference.StartsWith(prefix, StringComparison.Ordinal) ||
+                 row.Evidence.EvidenceReference == execution) && row.Evidence.EvidenceReference != reference))
             return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
         var amounts = observation.Observations;
         if (ProviderCostKind(job.Work.Funding) is null && reservations.Values.Any(row => row.JobId == binding.Job &&

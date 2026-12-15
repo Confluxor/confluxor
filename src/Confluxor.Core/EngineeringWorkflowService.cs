@@ -182,6 +182,25 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
         async Task<(SchedulingResult, EngineeringModeOutput?)> InvokeAsync()
         {
+            var recovered = await scheduler.ReconcileRetainedEngineeringOutcomeAsync(workspace, job, registry, token);
+            if (recovered is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
+            {
+                var evidence = await scheduler.ReadEngineeringRunAsync(run, token);
+                if (!evidence.HasExactReceipt || evidence.HasConflictingReceipt ||
+                    evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true } retained ||
+                    evidence.Current?.Id != checkpoint.Id || retained.Work.Id != job.Work.Id || retained.Work.WorkVersion != job.Work.WorkVersion || !await MayDiscloseAsync())
+                    return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
+                job = retained;
+                if (definition.Mode != WorkflowMode.Build)
+                {
+                    var response = outputs is not null && job.DispatchId is { } dispatch
+                        ? await outputs.ReadAsync(dispatch, token) : null;
+                    var output = EngineeringModeOutput.Parse(definition.Mode, response);
+                    return output is null
+                        ? (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, job), null)
+                        : (new(recovered, SchedulingReason.None, job), output);
+                }
+            }
             if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
             {
                 if (checkpoint.Inputs.StageGraph is not null)
