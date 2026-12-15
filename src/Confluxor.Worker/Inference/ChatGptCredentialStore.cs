@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.Net;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Confluxor.Worker.Management;
+using Microsoft.Win32.SafeHandles;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -129,15 +132,41 @@ internal sealed class ChatGptCredentialStore
                 store.Write(hostPath, JsonSerializer.SerializeToUtf8Bytes("urn:uuid:" + Guid.NewGuid().ToString("D")), false);
             }
             var host = JsonSerializer.Deserialize<string>(store.Read(hostPath, 128)) ?? throw ChatGptRegistration.Invalid();
-            var prior = store.ReadSession();
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             string pending = store.SessionPath + ".refresh-pending";
+            using var durableRefresh = action == "provider-refresh" || File.Exists(pending)
+                ? PosixPrivateStorage.OpenDirectory(directory) : null;
+            if (durableRefresh is not null)
+            {
+                PosixPrivateStorage.RequireExclusiveAcl(durableRefresh);
+                using var expectedLock = PosixPrivateStorage.OpenReceipt(durableRefresh, ".registration.lock")
+                    ?? throw ChatGptRegistration.Invalid();
+                PosixPrivateStorage.RequireExclusiveAcl(expectedLock);
+                if (PosixPrivateStorage.Identity(expectedLock) != PosixPrivateStorage.Identity(exclusive.SafeFileHandle))
+                    throw ChatGptRegistration.Invalid();
+            }
+            string pendingName = Path.GetFileName(pending);
+            var prior = durableRefresh is null
+                ? store.ReadSession()
+                : JsonSerializer.Deserialize<ChatGptRegistration.Session>(
+                    DedicatedProviderSender.Read(durableRefresh, Path.GetFileName(store.SessionPath), 65536), QualifiedGateway.Json);
+            if (durableRefresh is not null)
+            {
+                host = JsonSerializer.Deserialize<string>(DedicatedProviderSender.Read(durableRefresh, "host.json", 128))
+                    ?? throw ChatGptRegistration.Invalid();
+                if (prior is null || prior.Provider != r.Id || prior.Model != r.Model || prior.HostId != host)
+                    throw ChatGptRegistration.Invalid();
+            }
             ChatGptRegistration.Session session;
             if (action == "provider-refresh")
             {
                 if (prior == null || DateTimeOffset.UtcNow < prior.ExpiresAt.AddMinutes(-2)) throw ChatGptRegistration.Invalid();
                 // If the process dies after a rotated grant is issued, a later refresh must not replay the old secret.
-                store.Write(pending, "pending"u8.ToArray(), false);
+                using var unresolved = PosixPrivateStorage.OpenReceipt(durableRefresh!, pendingName);
+                if (unresolved is not null) throw ChatGptRegistration.Invalid();
+                PosixPrivateStorage.PublishReceipt(durableRefresh!, pendingName, "pending"u8);
+                PosixPrivateStorage.Sync(durableRefresh!);
+                store.RequireSelectedRegistrationDirectory(durableRefresh!);
                 var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior, transport);
                 session = await refresh.RefreshAsync(deadline.Token, Progress);
             }
@@ -150,9 +179,13 @@ internal sealed class ChatGptCredentialStore
                     client => store.RetainIssuedClient(host, client), testBrowser);
             }
             stage = ChatGptOAuthStage.CredentialPersistence;
-            store.Replace(session);
-            File.Delete(pending);
-            File.Delete(store.PendingClientPath);
+            if (durableRefresh is null)
+            {
+                store.Replace(session);
+                File.Delete(store.PendingClientPath);
+            }
+            else
+                store.CompleteDurableRefresh(durableRefresh, pendingName, prior, session);
             Console.WriteLine("Saved scoped subscription credentials in the operator credential directory.");
             return 0;
         }
@@ -164,6 +197,32 @@ internal sealed class ChatGptCredentialStore
             Console.Error.WriteLine(FormatFailure(stage, error));
             return 1;
         }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private void CompleteDurableRefresh(SafeFileHandle directory, string pendingName,
+        ChatGptRegistration.Session? prior, ChatGptRegistration.Session session)
+    {
+        if (prior is null || session.Provider != route.Id || session.Model != route.Model ||
+            session.IssuedClientId != prior.IssuedClientId || session.Subject != prior.Subject || session.HostId != prior.HostId)
+            throw ChatGptRegistration.Invalid();
+
+        PosixPrivateStorage.PublishReceipt(directory, Path.GetFileName(SessionPath),
+            JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json));
+        PosixPrivateStorage.Sync(directory);
+        RequireSelectedRegistrationDirectory(directory);
+        PosixPrivateStorage.RemoveReceipt(directory, pendingName);
+        PosixPrivateStorage.RemoveReceipt(directory, Path.GetFileName(PendingClientPath));
+        PosixPrivateStorage.Sync(directory);
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private void RequireSelectedRegistrationDirectory(SafeFileHandle directory)
+    {
+        using var selected = PosixPrivateStorage.OpenDirectory(root);
+        PosixPrivateStorage.RequireExclusiveAcl(selected);
+        if (PosixPrivateStorage.Identity(selected) != PosixPrivateStorage.Identity(directory))
+            throw ChatGptRegistration.Invalid();
     }
 
     internal static string FormatFailure(ChatGptOAuthStage stage, Exception error)

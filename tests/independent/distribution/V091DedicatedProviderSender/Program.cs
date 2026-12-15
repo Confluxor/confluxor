@@ -163,6 +163,47 @@ async Task CheckActivation()
     Check(File.ReadAllBytes(Path.Combine(sender, "subscription.json")).SequenceEqual(snapshot));
     Passed("fresh activation publishes the credential and configuration as one dispatch epoch");
 
+    // An expired grant cannot clear the fence, and a newer freshly verified
+    // same-account grant can safely supersede the original pending snapshot.
+    Store(pending, JsonSerializer.SerializeToUtf8Bytes(new SenderSubscriptionActivation.Activation(priorDigest, nextDigest),
+        QualifiedGateway.Json));
+    File.Delete(sessionPath);
+    Store(sessionPath, JsonSerializer.SerializeToUtf8Bytes(session with { ExpiresAt = now }, QualifiedGateway.Json));
+    Refused("expired grant leaves interrupted activation fenced");
+    Check(File.Exists(pending));
+    var refreshed = session with { AccessToken = "synthetic-later-access", RefreshToken = "synthetic-later-refresh",
+        ExpiresAt = now.AddMinutes(20) };
+    File.Delete(sessionPath);
+    Store(sessionPath, JsonSerializer.SerializeToUtf8Bytes(refreshed, QualifiedGateway.Json));
+    var refreshedSnapshot = Encoding.UTF8.GetBytes(ChatGptCredentialStore.ProjectCredential(openAi, refreshed));
+    var refreshedConfiguration = prior with { SubscriptionCredentialSha256 = DedicatedProviderSender.Digest(refreshedSnapshot) };
+    var refreshedBytes = JsonSerializer.SerializeToUtf8Bytes(refreshedConfiguration, QualifiedGateway.Json);
+    var refreshedDigest = DedicatedProviderSender.Digest(refreshedBytes);
+    Check(Activate() == refreshedDigest && !File.Exists(pending));
+    Check(File.ReadAllBytes(Path.Combine(sender, "configuration.json")).SequenceEqual(refreshedBytes));
+    Check(File.ReadAllBytes(Path.Combine(sender, "subscription.json")).SequenceEqual(refreshedSnapshot));
+    Check(Directory.Exists(Path.Combine(ledger, "previous.inference-permit")));
+    Passed("fresh same-account grant advances an interrupted epoch and preserves the original ledger");
+
+    Store(pending, JsonSerializer.SerializeToUtf8Bytes(
+        new SenderSubscriptionActivation.Activation(priorDigest, refreshedDigest, nextDigest), QualifiedGateway.Json));
+    File.Delete(Path.Combine(sender, "configuration.json"));
+    Store(Path.Combine(sender, "configuration.json"), priorBytes);
+    Refused("recovery refuses a rollback behind the pending configuration anchor");
+    Check(File.Exists(pending));
+
+    using var pinned = PosixPrivateStorage.OpenDirectory(sender);
+    string relocated = sender + "-retained";
+    Directory.Move(sender, relocated);
+    Directory.CreateDirectory(sender, directoryMode);
+    Store(pending, [42]);
+    PosixPrivateStorage.PublishReceipt(pinned, "test-receipt", [7]);
+    PosixPrivateStorage.RemoveReceipt(pinned, SenderSubscriptionActivation.PendingFile);
+    Check(!File.Exists(Path.Combine(sender, "test-receipt")) && File.ReadAllBytes(pending).SequenceEqual(new byte[] { 42 }));
+    Check(File.ReadAllBytes(Path.Combine(relocated, "test-receipt")).SequenceEqual(new byte[] { 7 }) &&
+        !File.Exists(Path.Combine(relocated, SenderSubscriptionActivation.PendingFile)));
+    Passed("publication and cleanup stay on the pinned directory when its pathname is replaced");
+
     static void Store(string path, byte[] bytes)
     {
         using var writer = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew,

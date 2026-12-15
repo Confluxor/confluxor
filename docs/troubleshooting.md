@@ -794,6 +794,7 @@ recover a result. [Provider authority and scope](adr/0050-provider-control-bound
 
 Keep the sender paused and preserve the existing permit ledger. If the
 subscription grant was persisted and only local activation was interrupted,
-repeat activation with the original expected configuration digest and the
-same grant. An OAuth refresh pending record requires separate reconciliation
-before activation can resume. [Activation and recovery](deployment/dedicated-provider-sender.md#subscription-credential-activation)
+repeat activation with the original expected configuration digest. Use a
+fresh verified grant from the same enrolled account if the original expired.
+An OAuth refresh pending record requires separate reconciliation before
+activation can resume. [Activation and recovery](deployment/dedicated-provider-sender.md#subscription-credential-activation)

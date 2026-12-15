@@ -149,7 +149,89 @@ internal static class ChatGptOAuthReauthorizationChecks
             }
             finally { directory.Delete(true); }
         }
-        Console.WriteLine("PASS ChatGPT OAuth downstream reauthorization (18 checks)");
+        await VerifyDurableRefresh();
+        Console.WriteLine("PASS ChatGPT OAuth downstream reauthorization (21 checks)");
+    }
+
+    private static async Task VerifyDurableRefresh()
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY") ?? AppContext.BaseDirectory;
+        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using var directory = new RefreshFixture(custody, mode | UnixFileMode.UserExecute);
+        var route = new NativeInferenceRoute("synthetic", NativeInferenceRoute.ChatGpt, "fixture-model", "registered-oauth", 65536, 8192, 30);
+        string hostPath = Path.Combine(directory.Path, "host.json");
+        using (var output = new FileStream(hostPath, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode }))
+            JsonSerializer.Serialize(output, Host);
+        var store = new ChatGptCredentialStore(directory.Path, route);
+        var prior = new ChatGptRegistration.Session(route.Id, route.Model, Host, Client, Subject,
+            "synthetic-expired", "synthetic-prior-refresh", DateTimeOffset.UtcNow.AddMinutes(-1), Scopes.Split(' '));
+        store.Replace(prior);
+        string pending = Path.Combine(directory.Path, route.CredentialVariable + ".json.refresh-pending");
+        int requests = 0;
+        HttpMessageHandler Transport(Uri endpoint, bool succeed) => new Handler((request, _) =>
+        {
+            requests++;
+            if (endpoint != ChatGptRegistration.TokenEndpoint || request.Method != HttpMethod.Post ||
+                !File.Exists(pending) || File.GetUnixFileMode(pending) != mode ||
+                store.ReadSession()?.RefreshToken != prior.RefreshToken)
+                throw new Exception("Refresh contacted the provider without the private pending receipt and prior grant.");
+            return Task.FromResult(succeed
+                ? Response(HttpStatusCode.OK, new { access_token = "synthetic-refreshed", refresh_token = "synthetic-rotated",
+                    token_type = "Bearer", expires_in = 3600, scope = Scopes })
+                : Response(HttpStatusCode.ServiceUnavailable, new { error = "synthetic" }));
+        });
+
+        int failed = await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model, uri => Transport(uri, false));
+        int repeated = await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model, uri => Transport(uri, false));
+        if (failed != 1 || repeated != 1 || requests != 1 || !File.Exists(pending) || store.ReadSession()?.RefreshToken != prior.RefreshToken)
+            throw new Exception("Uncertain refresh did not retain the private fence or allowed a duplicate request.");
+        Console.WriteLine("PASS OAuth refresh retains its private pending receipt and blocks replay after failure");
+
+        // Replace the synthetic grant after modelling independent reconciliation.
+        File.Delete(pending);
+        prior = prior with { RefreshToken = "synthetic-independent-refresh" };
+        store.Replace(prior);
+        int completed = await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model, uri => Transport(uri, true));
+        if (completed != 0 || requests != 2 || File.Exists(pending) || store.ReadSession()?.RefreshToken != "synthetic-rotated")
+            throw new Exception("Successful refresh did not replace the grant and clear the pending receipt.");
+        Console.WriteLine("PASS OAuth refresh commits the rotated grant before clearing its private pending receipt");
+
+        prior = prior with { RefreshToken = "synthetic-third-refresh" };
+        store.Replace(prior);
+        string detached = directory.Path + "-retained";
+        try
+        {
+            int replaced = await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model,
+                endpoint => new Handler((request, _) =>
+                {
+                    if (endpoint != ChatGptRegistration.TokenEndpoint || request.Method != HttpMethod.Post || !File.Exists(pending))
+                        throw new Exception("Refresh started without an exact endpoint or retained fence.");
+                    Directory.Move(directory.Path, detached);
+                    Directory.CreateDirectory(directory.Path, mode | UnixFileMode.UserExecute);
+                    return Task.FromResult(Response(HttpStatusCode.OK, new { access_token = "synthetic-detached-access",
+                        refresh_token = "synthetic-detached-refresh", token_type = "Bearer", expires_in = 3600, scope = Scopes }));
+                }));
+            var retained = new ChatGptCredentialStore(detached, route);
+            if (replaced != 1 || Directory.EnumerateFileSystemEntries(directory.Path).Any() ||
+                retained.ReadSession()?.RefreshToken != "synthetic-detached-refresh" ||
+                !File.Exists(Path.Combine(detached, Path.GetFileName(pending))))
+                throw new Exception("Refresh crossed the detached registration descriptor or cleared its recovery fence.");
+            Console.WriteLine("PASS OAuth refresh retains returned grant and fence on a detached registration directory");
+        }
+        finally
+        {
+            if (Directory.Exists(detached)) Directory.Delete(detached, recursive: true);
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private sealed class RefreshFixture(string custody, UnixFileMode mode) : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateDirectory(System.IO.Path.Combine(custody,
+            $"oauth-refresh-{Guid.NewGuid():N}"), mode);
+        internal string Path => directory.FullName;
+        public void Dispose() => directory.Delete(true);
     }
 
     private static string Part<T>(T value) => WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(value));

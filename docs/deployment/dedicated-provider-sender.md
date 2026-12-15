@@ -76,9 +76,11 @@ after publication. Enroll that digest before issuing new signatures. Existing
 claims remain in the original ledger and prior-configuration permits fail.
 
 If activation stops after creating its pending record, dispatch stays fenced.
-Repeat the same command with the original expected digest and the same
-persisted grant. The activation resumes after publication of either file.
-If the prior command already finished but its response was lost, reconcile
+Repeat the same command with the original expected digest. The activation
+resumes after publication of either file. If the original grant expired, a
+fresh verified grant for the same enrolled account can advance the pending
+activation. The recorded configuration lineage and original ledger still
+apply. If the prior command already finished but its response was lost, reconcile
 the recorded configuration digest and the private grant under service
 custody before resuming permit issuance. Preserve incomplete refresh and
 activation records for reconciliation.

@@ -11,9 +11,7 @@ internal static class SenderSubscriptionActivation
 {
     internal const string PendingFile = "subscription-activation-pending.json";
 
-    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
-    internal sealed record Activation(string PriorConfiguration, string NextConfiguration);
+    internal sealed record Activation(string PriorConfiguration, string NextConfiguration, string? FencedConfiguration = null);
 
     internal static int Run(string directory, string grantDirectory, string expectedConfiguration)
     {
@@ -99,23 +97,33 @@ internal static class SenderSubscriptionActivation
         {
             if (current != expectedConfiguration)
                 throw Refused();
-            Publish(directory, PendingFile,
-                JsonSerializer.SerializeToUtf8Bytes(new Activation(current, next), QualifiedGateway.Json), overwrite: false);
-            PosixPrivateStorage.Sync(root);
         }
         else
         {
             var attempt = JsonSerializer.Deserialize<Activation>(DedicatedProviderSender.Read(root, PendingFile, 1024),
                 QualifiedGateway.Json) ?? throw Refused();
-            if (attempt.PriorConfiguration != expectedConfiguration || attempt.NextConfiguration != next ||
-                (current != attempt.PriorConfiguration && current != next))
+            if (attempt.PriorConfiguration != expectedConfiguration ||
+                current != (attempt.FencedConfiguration ?? attempt.PriorConfiguration) && current != attempt.NextConfiguration)
                 throw Refused();
         }
 
-        Publish(directory, "subscription.json", snapshot, overwrite: true);
-        Publish(directory, "configuration.json", nextBytes, overwrite: true);
+        // Re-anchor the pending fence to the exact configuration still on disk.
+        // A newer grant may advance only the bearer digest of that configuration.
+        PosixPrivateStorage.PublishReceipt(root, PendingFile,
+            JsonSerializer.SerializeToUtf8Bytes(new Activation(expectedConfiguration, next, current), QualifiedGateway.Json));
         PosixPrivateStorage.Sync(root);
-        File.Delete(Path.Combine(directory, PendingFile));
+        PosixPrivateStorage.PublishReceipt(root, "subscription.json", snapshot);
+        PosixPrivateStorage.PublishReceipt(root, "configuration.json", nextBytes);
+        PosixPrivateStorage.Sync(root);
+        // A replacement directory cannot inherit an activation performed against detached storage.
+        using var selectedRoot = PosixPrivateStorage.OpenDirectory(directory);
+        using var selectedLedger = PosixPrivateStorage.OpenDirectory(ledgerPath);
+        using var selectedGrant = PosixPrivateStorage.OpenDirectory(grantDirectory);
+        if (PosixPrivateStorage.Identity(root) != PosixPrivateStorage.Identity(selectedRoot) ||
+            PosixPrivateStorage.Identity(ledger) != PosixPrivateStorage.Identity(selectedLedger) ||
+            PosixPrivateStorage.Identity(grant) != PosixPrivateStorage.Identity(selectedGrant))
+            throw Refused();
+        PosixPrivateStorage.RemoveReceipt(root, PendingFile);
         PosixPrivateStorage.Sync(root);
         return next;
     }
@@ -132,29 +140,6 @@ internal static class SenderSubscriptionActivation
             y = y.Normalize(NormalizationForm.FormD).ToUpperInvariant();
         }
         return x == y || x.StartsWith(y + "/", StringComparison.Ordinal) || y.StartsWith(x + "/", StringComparison.Ordinal);
-    }
-
-    private static void Publish(string directory, string name, byte[] bytes, bool overwrite)
-    {
-        string staged = Path.Combine(directory, "." + name + ".activation");
-        try
-        {
-            // A process may have stopped while writing the previous private staging file.
-            File.Delete(staged);
-            WriteNew(staged, bytes);
-            File.Move(staged, Path.Combine(directory, name), overwrite);
-        }
-        finally { File.Delete(staged); }
-    }
-
-    private static void WriteNew(string path, byte[] bytes)
-    {
-        using var output = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, UnixCreateMode = PrivateFile
-        });
-        output.Write(bytes);
-        output.Flush(flushToDisk: true);
     }
 
     private static InvalidDataException Refused() => new("The subscription sender activation was refused.");

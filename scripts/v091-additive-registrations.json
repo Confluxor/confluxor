@@ -172,12 +172,12 @@
   },
   {
     "id": "v09.1-chatgpt-oauth-reauthorization",
-    "count": 18,
+    "count": 21,
     "mode": "dotnet",
     "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
     "platform": "posix64",
     "runOptions": ["--", "--chatgpt-oauth-reauthorization"],
-    "terminal": "PASS ChatGPT OAuth downstream reauthorization (18 checks)"
+    "terminal": "PASS ChatGPT OAuth downstream reauthorization (21 checks)"
   },
   {
     "id": "v09.1-preventive-provider-limits",
@@ -198,14 +198,14 @@
   },
   {
     "id": "v09.1-dedicated-provider-sender",
-    "count": 26,
+    "count": 30,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V091DedicatedProviderSender/V091DedicatedProviderSender.csproj",
     "platform": "posix64",
     "envRequired": [
       "CONFLUXOR_ENGINEERING_CUSTODY"
     ],
-    "terminal": "PASS Dedicated provider sender (26 checks)"
+    "terminal": "PASS Dedicated provider sender (30 checks)"
   },
   {
     "id": "v09.1-local-subscription-input-limits",

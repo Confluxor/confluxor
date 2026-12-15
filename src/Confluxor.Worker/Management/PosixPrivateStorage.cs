@@ -242,6 +242,44 @@ internal static class PosixPrivateStorage
         if (Fsync(Fd(directory)) != 0) throw Refused();
     }
 
+    // Callers serialize publication with their existing private state lock.
+    internal static void PublishReceipt(SafeFileHandle directory, string name, ReadOnlySpan<byte> contents)
+    {
+        RequireReceiptName(name);
+        string staged = "." + name + ".stage";
+        RemoveReceipt(directory, staged);
+        try
+        {
+            int create = Mac ? 0x200 | 0x800 : 0x40 | 0x80; // O_CREAT | O_EXCL
+            using (var file = OpenAt(Fd(directory), staged, Flags | create | 1, 0x180)) // O_WRONLY, 0600
+            {
+                var entry = Read(file);
+                if (entry.Owner != User || entry.Links != 1 || entry.Mode != 0x8180)
+                    throw Refused();
+                RequireExclusiveAcl(file);
+                using var stream = new FileStream(file, FileAccess.Write);
+                stream.Write(contents);
+                stream.Flush(flushToDisk: true);
+            }
+            if (RenameAt(Fd(directory), staged, Fd(directory), name) != 0)
+                throw Refused();
+        }
+        finally { RemoveReceipt(directory, staged); }
+    }
+
+    internal static void RemoveReceipt(SafeFileHandle directory, string name)
+    {
+        RequireReceiptName(name);
+        if (UnlinkAt(Fd(directory), name, 0) != 0 && Marshal.GetLastPInvokeError() != 2)
+            throw Refused();
+    }
+
+    private static void RequireReceiptName(string name)
+    {
+        if (name is "" or "." or ".." || name.Contains('/') || name.Contains('\0'))
+            throw Refused();
+    }
+
     private static void VerifyDirectory(SafeFileHandle directory, bool onlyOwner, bool toolPath)
     {
         var entry = Read(directory);
@@ -262,9 +300,12 @@ internal static class PosixPrivateStorage
         { throw Refused(); }
     }
 
-    private static SafeFileHandle OpenAt(int directory, string component, int flags)
+    private static SafeFileHandle OpenAt(int directory, string component, int flags, uint mode = 0)
     {
-        var fd = NativeMetadata.OpenAt(directory, component, flags, 0);
+        // Darwin ARM64 passes openat's variadic mode in the first stack slot.
+        var fd = Mac && Arm && mode != 0
+            ? OpenAtDarwinArm(directory, component, flags, 0, 0, 0, 0, 0, mode)
+            : NativeMetadata.OpenAt(directory, component, flags, mode);
         return fd >= 0 ? new SafeFileHandle((IntPtr)fd, ownsHandle: true) : throw Refused();
     }
 
@@ -307,6 +348,16 @@ internal static class PosixPrivateStorage
 
     [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
     private static extern int MkdirAt(int descriptor, string path, uint mode);
+
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+    private static extern int OpenAtDarwinArm(int directory, [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        int flags, ulong unusedX3, ulong unusedX4, ulong unusedX5, ulong unusedX6, ulong unusedX7, ulong mode);
+
+    [DllImport("libc", EntryPoint = "renameat", SetLastError = true)]
+    private static extern int RenameAt(int source, string from, int destination, string to);
+
+    [DllImport("libc", EntryPoint = "unlinkat", SetLastError = true)]
+    private static extern int UnlinkAt(int directory, string name, int flags);
 
     [DllImport("libc", EntryPoint = "fsync")]
     private static extern int Fsync(int descriptor);
