@@ -1,5 +1,9 @@
 # Changelog
 
+## V12 assurance planning
+
+- Require a sanitized ordinary issue in the private Confluxor repository for each distinct confirmed V1 vulnerability, including low severity. Keep sensitive supporting evidence restricted and independently review issue redaction before public release.
+
 ## V11 independent preparation
 
 - Add a read-only governance readiness inventory with explicit unverified provenance, remote-enforcement and predecessor blockers. Preserve private development, strict implementations and release controls.

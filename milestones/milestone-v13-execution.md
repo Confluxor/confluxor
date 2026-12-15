@@ -46,7 +46,7 @@ If release change affects source, dependencies, config, installer behavior, trus
 
 Establish actual Git branch/HEAD/tree, accepted source/artifact identity, generation scripts, installer IDs/service labels/paths, prerequisites, config/persistence ownership. Inventory shipped binaries, macOS packages, other already-supported Windows/Linux artifacts, notes/site links, casks/formulas, public metadata, licenses/notices, checksums, SBOM/CBOM and prior versions if any. No invented targets or claim of draft availability. Detect placeholder URLs, private credentials and internal-only references.
 
-Review intended public content and history, not only latest tree: internal audit/receipts, private architecture, customer/employee material, config/test data/logs/private URLs/confidential assets. Sanitized private findings only. Preserve private evidence/history; inappropriate history requires separately approved clean source/export/disclosure strategy. No automatic history rewrite or disclosure. Public visibility is separate from binary upload.
+Review intended public content and history, not only latest tree: internal audit/receipts, private architecture, customer/employee material, config/test data/logs/private URLs/confidential assets. Review the sanitized ordinary V12 finding issues in Confluxor for their intended public visibility. Preserve private evidence/history; inappropriate history requires separately approved clean source/export/disclosure strategy. No automatic history rewrite or disclosure. Public visibility is separate from binary upload.
 
 Confirm distribution strategy: mandatory project-owned Homebrew tap, official Homebrew Cask upstream submission conditional on eligibility and separate approval, other package managers only if actual packaging supports and approved. Preserve V07 supported scope; no withdrawn broad platform campaign. Verify current registry requirements using primary documentation at execution time, record date/links. No promise of upstream acceptance/timeline.
 
@@ -119,6 +119,8 @@ Pre-release rehearsal covers all applicable requirements except inherently post-
 
 ## 8. V13-F - Exact owner approval and ordered public release
 
+Before any public effect, an independent reviewer reconciles the [V12 finding register](milestone-v12-execution.md#4-v12-c---finding-register-severity-and-remediation) and V12.1 actual-target findings against the exact release candidate, issue-linked fixes, regression evidence and independently verified closures or permitted owner risk acceptances. Hold release for any untracked confirmed finding, unresolved critical/high finding, mandatory invariant violation or missing disposition. Verify the actual visibility and reviewed disclosure scope for every affected repository, issue, advisory and release surface. The review includes titles, bodies, comments, attachments, links, linked evidence and publication history that would become visible. Require documented independent redaction review of every canonical finding issue before the repository becomes public. Keep sensitive supporting evidence, restricted advisory material and unsafe links outside the public surface. Where disclosure or relocation of supporting material is needed, require separate exact owner approval and independently verify the resulting access boundary before release.
+
 ### V13-G01 - Controlled visibility and mandatory effective GitHub enforcement
 
 GitHub Free is the fixed tier. The supported branch rulesets and deployment environments apply to public repositories. Independently verify the current service capabilities immediately before the separately authorized transition. The [transfer record](../docs/audit/v13-governance-transfer.csv) preserves F11-02 and the actual remote portion of F11-03. [Branch ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) · [Actions environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
@@ -130,7 +132,6 @@ GitHub Free is the fixed tier. The supported branch rulesets and deployment envi
 5. Only the passing actual V13-G01 evidence can clear the governance distribution hold. Independently reconfirm unchanged main and candidate artifacts. Obtain the exact distribution authorization and continue the ordered release effects below. Verify actual target evidence under V12.1 separately.
 
 ### Ordered distribution after V13-G01
-
 
 One owner packet with exact source/artifacts, V12 assurance and V12.1 actual final acceptance, strict governance and release eligibility evidence, disclosure approval, signing/notarization, target/channel matrix, rehearsal, public destination URLs, visibility changes, costs, effect order, rollback, unresolved items/risks. Owner approves exact scope/destination of public effects; may approve one ordered packet. No secrets in chat. Established owner-controlled signing/publishing.
 
