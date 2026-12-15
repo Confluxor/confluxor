@@ -1,5 +1,23 @@
 [
   {
+    "id": "v09.1-joined-native-subscription-authority",
+    "count": 4,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "tools": [
+      "dotnet",
+      "openssl",
+      "/opt/homebrew/opt/postgresql@17/bin/postgres"
+    ],
+    "envRequired": [
+      "CONFLUXOR_ENGINEERING_CUSTODY"
+    ],
+    "command": [
+      "tests/independent/distribution/V091JoinedNativeSubscriptionSender/run-registered.py"
+    ],
+    "terminal": "PASS V09.1 joined native subscription authority (4 checks)"
+  },
+  {
     "id": "v09.1-committed-subscription-dispatch",
     "count": 6,
     "mode": "postgres",
