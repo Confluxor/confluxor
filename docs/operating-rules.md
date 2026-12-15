@@ -907,7 +907,7 @@ provider selection are independent of the Build backend. [T04 draft](implementat
 <details>
 <summary>Identifier compatibility, cutover and rollback</summary>
 
-Source: [docs/deployment/confluxor-identifier-transition.md](deployment/confluxor-identifier-transition.md).
+Source: [docs/deployment/orchestrix-identifier-transition.md](deployment/orchestrix-identifier-transition.md).
 
 #### Compatibility conditions
 

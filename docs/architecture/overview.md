@@ -148,7 +148,7 @@ administration or an explicit current project grant. This checkpoint
 provided project metadata. Later V08 work added versioned code profiles and
 exact source-bound admission; the remaining native cases are tracked in the
 [V08 reconciliation](../verification/v08-continuation-reconciliation.md).
-[Implementation and configuration](../implementation/milestone-v08.md#project-metadata-checkpoint)
+[Implementation and configuration](../implementation/milestone-v08.md#project-administration-and-profile-configuration)
 
 ## V08 local source and Build
 
