@@ -14,7 +14,10 @@ public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Gui
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
 public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispatch, Guid Receipt,
-    ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations);
+    ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations)
+{
+    public bool RetainedEngineeringOutputVerified { get; init; }
+}
 
 /// <summary>
 /// Implementations must authenticate the provider evidence and match it to the original dispatch,
@@ -30,6 +33,8 @@ public interface IProviderOutcomeAuthority
     Task<AuthoritativeProviderOutcome?> VerifyResponseAsync(ProviderDispatchBinding dispatch,
         ExecutionResult response, CancellationToken token) => Task.FromResult<AuthoritativeProviderOutcome?>(null);
 }
+
+public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeAuthority;
 
 public sealed partial class DurableScheduling
 {

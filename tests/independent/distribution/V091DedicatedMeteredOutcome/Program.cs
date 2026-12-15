@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Confluxor.Core.Workflows;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Inference;
@@ -14,7 +16,7 @@ using var permit = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 var reconciliationKey = reconcile.ExportSubjectPublicKeyInfo();
 var permitKey = permit.ExportSubjectPublicKeyInfo();
 var policy = new DedicatedMeteredOutcomeJournal.Policy("qualification", "bounded-funding", "bedrock",
-    "fixture-model", "fixture-price", "USD", 4096, 1024, 0.025m, Digest(reconciliationKey), Digest(permitKey));
+    "fixture-model", "fixture-price", "USD", 4096, 1024, 0.025m, Digest(reconciliationKey), Digest(permitKey)) { MaximumOutputBytes = 64 };
 var store = new FileEngineeringCandidateStore(directory);
 var journal = new DedicatedMeteredOutcomeJournal(directory, store, policy, reconciliationKey, permitKey);
 var dispatch = new ProviderDispatchBinding(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
@@ -149,7 +151,62 @@ Require(await reopened.LookupAsync(imported, token) is null &&
     "unreadable finalized evidence is not an absent receipt");
 Pass("duplicate staging and corrupt immutable finalization cannot overwrite accepted evidence");
 
-Console.WriteLine("V09.1 dedicated metered outcome journal: 9 passed, 0 failed, 0 skipped.");
+const string boundedOutput = "Reviewed café response.";
+var retained = await ObserveAndStageDebitAsync(boundedOutput);
+var outputPath = Path.Combine(directory, $"{Digest(Encoding.UTF8.GetBytes(boundedOutput))}.response");
+var expectedRef = Path.Combine(directory, $"{retained.Dispatch:N}.response-ref");
+Require(await ((IEngineeringOutputStore)store).ReadAsync(retained.Dispatch, token) == boundedOutput &&
+    (await reopened.LookupAsync(retained, token)) is { RetainedEngineeringOutputVerified: true, Outcome: ProviderTerminalOutcome.Succeeded },
+    "exact valid successful response must survive restart as verified retained output");
+Require(!File.Exists(Path.Combine(directory, $"{retained.Dispatch:N}.dedicated-metered-debit")),
+    "verifying retained output and staged debit must remain read-only");
+const string differentOutput = "different repeat response";
+await Reject(() => journal.WriteObservedAsync(retained, permitSha256, receipt, ProviderTerminalOutcome.Succeeded,
+    usage, 0.01m, token, differentOutput));
+Require(!File.Exists(Path.Combine(directory, $"{Digest(Encoding.UTF8.GetBytes(differentOutput))}.response")),
+    "conflicting response replay must not stage additional output");
+Pass("exact bounded retained output is verified only with independently signed debit");
+
+await File.WriteAllTextAsync(outputPath, "altered response");
+var altered = await reopened.LookupAsync(retained, token);
+Require(altered is { RetainedEngineeringOutputVerified: false } &&
+    altered.Observations.Any(row => row.Resource.Kind == ResourceKind.MonetarySpend && row.Amount == final.Amount),
+    "tampered response must not promote protected work, while the signed debit remains authoritative");
+File.Delete(expectedRef);
+Require(await reopened.LookupAsync(retained, token) is { RetainedEngineeringOutputVerified: false },
+    "missing response locator must not promote protected work");
+Pass("missing or tampered retained response preserves only signed monetary evidence");
+
+var oversized = await ObserveAndStageDebitAsync(new string('é', 33));
+var invalidUtf8 = await ObserveAndStageDebitAsync(new string((char)0xD800, 1));
+var failed = await ObserveAndStageDebitAsync("failed output", ProviderTerminalOutcome.Failed);
+foreach (var unusable in new[] { oversized, invalidUtf8, failed })
+    Require(!File.Exists(Path.Combine(directory, $"{unusable.Dispatch:N}.response-ref")) &&
+        await reopened.LookupAsync(unusable, token) is { RetainedEngineeringOutputVerified: false },
+        "failed, oversize UTF-8, or invalid UTF-16 result must not stage an output");
+Pass("failed, oversized, or invalid UTF-8 responses cannot stage protected output");
+
+var conflict = dispatch with { Dispatch = Guid.NewGuid() };
+await ((IEngineeringOutputStore)store).StageAsync(conflict.Dispatch, "different root artifact", token);
+await journal.WriteObservedAsync(conflict, permitSha256, receipt, ProviderTerminalOutcome.Succeeded,
+    usage, 0.01m, token, "intended response");
+await StageInbox(Path.Combine(directory, $"{conflict.Dispatch:N}.dedicated-metered-debit-inbox"),
+    Sign(final with { Dispatch = conflict }));
+Require(await reopened.LookupAsync(conflict, token) is { RetainedEngineeringOutputVerified: false },
+    "conflicting existing output must not block debit or be promoted");
+Pass("staged output conflict retains definitive accounting without promoting output");
+
+async Task<ProviderDispatchBinding> ObserveAndStageDebitAsync(string response,
+    ProviderTerminalOutcome terminal = ProviderTerminalOutcome.Succeeded)
+{
+    var selected = dispatch with { Dispatch = Guid.NewGuid() };
+    await journal.WriteObservedAsync(selected, permitSha256, receipt, terminal, usage, 0.01m, token, response);
+    Require(await reopened.LookupAsync(selected, token) is null, "retained output alone does not settle or promote");
+    await StageInbox(Path.Combine(directory, $"{selected.Dispatch:N}.dedicated-metered-debit-inbox"),
+        Sign(final with { Dispatch = selected, Outcome = terminal }));
+    return selected;
+}
+Console.WriteLine("V09.1 dedicated metered outcome journal: 13 passed, 0 failed, 0 skipped.");
 return 0;
 
 static string Digest(byte[] key) => Convert.ToHexString(SHA256.HashData(key));

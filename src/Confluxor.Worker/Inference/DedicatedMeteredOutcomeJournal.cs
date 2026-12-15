@@ -1,20 +1,28 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Workflows;
 
 namespace Confluxor.Worker.Inference;
 
 /// <summary>Retains committed metered usage and verifies independent debit finalization.</summary>
-internal sealed class DedicatedMeteredOutcomeJournal : IProviderOutcomeAuthority
+internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineeringOutputAuthority
 {
     internal const string FinalizationOperation = "finalize-dedicated-metered-debit";
     private const int MaximumEvidenceBytes = 65536;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal sealed record Policy(string Qualification, string FundingAuthority, string Provider, string Model,
         string PriceVersion, string Currency, long MaximumInputTokens, long MaximumOutputTokens, decimal MaximumDebit,
-        string ReconciliationKeySha256, string PermitAuthorityKeySha256);
+        string ReconciliationKeySha256, string PermitAuthorityKeySha256)
+    {
+        // Retention is selected only by a reviewed dedicated metered route.
+        internal int MaximumOutputBytes { get; init; }
+    }
 
     internal sealed record FinalizedDebit(int Version, string Operation, ProviderDispatchBinding Dispatch,
         string PermitSha256, Guid TerminalReceipt, ProviderTerminalOutcome Outcome, long InputTokens, long OutputTokens,
@@ -22,7 +30,11 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderOutcomeAuthority
 
     private sealed record ObservedUsage(int Version, ProviderDispatchBinding Dispatch, string PermitSha256,
         Guid TerminalReceipt, ProviderTerminalOutcome Outcome, long InputTokens, long OutputTokens,
-        decimal ReservedUsd, string PriceVersion, string Currency);
+        decimal ReservedUsd, string PriceVersion, string Currency)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? OutputSha256 { get; init; }
+    }
 
     private readonly string directory;
     private readonly FileEngineeringCandidateStore artifacts;
@@ -39,7 +51,7 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderOutcomeAuthority
             policy.Provider is not { Length: > 0 and <= 256 } || policy.Model is not { Length: > 0 and <= 256 } ||
             policy.PriceVersion is not { Length: > 0 and <= 256 } || policy.Currency != "USD" ||
             policy.MaximumInputTokens <= 0 || policy.MaximumOutputTokens <= 0 ||
-            policy.MaximumDebit <= 0 ||
+            policy.MaximumDebit <= 0 || policy.MaximumOutputBytes is < 0 or > 32768 ||
             reconciliationPublicKey is not { Length: > 0 and <= 4096 } ||
             permitAuthorityPublicKey is not { Length: > 0 and <= 4096 })
             throw new ArgumentException("The dedicated metered journal requires a separately pinned reconciliation policy.");
@@ -67,17 +79,31 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderOutcomeAuthority
 
     public string Qualification => policy.Qualification;
 
-    internal Task WriteObservedAsync(ProviderDispatchBinding dispatch, string permitSha256, Guid terminalReceipt,
-        ProviderTerminalOutcome outcome, TokenUsage usage, decimal reservedUsd, CancellationToken token)
+    internal async Task WriteObservedAsync(ProviderDispatchBinding dispatch, string permitSha256, Guid terminalReceipt,
+        ProviderTerminalOutcome outcome, TokenUsage usage, decimal reservedUsd, CancellationToken token, string? response = null)
     {
         var observed = new ObservedUsage(1, dispatch, permitSha256, terminalReceipt, outcome,
             usage.InputTokens, usage.OutputTokens, reservedUsd, policy.PriceVersion, policy.Currency);
         if (!MatchesObserved(dispatch, observed))
             throw new InvalidDataException("Observed metered usage differs from the committed dispatch policy.");
 
-        return artifacts.WriteImmutableAsync(ObservationPath(dispatch.Dispatch),
+        if (outcome == ProviderTerminalOutcome.Succeeded && OutputDigest(response) is { } digest)
+            observed = observed with { OutputSha256 = digest };
+        await artifacts.WriteImmutableAsync(ObservationPath(dispatch.Dispatch),
             JsonSerializer.SerializeToUtf8Bytes(observed, QualifiedGateway.Json), dispatch.Dispatch,
             "stage-dedicated-metered-usage", token);
+
+        if (observed.OutputSha256 is not null)
+        {
+            try
+            {
+                await ((IEngineeringOutputStore)artifacts).StageAsync(dispatch.Dispatch, response!, token);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Definitive usage and the expected hash already survive a failure to stage output.
+            }
+        }
     }
 
     internal async Task WriteFinalizedAsync(ProviderDispatchBinding dispatch, QualifiedGateway.Envelope envelope,
@@ -114,7 +140,33 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderOutcomeAuthority
 
         return new(dispatch, debit.TerminalReceipt, debit.Outcome,
             [new(new(ResourceKind.MonetarySpend, debit.Currency), debit.Amount),
-             new(new(ResourceKind.OutputTokens), debit.OutputTokens)]);
+             new(new(ResourceKind.OutputTokens), debit.OutputTokens)])
+        {
+            RetainedEngineeringOutputVerified = await VerifyRetainedOutputAsync(observed, token)
+        };
+    }
+
+    private async Task<bool> VerifyRetainedOutputAsync(ObservedUsage observed, CancellationToken token)
+    {
+        if (observed.Outcome != ProviderTerminalOutcome.Succeeded || !IsDigest(observed.OutputSha256))
+            return false;
+        var response = await ((IEngineeringOutputStore)artifacts).ReadAsync(observed.Dispatch.Dispatch, token);
+        return OutputDigest(response) == observed.OutputSha256;
+    }
+
+    private string? OutputDigest(string? response)
+    {
+        if (response is null || response.Length > policy.MaximumOutputBytes || string.IsNullOrWhiteSpace(response))
+            return null;
+        try
+        {
+            var bytes = StrictUtf8.GetBytes(response);
+            return bytes.Length <= policy.MaximumOutputBytes ? Convert.ToHexString(SHA256.HashData(bytes)) : null;
+        }
+        catch (EncoderFallbackException)
+        {
+            return null;
+        }
     }
 
     // Unreadable or corrupt finalized evidence must keep the hold. Only a missing leaf
