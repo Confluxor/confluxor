@@ -7,5 +7,11 @@
     ".github/workflows/test-integrity.yml": "119612d9103c26895c5bfd8328c0faf358421f398041579763fde56adbec61e0",
     ".github/workflows/offline-regression.yml": "608f1ff002ab516fafb26d3865b68300a659c5a4e19c637209cd2254e7ff0c9c",
     "scripts/check-release-evidence.py": "21d93742bd9f6b7542b172888bea5fd25e281b212cd566d33c9444c44390a02a"
+  },
+  "approvedReplacements": {
+    ".github/workflows/offline-regression.yml": {
+      "sha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
+      "approvalManifestSha256": "1508ec531124229c1a1a0b2df71ae6fd2cc05719cd813f8909cc2035e164d306"
+    }
   }
 }

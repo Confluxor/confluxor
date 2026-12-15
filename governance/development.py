@@ -50,6 +50,21 @@ def immutable_violations(repo, base, head, working, revision):
     return bad
 
 
+def strict_baseline_hashes(manifest):
+    hashes = dict(manifest["sha256"])
+    approved = manifest.get("approvedReplacements", {})
+    if set(approved) - set(hashes):
+        raise ValueError("approved strict replacement lacks an original baseline")
+    for name, replacement in approved.items():
+        if set(replacement) != {"sha256", "approvalManifestSha256"} or not all(
+            isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+            for value in replacement.values()
+        ):
+            raise ValueError("invalid approved strict replacement identity")
+        hashes[name] = replacement["sha256"]
+    return hashes
+
+
 def readiness(repo):
     """Inspect local cutover inputs; never attest acceptance or activate controls."""
     head, tree = git(repo, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines()
@@ -58,7 +73,7 @@ def readiness(repo):
     manifest_path = repo / "governance/strict-v1/baseline.json"
     manifest = json.loads(manifest_path.read_text(), object_pairs_hook=unique_fields)
     files = []
-    for name, expected in sorted(manifest["sha256"].items()):
+    for name, expected in sorted(strict_baseline_hashes(manifest).items()):
         path = repo / name
         if Path(name).is_absolute() or ".." in Path(name).parts or not path.resolve().is_relative_to(repo):
             raise ValueError("invalid strict baseline path")
@@ -76,7 +91,7 @@ def readiness(repo):
     if not ids or len(ids) != len(lines) or len(set(ids)) != len(ids):
         raise ValueError("missing or duplicate cumulative inventory entries")
     blockers = ["predecessor-acceptance-unverified", "evidence-provenance-unverified",
-                "independent-remote-enforcement-unverified", "exact-candidate-verification-unverified",
+                "strict-local-enforcement-unverified", "exact-candidate-verification-unverified",
                 "source-artifact-correspondence-unverified", "independent-freeze-approval-unverified"]
     if mode != "strict":
         blockers.append("strict-profile-not-active")
@@ -91,11 +106,11 @@ def readiness(repo):
                                "files": files},
             "cumulativeInventory": {"command": command, "ids": ids, "entries": lines,
                                     "sha256": hashlib.sha256(listing.encode()).hexdigest()},
-            "remoteState": "not-inspected", "blockers": blockers,
+            "remoteState": "not-inspected", "remoteEnforcement": "pending-v13", "blockers": blockers,
             "freezeEligible": False, "releaseAuthorized": False}
 
 
-def release_check(repo, evidence, *, snapshot=None):
+def release_check(repo, evidence, *, snapshot=None, remote_required=True):
     if profile(repo) != "strict":
         raise ValueError("public release blocked: restore strict development governance first")
     if git(repo, "status", "--porcelain=v1", "--untracked-files=all").strip():
@@ -106,7 +121,7 @@ def release_check(repo, evidence, *, snapshot=None):
         if (repo / name).read_bytes() != git(repo, "show", f"{head}:{name}"):
             raise ValueError("release governance must match the committed candidate")
     baseline = json.loads((repo / "governance/strict-v1/baseline.json").read_text())
-    for name, digest in baseline["sha256"].items():
+    for name, digest in strict_baseline_hashes(baseline).items():
         if (hashlib.sha256((repo / name).read_bytes()).hexdigest() != digest
                 or (repo / name).read_bytes() != git(repo, "show", f"{head}:{name}")):
             raise ValueError("strict implementation differs from preserved baseline; independent re-review required")
@@ -118,7 +133,7 @@ def release_check(repo, evidence, *, snapshot=None):
             or not all(isinstance(receipt.get(key), str) and receipt[key].strip() for key in ("reviewer", "implementer"))
             or receipt.get("reviewer") == receipt.get("implementer")
             or not receipt.get("evidence_reference")
-            or receipt.get("remote_enforcement_verified") is not True):
+            or receipt.get("remote_enforcement_verified") is not remote_required):
         raise ValueError("independent receipt is missing, stale or incomplete")
     # Receipt provenance and human public-release authorization are separate mandatory controls.
     return {"profile": "strict", "candidate": head, "status": "ready-for-operator-release-review"}
@@ -150,7 +165,8 @@ def main():
             if args.evidence is None:
                 raise ValueError("independent strict-enforcement verification receipt is required")
             snapshot = read_bytes(args.evidence, 128 * 1024)
-            readiness_result = release_check(repo, args.evidence, snapshot=snapshot)
+            readiness_result = release_check(repo, args.evidence, snapshot=snapshot,
+                                             remote_required=args.action == "release")
             if not (args.acceptance_packet and args.trust_policy and args.trust_policy_sha256):
                 raise ValueError("signed exact-candidate acceptance packet and owner-pinned trust policy are required")
             head = readiness_result["candidate"]

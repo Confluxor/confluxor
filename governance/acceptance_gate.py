@@ -24,8 +24,9 @@ REPOSITORY = "mmeshref/confluxor"
 TRUST_FILE = "governance/strict-v1/acceptance-trust.json"
 EXTERNAL = {"strict-codex-live", "hosted-draft", "production-database"}
 GATES = {f"L121-{number:02}" for number in range(1, 12)}
+REMOTE_GATE = "V13-G01"
 CONTROL_EVIDENCE = {
-    "predecessor-engineering", "strict-remote-enforcement", "protected-integrity",
+    "predecessor-engineering", "protected-integrity",
     "source-artifact-correspondence", "assurance-freeze",
 }
 
@@ -69,13 +70,21 @@ def exact_scope(repo, revision):
     rows = list(csv.DictReader(io.StringIO(matrix.decode())))
     transfers = {f"{row['Original milestone']}:{row['Requirement ID']}" for row in rows}
     assigned = {gate.strip() for row in rows for gate in row["V12.1 gate"].split(",")}
-    require(len(transfers) == len(rows) and assigned == GATES and required, "invalid V12.1 transfer inventory")
+    require(len(transfers) == len(rows) and assigned == GATES and required
+            and all(all(isinstance(value, str) and value.strip() for value in row.values()) for row in rows),
+            "invalid V12.1 transfer inventory")
+    governance = git(repo, "show", f"{revision}:docs/audit/v13-governance-transfer.csv")
+    governance_rows = list(csv.DictReader(io.StringIO(governance.decode())))
+    require([(row.get("Original requirement"), row.get("V13 gate")) for row in governance_rows] == [
+                ("F11-02", REMOTE_GATE), ("F11-03", REMOTE_GATE)]
+            and all(all(isinstance(value, str) and value.strip() for value in row.values()) for row in governance_rows),
+            "invalid V13 remote governance transfer inventory")
     canonical = git(repo, "show", f"{revision}:docs/audit/v1-requirements-matrix.csv")
     requirements = [row["id"] for row in csv.DictReader(io.StringIO(canonical.decode()))]
     require(requirements and len(requirements) == len(set(requirements)), "invalid canonical requirement inventory")
     return required, transfers, set(requirements), {
         "registrationSha256": digest(inventory), "transferSha256": digest(matrix),
-        "requirementsSha256": digest(canonical),
+        "requirementsSha256": digest(canonical), "governanceTransferSha256": digest(governance),
     }
 
 
@@ -96,25 +105,18 @@ def trusted_github_cli():
     raise ValueError("trusted installed GitHub CLI is unavailable")
 
 
-def authorized_trust(repo):
-    """Read the separately adopted public trust roots from actual enforced main."""
-    root = f"repos/{REPOSITORY}/"
+def authorized_trust(repo, stage, revision):
+    """Read the separately adopted trust, and verify actual remote rules for release."""
+    root = f"repos/{REPOSITORY}"
     cli = trusted_github_cli()
 
     def read(path):
         return json.loads(subprocess.check_output(
-            [str(cli), "api", "--hostname", "github.com", root + path], cwd=repo, timeout=20),
-            object_pairs_hook=unique_fields)
+            [str(cli), "api", "--hostname", "github.com", root + (f"/{path}" if path else "")],
+            cwd=repo, timeout=20,
+        ), object_pairs_hook=unique_fields)
 
-    expected = json.loads((repo / "governance/main-ruleset.json").read_bytes(), object_pairs_hook=unique_fields)
-    definitions = read("rulesets?includes_parents=false&per_page=100")
-    applicable = [row["id"] for row in definitions if row.get("name") == expected["name"] and row.get("target") == "branch"]
-    require(len(applicable) == 1, "canonical remote ruleset was not uniquely established")
-    actual = read(f"rulesets/{applicable[0]}")
-    require(actual.get("source") == REPOSITORY and actual.get("enforcement") == "active"
-            and actual.get("bypass_actors") == []
-            and actual.get("conditions", {}).get("ref_name") == expected["conditions"]["ref_name"],
-            "strict main enforcement or unauthorized bypass remains unresolved")
+    require(stage in {"freeze", "release"}, "unknown acceptance stage")
     entry = read(f"contents/{TRUST_FILE}?ref=refs/heads/main")
     require(entry.get("encoding") == "base64" and entry.get("type") == "file" and entry.get("path") == TRUST_FILE,
             "the approved trust policy is missing from strict main")
@@ -122,6 +124,47 @@ def authorized_trust(repo):
     authority = json.loads(policy, object_pairs_hook=unique_fields)
     require(isinstance(authority, dict) and authority.get("repository") == REPOSITORY,
             "the approved trust roots target a different repository")
+    if stage == "freeze":
+        # The private trust anchor is separate from any claim of remote enforcement.
+        return policy
+
+    repository = read("")
+    require(repository.get("full_name") == REPOSITORY and repository.get("private") is False
+            and repository.get("default_branch") == "main" and read("branches/main").get("commit", {}).get("sha") == revision,
+            "actual public main does not match the authorized exact release candidate")
+    expected = json.loads((repo / "governance/main-ruleset.json").read_bytes(), object_pairs_hook=unique_fields)
+    definitions = read("rulesets?includes_parents=false&per_page=100")
+
+    def active_ruleset(name):
+        applicable = [row["id"] for row in definitions if row.get("name") == name and row.get("target") == "branch"]
+        require(len(applicable) == 1, "canonical remote ruleset was not uniquely established")
+        actual = read(f"rulesets/{applicable[0]}")
+        require(actual.get("id") == applicable[0] and actual.get("source") == REPOSITORY
+                and actual.get("enforcement") == "active"
+                and actual.get("conditions", {}).get("ref_name") == expected["conditions"]["ref_name"],
+                "strict main enforcement or unauthorized bypass remains unresolved")
+        return actual
+
+    actual = active_ruleset(expected["name"])
+    require(actual.get("bypass_actors") == [], "canonical ruleset has unauthorized bypass")
+    access = active_ruleset("Orchestrix main update access")
+    owner = repository.get("owner", {})
+    require(owner.get("type") == "User" and type(owner.get("id")) is int and owner["id"] > 0
+            and access.get("bypass_actors") == [{"actor_type": "User", "actor_id": owner["id"],
+                                                  "bypass_mode": "pull_request"}]
+            and access.get("rules") == [{"type": "update", "parameters": {"update_allows_fetch_and_merge": False}}],
+            "main update access is not restricted to the authorized PR-only owner")
+    environment = read("environments/trusted-integrity")
+    require(environment.get("deployment_branch_policy") == {"protected_branches": False, "custom_branch_policies": True},
+            "trusted-integrity environment branch policy is not selected")
+    branch_policies = read("environments/trusted-integrity/deployment-branch-policies?per_page=100")
+    require(branch_policies.get("total_count") == 1
+            and [(row.get("name"), row.get("type")) for row in branch_policies.get("branch_policies", [])] == [("main", "branch")],
+            "trusted-integrity must admit only the main branch")
+    workflow_policy = read("actions/permissions/workflow")
+    require(workflow_policy.get("default_workflow_permissions") == "read"
+            and workflow_policy.get("can_approve_pull_request_reviews") is False,
+            "workflow token permissions differ from the trusted cutover policy")
     publishers = authority.get("publishers")
     rules = {row["type"]: row.get("parameters", {}) for row in actual["rules"]}
     for row in expected["rules"]:
@@ -139,7 +182,8 @@ def authorized_trust(repo):
         require(all(observed.get(key) == value for key, value in parameters.items() if key != "required_status_checks"),
                 f"required remote rule parameters differ: {name}")
     branch_rules = read("rules/branches/main")
-    require({row["type"] for row in branch_rules if row.get("ruleset_id") == applicable[0]} >= set(rules),
+    require({row["type"] for row in branch_rules if row.get("ruleset_id") == actual["id"]} >= set(rules)
+            and any(row.get("ruleset_id") == access["id"] and row.get("type") == "update" for row in branch_rules),
             "the canonical ruleset is not effective on main")
     workflows = {row["path"]: row["state"] for row in read("actions/workflows?per_page=100")["workflows"]}
     require(all(workflows.get(path) == "active" for path in
@@ -176,7 +220,7 @@ def signed_evidence(packet_path, trust_path, policy_sha256):
 def validate(repo, stage, receipt, repository, policy_sha256, candidate, now):
     revision, tree = candidate
     required, transfers, requirements, inputs = exact_scope(repo, revision)
-    require(isinstance(receipt, dict) and receipt.get("schema") == 1 and receipt.get("repository") == repository
+    require(isinstance(receipt, dict) and receipt.get("schema") == 2 and receipt.get("repository") == repository
             and receipt.get("phase") == stage and receipt.get("commit") == revision and receipt.get("tree") == tree
             and receipt.get("policySha256") == policy_sha256 and receipt.get("inputs") == inputs,
             "receipt revision, repository, phase or policy differs")
@@ -185,10 +229,20 @@ def validate(repo, stage, receipt, repository, policy_sha256, candidate, now):
                 for value in (issued, expires)), "receipt validity window is missing")
     require(datetime.fromisoformat(issued) <= now < datetime.fromisoformat(expires), "receipt validity window expired or not started")
     controls = receipt.get("controls")
-    expected_controls = CONTROL_EVIDENCE | ({"v12-security-assurance", "v12.1-independent-final-acceptance"}
-                                           if stage == "release" else set())
+    expected_controls = CONTROL_EVIDENCE | ({"strict-remote-enforcement", "v12-security-assurance",
+                                             "v12.1-independent-final-acceptance"} if stage == "release"
+                                            else {"strict-local-enforcement"})
     require(isinstance(controls, dict) and set(controls) == expected_controls and all(map(is_digest, controls.values())),
             "required engineering, strict remote, artifact or final acceptance evidence is incomplete")
+    remote = receipt.get("remoteGovernance")
+    require(isinstance(remote, dict) and set(remote) == {REMOTE_GATE},
+            "V13 remote governance disposition is missing")
+    if stage == "freeze":
+        require(remote[REMOTE_GATE] == "pending", "V11 freeze cannot claim actual V13 remote governance")
+    else:
+        require(passed(remote[REMOTE_GATE])
+                and remote[REMOTE_GATE]["receiptSha256"] == controls["strict-remote-enforcement"],
+                "verified V13 remote governance evidence is required for final release")
     verification = receipt.get("retainedSuites")
     require(isinstance(verification, dict) and set(verification) == required and all(map(passed, verification.values())),
             "canonical mandatory suite verification is incomplete")
@@ -205,12 +259,14 @@ def validate(repo, stage, receipt, repository, policy_sha256, candidate, now):
 
 
 def check(repo, stage, evidence, trust, policy, candidate, strict_receipt):
-    require(policy == digest(authorized_trust(repo)),
+    require(policy == digest(authorized_trust(repo, stage, candidate[0])),
             "approved trust policy digest differs from separately adopted strict main policy")
     receipt, repository = signed_evidence(evidence, trust, policy)
     validate(repo, stage, receipt, repository, policy, candidate, datetime.now(timezone.utc))
-    require(receipt["controls"]["strict-remote-enforcement"] == digest(strict_receipt),
+    control = "strict-remote-enforcement" if stage == "release" else "strict-local-enforcement"
+    require(receipt["controls"][control] == digest(strict_receipt),
             "strict verification record is not bound to the authenticated packet")
     return {"candidate": candidate[0], "tree": candidate[1], "profile": "strict",
             "status": "assurance-freeze-eligible" if stage == "freeze" else "eligible-for-v13-operator-review",
+            "remoteEnforcement": "verified" if stage == "release" else "pending-v13",
             "releaseAuthorized": False}

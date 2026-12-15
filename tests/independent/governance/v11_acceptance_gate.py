@@ -24,6 +24,7 @@ REPOSITORY = "mmeshref/confluxor"
 NAMESPACE = "v1-acceptance@confluxor.org"
 EXTERNAL = {"strict-codex-live", "hosted-draft", "production-database"}
 TRANSFER_FILE = "docs/audit/v12.1-acceptance-transfers.csv"
+GOVERNANCE_TRANSFER_FILE = "docs/audit/v13-governance-transfer.csv"
 REQUIREMENT_FILE = "docs/audit/v1-requirements-matrix.csv"
 POLICY_FILE = "governance/development-profile.json"
 BASELINE_FILE = "governance/strict-v1/baseline.json"
@@ -63,26 +64,30 @@ class AcceptanceGateTests(unittest.TestCase):
         cls.retained = {row.split()[0] for row in inventory_rows if " withdrawn: " not in row} - EXTERNAL
         matrix = committed(TRANSFER_FILE)
         requirements = committed(REQUIREMENT_FILE)
+        governance = committed(GOVERNANCE_TRANSFER_FILE)
         transfers = list(csv.DictReader(io.StringIO(matrix.decode())))
         cls.transferred = {f"{row['Original milestone']}:{row['Requirement ID']}" for row in transfers}
         cls.transferred.update(EXTERNAL)
         cls.transferred.update(f"L121-{number:02}" for number in range(1, 12))
         cls.requirements = {row["id"] for row in csv.DictReader(io.StringIO(requirements.decode()))}
         cls.inputs = {"registrationSha256": digest(inventory), "transferSha256": digest(matrix),
-                      "requirementsSha256": digest(requirements)}
+                      "requirementsSha256": digest(requirements), "governanceTransferSha256": digest(governance)}
         baseline = json.loads(committed(BASELINE_FILE))
         # A disposable clean candidate carries the real canonical inventory and restored
         # historical policy bytes. It never has a remote or executes any workflow.
         profile = json.loads(committed(POLICY_FILE))
         profile["profile"] = "strict"
-        files = {TRANSFER_FILE: matrix, REQUIREMENT_FILE: requirements, POLICY_FILE: wire(profile),
+        files = {TRANSFER_FILE: matrix, REQUIREMENT_FILE: requirements, GOVERNANCE_TRANSFER_FILE: governance,
+                 POLICY_FILE: wire(profile),
                  BASELINE_FILE: committed(BASELINE_FILE),
                  "scripts/verify-v02.py": f"import sys\nsys.stdout.buffer.write({inventory!r})\n".encode()}
         for name, expected in baseline["sha256"].items():
             original = committed(name, baseline["baseline"])
             if digest(original) != expected:
                 raise AssertionError(f"Preserved strict policy differs: {name}")
-            files[name] = original
+            files[name] = (committed(name) if name in baseline.get("approvedReplacements", {}) else original)
+            if digest(files[name]) != development.strict_baseline_hashes(baseline)[name]:
+                raise AssertionError(f"Approved strict policy differs: {name}")
         for name, contents in files.items():
             target = cls.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -123,20 +128,42 @@ class AcceptanceGateTests(unittest.TestCase):
                 for check in rule["parameters"]["required_status_checks"]:
                     check["integration_id"] = self.policy["publishers"][check["context"]]
         self.workflows_active = True
+        self.public = True
+        self.access = {"name": "Orchestrix main update access", "id": 12, "source": REPOSITORY,
+                       "target": "branch", "enforcement": "active",
+                       "conditions": self.remote_rules["conditions"],
+                       "bypass_actors": [{"actor_type": "User", "actor_id": 42, "bypass_mode": "pull_request"}],
+                       "rules": [{"type": "update", "parameters": {"update_allows_fetch_and_merge": False}}]}
+        self.branch_policies = {"total_count": 1, "branch_policies": [{"name": "main", "type": "branch"}]}
 
     def offline_command(self, command, **options):
         if Path(command[0]).name != "gh":
             return real_command(command, **options)
         self.assertTrue(Path(command[0]).is_absolute(), "remote policy must use an approved absolute CLI")
         self.assertEqual(command[1:4], ["api", "--hostname", "github.com"])
+        if command[4] == f"repos/{REPOSITORY}":
+            return wire({"full_name": REPOSITORY, "private": not self.public, "default_branch": "main",
+                         "owner": {"type": "User", "id": 42}})
         request = command[4].removeprefix(f"repos/{REPOSITORY}/")
         self.assertEqual(command[4], f"repos/{REPOSITORY}/{request}")
         if request == "rulesets?includes_parents=false&per_page=100":
-            return wire([{"id": 11, "name": self.remote_rules["name"], "target": "branch"}])
+            return wire([{"id": 11, "name": self.remote_rules["name"], "target": "branch"},
+                         {"id": 12, "name": self.access["name"], "target": "branch"}])
         if request == "rulesets/11":
             return wire(self.remote_rules)
+        if request == "rulesets/12":
+            return wire(self.access)
+        if request == "branches/main":
+            return wire({"commit": {"sha": self.candidate[0]}})
         if request == "rules/branches/main":
-            return wire([{"type": rule["type"], "ruleset_id": 11} for rule in self.remote_rules["rules"]])
+            return wire([{"type": rule["type"], "ruleset_id": 11} for rule in self.remote_rules["rules"]]
+                        + [{"type": "update", "ruleset_id": 12}])
+        if request == "environments/trusted-integrity":
+            return wire({"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}})
+        if request == "environments/trusted-integrity/deployment-branch-policies?per_page=100":
+            return wire(self.branch_policies)
+        if request == "actions/permissions/workflow":
+            return wire({"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False})
         if request == "actions/workflows?per_page=100":
             return wire({"workflows": [{"path": path, "state": "active" if self.workflows_active else "disabled_manually"}
                          for path in (".github/workflows/test-integrity.yml", ".github/workflows/offline-regression.yml")]})
@@ -144,17 +171,24 @@ class AcceptanceGateTests(unittest.TestCase):
         return wire({"encoding": "base64", "type": "file", "path": TRUST_FILE,
                      "content": base64.b64encode(self.remote_policy).decode()})
 
+    def evidence_bytes(self, stage):
+        if stage == "release":
+            return self.strict_receipt
+        return wire({**json.loads(self.strict_receipt), "remote_enforcement_verified": False})
+
     def receipt(self, stage):
         now = datetime.now(timezone.utc)
         timestamp = "%Y-%m-%dT%H:%M:%SZ"
-        controls = {"predecessor-engineering", "strict-remote-enforcement", "protected-integrity",
+        controls = {"predecessor-engineering", "protected-integrity",
                     "source-artifact-correspondence", "assurance-freeze"}
         if stage == "release":
             controls.update({"v12-security-assurance", "v12.1-independent-final-acceptance"})
         passed = {"status": "passed", "receiptSha256": digest(b"synthetic case evidence")}
         evidence = {name: digest(name.encode()) for name in controls}
-        evidence["strict-remote-enforcement"] = digest(self.strict_receipt)
-        return {"schema": 1, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
+        enforced = "strict-remote-enforcement" if stage == "release" else "strict-local-enforcement"
+        evidence[enforced] = digest(self.evidence_bytes(stage))
+        remote = {"status": "passed", "receiptSha256": evidence[enforced]} if stage == "release" else "pending"
+        return {"schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
                 "tree": self.candidate[1], "policySha256": digest(self.trust.read_bytes()),
                 "inputs": copy.deepcopy(self.inputs), "issuedUtc": (now - timedelta(minutes=1)).strftime(timestamp),
                 "expiresUtc": (now + timedelta(minutes=5)).strftime(timestamp), "controls": evidence,
@@ -176,9 +210,10 @@ class AcceptanceGateTests(unittest.TestCase):
               patch.object(acceptance_gate.subprocess, "check_output", side_effect=self.offline_command)):
             return acceptance_gate.check(self.repo, stage, self.packet, self.trust,
                                          pin or digest(self.policy_bytes), self.candidate,
-                                         self.strict_receipt if strict is None else strict)
+                                         self.evidence_bytes(stage) if strict is None else strict)
 
     def cli(self, stage, repo=None, *, complete=True):
+        self.strict.write_bytes(self.evidence_bytes(stage))
         args = ["development.py", stage, "--repo", str(repo or self.repo), "--evidence", str(self.strict)]
         if complete:
             args.extend(["--acceptance-packet", str(self.packet), "--trust-policy", str(self.trust),
@@ -192,6 +227,9 @@ class AcceptanceGateTests(unittest.TestCase):
         return result, output.getvalue(), errors.getvalue()
 
     def test_signed_freeze_accepts_complete_retained_scope_and_pending_live_transfer(self):
+        self.public = False
+        self.workflows_active = False
+        self.remote_rules["bypass_actors"] = None
         self.sign(self.receipt("freeze"))
         code, output, _ = self.cli("freeze")
         self.assertEqual(code, 0)
@@ -270,7 +308,7 @@ class AcceptanceGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approved trust policy digest"):
             self.check("freeze", pin=digest(b"wrong trust policy"))
         with self.assertRaisesRegex(ValueError, "not bound to the authenticated packet"):
-            self.check("freeze", strict=self.strict_receipt + b" ")
+            self.check("freeze", strict=self.evidence_bytes("freeze") + b" ")
         self.trust.write_bytes(self.policy_bytes + b" ")
         self.sign(self.receipt("freeze"))
         with self.assertRaisesRegex(ValueError, "separately adopted strict main policy"):
@@ -279,23 +317,51 @@ class AcceptanceGateTests(unittest.TestCase):
             self.check("freeze")
 
     def test_rejects_inactive_remote_workflow_or_bypass(self):
-        self.sign(self.receipt("freeze"))
+        self.sign(self.receipt("release"))
         self.workflows_active = False
         with self.assertRaisesRegex(ValueError, "workflows are inactive"):
-            self.check("freeze")
+            self.check("release")
         self.workflows_active = True
         self.remote_rules["bypass_actors"] = [{"actor_id": 42}]
         with self.assertRaisesRegex(ValueError, "unauthorized bypass"):
-            self.check("freeze")
+            self.check("release")
 
     def test_rejects_different_positive_publisher_for_required_status(self):
-        self.sign(self.receipt("freeze"))
+        self.sign(self.receipt("release"))
         rules = self.remote_rules["rules"]
         checks = next(rule["parameters"]["required_status_checks"] for rule in rules
                       if rule["type"] == "required_status_checks")
         checks[0]["integration_id"] += 10000
         with self.assertRaisesRegex(ValueError, "publisher"):
+            self.check("release")
+
+    def test_release_blocks_pending_remote_or_still_private_repository(self):
+        receipt = self.receipt("release")
+        receipt["remoteGovernance"]["V13-G01"] = "pending"
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "verified V13 remote governance"):
+            self.check("release")
+        self.public = False
+        self.sign(self.receipt("release"))
+        with self.assertRaisesRegex(ValueError, "actual public main"):
+            self.check("release")
+
+    def test_freeze_rejects_claiming_actual_v13_remote_enforcement(self):
+        receipt = self.receipt("freeze")
+        receipt["remoteGovernance"] = self.receipt("release")["remoteGovernance"]
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "cannot claim actual V13"):
             self.check("freeze")
+
+    def test_release_rejects_update_bypass_or_untrusted_environment_ref(self):
+        self.sign(self.receipt("release"))
+        self.access["bypass_actors"][0]["bypass_mode"] = "always"
+        with self.assertRaisesRegex(ValueError, "authorized PR-only owner"):
+            self.check("release")
+        self.access["bypass_actors"][0]["bypass_mode"] = "pull_request"
+        self.branch_policies["branch_policies"][0]["type"] = "tag"
+        with self.assertRaisesRegex(ValueError, "admit only the main branch"):
+            self.check("release")
 
     def test_private_profile_and_missing_signed_packet_are_release_blockers(self):
         self.sign(self.receipt("release"))
