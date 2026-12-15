@@ -333,7 +333,7 @@ public sealed class QualifiedGateway
         var outcomes = Evidence.Native is not null && artifacts is not null ? new NativeOutcomeJournal(this, artifacts) : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);
 
-        bool Ready() => (Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
+        bool Ready() => Evidence.DedicatedMetered is null && (Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
             && HasPreventiveLimits(Clock.GetUtcNow());
         registry.Register(capabilities, Ready(), ct =>
         {

@@ -108,7 +108,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         var start = Stopwatch.GetTimestamp();
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, Stopwatch.GetElapsedTime(start), null);
         var now = gateway.Clock.GetUtcNow();
-        if (!gateway.Current || now >= gateway.StatusExpiresAt || request.ScheduledScope is not { } scope || scope.Dispatch == Guid.Empty
+        if (gateway.Evidence.DedicatedMetered is not null || !gateway.Current || now >= gateway.StatusExpiresAt ||
+            request.ScheduledScope is not { } scope || scope.Dispatch == Guid.Empty
             || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty
             || !ScopeText(scope.Task) || !ScopeText(scope.Revision)
             || request.Mode != ExecutionMode.PureInference || request.Model != gateway.Route.Model
