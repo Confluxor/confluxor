@@ -195,10 +195,10 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 {
                     var response = outputs is not null && job.DispatchId is { } dispatch
                         ? await outputs.ReadAsync(dispatch, token) : null;
-                    var output = EngineeringModeOutput.Parse(definition.Mode, response);
-                    return output is null
+                    var recoveredOutput = EngineeringModeOutput.Parse(definition.Mode, response);
+                    return recoveredOutput is null
                         ? (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable, job), null)
-                        : (new(recovered, SchedulingReason.None, job), output);
+                        : (new(recovered, SchedulingReason.None, job), recoveredOutput);
                 }
             }
             if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
