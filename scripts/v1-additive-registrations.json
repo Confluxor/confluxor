@@ -758,5 +758,13 @@
     "count": 6,
     "mode": "python",
     "command": ["tests/independent/distribution/v093-runtime-servicing.py"]
+  },
+  {
+    "id": "v11-governance-readiness",
+    "count": 5,
+    "mode": "python",
+    "command": [
+      "tests/independent/governance/v11_readiness.py"
+    ]
   }
 ]

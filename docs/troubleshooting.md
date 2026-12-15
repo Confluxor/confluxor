@@ -783,8 +783,9 @@ predicates under the corrected exact candidate.
 
 Check the signed assessment's model revision, framing or tariff source,
 expiry, exact provider route, and the independently qualified sender. The
-subscription preview needs a separately established bound on full model input.
-A generic token estimate does not qualify it. A consumed, incomplete or
+subscription preview checks both configured local input limits on the exact
+serialized request, including all assembled context. Metered routes retain
+their separately qualified upstream token and financial limits. A consumed, incomplete or
 unacknowledged dispatch permits only reconciliation of its original effect.
 Keep the permit directory and the original accounting hold. Do not resend,
 acquire a replacement mandate, or restore from an older permit snapshot to
@@ -798,3 +799,7 @@ repeat activation with the original expected configuration digest. Use a
 fresh verified grant from the same enrolled account if the original expired.
 An OAuth refresh pending record requires separate reconciliation before
 activation can resume. [Activation and recovery](deployment/dedicated-provider-sender.md#subscription-credential-activation)
+
+## V11 preparation inventory
+
+`governance/development.py readiness` returning 0 means inventory collection succeeded. Its permanent unverified blockers keep freeze and release unavailable. Missing or failed canonical selectors are errors, never empty successful inventories. Preserve the private receipt and repair the reported input. See [preparation scope](implementation/milestone-v11-preparation.md).
