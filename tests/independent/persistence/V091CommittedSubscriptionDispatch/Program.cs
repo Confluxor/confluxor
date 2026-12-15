@@ -46,7 +46,9 @@ var deployment = Guid.NewGuid();
 var authorityEpoch = Guid.NewGuid();
 const string model = "fixture";
 var qualification = new string('A', 64);
-var scopedTest = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE") == "scoped";
+var variant = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE");
+var engineeringScopeTest = variant == "engineering-scope";
+var scopedTest = variant == "scoped" || engineeringScopeTest;
 NpgsqlConnection FixtureConnection(string user, string secret) => new(new NpgsqlConnectionStringBuilder
 {
     Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = user, Password = secret,
@@ -208,6 +210,20 @@ var provider = new FixtureProvider(route, async (request, ct) =>
             transmitted == 1, "expired authority started transport");
         Console.WriteLine("PASS scoped entry refuses forged reservation, foreign workspace, changed dispatch and expired authority");
 
+        if (engineeringScopeTest)
+        {
+            try
+            {
+                await EngineeringScopeChecks.RunAsync(() => FixtureConnection("postgres", password),
+                    () => FixtureConnection(senderRole, senderPassword), binding, work.TaskId, deployment, authorityEpoch, token);
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"Engineering projection fixture: {error.GetType().Name} ({(error as PostgresException)?.SqlState}). {error.StackTrace}");
+                throw;
+            }
+        }
+
         Task<Task<int>?>? concurrentLaunch = null;
         await SetEnrollmentAsync(false, async blocker =>
         {
@@ -259,7 +275,8 @@ var result = await new ScheduledExecution(scheduler, store, registry, new Resolv
 Require(starts == 1 && (await store.ReadCheckpointAsync(work.Id, 0, token)).Job?.State == ScheduledState.ReconciliationRequired,
     $"expected one call with unresolved original exposure, actual {starts}/{result.Scheduling.Status}/{result.Execution?.Reason}");
 Console.WriteLine("PASS uncertain provider outcome retains original exposure");
-Console.WriteLine(scopedTest ? "PASS V09.1 committed subscription dispatch (10 checks)" :
+Console.WriteLine(engineeringScopeTest ? "PASS V09.1 committed subscription dispatch (16 checks)" :
+    scopedTest ? "PASS V09.1 committed subscription dispatch (10 checks)" :
     "PASS V09.1 committed subscription dispatch (6 checks)");
 
 static void Require(bool value, string assertion)
