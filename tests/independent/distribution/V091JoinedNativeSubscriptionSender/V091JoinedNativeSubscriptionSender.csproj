@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
+  </ItemGroup>
+  <Target Name="BuildMacSubscriptionIngress" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Exec Command="/usr/bin/xcrun swiftc -swift-version 6 -warnings-as-errors -module-cache-path &quot;$(ProjectDir)$(IntermediateOutputPath)swift-cache&quot; &quot;$(MSBuildProjectDirectory)/../../../../deploy/native/subscription-ingress.swift&quot; -o &quot;$(TargetDir)Confluxor.SubscriptionIngress&quot;" />
+  </Target>
+</Project>

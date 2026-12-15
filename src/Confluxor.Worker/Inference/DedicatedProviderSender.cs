@@ -68,7 +68,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
 
     [UnsupportedOSPlatform("windows")]
     internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token,
-        Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null)
+        Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null,
+        Action<Guid>? observeProviderRequest = null)
     {
         ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
             new(status, null, null, null, TimeSpan.Zero, null);
@@ -88,7 +89,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             return Refused();
         if (configuration.Version != 1 || configuration.SenderUid == 0 || configuration.SenderUid != PosixPrivateStorage.User ||
             configuration.SenderUid == configuration.WorkerUid || configuration.WorkerUid == 0 ||
-            configuration.RequireCommittedHandoff && (route.Protocol != NativeInferenceRoute.ChatGpt || committedLaunch is null) ||
+            configuration.RequireCommittedHandoff && committedLaunch is null ||
             configuration.InputTokens is < 1 or > 4096 || route.OutputTokens is < 1 or > 1024 ||
             route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
@@ -128,6 +129,10 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             route.Protocol != NativeInferenceRoute.ChatGpt && permit.Prompt.Length > route.InputBytes)
             return Refused();
 
+        if (configuration.RequireCommittedHandoff && route.Protocol == NativeInferenceRoute.Converse &&
+            (binding.FundingAuthority is not { Length: 64 } funding || !funding.All(char.IsAsciiHexDigit)))
+            return Refused();
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(permit.Deadline - now);
         var claims = new ExclusiveProviderDispatch(ledgerPath, clock);
@@ -157,7 +162,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
                 Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
                     permit.Deadline, bytes, Current, transportToken => SendTransport(outbound, uri, transportToken), sendToken);
-                return committedLaunch is null ? await Start(ct) : await committedLaunch(Start, ct);
+                return await Launch(Start, ct);
             }), _ => credential, clock);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
@@ -182,21 +187,27 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             {
                 var bytes = await ExactBody(message, permit, route.Endpoint, ct);
                 var countedRequest = BedrockSignedTransport.CountedInput(bytes, permit.OutputTokens, permit.Prompt);
-                using var countReply = await claims.SendCountAsync(scope.Dispatch, permit.Deadline, countedRequest,
-                    () => Current() && Usable(counter), sendToken => SendAws(route.CountTokensEndpoint, countedRequest, counter, sendToken), ct);
+                using var countReply = await Launch(
+                    launchToken => claims.SendCountAsync(scope.Dispatch, permit.Deadline, countedRequest,
+                        () => Current() && Usable(counter),
+                        sendToken => SendAws(route.CountTokensEndpoint, countedRequest, counter, sendToken), launchToken), ct);
                 var tokens = await BedrockSignedTransport.ReadBoundedCount(countReply, permit.InputTokens, ct);
                 if (tokens is not { } count || ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route,
                     permit.PriceVersion, count, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
                     return new HttpResponseMessage(HttpStatusCode.Forbidden);
                 counted = count;
-                return await claims.SendAsync(scope.Dispatch, permit.Deadline, bytes, () => Current() && Usable(sender),
-                    sendToken => SendAws(route.Endpoint, bytes, sender, sendToken), ct);
+                return await Launch(
+                    launchToken => claims.SendAsync(scope.Dispatch, permit.Deadline, bytes, () => Current() && Usable(sender),
+                        sendToken => SendAws(route.Endpoint, bytes, sender, sendToken), launchToken), ct);
             }), route.Id);
         // This path reports observed use. Settlement awaits a separately authenticated provider receipt.
         var observed = await bedrock.ExecuteAsync(request, deadline.Token);
         return observed.Status == ExecutionStatus.Succeeded && observed.Usage?.InputTokens != counted
             ? observed with { Status = ExecutionStatus.InvalidOutput, FinalResponse = null }
             : observed;
+
+        Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct) =>
+            committedLaunch is null ? start(ct) : committedLaunch(start, ct);
 
         bool Current()
         {
@@ -231,7 +242,13 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             using var message = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(body) };
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             BedrockSignedTransport.Sign(message, body, route.Region!, cred, clock.GetUtcNow());
-            return await SendTransport(message, endpoint, ct);
+            var response = await SendTransport(message, endpoint, ct);
+            if (observeProviderRequest is not null && endpoint == route.Endpoint &&
+                response.Headers.TryGetValues("x-amzn-requestid", out var identifiers) &&
+                identifiers.Take(2).ToArray() is [var identity] &&
+                Guid.TryParseExact(identity, "D", out var parsed) && parsed != Guid.Empty)
+                observeProviderRequest(parsed);
+            return response;
         }
         async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct)
         {

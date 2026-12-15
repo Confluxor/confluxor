@@ -26,15 +26,19 @@ internal static class DedicatedSubscriptionNativeHost
         string ReviewedRuntimeVersion, string ListenerCertificateSha256, DateTimeOffset MinimumVerifiedAt,
         string DatabaseHost, int DatabasePort, string Database, string DatabaseUsername, string DatabaseRootSha256,
         Guid AuthorityEpoch, string? MacTlsIngressPath = null, string? MacTlsIngressSha256 = null,
-        string? MacSocketDirectory = null);
+        string? MacSocketDirectory = null)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? MeteredWorkspace { get; init; }
+    }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static async Task<int> RunAsync(string directory, bool checkOnly)
+    internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false)
     {
         try
         {
-            using var state = new Selection(directory, TimeProvider.System);
+            using var state = new Selection(directory, TimeProvider.System, metered);
             var gateway = state.LoadQualification();
             state.RequirePrivateFiles(gateway);
             if (checkOnly)
@@ -44,15 +48,29 @@ internal static class DedicatedSubscriptionNativeHost
             }
 
             byte[] secret = DedicatedProviderSender.Read(state.DirectoryHandle, "database-password", 1024);
-            PostgreSqlSenderDispatchAuthority database;
-            try { database = new(state.DatabaseOptions, StrictUtf8.GetString(secret)); }
-            finally { CryptographicOperations.ZeroMemory(secret); }
-
-            await using (database)
+            try
             {
-                await using var listener = Build(state, database);
-                await RunListenerAsync(state, listener);
+                if (metered)
+                {
+                    var options = new PostgreSqlMeteredSenderAuthorityOptions(state.Configuration.DatabaseHost,
+                        state.Configuration.DatabasePort, state.Configuration.Database, state.Configuration.DatabaseUsername,
+                        Path.Combine(state.Directory, "database-ca.pem"), state.Configuration.DatabaseRootSha256,
+                        state.Configuration.AuthorityEpoch, state.Configuration.Deployment, state.Configuration.MeteredWorkspace!.Value,
+                        gateway.EvidenceDigest, gateway.EvidenceDigest);
+                    await using var authority = new PostgreSqlMeteredSenderDispatchAuthority(options, StrictUtf8.GetString(secret));
+                    CryptographicOperations.ZeroMemory(secret);
+                    await using var listener = BuildMetered(state, authority.BeginAsync);
+                    await RunListenerAsync(state, listener);
+                }
+                else
+                {
+                    await using var authority = new PostgreSqlSenderDispatchAuthority(state.DatabaseOptions, StrictUtf8.GetString(secret));
+                    CryptographicOperations.ZeroMemory(secret);
+                    await using var listener = Build(state, authority);
+                    await RunListenerAsync(state, listener);
+                }
             }
+            finally { CryptographicOperations.ZeroMemory(secret); }
             return 0;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
@@ -64,7 +82,20 @@ internal static class DedicatedSubscriptionNativeHost
         }
     }
 
-    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority)
+    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority) =>
+        Build(state, authority, fixtureTransport: null);
+
+    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority,
+        Func<Uri, string, HttpMessageHandler>? fixtureTransport) =>
+        BuildListener(state, (gateway, context) => new DedicatedSubscriptionAuthority(state.Directory, gateway,
+            state.Configuration.Deployment, authority) { FixtureTransport = fixtureTransport }.HandleAsync(context));
+
+    internal static WebApplication BuildMetered(Selection state, DedicatedMeteredAuthority.BeginDispatch authority,
+        Func<Uri, string, HttpMessageHandler>? fixtureTransport = null) =>
+        BuildListener(state, (gateway, context) => new DedicatedMeteredAuthority(state.Directory, gateway, authority)
+            { FixtureTransport = fixtureTransport }.HandleAsync(context));
+
+    private static WebApplication BuildListener(Selection state, Func<QualifiedGateway, HttpContext, Task<IResult>> receive)
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
         builder.Configuration.Sources.Clear();
@@ -100,7 +131,7 @@ internal static class DedicatedSubscriptionNativeHost
         });
 
         var app = builder.Build();
-        app.MapPost(DedicatedSubscriptionHandoff.Path, (Func<HttpContext, Task<IResult>>)ReceiveAsync);
+        app.MapPost(state.Endpoint.AbsolutePath, (Func<HttpContext, Task<IResult>>)ReceiveAsync);
         return app;
 
         async Task<IResult> ReceiveAsync(HttpContext context)
@@ -120,8 +151,7 @@ internal static class DedicatedSubscriptionNativeHost
             try
             {
                 var gateway = state.LoadQualification();
-                var receiver = new DedicatedSubscriptionAuthority(state.Directory, gateway, state.Configuration.Deployment, authority);
-                return await receiver.HandleAsync(context);
+                return await receive(gateway, context);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
                 JsonException or InvalidOperationException or ArgumentException or CryptographicException)
@@ -222,7 +252,7 @@ internal static class DedicatedSubscriptionNativeHost
         private DateTimeOffset latestVerified;
         private string? latestDigest;
 
-        internal Selection(string directory, TimeProvider clock)
+        internal Selection(string directory, TimeProvider clock, bool metered = false)
         {
             this.clock = clock;
             Directory = directory;
@@ -233,7 +263,9 @@ internal static class DedicatedSubscriptionNativeHost
                 var settings = DedicatedProviderSender.Read(DirectoryHandle, "native-receiver.json", 8192);
                 settingsDigest = DedicatedProviderSender.Digest(settings);
                 Configuration = JsonSerializer.Deserialize<Settings>(settings, QualifiedGateway.Json) ?? throw Refused();
-                if (Configuration.Version != 1 || Configuration.Port is < 1024 or > 65535 || Configuration.Deployment == Guid.Empty ||
+                if (Configuration.Version != (metered ? 2 : 1) ||
+                    (metered ? Configuration.MeteredWorkspace is not { } workspace || workspace == Guid.Empty
+                        : Configuration.MeteredWorkspace is not null) || Configuration.Port is < 1024 or > 65535 || Configuration.Deployment == Guid.Empty ||
                     Configuration.AuthorityEpoch == Guid.Empty || !QualifiedGateway.ValidDigest(Configuration.QualificationKeySha256) ||
                     !QualifiedGateway.ValidDigest(Configuration.ReviewedRuntimeVersion) ||
                     !QualifiedGateway.ValidDigest(Configuration.ListenerCertificateSha256) ||
@@ -244,7 +276,8 @@ internal static class DedicatedSubscriptionNativeHost
                     !DatabaseName(Configuration.Database) || !DatabaseName(Configuration.DatabaseUsername))
                     throw Refused();
                 latestVerified = Configuration.MinimumVerifiedAt;
-                Endpoint = new Uri($"https://localhost:{Configuration.Port}{DedicatedSubscriptionHandoff.Path}");
+                var path = metered ? DedicatedMeteredHandoff.Path : DedicatedSubscriptionHandoff.Path;
+                Endpoint = new Uri($"https://localhost:{Configuration.Port}{path}");
                 qualificationKey = DedicatedProviderSender.Read(DirectoryHandle, "qualification.der", 4096);
                 if (DedicatedProviderSender.Digest(qualificationKey) != Configuration.QualificationKeySha256)
                     throw Refused();
@@ -278,7 +311,11 @@ internal static class DedicatedSubscriptionNativeHost
                 byte[] encoded = DedicatedProviderSender.Read(DirectoryHandle, "qualification.json", 32768);
                 string digest = DedicatedProviderSender.Digest(encoded);
                 var gateway = QualifiedGateway.Load(encoded, qualificationKey, clock, () => CurrentEpoch(digest));
-                if (gateway.Evidence.DedicatedSubscription is not { } sender || gateway.Endpoint != Endpoint ||
+                var subscription = gateway.Evidence.DedicatedSubscription;
+                var metered = gateway.Evidence.DedicatedMetered;
+                var senderDigest = Configuration.MeteredWorkspace is null ? subscription?.ConfigurationSha256 : metered?.ConfigurationSha256;
+                var authorityDigest = Configuration.MeteredWorkspace is null ? subscription?.AuthorityKeySha256 : metered?.AuthorityKeySha256;
+                if (senderDigest is null || authorityDigest is null || gateway.Endpoint != Endpoint ||
                     gateway.Evidence.TransportPolicy != "tls13" || gateway.ReviewedRuntimeVersion != Configuration.ReviewedRuntimeVersion ||
                     gateway.Evidence.CertificateSha256 != Configuration.ListenerCertificateSha256 ||
                     gateway.VerifiedAt < latestVerified || gateway.VerifiedAt == latestVerified && latestDigest is not null &&
@@ -287,13 +324,14 @@ internal static class DedicatedSubscriptionNativeHost
 
                 byte[] configurationBytes = DedicatedProviderSender.Read(DirectoryHandle, "configuration.json", 16384);
                 var configuration = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configurationBytes, QualifiedGateway.Json);
-                if (DedicatedProviderSender.Digest(configurationBytes) != sender.ConfigurationSha256 ||
-                    configuration is not { RequireCommittedHandoff: true, SubscriptionGrantBindingSha256: { } account, PermitLedgerDirectory: { } ledgerPath } ||
-                    !QualifiedGateway.ValidDigest(account) ||
+                if (DedicatedProviderSender.Digest(configurationBytes) != senderDigest ||
+                    configuration is not { RequireCommittedHandoff: true, PermitLedgerDirectory: { } ledgerPath } ||
+                    (metered is null ? !QualifiedGateway.ValidDigest(configuration.SubscriptionGrantBindingSha256)
+                        : configuration.SubscriptionGrantBindingSha256 is not null || configuration.Tariff != gateway.Evidence.BedrockPricing) ||
                     configuration.SenderUid != PosixPrivateStorage.User || configuration.SenderUid == 0 ||
                     configuration.WorkerUid == 0 || configuration.SenderUid == configuration.WorkerUid ||
-                    configuration.Route != gateway.DedicatedSubscriptionRoute ||
-                    configuration.AuthorizationKeySha256 != sender.AuthorityKeySha256 ||
+                    configuration.Route != (metered is null ? gateway.DedicatedSubscriptionRoute : gateway.Evidence.Native) ||
+                    configuration.AuthorizationKeySha256 != authorityDigest ||
                     configuration.PriceVersion != gateway.PriceVersion || configuration.InputTokens != gateway.InputTokens ||
                     configuration.TransportPolicy != gateway.Evidence.TransportPolicy)
                     throw Refused();
@@ -313,7 +351,8 @@ internal static class DedicatedSubscriptionNativeHost
 
         internal void RequirePrivateFiles(QualifiedGateway gateway)
         {
-            var sender = gateway.Evidence.DedicatedSubscription ?? throw Refused();
+            var authorityDigest = gateway.Evidence.DedicatedSubscription?.AuthorityKeySha256 ??
+                gateway.Evidence.DedicatedMetered?.AuthorityKeySha256 ?? throw Refused();
             if (MacSocket is not null)
             {
                 _ = VerifyMacIngress();
@@ -327,7 +366,7 @@ internal static class DedicatedSubscriptionNativeHost
             }
             if (DedicatedProviderSender.Read(DirectoryHandle, "handoff-token.sha256", 32).Length != 32 ||
                 DedicatedProviderSender.Digest(DedicatedProviderSender.Read(DirectoryHandle, "authorization.der", 4096)) !=
-                sender.AuthorityKeySha256)
+                authorityDigest)
                 throw Refused();
             byte[] key = DedicatedProviderSender.Read(DirectoryHandle, "permit-authority.pkcs8", 4096);
             try
@@ -335,7 +374,7 @@ internal static class DedicatedSubscriptionNativeHost
                 using var signer = ECDsa.Create();
                 signer.ImportPkcs8PrivateKey(key, out var used);
                 if (used != key.Length || signer.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
-                    DedicatedProviderSender.Digest(signer.ExportSubjectPublicKeyInfo()) != sender.AuthorityKeySha256)
+                    DedicatedProviderSender.Digest(signer.ExportSubjectPublicKeyInfo()) != authorityDigest)
                     throw Refused();
             }
             finally { CryptographicOperations.ZeroMemory(key); }

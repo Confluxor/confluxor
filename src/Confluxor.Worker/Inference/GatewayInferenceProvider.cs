@@ -39,6 +39,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     private readonly Func<Guid, HttpMessageHandler> reconciliationTransport;
     internal ProviderEpochCredentials? EpochCredentials { get; init; }
     internal NativeOutcomeJournal? OutcomeJournal { get; init; }
+    internal DedicatedMeteredOutcomeJournal? MeteredOutcomeJournal { get; init; }
     internal ExclusiveProviderDispatch? ExclusiveDispatch { get; init; }
     private readonly Func<string?> credential;
     private readonly Func<Uri, HttpMessageHandler> nativeTransport;
@@ -108,7 +109,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         var start = Stopwatch.GetTimestamp();
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, Stopwatch.GetElapsedTime(start), null);
         var now = gateway.Clock.GetUtcNow();
-        if (!gateway.Current || now >= gateway.StatusExpiresAt || request.ScheduledScope is not { } scope || scope.Dispatch == Guid.Empty
+        if (!gateway.Current || now >= gateway.StatusExpiresAt ||
+            request.ScheduledScope is not { } scope || scope.Dispatch == Guid.Empty
             || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty
             || !ScopeText(scope.Task) || !ScopeText(scope.Revision)
             || request.Mode != ExecutionMode.PureInference || request.Model != gateway.Route.Model
@@ -154,7 +156,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 return Failure(ExecutionStatus.PolicyUnavailable);
         }
         if (gateway.RequiresBedrockExposureBound &&
-            (ExclusiveDispatch is null || ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing,
+            ((gateway.Evidence.DedicatedMetered is null ? ExclusiveDispatch is null : MeteredOutcomeJournal is null) ||
+                ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing,
                 gateway.Evidence.Native!, gateway.PriceVersion, gateway.InputTokens, gateway.OutputTokens,
                 limit!.Authorisation.Maximum.Amount, deadline) is null))
             return Failure(ExecutionStatus.PolicyUnavailable);
@@ -172,6 +175,12 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 gateway.PriceVersion, 0, now, deadline, binding) { WorkspaceSubscriptionInputLimits = localLimits };
             subscriptionCheck = subscriptionCheck with { CommittedDispatch = binding };
         }
+
+        var meteredPermit = gateway.Evidence.DedicatedMetered is null ? null :
+            await DedicatedMeteredHandoff.CreatePermitAsync(gateway, request, limit!, now, deadline, token);
+        if (gateway.Evidence.DedicatedMetered is not null && (meteredPermit is null || MeteredOutcomeJournal is null ||
+            deadline > gateway.StatusExpiresAt))
+            return Failure(ExecutionStatus.PolicyUnavailable);
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(duration);
@@ -192,6 +201,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (dedicatedPermit is not null)
                 return await DedicatedSubscriptionHandoff.SendAsync(gateway, request, dedicatedPermit, auth.Token,
                     transport, subscriptionCheck!, budget.Token);
+            if (meteredPermit is not null)
+                return await SendMeteredAsync(request, meteredPermit, auth.Token, budget.Token);
             if (gateway.Evidence.Native != null)
                 return await NativeInstrumentExecution.SendAsync(gateway, request, limit!, deadline, auth.Token,
                     transport, reconciliationTransport, nativeTransport, budget.Token, OutcomeJournal, ExclusiveDispatch);
@@ -289,6 +300,35 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
 
     private static bool ScopeText(string? value) => value is { Length: > 0 and <= 256 } && !value.Any(char.IsControl);
 
+    private async Task<ExecutionResult> SendMeteredAsync(ExecutionRequest request, DedicatedProviderSender.Permit permit,
+        string authorityToken, CancellationToken token)
+    {
+        var result = await DedicatedMeteredHandoff.SendAsync(gateway, request, permit, authorityToken, transport, token);
+        var pending = new ExecutionResult(ExecutionStatus.UnknownProviderOutcome, null, null, result?.Usage, TimeSpan.Zero, null);
+        if (result is not { ProviderRequest: { } providerRequest, Usage: { } use } ||
+            providerRequest == Guid.Empty || !DedicatedSubscriptionHandoff.ValidUsage(use) ||
+            use.InputTokens > gateway.InputTokens || use.OutputTokens > gateway.OutputTokens)
+            return pending;
+
+        var outcome = result.Status == ExecutionStatus.Succeeded && !string.IsNullOrWhiteSpace(result.Text)
+            ? ProviderTerminalOutcome.Succeeded : ProviderTerminalOutcome.Failed;
+        using var observe = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await MeteredOutcomeJournal!.WriteObservedAsync(permit.DispatchBinding, result.PermitSha256, providerRequest,
+            outcome, use, permit.ReservedUsd, observe.Token,
+            response: outcome == ProviderTerminalOutcome.Succeeded ? result.Text : null);
+        var terminal = await MeteredOutcomeJournal.LookupAsync(permit.DispatchBinding, observe.Token);
+        if (terminal?.Observations.SingleOrDefault(row => row.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD"))?.Amount
+            is not { } debit)
+            return pending;
+
+        return pending with
+        {
+            Status = outcome == ProviderTerminalOutcome.Succeeded ? ExecutionStatus.Succeeded : ExecutionStatus.InvalidOutput,
+            FinalResponse = outcome == ProviderTerminalOutcome.Succeeded ? result.Text : null,
+            ChargeReceipt = new(permit.Scope.Dispatch, gateway.Funding, gateway.PriceVersion, new(debit, "USD")),
+        };
+    }
+
     private bool ValidLimit(ScheduledProviderScope scope, MonetaryInvocationLimit? limit, DateTimeOffset now, TimeSpan duration)
     {
         if (gateway.Funding == ExecutionFunding.Local) return limit is null;
@@ -334,7 +374,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 if (current?.Invoke() == false || Interlocked.Increment(ref connections) != 1 || context.DnsEndPoint.Host != gateway.Endpoint.IdnHost
                     || context.DnsEndPoint.Port != gateway.Endpoint.Port) throw new IOException("Gateway connection rejected.");
                 // The dedicated native endpoint has the TLS name localhost, but its transport cannot resolve or leave loopback.
-                return gateway.Evidence.DedicatedSubscription is not null && gateway.Endpoint.IdnHost == "localhost"
+                return (gateway.Evidence.DedicatedSubscription is not null || gateway.Evidence.DedicatedMetered is not null)
+                    && gateway.Endpoint.IdnHost == "localhost"
                     ? await PendingTlsRecordsStream.ConnectAsync(new IPEndPoint(IPAddress.Loopback, gateway.Endpoint.Port), ct)
                     : await PendingTlsRecordsStream.ConnectAsync(context, ct);
             }

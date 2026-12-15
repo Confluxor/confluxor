@@ -64,6 +64,17 @@ try
     await Exercise("Bedrock insufficient hold is refused before count", bedrockConfig, bedrockBytes, false,
         mutate: permit => permit with { ReservedUsd = 0.001m });
     await Exercise("Bedrock private distinct identities, exact counted input and one send", bedrockConfig, bedrockBytes, true);
+    var committedBedrock = bedrockConfig with { RequireCommittedHandoff = true };
+    await Exercise("Bedrock committed configuration refuses the standalone sender entry", committedBedrock, bedrockBytes, false);
+    await Exercise("Bedrock committed stage refuses a missing monetary funding binding", committedBedrock, bedrockBytes, false,
+        mutate: permit => permit with { DispatchBinding = permit.DispatchBinding with { FundingAuthority = null } },
+        authorizeLaunch: _ => true);
+    await Exercise("Bedrock refuses CountTokens when the committed launch is denied", committedBedrock, bedrockBytes, false,
+        authorizeLaunch: _ => false, expectedLaunches: 1);
+    await Exercise("Bedrock rechecks committed authority after CountTokens and retains the consumed count", committedBedrock, bedrockBytes, false,
+        authorizeLaunch: stage => stage == 1, expectedLaunches: 2, expectedCounts: 1);
+    await Exercise("Bedrock committed CountTokens and Converse each enter the launch fence", committedBedrock, bedrockBytes, true,
+        authorizeLaunch: _ => true, expectedLaunches: 2);
     await CheckActivation();
     await CheckCommittedHandoff();
     await NativeSubscriptionHostChecks.RunAsync(root.FullName, uid, now, label =>
@@ -403,7 +414,8 @@ static HttpResponseMessage CreateSubscriptionResponse(string model, int outputTo
 }
 
 async Task Exercise(string label, DedicatedProviderSender.Configuration configuration, byte[] wire, bool permitted,
-    Func<DedicatedProviderSender.Permit, DedicatedProviderSender.Permit>? mutate = null, ECDsa? signer = null, bool withdrawn = false, bool grantRead = false, bool swapLedger = false)
+    Func<DedicatedProviderSender.Permit, DedicatedProviderSender.Permit>? mutate = null, ECDsa? signer = null, bool withdrawn = false, bool grantRead = false, bool swapLedger = false,
+    Func<int, bool>? authorizeLaunch = null, int expectedLaunches = 0, int expectedCounts = 0)
 {
     var directory = Directory.CreateDirectory(Path.Combine(root.FullName, Guid.NewGuid().ToString("N")), mode | UnixFileMode.UserExecute);
     var ledger = Directory.CreateDirectory(Path.Combine(root.FullName, Guid.NewGuid().ToString("N")), mode | UnixFileMode.UserExecute);
@@ -456,7 +468,7 @@ async Task Exercise(string label, DedicatedProviderSender.Configuration configur
     var permitBytes = JsonSerializer.SerializeToUtf8Bytes(mutate?.Invoke(permit) ?? permit, QualifiedGateway.Json);
     var envelope = JsonSerializer.SerializeToUtf8Bytes(new QualifiedGateway.Envelope(1, "ES256", permitBytes,
         (signer ?? key).SignData(permitBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)), QualifiedGateway.Json);
-    int sent = 0, counts = 0;
+    int sent = 0, counts = 0, launches = 0;
     DedicatedProviderSender Sender() => new(directory.FullName, new TestClock(now), (endpoint, policy) => new Handler(async (message, ct) =>
     {
         Check(policy == configuration.TransportPolicy && policy == "tls13");
@@ -489,7 +501,7 @@ async Task Exercise(string label, DedicatedProviderSender.Configuration configur
     ExecutionResult first;
     try
     {
-        first = await Sender().ExecuteAsync(new MemoryStream(envelope), default);
+        first = await Sender().ExecuteAsync(new MemoryStream(envelope), default, authorizeLaunch is null ? null : Launch);
     }
     catch (IOException) when (grantRead && sent == 0 && counts == 0)
     {
@@ -498,15 +510,24 @@ async Task Exercise(string label, DedicatedProviderSender.Configuration configur
         return;
     }
     if (grantRead) throw new InvalidOperationException("Nonexclusive credential must be rejected at its private file boundary.");
-    if (!(permitted ? first.Status == ExecutionStatus.Succeeded && sent == 1 : first.Status != ExecutionStatus.Succeeded && sent + counts == 0))
-        throw new InvalidOperationException($"{label}: returned {first.Status}, {sent} sends, {counts} counts.");
-    if (permitted)
+    if (launches != expectedLaunches || !(permitted ? first.Status == ExecutionStatus.Succeeded && sent == 1
+        : first.Status != ExecutionStatus.Succeeded && sent == 0 && counts == expectedCounts))
+        throw new InvalidOperationException($"{label}: returned {first.Status}, {sent} sends, {counts} counts, {launches} launch checks.");
+    if (permitted || expectedCounts > 0)
     {
-        var repeat = await Sender().ExecuteAsync(new MemoryStream(envelope), default);
-        Check(repeat.Status != ExecutionStatus.Succeeded && sent == 1 && counts == (route == bedrock ? 1 : 0));
+        int originalSends = sent, originalCounts = counts;
+        var repeat = await Sender().ExecuteAsync(new MemoryStream(envelope), default, authorizeLaunch is null ? null : Launch);
+        Check(repeat.Status != ExecutionStatus.Succeeded && sent == originalSends && counts == originalCounts);
+        if (permitted)
+            Check(sent == 1 && counts == (route == bedrock ? 1 : 0));
+        else
+            Check(!Directory.Exists(Path.Combine(ledger.FullName, $"{scope.Dispatch:N}.inference-permit")));
     }
     used++;
     Console.WriteLine("PASS " + label);
+
+    Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct) =>
+        authorizeLaunch!(++launches) ? start(ct) : Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
 
     void Store(string name, byte[] bytes)
     {

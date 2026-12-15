@@ -289,6 +289,15 @@ public sealed partial class EngineeringWorkflowService
             var stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);
             var stored = stage.Job;
             if (stored is null || stored.Work.WorkReference != child.WorkReference) return (Unavailable(), default, null);
+            var recovered = await scheduler.ReconcileRetainedEngineeringOutcomeAsync(workspace, stored, registry, ct);
+            if (recovered is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
+            {
+                stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);
+                stored = stage.Job;
+                if (stored is null || stored.Work.WorkReference != child.WorkReference ||
+                    !stage.HasExactReceipt || stage.HasConflictingReceipt || hasCurrentIdentity?.Invoke() == false)
+                    return (Unavailable(), default, null);
+            }
             if (stored.State is ScheduledState.Cancelled or ScheduledState.Rejected)
                 return (await RejectParentAsync(), default, null);
             if (stored.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired)
