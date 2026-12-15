@@ -102,7 +102,54 @@ await File.WriteAllBytesAsync(signedPath,
     JsonSerializer.SerializeToUtf8Bytes(envelope with { Signature = corrupt }, QualifiedGateway.Json));
 Require(await restarted.LookupAsync(dispatch, token) is null, "corrupted signed receipt must hold exposure");
 Pass("corrupted finalized debit holds exposure");
-Console.WriteLine("V09.1 dedicated metered outcome journal: 6 passed, 0 failed, 0 skipped.");
+var imported = dispatch with { Dispatch = Guid.NewGuid() };
+var pending = final with { Dispatch = imported };
+var inbox = Path.Combine(directory, $"{imported.Dispatch:N}.dedicated-metered-debit-inbox");
+var importedFinalPath = Path.Combine(directory, $"{imported.Dispatch:N}.dedicated-metered-debit");
+var factoryJournal = store.CreateDedicatedMeteredOutcomeJournal(policy, reconciliationKey, permitKey);
+await StageInbox(inbox, Sign(pending));
+Require(await factoryJournal.LookupAsync(imported, token) is null && !File.Exists(importedFinalPath),
+    "staged debit must wait for observed usage");
+await factoryJournal.WriteObservedAsync(imported, permitSha256, receipt, ProviderTerminalOutcome.Succeeded, usage, 0.01m, token);
+await StageInbox(inbox, Sign(pending, permit));
+Require(await factoryJournal.LookupAsync(imported, token) is null && !File.Exists(importedFinalPath),
+    "forged inbox envelope must hold");
+await StageInbox(inbox, Sign(pending with { Dispatch = dispatch }));
+Require(await factoryJournal.LookupAsync(imported, token) is null && !File.Exists(importedFinalPath),
+    "foreign dispatch inbox envelope must hold");
+Pass("staged debit requires definitive usage and authentic exact dispatch evidence");
+
+await StageInbox(inbox, Sign(pending));
+var stagedBytes = await File.ReadAllBytesAsync(inbox);
+var importedOutcome = await factoryJournal.LookupAsync(imported, token);
+Require(importedOutcome?.Receipt == receipt && !File.Exists(importedFinalPath) &&
+    (await File.ReadAllBytesAsync(inbox)).SequenceEqual(stagedBytes),
+    "valid staged debit must produce an authoritative observation without publishing a local finalization");
+var reopened = new FileEngineeringCandidateStore(directory)
+    .CreateDedicatedMeteredOutcomeJournal(policy, reconciliationKey, permitKey);
+var repeated = await reopened.LookupAsync(imported, token);
+Require(!File.Exists(importedFinalPath) && repeated?.Dispatch == imported && repeated.Receipt == receipt &&
+    repeated.Observations.SequenceEqual(importedOutcome!.Observations), "read-only inbox verification must survive restart");
+Pass("verified inbox lookup is read-only and keeps its staged input");
+
+await reopened.WriteFinalizedAsync(imported, Sign(pending), token);
+var durableBytes = await File.ReadAllBytesAsync(importedFinalPath);
+await StageInbox(inbox, Sign(pending with { Amount = 0.009m }));
+var conflictingInbox = await reopened.LookupAsync(imported, token);
+Require(conflictingInbox?.Observations.SequenceEqual(importedOutcome!.Observations) == true &&
+    (await File.ReadAllBytesAsync(importedFinalPath)).SequenceEqual(durableBytes),
+    "conflicting or duplicate inbox must not supersede the first finalization");
+await File.WriteAllBytesAsync(importedFinalPath, new byte[] { 0 });
+Require(await reopened.LookupAsync(imported, token) is null &&
+    (await File.ReadAllBytesAsync(importedFinalPath)).SequenceEqual(new byte[] { 0 }),
+    "corrupt immutable finalization must hold and the inbox must not repair it");
+await File.WriteAllBytesAsync(importedFinalPath, Array.Empty<byte>());
+Require(await reopened.LookupAsync(imported, token) is null &&
+    new FileInfo(importedFinalPath).Length == 0,
+    "unreadable finalized evidence is not an absent receipt");
+Pass("duplicate staging and corrupt immutable finalization cannot overwrite accepted evidence");
+
+Console.WriteLine("V09.1 dedicated metered outcome journal: 9 passed, 0 failed, 0 skipped.");
 return 0;
 
 static string Digest(byte[] key) => Convert.ToHexString(SHA256.HashData(key));
@@ -122,6 +169,17 @@ static async Task Reject(Func<Task> operation)
         return;
     }
     throw new InvalidOperationException("The operation should have been refused.");
+}
+static async Task StageInbox(string path, QualifiedGateway.Envelope envelope)
+{
+    if (OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException();
+    await using var file = new FileStream(path, new FileStreamOptions
+    {
+        Access = FileAccess.Write, Mode = FileMode.Create, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+    });
+    await JsonSerializer.SerializeAsync(file, envelope, QualifiedGateway.Json);
+    file.Flush(flushToDisk: true);
 }
 QualifiedGateway.Envelope Sign(DedicatedMeteredOutcomeJournal.FinalizedDebit record, ECDsa? signer = null)
 {

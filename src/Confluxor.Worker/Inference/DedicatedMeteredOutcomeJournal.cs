@@ -96,14 +96,46 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderOutcomeAuthority
 
     public async Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token)
     {
-        if (await ReadObservedAsync(dispatch, token) is not { } observed ||
-            await artifacts.ReadArtifactAsync(FinalizationPath(dispatch.Dispatch), 1, MaximumEvidenceBytes, token) is not { } bytes ||
-            VerifyDebit(bytes, observed) is not { } debit)
+        if (await ReadObservedAsync(dispatch, token) is not { } observed)
+            return null;
+
+        var path = FinalizationPath(dispatch.Dispatch);
+        var bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
+        if (bytes is null && FinalizationAbsent(path))
+        {
+            var inbox = Path.Combine(directory, $"{dispatch.Dispatch:N}.dedicated-metered-debit-inbox");
+            var staged = await artifacts.ReadArtifactAsync(inbox, 1, MaximumEvidenceBytes, token);
+            bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
+            if (bytes is null && FinalizationAbsent(path))
+                bytes = staged;
+        }
+        if (bytes is null || VerifyDebit(bytes, observed) is not { } debit)
             return null;
 
         return new(dispatch, debit.TerminalReceipt, debit.Outcome,
             [new(new(ResourceKind.MonetarySpend, debit.Currency), debit.Amount),
              new(new(ResourceKind.OutputTokens), debit.OutputTokens)]);
+    }
+
+    // Unreadable or corrupt finalized evidence must keep the hold. Only a missing leaf
+    // in the verified artifact directory allows the read-only lookup to use the inbox.
+    private bool FinalizationAbsent(string path)
+    {
+        if (!artifacts.PrivateDirectory())
+            return false;
+        try
+        {
+            _ = File.GetAttributes(path);
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task<ObservedUsage?> ReadObservedAsync(ProviderDispatchBinding dispatch, CancellationToken token)
