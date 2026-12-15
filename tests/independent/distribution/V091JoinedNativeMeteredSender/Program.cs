@@ -119,6 +119,9 @@ try
     var held = await RunAsync();
     var checkpoint = await store.ReadCheckpointAsync(held.Job, 0, token);
     var binding = checkpoint.Current?.ProviderDispatch ?? throw new InvalidOperationException($"No committed metered dispatch: {Describe(held.Result)}");
+    Require(checkpoint.Current is { RetainsEngineeringOutput: true } &&
+        !JsonSerializer.Serialize(binding).Contains("RetainsEngineeringOutput", StringComparison.Ordinal),
+        "disclosure mode persists outside the exact SQL provider binding");
     var observedPath = Path.Combine(native.WorkerArtifacts, $"{binding.Dispatch:N}.dedicated-metered-usage");
     Require(held.Result.Execution is { ProviderStatus: ExecutionStatus.UnknownProviderOutcome, FinalResponse: null } &&
         counts == 1 && sends == 1 && File.Exists(observedPath), $"definitive use remains held without debit: {Describe(held.Result)}");
