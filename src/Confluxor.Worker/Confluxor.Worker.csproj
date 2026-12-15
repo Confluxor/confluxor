@@ -21,4 +21,13 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
   </ItemGroup>
+  <Target Name="PublishMacSubscriptionIngress" AfterTargets="Publish" Condition="'$(ConfluxorPublishMacSubscriptionIngress)' == 'true'">
+    <Error Condition="!$([MSBuild]::IsOSPlatform('OSX'))" Text="Publishing the Apple subscription ingress requires the macOS SDK." />
+    <PropertyGroup>
+      <ConfluxorIngressTarget Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">arm64-apple-macosx15.0</ConfluxorIngressTarget>
+      <ConfluxorIngressTarget Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64-apple-macosx15.0</ConfluxorIngressTarget>
+    </PropertyGroup>
+    <Error Condition="'$(ConfluxorIngressTarget)' == ''" Text="Select an explicit osx-arm64 or osx-x64 runtime for the Apple subscription ingress." />
+    <Exec Command="/usr/bin/xcrun swiftc -swift-version 6 -warnings-as-errors -target $(ConfluxorIngressTarget) -module-cache-path &quot;$(ProjectDir)$(IntermediateOutputPath)swift-cache&quot; &quot;$(MSBuildProjectDirectory)/../../deploy/native/subscription-ingress.swift&quot; -o &quot;$(PublishDir)Confluxor.SubscriptionIngress&quot;" />
+  </Target>
 </Project>

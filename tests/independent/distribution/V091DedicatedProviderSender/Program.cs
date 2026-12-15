@@ -6,12 +6,12 @@ using System.Text;
 using System.Text.Json;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
-using Confluxor.Core.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 using Microsoft.AspNetCore.Http;
 
 if (OperatingSystem.IsWindows()) return 77;
+if (OperatingSystem.IsMacOS()) AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
 var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY")
     ?? throw new InvalidOperationException("Persistent test fixture custody is required.");
 var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -66,6 +66,11 @@ try
     await Exercise("Bedrock private distinct identities, exact counted input and one send", bedrockConfig, bedrockBytes, true);
     await CheckActivation();
     await CheckCommittedHandoff();
+    await NativeSubscriptionHostChecks.RunAsync(root.FullName, uid, now, label =>
+    {
+        used++;
+        Console.WriteLine("PASS " + label);
+    });
     Console.WriteLine($"PASS Dedicated provider sender ({used} checks)");
     return 0;
 }
@@ -256,22 +261,13 @@ async Task CheckCommittedHandoff()
     var scope = new ScheduledProviderScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "task", "revision");
     var binding = new ProviderDispatchBinding(scope.Workspace, scope.Member, scope.WorkId, scope.Dispatch, 5,
         native.Id, native.Model, ExecutionFunding.Subscription, qualification.EvidenceDigest, null, scope.Revision, new string('B', 64));
-    var lease = new LeaseIdentity(binding.Job, "fixture-worker", Guid.NewGuid(), binding.LeaseEpoch);
-    var work = new ScheduledWork(scope.WorkId, native.Id, scope.Task, null, "fixture", scope.Revision,
-        ExecutionFunding.Subscription, [], now);
-    var job = new ScheduledJob(work, ScheduledState.Dispatching, now, now, (int)lease.Epoch, 2, lease, now.AddMinutes(1),
-        scope.Dispatch, Governed: true);
-    var inputs = new ScheduledStepInputs(null, new(new(scope.Workspace.ToString("D"), scope.Task, scope.Revision),
-        scope.Member, scope.Member, []), "fixture", []);
-    var checkpoint = new ClarificationEvent(Guid.NewGuid(), job.Work.Id, 2, ClarificationEventKind.Dispatched, now, scope.Member,
-        inputs, []) { ProviderDispatch = binding };
-    var storage = new TestHandoffStorage(new(job, checkpoint, null, []));
+    var storage = new TestHandoffStorage(binding, scope.Task);
     var deployment = Guid.NewGuid();
     byte[] wire = OpenAiResponsesProvider.SubscriptionPayload(native.Model, prompt);
     int requests = 0;
     int reportedOutput = 3;
     var expectedBinding = binding;
-    var authority = new DedicatedSubscriptionAuthority(state.FullName, qualification, deployment, storage, storage)
+    var authority = new DedicatedSubscriptionAuthority(state.FullName, qualification, deployment, storage)
     {
         FixtureTransport = (_, _) => new Handler(async (message, ct) =>
         {
@@ -292,12 +288,12 @@ async Task CheckCommittedHandoff()
     broker.Request.Scheme = "http";
     broker.Request.ContentType = "application/json";
     broker.Request.Headers.Authorization = "Bearer " + handoffToken;
-    Check(await authority.HandleAsync(broker) is IStatusCodeHttpResult { StatusCode: 403 } && storage.Reads == 0);
-    Pass("the receiver refuses plaintext before reading the checkpoint");
+    Check(await authority.HandleAsync(broker) is IStatusCodeHttpResult { StatusCode: 403 } && storage.Attempts == 0);
+    Pass("the receiver refuses plaintext before the effect-time authority check");
     broker.Request.Scheme = "https";
     broker.Request.Headers.Authorization = "Bearer wrong-receiver-token";
-    Check(await authority.HandleAsync(broker) is IStatusCodeHttpResult { StatusCode: 403 } && storage.Reads == 0);
-    Pass("the receiver refuses a wrong handoff bearer before reading the checkpoint");
+    Check(await authority.HandleAsync(broker) is IStatusCodeHttpResult { StatusCode: 403 } && storage.Attempts == 0);
+    Pass("the receiver refuses a wrong handoff bearer before the effect-time authority check");
     using (var directFrame = new MemoryStream(Envelope(permit, key)))
     {
         var direct = new DedicatedProviderSender(state.FullName, new TestClock(now), (_, _) =>
@@ -306,14 +302,15 @@ async Task CheckCommittedHandoff()
         Pass("committed sender refuses the one-shot CLI even with a correctly signed permit");
     }
 
-    Check(await Receive(permit with { RequestSha256 = new string('C', 64) }) is null && storage.Reads == 0 && requests == 0);
+    Check(await Receive(permit with { RequestSha256 = new string('C', 64) }) is null && storage.Attempts == 0 && requests == 0);
     Pass("authority rejects the mutated complete wire before custody or scheduler access");
     Check(await Receive(permit with { DispatchBinding = binding with { Qualification = new string('C', 64) } }) is null &&
-        storage.Reads == 0 && requests == 0);
+        storage.Attempts == 0 && requests == 0);
     Pass("authority rejects an unrelated signed gateway qualification");
-    Check(await Receive(permit with { DispatchBinding = binding with { ReservationDigest = new string('D', 64) } }) is null &&
-        storage.Reads == 1 && requests == 0);
-    Pass("authority rejects a mismatched committed reservation before signing");
+    Check(await Receive(permit with { DispatchBinding = binding with { ReservationDigest = new string('D', 64) } })
+        is { Status: ExecutionStatus.AuthenticationUnavailable } &&
+        storage.Attempts == 1 && requests == 0 && !Directory.EnumerateFileSystemEntries(ledger.FullName).Any());
+    Pass("effect-time authority rejects a mismatched committed reservation before claim or transport");
     storage.Allowed = false;
     Check((await Receive(permit)) is { Status: ExecutionStatus.AuthenticationUnavailable or ExecutionStatus.PolicyUnavailable } &&
         requests == 0 && !Directory.EnumerateFileSystemEntries(ledger.FullName).Any());
@@ -363,9 +360,7 @@ async Task CheckCommittedHandoff()
     {
         var nextScope = scope with { WorkId = Guid.NewGuid(), Dispatch = Guid.NewGuid() };
         expectedBinding = binding with { Job = nextScope.WorkId, Dispatch = nextScope.Dispatch };
-        var nextLease = lease with { JobId = nextScope.WorkId, Token = Guid.NewGuid() };
-        var nextJob = job with { Work = work with { Id = nextScope.WorkId }, Lease = nextLease, DispatchId = nextScope.Dispatch };
-        storage.Checkpoint = new(nextJob, checkpoint with { JobId = nextScope.WorkId, ProviderDispatch = expectedBinding }, null, []);
+        storage.Binding = expectedBinding;
         return permit with { Scope = nextScope, DispatchBinding = expectedBinding };
     }
 
@@ -538,34 +533,23 @@ sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpRespon
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => send(request, ct);
 }
 
-sealed class TestHandoffStorage(JobCheckpoint checkpoint) : ISchedulingReads, ISubscriptionInputDispatchHandoffStorage
+sealed class TestHandoffStorage(ProviderDispatchBinding? binding, string task) : ISenderDispatchAuthority
 {
     private CancellationTokenSource? launch;
-    internal JobCheckpoint Checkpoint { get; set; } = checkpoint;
-    internal int Reads { get; private set; }
+    internal ProviderDispatchBinding? Binding { get; set; } = binding;
+    internal int Attempts { get; private set; }
     internal bool Allowed { get; set; } = true;
     internal bool InLaunch { get; private set; }
     internal SubscriptionInputDispatchCheck? Check { get; private set; }
 
-    public Task<bool> MayHaveWorkAsync(SchedulingProbe probe, CancellationToken token) => throw new NotSupportedException();
-
-    public Task<JobCheckpoint> ReadCheckpointAsync(Guid id, long epoch, CancellationToken token)
-    {
-        Reads++;
-        return Task.FromResult(Checkpoint);
-    }
-
     internal void CancelLaunch() => launch!.Cancel();
 
-    public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
-        Func<CancellationToken, Task<T>> begin, CancellationToken token) => throw new NotSupportedException();
-
-    public async Task<Task<T>?> BeginSubscriptionInputHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
-        SubscriptionInputDispatchCheck check, Func<CancellationToken, Task<T>> begin, CancellationToken token)
+    public async Task<Task<T>?> BeginAsync<T>(ProviderDispatchBinding candidate, string requestedTask,
+        SubscriptionInputDispatchCheck check, DateTimeOffset deadline, Func<CancellationToken, Task<T>> begin, CancellationToken token)
     {
+        Attempts++;
         Check = check;
-        if (!Allowed || Checkpoint.Current?.ProviderDispatch != check.CommittedDispatch ||
-            Checkpoint.Job?.Lease != lease || Checkpoint.Job?.DispatchId != dispatch)
+        if (!Allowed || Binding != candidate || candidate != check.CommittedDispatch || task != requestedTask)
             return null;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         launch = budget;

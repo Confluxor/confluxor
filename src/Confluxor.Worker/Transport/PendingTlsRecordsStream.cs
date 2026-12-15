@@ -1,16 +1,20 @@
 using System.Net.Http;
+using System.Net;
 using System.Net.Sockets;
 
 namespace Confluxor.Worker.Transport;
 
 internal sealed class PendingTlsRecordsStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
 {
-    internal static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken token)
+    internal static ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken token) =>
+        ConnectAsync(context.DnsEndPoint, token);
+
+    internal static async ValueTask<Stream> ConnectAsync(EndPoint endpoint, CancellationToken token)
     {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         try
         {
-            await socket.ConnectAsync(context.DnsEndPoint, token);
+            await socket.ConnectAsync(endpoint, token);
             return UsesMacNetworkFramework() ? new PendingTlsRecordsStream(socket) : new NetworkStream(socket, ownsSocket: true);
         }
         catch { socket.Dispose(); throw; }

@@ -112,15 +112,14 @@ transport. Valid provider-reported usage remains attributable when the
 returned text exceeds the accepted limit. Set `requireCommittedHandoff` in the reviewed
 sender configuration to fence the one-shot CLI for this route.
 
-Deployment must provide the independently qualified HTTPS listener and an
-explicitly scoped scheduler access path for the receiving service. The
-implementation exposes a receiving handler and reuses the scheduler's
-authority interfaces. The PostgreSQL launch fence acquires a row lock on
-`orchestration.scheduler_state`. A read-only database role cannot serve it.
-Qualify a separately scoped role for that authority operation or use an
-isolated authority broker, then qualify the native service package and
-end-to-end egress. Keep this route fenced until those gates pass. The existing disclosure,
-funding, usage reconciliation and live approval requirements also apply.
+The receiver uses the HTTPS listener and scoped scheduler access below.
+The PostgreSQL launch fence acquires a row lock on
+`orchestration.scheduler_state` without assigning the sender the Worker
+database role. Controlled engineering receipts retain their exact scopes.
+Keep production routing fenced until the native service package, actual
+custody and end-to-end egress are qualified in
+[V12.1](../../milestones/milestone-v12.1-execution.md).
+Disclosure, funding, usage reconciliation and live approval remain mandatory.
 
 ## Scoped PostgreSQL enrollment
 
@@ -151,3 +150,83 @@ baseline. For imported work, the reader projects only the bound task and
 relevant account mappings; existing Core backlog authority still checks current
 assignment and freshness in the caller. Fixture enrollment or an authorized
 standalone read does not qualify an operating sender.
+
+Migration 1044 also requires the selected checkpoint's stored ID, job ID,
+version and kind to agree with its JSON payload. Corrupt latest rows cause
+denial without a fallback to earlier checkpoints. This preserves the normal
+Worker read boundary across direct, imported and generated runs.
+
+## Native HTTPS receiver
+
+Run the receiver as the dedicated, non-root service UID. The ordinary Worker
+runs under a different UID. The service directory and files are owned by the
+sender and use modes 0700 and 0600, respectively. Place the original claim
+ledger in a separate private directory outside sender configuration restores.
+
+```sh
+Confluxor.Worker provider-check-subscription-receiver "$SENDER_CONFIGURATION_DIRECTORY"
+Confluxor.Worker provider-serve-subscription "$SENDER_CONFIGURATION_DIRECTORY"
+```
+
+The check validates private custody, pins, key matching and local receiver
+configuration without loading the OAuth bearer, opening a database connection
+or starting a listener. Only after qualification should the operator start the
+listener and supply the separately approved grant. The receiver binds the
+explicit IPv4 loopback port and requires TLS 1.3. The pinned certificate must
+contain `localhost` in its DNS subject alternative name. The Worker connects
+to literal IPv4 loopback for that TLS name without DNS lookup. The receiver
+does not register the management API or inherit its listener configuration.
+On macOS 15 and later, the optional native frontend uses Apple's
+Network.framework server API for the TLS 1.3 listener. The managed receiver
+binds only a sender-private Unix socket. The frontend requires the same
+effective UID on the connected peer and an owner-only socket directory.
+It imports the certificate and key in memory for each process start. The
+managed .NET 10 server does not terminate TLS on macOS. [Microsoft .NET 10 transport scope](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-enhancements) · [Apple identity import](https://developer.apple.com/documentation/security/secpkcs12import)
+[.NET certificate name matching](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509certificate2.matcheshostname?view=net-10.0)
+
+Supply the version 1 `native-receiver.json` with the loopback `port`,
+`deployment`, `qualificationKeySha256`, `reviewedRuntimeVersion`,
+`listenerCertificateSha256`, `minimumVerifiedAt`, `databaseHost`,
+`databasePort`, `database`, `databaseUsername`, `databaseRootSha256` and
+`authorityEpoch`. Digest fields use uppercase SHA-256. The current signed
+`qualification.json` and its pinned public key `qualification.der` are
+separate from the listener's `listener.pem`. The direct managed listener
+also uses `listener.key`. On macOS provide the exact signed artifact path
+and digest as `macTlsIngressPath` and `macTlsIngressSha256`, and a short
+physical 0700 `macSocketDirectory` without granting ACLs. It must be
+separate from the configuration and permit ledger. Provide the native leaf
+and private key in `listener.p12` and its nonempty passphrase in
+`listener-password`. Both remain sender-private and pass only over the
+child's private standard input. Keep the
+sender's permit key, public key and handoff bearer hash in the existing
+private files. Store the scoped authority password in `database-password`
+and its pinned TLS trust root in `database-ca.pem`. The host uses only the
+dedicated sender authority client. It never loads the ordinary management
+database credentials.
+
+Build the native frontend as an opt-in part of the Worker publish on
+macOS using `-p:ConfluxorPublishMacSubscriptionIngress=true` with the
+explicit target runtime, such as `-r osx-arm64`. Include the resulting
+`Confluxor.SubscriptionIngress` in the approved payload manifest and pin
+its exact hash in the receiver configuration. Existing Worker packages
+remain independent of this opt-in component. Install only the
+reviewed binaries under administrator-owned paths. Do not configure
+a TCP listener for the managed macOS backend.
+
+Renew entitlement by atomically replacing the signed qualification with a
+newer independently verified observation for the pinned reviewed runtime
+version. The receiver reloads it per request, fences previously selected
+requests when the signed bytes change, and rejects a rollback behind the
+latest observation in that process. Before a restart or restore, reconcile
+the minimum verification time with the durable deployment record. A reviewed
+configuration or certificate change requires a separately approved
+configuration cutover.
+
+On the reference Mac, creating the dedicated service UID, assigning ownership
+of protected state, and installing and loading a system LaunchDaemon require
+native administrator authority. [Apple system LaunchDaemon installation](https://it-training.apple.com/compliance/tutorials/course/sec050/)
+
+Host egress policy is a separate deployment control. Qualify it for the actual service and verify the ordinary Worker
+cannot connect directly to the provider before transferring or refreshing
+the account grant. An approved receiver configuration alone does not
+authorize inference.
