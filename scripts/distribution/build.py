@@ -77,7 +77,8 @@ def regular_files(directory):
 
 
 def bundle_mode(path):
-    if path.name in {"confluxor", "Confluxor.Worker", "ConfluxorHost", "DatabaseOperations", "local-identity-signer", "local-portal"}:
+    if path.name in {"confluxor", "Confluxor.Worker", "ConfluxorHost", "DatabaseOperations",
+                     "local-identity-signer", "local-portal", "Confluxor.SubscriptionIngress"}:
         return 0o755
     if path.suffix in {".sh", ".command"} and (os.name == "nt" or path.stat().st_mode & stat.S_IXUSR):
         return 0o755
@@ -202,7 +203,8 @@ def package_inventory(publish_dir, assets_file, assembly, rid, source, sdk_root)
     })
 
 
-def publish(source, scratch, project, assembly, rid, output, version, revision, env, sdk_root):
+def publish(source, scratch, project, assembly, rid, output, version, revision, env, sdk_root, *,
+            with_mac_subscription_ingress=False):
     build_dir = scratch / "msbuild" / rid / assembly
     run(
         [
@@ -212,6 +214,7 @@ def publish(source, scratch, project, assembly, rid, output, version, revision, 
             "-p:PackAsTool=false", "-p:PublishTrimmed=false", "-p:PublishAot=false",
             "-p:PublishSingleFile=false", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all",
             f"-p:Version={version}", f"-p:SourceRevisionId={revision}",
+            *(["-p:ConfluxorPublishMacSubscriptionIngress=true"] if with_mac_subscription_ingress else []),
         ],
         source, env,
     )
@@ -220,6 +223,10 @@ def publish(source, scratch, project, assembly, rid, output, version, revision, 
         raise ValueError(f"The {rid} publish did not create the {assembly} launcher.")
     if not rid.startswith("win-"):
         launcher.chmod(0o755)
+    if with_mac_subscription_ingress:
+        frontend = output / "Confluxor.SubscriptionIngress"
+        if frontend.is_symlink() or not frontend.is_file() or not frontend.stat().st_mode & stat.S_IXUSR:
+            raise ValueError("The Worker publish did not produce the executable subscription ingress.")
     for path in output.glob("*.pdb"):
         path.unlink()
     package_inventory(
@@ -316,6 +323,10 @@ def build(args):
     revision = run(["git", "rev-parse", "HEAD"], ROOT, capture=True).strip()
     commit_time = int(run(["git", "show", "-s", "--format=%ct", revision], ROOT, capture=True).strip())
     rids = sorted(set(args.rid or [native_rid()]))
+    if args.with_mac_subscription_ingress and (
+        platform.system() != "Darwin" or not any(rid.startswith("osx-") for rid in rids)
+    ):
+        raise ValueError("The subscription ingress requires a macOS SDK and at least one macOS target.")
     output = args.output.parent.resolve() / args.output.name
     if output.exists() or output.is_symlink():
         raise ValueError("Choose a new --output directory.")
@@ -369,7 +380,9 @@ def build(args):
                 (converted["ConfluxorHost"], "ConfluxorHost", runtime / "host"),
                 (converted["DatabaseOperations"], "DatabaseOperations", runtime / "database"),
             ):
-                publish(source, scratch, project, assembly, rid, directory, args.version, revision, env, sdk_root)
+                publish(source, scratch, project, assembly, rid, directory, args.version, revision, env, sdk_root,
+                        with_mac_subscription_ingress=args.with_mac_subscription_ingress and
+                        assembly == "Confluxor.Worker" and rid.startswith("osx-"))
             copy_runtime_overlay(source, runtime)
             if rid == "osx-arm64":
                 if platform.system() != "Darwin" or not Path("/usr/bin/swiftc").is_file():
@@ -412,6 +425,8 @@ def main():
     parser.add_argument("--output", required=True, type=Path, help="A new output directory")
     parser.add_argument("--rid", action="append", choices=RIDS, help="Target RID. Repeat for additional architectures.")
     parser.add_argument("--with-portal", action="store_true", help="Build the optional console into runtime bundles")
+    parser.add_argument("--with-mac-subscription-ingress", action="store_true",
+                        help="Include the TLS 1.3 subscription receiver ingress in macOS runtime bundles")
     parser.add_argument("--committed-source", action="store_true", help="Build committed HEAD even if the checkout has edits")
     args = parser.parse_args()
     prerelease = args.version.partition("-")[2].split(".")

@@ -204,11 +204,11 @@ and its pinned TLS trust root in `database-ca.pem`. The host uses only the
 dedicated sender authority client. It never loads the ordinary management
 database credentials.
 
-Build the native frontend as an opt-in part of the Worker publish on
-macOS using `-p:ConfluxorPublishMacSubscriptionIngress=true` with the
-explicit target runtime, such as `-r osx-arm64`. Include the resulting
-`Confluxor.SubscriptionIngress` in the approved payload manifest and pin
-its exact hash in the receiver configuration. Existing Worker packages
+Build the native frontend on macOS using the distribution builder's
+`--with-mac-subscription-ingress` option and an explicit macOS runtime,
+such as `--rid osx-arm64`. The runtime archive manifest lists the
+executable `Confluxor.SubscriptionIngress` and its SHA-256. Pin that
+hash in the receiver configuration. Existing Worker packages
 remain independent of this opt-in component. Install only the
 reviewed binaries under administrator-owned paths. Do not configure
 a TCP listener for the managed macOS backend.
