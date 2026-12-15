@@ -164,6 +164,15 @@ static Task PortableBootstrapAndGrantsUseDistinctHistoryAndBoundRuntime()
             Check(!migration.Sql.Contains("GRANT ", StringComparison.OrdinalIgnoreCase));
             continue;
         }
+        if (migration.Id == 1042)
+        {
+            // Installing a disabled boundary grants no login, direct table access, or function invocation.
+            Check(migration.Checksum == "bc97d1519fa8544e45c31ac96164dda42ebc65613d6dda5fa0bacf8d4a34d29e" &&
+                migration.Sql.Contains("SECURITY DEFINER SET search_path = pg_catalog, pg_temp", StringComparison.Ordinal) &&
+                migration.Sql.Contains("REVOKE ALL ON FUNCTION orchestration.read_subscription_sender_dispatch", StringComparison.Ordinal) &&
+                !migration.Sql.Contains("GRANT ", StringComparison.OrdinalIgnoreCase));
+            continue;
+        }
         if (migration.Id is not (1013 or 1014))
         {
             Check(migration.Sql.Contains("current_setting('orchestrix.runtime_role')") && migration.Sql.Contains("%I"));
