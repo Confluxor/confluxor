@@ -10,7 +10,11 @@ public enum ProviderTerminalOutcome { Succeeded, Failed }
 /// <summary>Original scheduler and provider identities. Contains no credential or execution content.</summary>
 public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Guid Job, Guid Dispatch,
     long LeaseEpoch, string Provider, string Model, ExecutionFunding Funding, string Qualification,
-    string? FundingAuthority, string WorkRevision, string ReservationDigest);
+    string? FundingAuthority, string WorkRevision, string ReservationDigest)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RetainsEngineeringOutput { get; init; }
+}
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
 public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispatch, Guid Receipt,
@@ -35,7 +39,10 @@ public interface IProviderOutcomeAuthority
 }
 
 /// <summary>Resolves a previously staged engineering result using independent final provider evidence.</summary>
-public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeAuthority;
+public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeAuthority
+{
+    Task<string?> ReadRetainedEngineeringOutputAsync(ProviderDispatchBinding dispatch, CancellationToken token);
+}
 
 public sealed partial class DurableScheduling
 {
@@ -76,7 +83,8 @@ public sealed partial class DurableScheduling
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
         (!observed.RetainedEngineeringOutputVerified ||
-            original.Funding == ExecutionFunding.MeteredMonetary && observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
+            original.RetainsEngineeringOutput && original.Funding == ExecutionFunding.MeteredMonetary &&
+            observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
         !observed.Observations.IsDefault && observed.Observations.Length <= 32 &&
         !observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||
             row.Resource == SchedulingTransaction.MemberAllowanceUsd) &&

@@ -325,7 +325,7 @@ public sealed partial class EngineeringWorkflowService
                 !terminal.TerminalConfirmed) return (await RejectParentAsync(), default, null);
             var dispatch = terminal.DispatchId;
             if (dispatch is null || !stage.HasExactReceipt || stage.HasConflictingReceipt) return (Unavailable(), default, null);
-            var response = await outputs.ReadAsync(dispatch.Value, ct);
+            var response = await ReadPersistedOutputAsync(stage, dispatch.Value, ct);
             return response is null ? (await RejectParentAsync(), default, null) : (received, dispatch.Value, response);
 
             async Task<CoordinatedExecutionRequest?> ResolveRequestAsync(CancellationToken cancel)

@@ -168,6 +168,7 @@ public sealed class ScheduledExecution(
             ? new ProviderDispatchBinding(bindingWorkspace, inputs.Authority.Requester, jobId, dispatchId,
                 job.Lease!.Epoch, job.Work.ProviderId, request.Execution.Model, job.Work.Funding,
                 bindingQualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
+                { RetainsEngineeringOutput = recoveryAuthority is IProviderRetainedEngineeringOutputAuthority }
             : null;
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)

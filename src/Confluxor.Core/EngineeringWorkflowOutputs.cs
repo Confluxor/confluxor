@@ -26,13 +26,27 @@ public sealed partial class EngineeringWorkflowService
         if (outputs is null) return null;
         var accepted = await ResolveAsync();
         if (accepted is null) return null;
-        var response = await outputs.ReadAsync(accepted.Value.Dispatch, token);
+        var evidence = await scheduler.ReadEngineeringRunAsync(run, token);
+        var response = await ReadPersistedOutputAsync(evidence, accepted.Value.Dispatch, token);
         var output = EngineeringModeOutput.Parse(accepted.Value.Mode, response);
         return output is not null && await ResolveAsync() == accepted
             ? new(accepted.Value.Dispatch,accepted.Value.Mode,output) : null;
 
         Task<(Guid Dispatch, WorkflowMode Mode)?> ResolveAsync() =>
             scheduler.ReadAuthorizedOutputAsync(workspace, task, principal, run, token);
+    }
+
+    private Task<string?> ReadPersistedOutputAsync(EngineeringRunEvidence evidence, Guid dispatch, CancellationToken token)
+    {
+        if (evidence.Job?.DispatchId != dispatch)
+            return Task.FromResult<string?>(null);
+        if (evidence.Current?.ProviderDispatch is not { RetainsEngineeringOutput: true } committed)
+            return outputs?.ReadAsync(dispatch, token) ?? Task.FromResult<string?>(null);
+        return committed.Dispatch == dispatch &&
+            registry.FindRegistration(committed.Provider)?.OutcomeAuthority is IProviderRetainedEngineeringOutputAuthority authority &&
+            authority.Qualification == committed.Qualification
+            ? authority.ReadRetainedEngineeringOutputAsync(committed, token)
+            : Task.FromResult<string?>(null);
     }
 
     public async Task<bool> ReconcileExecutionAsync(CancellationToken token)
