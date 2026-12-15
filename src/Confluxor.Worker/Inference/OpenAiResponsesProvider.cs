@@ -48,7 +48,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         if (request.Mode != ExecutionMode.PureInference) return Result(ExecutionStatus.UnsupportedExecutionMode);
         if (request.Model != route.Model || request.Sandbox != null || request.WorkingDirectory != null ||
             request.ReasoningEffort != null || string.IsNullOrWhiteSpace(request.Prompt) ||
-            route.Protocol != NativeInferenceRoute.ChatGpt &&
+            (route.Protocol != NativeInferenceRoute.ChatGpt || route.SubscriptionInputLimits is null) &&
                 (request.Prompt.Length > route.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > route.InputBytes - (route.OutputSchema?.BudgetBytes ?? 0)))
             return Result(ExecutionStatus.PolicyUnavailable);
         bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
