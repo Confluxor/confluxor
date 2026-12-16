@@ -14,7 +14,7 @@ V09 local acceptance is closed at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tr
 
 Final deployed credential custody, actual provider and hosted acceptance,
 financial reconciliation, real publication and joined requalification remain
-pending under [V12.1](../milestones/milestone-v12.1-execution.md).
+pending under [V12.1 - Production Qualification and Live Acceptance](../milestones/milestone-v12.1-execution.md). The former V12.2 production pilots are tracked there as PILOT-MAC and PILOT-BUILVERO. V1-009 remains on [issue #38](https://github.com/mmeshref/confluxor/issues/38) and [PR #39](https://github.com/mmeshref/confluxor/pull/39).
 
 V10 documentation and supply-chain engineering are accepted on private main at
 `31dfb88bc06a959c421e9e114a013ea92cf0e133`. The owner approved the intended
@@ -27,7 +27,7 @@ and [remote governance crosswalk](audit/v13-governance-transfer.csv).
 
 The sections following this status summary preserve historical implementation notes. Their revision-specific outcomes remain valid for the revisions named there; older open/closed labels are not current milestone status. The original V09 per-requirement table in the acceptance register is a historical checkpoint snapshot superseded by owner closure at the exact candidate above. Use the transfer matrix above for the pending V12.1 gates and their original milestone scope.
 
-Independent [V11 readiness preparation](implementation/milestone-v11-preparation.md) inventories local governance inputs. Independent V11 freeze acceptance remains pending. Actual remote enforcement remains pending V13-G01.
+Authenticated V11 and V12 assurance is accepted for the existing V12 source at `1038d6f9dffe1dba65fc5d70db7f983656dc6b97`. The [V11 readiness record](implementation/milestone-v11-preparation.md) is historical. Actual remote enforcement remains pending V13-G01.
 
 ## Historical implementation and verification notes
 

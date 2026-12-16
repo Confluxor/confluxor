@@ -23,7 +23,7 @@
 | V10 | V09 | [V10](milestone-v10-execution.md) | Documentation, public readiness, scoped cleanup, SBOM and CBOM. |
 | V11 | V10 | [V11](milestone-v11-execution.md) | Strict local governance, remote configuration preparation and exact private assurance freeze. |
 | V12 | V11 | [V12](milestone-v12-execution.md) | Independent cybersecurity assurance, remediation and re-freeze. |
-| V12.1 | New | [V12.1](milestone-v12.1-execution.md) | Consolidated final actual deployment, provider and hosted end-to-end acceptance. |
+| V12.1 | Active | [Production Qualification and Live Acceptance](milestone-v12.1-execution.md) | Final native, provider and hosted acceptance, including the Mac and Builvero production pilots formerly tracked under V12.2. |
 | V13 | New | [V13](milestone-v13-execution.md) | Controlled visibility and independently verified actual GitHub Free enforcement before approved public release and distribution, signing/notarization, mandatory project-managed Homebrew tap, conditional upstream submission, clean install/upgrade/uninstall and public verification. |
 | Evidence | Historical, unchanged | [V08 audit](references/v08-read-only-audit.md) | Original audit at 61e6339b80c46d79b5d0c2368694a5868172d6ae. |
 

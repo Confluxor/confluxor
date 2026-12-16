@@ -1,5 +1,9 @@
 # Changelog
 
+## V12.1 production qualification
+
+- Consolidate the Mac and Builvero production pilots into V12.1. The existing final release guard requires both pilot dispositions alongside the transferred live gates.
+
 ## V1-009 local metered token accounting
 
 - Added local input bounds to the dedicated metered sender, with exact request and tariff checks before inference and actual usage reconciliation through the existing ledger.

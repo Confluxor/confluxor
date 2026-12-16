@@ -1,6 +1,7 @@
 # V13 - Public Release and Distribution
 
-**Predecessor:** [V12.1](milestone-v12.1-execution.md) - independent final live deployment, actual provider/hosted acceptance and final release-readiness decision for the exact V12-assessed candidate.  
+**Predecessor:** [V12.1 - Production Qualification and Live Acceptance](milestone-v12.1-execution.md). Require accepted native, provider and hosted gates, both production pilots, R-GOV-009 and authenticated V1-009 integration with affected requalification on the final security-assessed candidate.
+
 **Related inputs:** [V10](milestone-v10-execution.md) public readiness/supply chain; [V11](milestone-v11-execution.md) strict governance/assurance freeze; [V12](milestone-v12-execution.md) independent cybersecurity assurance; [V09](milestone-v09-execution.md) historical installed acceptance; [V09.1](milestone-v09.1-execution.md), [V09.2](milestone-v09.2-execution.md) and [V09.3](milestone-v09.3-execution.md) engineering acceptance and final actual evidence via V12.1; [index](00-index.md).  
 **Successor:** owner-approved maintenance and subsequent release lifecycle, not automatic V2 or issue-tracked development.  
 **Status:** prospective. No signing, upload, visibility change, public deploy, registry submission or spending is authorized solely by this file.  
@@ -44,7 +45,7 @@ If release change affects source, dependencies, config, installer behavior, trus
 
 ## 3. V13-A - Release baseline and distribution inventory
 
-Establish actual Git branch/HEAD/tree, accepted source/artifact identity, generation scripts, installer IDs/service labels/paths, prerequisites, config/persistence ownership. Inventory shipped binaries, macOS packages, other already-supported Windows/Linux artifacts, notes/site links, casks/formulas, public metadata, licenses/notices, checksums, SBOM/CBOM and prior versions if any. No invented targets or claim of draft availability. Detect placeholder URLs, private credentials and internal-only references.
+Establish actual Git branch/HEAD/tree, accepted source/artifact identity, generation scripts, installer IDs/service labels/paths, prerequisites, config/persistence ownership. Inventory shipped binaries, macOS packages, approved Linux artifacts and retained deferred Windows artifacts, notes/site links, casks/formulas, public metadata, licenses/notices, checksums, SBOM/CBOM and prior versions if any. Windows public distribution is deferred beyond V1. Preserve prepared archives and MSI inputs in private custody. No invented targets or claim of draft availability. Detect placeholder URLs, private credentials and internal-only references.
 
 Review intended public content and history, not only latest tree: internal audit/receipts, private architecture, customer/employee material, config/test data/logs/private URLs/confidential assets. Review the sanitized ordinary V12 finding issues in Confluxor for their intended public visibility. Preserve private evidence/history; inappropriate history requires separately approved clean source/export/disclosure strategy. No automatic history rewrite or disclosure. Public visibility is separate from binary upload.
 
@@ -167,7 +168,7 @@ Append mandatory phase report with product version, exact assurance/live lineage
 
 ## 10. Canonical roadmap reconciliation
 
-V13 remains the separate public release execution milestone. The new V12.1 is the mandatory actual deployment/acceptance predecessor, not a new public version, a waiver or an automatic release decision. Reconcile the index, roadmap, canonical release guards and exact predecessor records under applicable approval. Preserve earlier scopes, public V1–V4 roadmap and all issue-specific/post-V1 work. No website/public/registry effect or new V2 work implied by this document.
+V13 remains the separate public release execution milestone. V12.1 includes the former V12.2 production pilots and remains the mandatory actual acceptance predecessor. V13 requires separate exact public release authority. Reconcile the index, roadmap, canonical release guards and exact predecessor records under applicable approval. Preserve earlier scopes, public V1–V4 roadmap and all issue-specific/post-V1 work. No website/public/registry effect or new V2 work implied by this document.
 
 ---
 

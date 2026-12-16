@@ -121,7 +121,7 @@ credential withdrawal before writing the response body. [Verification scope](doc
 | [V10](milestones/milestone-v10-execution.md) | Documentation and README reconciliation, public readiness, cleanup, SBOM and CBOM |
 | [V11](milestones/milestone-v11-execution.md) | Strict governance restoration and exact private release-candidate freeze |
 | [V12](milestones/milestone-v12-execution.md) | Independent cybersecurity assurance, sanitized ordinary issues in the private Confluxor repository for every confirmed vulnerability, and exact-candidate remediation and verification. |
-| [V12.1](milestones/milestone-v12.1-execution.md) | Mandatory consolidated live deployment and end-to-end acceptance on the exact V12-assessed candidate, including observed independent nontechnical operator comprehension under R-GOV-009. |
+| [V12.1 - Production Qualification and Live Acceptance](milestones/milestone-v12.1-execution.md) | Actual native, provider and hosted acceptance on the exact security-assessed candidate, the Mac and Builvero production pilots, and independent participant acceptance under R-GOV-009. |
 | [V13](milestones/milestone-v13-execution.md) | Public V1 release and distribution after V12.1 acceptance and exact owner authorisation. |
 
 V08 uses versioned project and profile bindings, sealed local and
@@ -372,7 +372,7 @@ Public release is not complete until:
 - [ ] Third-party licensing and security audits are complete.
 - [ ] V11 freezes the approved private candidate and distribution identities.
 - [ ] V12 assurance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
-- [ ] V12.1 independently accepts every applicable transferred live gate on the exact V12-assessed candidate before V13 publication.
+- [ ] V12.1 accepts every applicable transferred live gate and both actual production pilots on the exact assessed candidate. Authenticate and integrate [V1-009](https://github.com/mmeshref/confluxor/issues/38), and requalify affected security, installed and release artifacts before V13.
 - [ ] Both custody exceptions are resolved and remediation has independently re-qualified affected evidence.
 - [ ] The owner authorises public release of the exact V12-accepted candidate.
 

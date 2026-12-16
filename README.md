@@ -53,7 +53,7 @@ V09 local acceptance is closed at commit
 V09.2 hosted deployment engineering and V09.3 servicing and integrated
 local verification are accepted and integrated. Actual deployment, live
 provider use and hosted workflows remain mandatory in
-[V12.1](milestones/milestone-v12.1-execution.md). The
+[V12.1 - Production Qualification and Live Acceptance](milestones/milestone-v12.1-execution.md), including the Mac and Builvero production pilots. The
 [V1 acceptance register](docs/verification/v03-live-acceptance-register.md)
 records the outstanding target evidence.
 

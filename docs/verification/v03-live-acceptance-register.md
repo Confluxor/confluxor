@@ -17,7 +17,7 @@ obligations at commit `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1`, tree
 `7e79d2635660e585d4fc7320b49e9f2ada548b4e`. The owner subsequently accepted
 the retained V09.1, V09.2 and V09.3 engineering scopes. Final actual provider,
 hosted EC2 and joined requalification evidence remains pending in
-[V12.1](../../milestones/milestone-v12.1-execution.md). The per-requirement V09
+[V12.1](../../milestones/milestone-v12.1-execution.md). The unified milestone also owns the two real-issue Mac mini pilot, the two merged-ticket Builvero pilot and independent participant acceptance. The per-requirement V09
 notes in older verification documents preserve their original checkpoints and
 evidence scopes. The integrated milestones confer no public release authority.
 
