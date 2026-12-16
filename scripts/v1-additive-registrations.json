@@ -86,7 +86,7 @@
   },
   {
     "id": "v02-accepted-review-custody",
-    "count": 5,
+    "count": 6,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V02ReviewCustody/V02ReviewCustody.csproj",
     "platform": "posix64",

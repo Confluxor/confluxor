@@ -229,7 +229,7 @@
   },
   {
     "id": "v09.1-chatgpt-oauth-diagnostics",
-    "count": 17,
+    "count": 19,
     "mode": "dotnet",
     "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
     "platform": "posix64",
