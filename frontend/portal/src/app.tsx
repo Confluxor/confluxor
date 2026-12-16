@@ -137,7 +137,7 @@ function Portal({ current }: { current: Route }) {
   const [personalEngineering, setPersonalEngineering] = useState<string>();
   const [accountBacked, setAccountBacked] = useState(false);
   const [native, setNative] = useState<boolean | null>(() => isLocalIdentityOrigin() ? null : false);
-  const installation = useInstallation(native === false ? user : null);
+  const installation = useInstallation(native === false || accountBacked ? user : null);
   const [profileFailure, setProfileFailure] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
   const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
@@ -214,12 +214,20 @@ function Portal({ current }: { current: Route }) {
     <option value="">Choose a workspace</option>
     {known.map(item => <option key={item} value={item}>{item.slice(0, 8)}…</option>)}
   </select></label>;
-  const engineeringActive = native === true && !!user && current.mode === 'user' && !!personalEngineering &&
-    current.workspace === personalEngineering;
-  return <Shell current={current} personal={native === true && !engineeringActive} allowed={allowed} actions={<>{engineeringActive && <>
+  const managedPersonal = native === true && accountBacked && !!personalEngineering && !!installation;
+  const engineeringActive = native === true && !!user && !!personalEngineering &&
+    current.workspace === personalEngineering && (current.mode === 'user' || managedPersonal);
+  const personalAdministration = managedPersonal && current.mode === 'admin' && !current.workspace;
+  return <Shell current={current} personal={native === true && !engineeringActive && !personalAdministration} allowed={allowed} actions={<>{engineeringActive && <>
     <Link to={href('user')}>Personal workspace</Link>
     {!accountBacked && <button type="button" onClick={() => logout()}>Sign out</button>}
-  </>}{!native && <>{shortcuts}
+  </>}{managedPersonal && <>
+      {!personalAdministration && <Link to={href('admin')}>Installation administration</Link>}
+      {engineeringActive && current.mode === 'user' && currentGrant?.admin &&
+        <Link to={href('admin', current.workspace)}>Admin mode</Link>}
+      {(personalAdministration || current.mode === 'admin') &&
+        <Link to={href('user', personalEngineering)}>Engineering workspace</Link>}
+    </>}{!native && <>{shortcuts}
       {installation && (current.workspace || current.mode !== 'admin') && <Link to={href('admin')}>Installation administration</Link>}
       {user && current.workspace && <Link to={href(current.mode)}>Switch workspace</Link>}
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
@@ -234,7 +242,9 @@ function Portal({ current }: { current: Route }) {
         {profileFailure ? <button type="button" onClick={() => { setProfileFailure(false); setProfileAttempt(previous => previous + 1); }}>Retry identity check</button> :
           <button className="primary" type="button" disabled={login.busy || native === null} onClick={() => void authenticate()}>Sign in</button>}
         {login.busy && <button type="button" onClick={() => logout()}>Cancel sign-in</button>}</Panel>
-    </div> : native && !engineeringActive ? <LocalWorkspace user={user} accountBacked={accountBacked} expired={() =>
+    </div> : personalAdministration && installation ? <Suspense fallback={<Feedback pending/>}>
+      <InstallationAdministration access={installation}/>
+    </Suspense> : native && !engineeringActive ? <LocalWorkspace user={user} accountBacked={accountBacked} expired={() =>
       logout(accountBacked ? undefined : 'This Mac’s session is no longer valid. Sign in with your Mac account to reopen your personal workspace.')} openEngineering={workspace => { setPersonalEngineering(workspace); navigate(href('user', workspace)); }}/> :
       !current.workspace ? <><Heading title="Choose a workspace" description="Select a workspace or enter its ID." />
       <Suspense fallback={<Feedback pending/>}>{current.mode === 'admin' && installation && <InstallationAdministration access={installation}/>}

@@ -522,7 +522,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (configuration.ValueKind != JsonValueKind.Object ||
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or
-                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256")) ||
+                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or "managedSha256")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -566,6 +566,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             _ = ReadPinnedEngineeringFile(settings["ENGINEERING_GATEWAY_TRUST_KEY"], trustPin, 4096);
             settings["LOCAL_ENGINEERING_GATEWAY_KEY_SHA256"] = trustPin;
         }
+        if (String("managedSha256") is { } managedPin)
+            AddManagedEngineeringSettings(directory, managedPin, settings);
         return settings;
 
         string? String(string field)
@@ -585,6 +587,54 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new LocalSetupException("Engineering selection field must be a boolean: " + field);
             return value.GetBoolean();
+        }
+    }
+
+    private static void AddManagedEngineeringSettings(string directory, string pin, Dictionary<string, string> settings)
+    {
+        using var document = JsonDocument.Parse(ReadPinnedEngineeringFile(Path.Combine(directory, "managed.json"), pin, 32768),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new LocalSetupException("The personal managed configuration must be a JSON object.");
+
+        foreach (var field in document.RootElement.EnumerateObject())
+        {
+            settings[field.Name] = field.Name switch
+            {
+                "WORK_SOURCES" when field.Value.ValueKind == JsonValueKind.Array => field.Value.GetRawText(),
+                "PUBLICATION" when field.Value.ValueKind == JsonValueKind.String &&
+                    field.Value.GetString() is "enabled" or "disabled" => field.Value.GetString()!,
+                "FUNDING_CEILINGS" when field.Value.ValueKind == JsonValueKind.String &&
+                    field.Value.GetString() is "managed" or "deployment" => field.Value.GetString()!,
+                "ENGINEERING_GENERATIONS_SHA256" or "GITHUB_PUBLICATION_SHA256" or "FUNDING_ALLOCATIONS_SHA256" or
+                    "MODEL_CATALOGUE_SHA256" or "MODEL_QUALIFICATIONS_SHA256" =>
+                    RequireDigest(field.Value),
+                "INSTALLATION_GRANTS_FILE" or "ENGINEERING_FILE" or "ENGINEERING_GENERATIONS_FILE" or "GITHUB_PUBLICATION_FILE" or
+                    "FUNDING_ALLOCATIONS_FILE" or "REPORTING_FILE" or "MODEL_CATALOGUE_FILE" or "MODEL_QUALIFICATIONS_FILE" or
+                    "REMOTE_SOURCE_POLICY_DIR" or "WORK_SOURCE_CREDENTIAL_DIRECTORY" => ContainedPath(field.Value),
+                _ => throw new LocalSetupException("Unsupported personal managed setting.")
+            };
+        }
+        if (!settings.ContainsKey("INSTALLATION_GRANTS_FILE"))
+            throw new LocalSetupException("Personal managed engineering requires an activated installation grant declaration.");
+        _ = ReadPinnedEngineeringFile(settings["ENGINEERING_FILE"], settings["LOCAL_ENGINEERING_CATALOG_SHA256"], 65536);
+        settings["LOCAL_ENGINEERING_MANAGED"] = "enabled";
+
+        string ContainedPath(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } relative ||
+                relative.Split('/').Any(part => part.Length == 0 || part is "." or ".." ||
+                    part.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_' or '.'))))
+                throw new LocalSetupException("Personal managed paths must be relative to the private engineering directory.");
+            return Path.Combine(directory, relative);
+        }
+
+        static string RequireDigest(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: 64 } digest ||
+                !digest.All(char.IsAsciiHexDigitLower))
+                throw new LocalSetupException("Personal managed settings require exact lowercase SHA-256 pins.");
+            return digest;
         }
     }
 

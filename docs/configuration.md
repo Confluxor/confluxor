@@ -611,6 +611,8 @@ The management workflow catalog binds run and stage grants to route qualificatio
 
 ### V08 local engineering source and Build
 
+For the Mac owner profile, use the [pinned personal managed configuration](deployment/personal-managed-engineering.md) to opt into the existing remote source and draft paths.
+
 Private loopback can enable the local source policy and artifact
 directories through `CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_POLICY_DIR` and
 `CONFLUXOR_MANAGEMENT_LOCAL_SOURCE_ARTIFACT_DIR`. The enrolled code

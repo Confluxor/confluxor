@@ -19,7 +19,7 @@ internal static partial class WorkspaceProviderPolicyApi
     internal const string Scope = "platform:workspace-providers:manage";
     internal const string Route = "/api/v1/configuration/workspaces/{workspace:guid}/providers/eligibility";
     private const string RoutingRoute = "/api/v1/configuration/workspaces/{workspace:guid}/providers/routing";
-    private const string RoutingScope = "workspace:routing:manage";
+    internal const string RoutingScope = "workspace:routing:manage";
     private const int MaximumBody = 12 * 1024;
 
     internal sealed record SubscriptionInputCeiling(string Provider, SubscriptionInputLimits Limits, string Source);

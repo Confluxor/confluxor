@@ -26,7 +26,7 @@ internal static partial class LocalPersonalIdentityApi
     private sealed partial class NativePersonalIdentityJson : JsonSerializerContext;
 
     internal static void Map(WebApplication app, LocalPersonalIdentity identity, IOwnerBootstrapFenceStore fence,
-        IGovernanceDecisionJournal journal, int port, bool engineeringEnabled = false)
+        IGovernanceDecisionJournal journal, int port, bool engineeringEnabled = false, Func<string[]>? managedScopes = null)
     {
         // One native authentication panel at a time. Limit failed or dismissed prompt retries.
         var prompt = new SemaphoreSlim(1, 1);
@@ -63,7 +63,7 @@ internal static partial class LocalPersonalIdentityApi
                     return Results.StatusCode(429);
                 last = TimeProvider.System.GetTimestamp();
                 var grant = identity.AccountBacked
-                    ? await identity.AuthorizeAccountAsync(input!.Purpose, proof, fence, journal, deadline.Token, engineeringEnabled)
+                    ? await identity.AuthorizeAccountAsync(input!.Purpose, proof, fence, journal, deadline.Token, engineeringEnabled, managedScopes)
                     : await identity.AuthorizeAsync(input!.Purpose, fence, journal, deadline.Token, engineeringEnabled);
                 ManagementGovernanceHttp.AlreadyRecorded(context);
                 if (grant is null) return Results.Unauthorized();

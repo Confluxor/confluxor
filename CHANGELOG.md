@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Add an opt-in managed engineering configuration for the private Mac profile. Reuse activated installation grants, scoped GitHub import and draft publication, and the existing provider and funding controls.
+
 - Consolidate the Mac and Builvero production pilots into V12.1. The existing final release guard requires both pilot dispositions alongside the transferred live gates.
 - Use the same verified provider receipt for scheduled and administrator-initiated metered reconciliation. This preserves retained output for authorized engineering continuation and prevents a second terminal settlement.
 

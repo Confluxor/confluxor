@@ -184,9 +184,9 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
             : Task.FromResult<Grant?>(null);
 
     internal Task<Grant?> AuthorizeAccountAsync(string purpose, string? proof, IOwnerBootstrapFenceStore fence,
-        IGovernanceDecisionJournal journal, CancellationToken token, bool engineeringEnabled = false) =>
+        IGovernanceDecisionJournal journal, CancellationToken token, bool engineeringEnabled = false, Func<string[]>? managedScopes = null) =>
         AccountBacked && purpose is "session" or "bootstrap"
-            ? AuthorizeCore(purpose, fence, journal, token, engineeringEnabled, () => Task.FromResult(MatchesAccountProof(proof)))
+            ? AuthorizeCore(purpose, fence, journal, token, engineeringEnabled, () => Task.FromResult(MatchesAccountProof(proof)), managedScopes)
             : Task.FromResult<Grant?>(null);
 
     internal bool MatchesAccountProof(string? proof)
@@ -202,7 +202,7 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
         proof is { Length: 64 } && proof.All(char.IsAsciiHexDigitLower);
 
     private async Task<Grant?> AuthorizeCore(string purpose, IOwnerBootstrapFenceStore fence, IGovernanceDecisionJournal journal,
-        CancellationToken token, bool engineeringEnabled, Func<Task<bool>> verify)
+        CancellationToken token, bool engineeringEnabled, Func<Task<bool>> verify, Func<string[]>? managedScopes = null)
     {
         if (!Current()) return null;
         var request = Guid.NewGuid();
@@ -244,6 +244,8 @@ internal sealed class LocalPersonalIdentity : IApiIssuerAdapter, IApiIdentityLin
         var scopes = standard
             ? (engineeringEnabled ? EngineeringScopes : SessionScopes)
             : ImmutableArray.Create(purpose == "bootstrap" ? "installation:bootstrap" : "governance:exception");
+        if (standard && engineeringEnabled && managedScopes is not null)
+            scopes = scopes.AddRange(managedScopes());
         var bytes = RandomNumberGenerator.GetBytes(32);
         var bearer = Encode(bytes);
         var id = HashToken(bytes);

@@ -372,6 +372,7 @@ Public release is not complete until:
 - [ ] Third-party licensing and security audits are complete.
 - [ ] V11 freezes the approved private candidate and distribution identities.
 - [ ] V12 assurance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
+- [ ] Requalify the [personal Mac managed engineering path](docs/deployment/personal-managed-engineering.md) against the existing V12.1 Mac pilot requirements.
 - [ ] V12.1 accepts every applicable transferred live gate and both actual production pilots on the exact assessed candidate. Authenticate and integrate [V1-009](https://github.com/mmeshref/confluxor/issues/38), and requalify affected security, installed and release artifacts before V13.
 - [ ] Both custody exceptions are resolved and remediation has independently re-qualified affected evidence.
 - [ ] The owner authorises public release of the exact V12-accepted candidate.

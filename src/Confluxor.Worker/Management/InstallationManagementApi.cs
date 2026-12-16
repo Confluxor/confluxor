@@ -112,6 +112,18 @@ internal sealed partial class InstallationManagementApi
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), manifest.Grants.ToHashSet());
     }
 
+    internal static string[] PersonalManagedScopes(string path, Guid deployment, Guid principal)
+    {
+        using var lease = InstallationGrantActivation.Hold(path, writer: false);
+        var operations = InstallationGrantActivation.Read(path, deployment).Grants
+            .Where(grant => grant.Principal == principal && (grant.ExpiresAtUtc is null || grant.ExpiresAtUtc > DateTimeOffset.UtcNow))
+            .Select(grant => grant.Operation).ToHashSet(StringComparer.Ordinal);
+        var scopes = operations.Select(operation => Scopes[operation]).ToHashSet(StringComparer.Ordinal);
+        if (operations.Contains(WorkspaceProviderPolicyApi.Grant))
+            scopes.Add(WorkspaceProviderPolicyApi.RoutingScope);
+        return [.. scopes];
+    }
+
     internal static Current ReadDeclaration(string path, Guid deployment)
     {
         if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("An absolute installation grant path is required.");

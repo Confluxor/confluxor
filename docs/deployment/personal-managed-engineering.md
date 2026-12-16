@@ -1,0 +1,196 @@
+# Managed engineering on a personal Mac
+
+The opt-in personal engineering profile uses the existing managed GitHub
+source, backlog, draft and provider paths over the private native listener. It
+uses the existing macOS account principal. A claimed workspace and a project
+can remain on this installation while configuration is prepared. They do not
+grant a recipient permission to infer, read a repository or publish.
+
+## Claim the workspace and create the project
+
+For a new named production profile, use the installed tools. Use its existing
+name throughout if already prepared. The commands below leave inference
+closed. An existing workspace or project can be reused.
+
+```sh
+profile=confluxor-production
+worker=/Applications/Confluxor/Confluxor.Worker
+host=/Applications/Confluxor/host/ConfluxorHost
+cli=/usr/local/lib/confluxor/cli/confluxor
+engineering="$HOME/.confluxor-local-profiles/$profile/profile/engineering"
+
+uid_for_operation() { /usr/bin/uuidgen | tr '[:upper:]' '[:lower:]'; }
+digest() { /usr/bin/shasum -a 256 "$1" | /usr/bin/awk '{print $1}'; }
+
+"$host" local --profile "$profile" status
+"$cli" local --profile "$profile" --owner bootstrap --json bootstrap status
+"$cli" local --profile "$profile" --json workspace list
+"$cli" local --profile "$profile" --json project list
+```
+
+When the workspace is unclaimed, use the owner UUID reported by bootstrap
+status and claim it with the same bootstrap purpose. Create the personal
+project only if it does not already exist. Use the workspace and project IDs
+returned by the CLI in your configuration, and use the owner UUID as the
+installation UUID and principal.
+
+```sh
+"$cli" local --profile "$profile" --owner bootstrap bootstrap personal-workspace \
+  "$(uid_for_operation)" "$owner" Confluxor
+"$cli" local --profile "$profile" project create personal mmeshref/confluxor "$(uid_for_operation)"
+```
+
+For a profile which has never been prepared, run `"$host" local --profile
+"$profile" prepare` and `"$host" local --profile "$profile" start
+--engineering-setup` before claiming the workspace. Select the production
+database through the normal prepare mode. An existing rehearsal profile
+cannot adopt the managed configuration.
+
+## Prepare the existing managed policies
+
+Use an owner-only `engineering` directory (mode 0700), with configuration
+and credentials readable only by their intended owners. Keep configurations
+and credentials out of the repository and all agent-visible source folders.
+
+- Prepare an exact catalog, profile inventory, source and Build policy using
+  the existing [engineering catalog](../../deploy/engineering/README.md) and
+  [remote acquisition and draft contract](../implementation/milestone-v08.md#managed-remote-source-acquisition).
+  The source, profile, work-source connection, publisher and catalog must
+  agree on the actual workspace, project, approved repository, branch, source
+  revision and principals. Select a contained Build executor and protected
+  verification. Keep the repository acquisition, issue import and publishing
+  credentials separate. The issue credential needs read access to Issues in
+  the enrolled repository. The publisher uses the existing dedicated draft
+  permissions for that repository.
+- Configure the existing [dedicated sender](dedicated-provider-sender.md) for
+  ChatGPT subscription or Bedrock. The profile uses the public gateway key and
+  the qualified route. Provider secrets stay under the sender identity in the
+  documented credential facility. No private gateway key or provider secret
+  belongs in this installation's managed settings. A ChatGPT grant must retain
+  its usage and purchased-credit restrictions and its exact local input
+  envelope. A metered route must have qualified input and output bounds,
+  applicable tariff, a maximum exposure reservation, and settlement controls.
+- Use the pinned personal `provisioning.json` for the member allowance and
+  provider/global capacity. Its provider rows must match the enabled catalog
+  routes. A dedicated metered route requires the existing version 3 plan with
+  member, provider and workspace metered limits. Keep admission and dispatch
+  closed while preparing the plan. For editable generation, routing and
+  execution settings, enroll the existing pinned generation inventory. Its
+  default catalog file is named by the default generation UUID without
+  hyphens, followed by `.json`.
+- Prepare an [installation grant declaration](../frontend/v06.1/integrated-management.md)
+  for this installation and the exact owner. Include the needed read and
+  manage operations for providers, finance and execution separately. For
+  workspace provider policy, include an
+  `installation.workspace-providers.manage` grant bound to the production
+  workspace. The grant file is the authority for these scopes. Naming an
+  operation on the CLI cannot grant it.
+
+Activate the reviewed grant file using the shipped Worker command. Use
+`uninitialized` only for a new declaration. On updates, obtain the current
+activation ID with `installation-grants status` and use it as the prior
+receipt.
+
+```sh
+grants="$engineering/installation-grants.json"
+"$worker" installation-grants activate "$grants" "$owner" uninitialized "$(digest "$grants")"
+"$worker" installation-grants status "$grants" "$owner"
+```
+
+### Native selection
+
+Set `managedSha256` in the existing `selection.json` to the digest of
+`engineering/managed.json`. Keep the existing `installation`,
+`catalogSha256` and `profilePolicySha256` pins. Use
+`localBuildSha256`, `gatewayTrustKeySha256` and `provisioningSha256` to
+bind the reviewed inputs before enabling the corresponding effects. Start
+with `admission: false`, `dispatch: false` and `guardedApply: false`.
+The original native selection works without `managedSha256`.
+
+The following illustrates the managed settings for manual issue sync and
+remote-source Build. Add an actual work-source registration before using the
+source. The shown relative paths resolve inside the private engineering
+directory. The keys use the existing management configuration names without
+the `CONFLUXOR_MANAGEMENT_` prefix.
+
+```json
+{
+  "INSTALLATION_GRANTS_FILE": "installation-grants.json",
+  "FUNDING_CEILINGS": "managed",
+  "REMOTE_SOURCE_POLICY_DIR": "sources",
+  "WORK_SOURCE_CREDENTIAL_DIRECTORY": "issue-credentials",
+  "WORK_SOURCES": [],
+  "PUBLICATION": "disabled"
+}
+```
+
+`WORK_SOURCES` uses the existing [GitHub work-source schema](../configuration.md#work-sources-t02-draft).
+Set the `credential` reference to a name such as
+`CONFLUXOR_WORK_SOURCE_TOKEN_CONFLUXOR_ISSUES`. Place the repository-scoped
+credential in the owner-private file
+`issue-credentials/confluxor_work_source_token_confluxor_issues` (mode 0600).
+Do not put the credential value in JSON or a command argument. The adapter
+still pins the numeric repository, connection, tenant and enrolled readers.
+
+For governed draft publication, add `GITHUB_PUBLICATION_FILE` and
+`GITHUB_PUBLICATION_SHA256` for the existing reviewed publisher selection,
+then set `PUBLICATION` to `enabled` after its separate credentials, exact
+reviewer and independent verification are configured. The setting makes the
+draft operation available for subsequent exact approval. It creates no
+reference or pull request at startup. This private mode does not receive
+public webhook traffic.
+
+Other supported settings are `ENGINEERING_FILE` (an alternative catalog
+path, including a generation inventory's default catalog),
+`ENGINEERING_GENERATIONS_FILE` with `ENGINEERING_GENERATIONS_SHA256`,
+`FUNDING_ALLOCATIONS_FILE` with `FUNDING_ALLOCATIONS_SHA256`,
+`MODEL_CATALOGUE_FILE` with `MODEL_CATALOGUE_SHA256`,
+`MODEL_QUALIFICATIONS_FILE` with `MODEL_QUALIFICATIONS_SHA256`, and
+`REPORTING_FILE`. The existing Worker validates each selection and its pin.
+
+After draining an existing deployment through its normal controls, stop and
+start only this named profile. Record the previous approved selection and
+its file versions for rollback. Recompute and review the pins when changing
+a configuration file.
+
+```sh
+selection="$engineering/selection.json"
+"$host" local --profile "$profile" stop
+"$host" local --profile "$profile" start --engineering-profile "$selection" --sha256 "$(digest "$selection")"
+"$host" local --profile "$profile" status
+"$cli" local --profile "$profile" platform providers
+"$cli" local --profile "$profile" platform finance
+"$cli" local --profile "$profile" platform execution
+"$cli" local --profile "$profile" workspace providers
+"$host" local --profile "$profile" portal
+```
+
+## Run one authorized issue
+
+1. Enroll a code profile bound to the reviewed remote source and execution
+   policy. Use `project save-profile PROJECT new 0 NAME POLICY OPERATION` in
+   the local CLI or the existing project profile view. In the portal, open
+   the engineering workspace and use **Admin mode** to sync the enrolled
+   source. Give only independently verified GitHub actors the matching local
+   mapping. Switch to **User mode** to select the imported issue.
+2. Select the enrolled project and profile. Request Build for this issue
+   revision under an eligible route, exact source and available funding.
+   Capture the source and submit the intent in the portal, or use
+   `run intent PROJECT PROFILE REVISION Build OPERATION task TASK TASK_REVISION`,
+   `run capture-source OPERATION EXPECTED_RUN` and
+   `run execute-intent OPERATION` in the local CLI. Use the run identifier
+   returned by the intent. Investigate an unavailable route or unknown
+   effect through the existing evidence and reconciliation paths before
+   attempting another dispatch.
+3. Review the generated diff, protected checks and independent outcome for
+   the exact candidate. Obtain the draft manifest in the portal or with
+   `candidate manifest TASK RUN`. Use the interactive approval flow to
+   approve that exact digest. The CLI commands are `candidate approve TASK
+   RUN` and then `candidate publish TASK RUN DIGEST` in the interactive
+   `confluxor local --profile confluxor-production` session. Review and merge
+   the resulting draft using the repository's normal GitHub process.
+
+A provider configuration read does not qualify a sender, establish funding,
+or authorize inference. A failed authority or qualification check leaves the
+inference or publication boundary closed. Supply the missing approved input
+through its existing enrollment path before enabling effects.

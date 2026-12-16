@@ -167,6 +167,10 @@ public static class ManagementHost
             var localDiagnostics = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_DIAGNOSTICS");
             var nativeEngineering = LocalPersonalEngineering.Read(personalIdentity is not null, localDiagnostics,
                 Environment.GetEnvironmentVariable, operationConfiguration, projectsMode, profilePolicies is not null, engineeringFile);
+            var managedPersonal = nativeEngineering is { Managed: true };
+            if (managedPersonal && (personalIdentity is not { AccountBacked: true } || rehearsalDatabase ||
+                operationConfiguration.Deployment != personalIdentity.Principal))
+                throw new InvalidOperationException("Managed personal engineering requires the production database and its enrolled local owner.");
             var nativeRehearsalSetup = rehearsalTls && personalIdentity is not null && nativeEngineering is null &&
                 localDiagnostics is null && projectsMode == "personal-and-shared" && !operationConfiguration.AdmissionEnabled &&
                 !operationConfiguration.DispatchEnabled && !operationConfiguration.PublicationEnabled && sourceProfile is null;
@@ -211,7 +215,8 @@ public static class ManagementHost
                     generations = await EngineeringGenerations.Load(generationFile,generationPin!,operationConfiguration.Deployment!.Value,engineeringFile,
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
-                        epoch is null ? null : epoch.Current,deadline.Token,rehearsalPublisher != null);
+                        epoch is null ? null : epoch.Current,deadline.Token,rehearsalPublisher != null,
+                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest);
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
@@ -362,9 +367,16 @@ public static class ManagementHost
             using var sourceHttp = sourceProfile is null ? null : sourceFixture is null
                 ? WorkSourceConfiguration.CreateClient() : WorkSourceConfiguration.CreateFixtureClient(sourceFixture);
             var clock = TimeProvider.System;
+            var workSourceCredentials = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCE_CREDENTIAL_DIRECTORY");
+            if (managedPersonal && sourceProfile is not null && workSourceCredentials is null ||
+                workSourceCredentials is not null && (!managedPersonal || sourceProfile is null ||
+                    !PostgreSqlMountedCredential.ValidDirectory(workSourceCredentials)))
+                throw new InvalidOperationException("Mounted issue-source credentials require the managed personal profile.");
             if (sourceProfile is not null)
-                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!, Environment.GetEnvironmentVariable, clock,
-                    githubFixture: sourceFixture is not null);
+                workSources = WorkSourceConfiguration.Load(sourceProfile, sourceHttp!,
+                    workSourceCredentials is null ? Environment.GetEnvironmentVariable :
+                        name => PostgreSqlMountedCredential.Read(workSourceCredentials, name.ToLowerInvariant()),
+                    clock, githubFixture: sourceFixture is not null);
             if (workSources is not null && (scheduling is not IWorkSourceDecisionStore || scheduling is not IWorkSourceInvocationStorage))
                 throw new InvalidOperationException("Management work sources require durable invocation authority.");
             Func<bool>? currentSourceAuthority = epoch is null && sourceFixture is null ? null :
@@ -650,7 +662,17 @@ public static class ManagementHost
                 MapIdentity(app, identity, questions);
                 if (personalIdentity is not null)
                     LocalPersonalIdentityApi.Map(app, personalIdentity, (IOwnerBootstrapFenceStore)scheduling!,
-                        (IGovernanceDecisionJournal)scheduling!, port, nativeEngineering is not null);
+                        (IGovernanceDecisionJournal)scheduling!, port, nativeEngineering is not null,
+                        managedPersonal ? ManagedPersonalScopes : null);
+
+                string[] ManagedPersonalScopes()
+                {
+                    var declaration = AbsolutePath("INSTALLATION_GRANTS_FILE");
+                    var principal = personalIdentity!.Principal;
+                    var scopes = InstallationManagementApi.PersonalManagedScopes(declaration, principal, principal);
+                    return publicationFile is null ? scopes :
+                        [.. scopes, "workflow:review", "workflow:approve-publication"];
+                }
                 var modelCatalogue = catalogueEvidence == null ? null : new InstalledModelCatalogue(catalogueEvidence,
                     operationConfiguration.Deployment!.Value, id => catalog?.CredentialRoute(id) != null, clock);
                 var references = providerCredentials == null || operationConfiguration.Deployment is not {} installation ||
