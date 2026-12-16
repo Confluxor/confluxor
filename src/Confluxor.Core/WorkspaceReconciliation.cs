@@ -139,6 +139,14 @@ public sealed partial class SchedulingTransaction
             !binding.MembershipRevision.HasValue || !TryWorkspace(binding.Authority.Scope.Workspace, out var owner) || owner != workspace)
             return new(SchedulingStatus.NotFound);
         if (!job.Governed || job.DispatchId != dispatch) return new(SchedulingStatus.Conflict);
+        // Either authorized recovery path may have won. A completed provider settlement
+        // acknowledges the exact preceding case without writing a second terminal event.
+        if (job is { State: ScheduledState.Completed, TerminalConfirmed: true } &&
+            version == job.Version - 1 && ProviderCostKind(job.Work.Funding) is not null &&
+            settlements.Values.Any(row => row.Evidence.JobId == id && row.Evidence.TerminalConfirmed &&
+                (row.Evidence.EvidenceReference == $"execution:{dispatch:N}" ||
+                 row.Evidence.EvidenceReference.StartsWith($"late-provider:{dispatch:N}:", StringComparison.Ordinal))))
+            return new(SchedulingStatus.AlreadyApplied, job.State);
         // One terminal execution receipt per dispatch. Preserve the first resolving actor even across retries.
         if (settlements.TryGetValue(dispatch, out var prior))
             return prior.Evidence.JobId == id && prior.Evidence.EvidenceReference.StartsWith(ResolutionReference(dispatch, version), StringComparison.Ordinal)
@@ -176,7 +184,7 @@ public sealed partial class SchedulingTransaction
         return new(result.Status, result.Job?.State);
     }
     internal ReceiptResolution ApplyProviderReceipt(Guid workspace, Guid actor, Guid id, Guid dispatch, long version,
-        AuthoritativeProviderOutcome outcome, Guid request)
+        AuthoritativeProviderOutcome outcome)
     {
         var check = CheckResolution(workspace, actor, id, dispatch, version);
         if (check.Status != SchedulingStatus.Applied) return check;
@@ -190,12 +198,9 @@ public sealed partial class SchedulingTransaction
             job.Work.Resources.Any(demand => !Occupancy(demand.Resource.Kind) &&
                 !outcome.Observations.Any(value => value.Resource == demand.Resource && value.Amount.HasValue)))
             return new(SchedulingStatus.Conflict, job.State);
-        // Resolves accounting only. Exact candidate and protected review still need their own recorded artifacts.
-        var result = Reconcile(new SettlementEvidence(dispatch, id, true, outcome.Observations,
-            ResolutionReference(dispatch, version) + actor.ToString("N"))
-        {
-            Governance = new(GovernanceRule.FinancialAuthority, GovernanceOutcome.Resolved, request, actor)
-        });
+        // Use the scheduler's exact receipt identity and retained-output disposition. The
+        // management decision is audited separately and does not disclose or approve output.
+        var result = RecordProviderOutcome(outcome);
         return new(result.Status, result.Job?.State);
     }
 

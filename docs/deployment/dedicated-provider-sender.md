@@ -268,7 +268,10 @@ directory at `<dispatch-guid-N>.dedicated-metered-debit-inbox`. Stage it using
 the deployment's protected write procedure. The Worker verifies the distinct
 key and exact dispatch, permit hash, provider receipt, terminal status, usage,
 price, currency, and reserved ceiling. Its lookup leaves the staged receipt
-untouched. Durable scheduler recovery consumes an authoritative result once.
-Unknown or mismatched evidence stays held. The actual billing evidence and
+untouched. Scheduler recovery and authorized administrator reconciliation use
+the same terminal receipt. The engineering workflow still requires current
+authority and its own output and review checks. A missing original usage
+observation, out-of-bound usage or mismatched debit leaves the liability
+held. The actual billing evidence and
 single-invocation cohort must qualify independently in V12.1.
 [Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html)

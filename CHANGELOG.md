@@ -3,6 +3,7 @@
 ## V12.1 production qualification
 
 - Consolidate the Mac and Builvero production pilots into V12.1. The existing final release guard requires both pilot dispositions alongside the transferred live gates.
+- Use the same verified provider receipt for scheduled and administrator-initiated metered reconciliation. This preserves retained output for authorized engineering continuation and prevents a second terminal settlement.
 
 ## V1-009 local metered token accounting
 

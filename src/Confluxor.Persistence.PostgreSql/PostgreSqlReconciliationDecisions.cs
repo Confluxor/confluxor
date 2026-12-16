@@ -15,7 +15,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReconciliation
                 ? decision.Limit is < 1 or > 100 || decision.Job != Guid.Empty || decision.Dispatch != Guid.Empty
                 : decision.Job == Guid.Empty || decision.Dispatch == Guid.Empty || decision.Version < 1))
             throw new ArgumentException("Invalid reconciliation decision scope.", nameof(decision));
-        var dependencies = new MutationDependencies(decision.Job, Dispatch: decision.Dispatch, Settlement: decision.Dispatch,
+        var dependencies = new MutationDependencies(decision.Job, Dispatch: decision.Dispatch,
+                Settlement: decision.SettlementLookupId,
                 WakeWaiters: decision.Phase == ReconciliationPhase.Settlement);
         try
         {
