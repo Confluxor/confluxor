@@ -182,8 +182,10 @@ public sealed partial class SchedulingTransaction
         if (check.Status != SchedulingStatus.Applied) return check;
         var job = jobs[id];
         var binding = outcome.Dispatch;
+        // The provider receipt is independent of the scheduler dispatch. The trusted authority's
+        // exact dispatch binding and the committed lease and reservations authorize settlement.
         if (binding.Job != id || binding.Workspace != workspace || binding.Dispatch != dispatch ||
-            outcome.Receipt != dispatch || ProviderCostKind(job.Work.Funding) is null ||
+            ProviderCostKind(job.Work.Funding) is null ||
             !DurableScheduling.ValidProviderObservation(binding, outcome) || !MatchesProviderDispatch(job, binding) ||
             job.Work.Resources.Any(demand => !Occupancy(demand.Resource.Kind) &&
                 !outcome.Observations.Any(value => value.Resource == demand.Resource && value.Amount.HasValue)))
