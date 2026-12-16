@@ -200,6 +200,11 @@ in sequence. The parent records the candidate only after both dispatches
 settle and the configured checks pass. The staged parent uses the existing
 local verification lease.
 
+A pinned excerpt grant binds a UTF-8 byte range to the sealed remote
+snapshot. Author and reviewer receive bounded excerpts. Verification and
+export use the complete reconstructed files under the same source and
+review authority.
+
 The [V08 execution specification](../../milestones/milestone-v08-execution.md)
 extends the bounded assigned-ticket production path. It plans one authenticated
 admission lifecycle for direct requests and supported work-item triggers.

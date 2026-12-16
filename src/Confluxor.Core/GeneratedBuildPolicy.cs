@@ -2,17 +2,31 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Confluxor.Core.Workflows;
+
+public readonly record struct BuildTextExcerpt(
+    [property: JsonRequired] int ByteOffset, [property: JsonRequired] int ByteLength);
 
 /// <summary>All policy fields come from the service and its exact captured tree.</summary>
 public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, ImmutableHashSet<string> WritablePaths)
 {
+    private const int MaximumExcerptBytes = 8192;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    public const string ExcerptResponseContract =
+        "Return version 3, the same baseRevision and policy, and edits. For a grant with byteOffset and byteLength, " +
+        "copy its path and beforeSha256 and supply only the nonempty excerpt replacement in utf8. " +
+        "Excerpt edits cannot rename or delete the file.";
+
     public ImmutableHashSet<string> ParallelAuthorPaths { get; init; } = [];
     public int ProposalVersion { get; init; } = 1;
     public string VerificationPolicyDigest { get; init; } = "";
     public string? ExecutableCheckPolicyDigest { get; init; }
     public bool RemoteWorkspacePaths { get; init; }
+    public ImmutableDictionary<string, BuildTextExcerpt> WritableExcerpts { get; init; } =
+        ImmutableDictionary<string, BuildTextExcerpt>.Empty;
 
     public bool Valid => ProposalVersion is 1 or 2 or 3 &&
         (!RemoteWorkspacePaths || ProposalVersion == 3) &&
@@ -25,6 +39,8 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             f.Value.AsSpan().SequenceEqual(bytes.AsSpan())) &&
         (ParallelAuthorPaths.IsEmpty || ProposalVersion is (2 or 3) && ParallelAuthorPaths.IsProperSubsetOf(WritablePaths)) &&
         WritablePaths.Count is > 0 and <= 32 &&
+        (WritableExcerpts.IsEmpty || ProposalVersion == 3 && RemoteWorkspacePaths && ParallelAuthorPaths.IsEmpty &&
+            WritableExcerpts.All(ValidExcerpt)) &&
         (ProposalVersion == 3 ? ValidWorkspaceGrants() :
             (ProposalVersion == 1 || Baseline.BaseFiles.Keys.All(IsSourcePath)) &&
             WritablePaths.All(path => Baseline.BaseFiles.Keys.Contains(path, StringComparer.Ordinal)));
@@ -72,6 +88,17 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                 w.Write(ExecutableCheckPolicyDigest);
             }
             if (RemoteWorkspacePaths) w.Write("remote-workspace-paths-v1");
+            if (!WritableExcerpts.IsEmpty)
+            {
+                w.Write("remote-workspace-excerpts-v1");
+                w.Write(WritableExcerpts.Count);
+                foreach (var (path, excerpt) in WritableExcerpts.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+                {
+                    w.Write(path);
+                    w.Write(excerpt.ByteOffset);
+                    w.Write(excerpt.ByteLength);
+                }
+            }
         }
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
     }
@@ -123,7 +150,6 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     {
         var tree = Baseline.BaseFiles.ToBuilder();
         var touched = new HashSet<string>(StringComparer.Ordinal);
-        var utf8 = new UTF8Encoding(false, true);
         foreach (var edit in edits.EnumerateArray())
         {
             var rename = Exact(edit, "path", "beforeSha256", "renameTo");
@@ -131,12 +157,13 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             if (edit.GetProperty("path").GetString() is not { } path || !Authorize(path)) return null;
 
             var exists = Baseline.BaseFiles.TryGetValue(path, out var before);
+            var excerpted = WritableExcerpts.TryGetValue(path, out var excerpt);
             var preimage = edit.GetProperty("beforeSha256").GetString();
-            if (preimage != (exists ? Convert.ToHexString(SHA256.HashData(before.AsSpan())) : null)) return null;
+            if (preimage != (exists ? BeforeSha256(path) : null)) return null;
 
             if (rename)
             {
-                if (!exists || edit.GetProperty("renameTo").GetString() is not { } destination ||
+                if (!exists || excerpted || edit.GetProperty("renameTo").GetString() is not { } destination ||
                     !Authorize(destination) || Baseline.BaseFiles.ContainsKey(destination) || IsIndependentTestPath(destination))
                     return null;
                 tree.Remove(path);
@@ -147,12 +174,20 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             var content = edit.GetProperty("utf8").GetString();
             if (content is null)
             {
-                if (!exists) return null;
+                if (!exists || excerpted) return null;
                 tree.Remove(path);
                 continue;
             }
             if (content.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) return null;
-            var after = utf8.GetBytes(content);
+            var after = StrictUtf8.GetBytes(content);
+            if (excerpted)
+            {
+                if (after.Length is 0 or > MaximumExcerptBytes ||
+                    after.AsSpan().SequenceEqual(before.AsSpan(excerpt.ByteOffset, excerpt.ByteLength))) return null;
+                var end = excerpt.ByteOffset + excerpt.ByteLength;
+                tree[path] = [.. before.AsSpan(0, excerpt.ByteOffset), .. after, .. before.AsSpan()[end..]];
+                continue;
+            }
             if (exists && after.AsSpan().SequenceEqual(before.AsSpan())) return null;
             tree[path] = [.. after];
         }
@@ -160,6 +195,55 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         return EngineeringBuild.Valid(result) ? result : null;
 
         bool Authorize(string path) => WritablePaths.Contains(path, StringComparer.Ordinal) && touched.Add(path);
+    }
+
+    private bool ValidExcerpt(KeyValuePair<string, BuildTextExcerpt> entry)
+    {
+        var (path, excerpt) = entry;
+        if (!WritablePaths.Contains(path, StringComparer.Ordinal) || !Baseline.BaseFiles.TryGetValue(path, out var bytes) ||
+            excerpt.ByteOffset < 0 || excerpt.ByteLength is <= 0 or > MaximumExcerptBytes ||
+            excerpt.ByteOffset > bytes.Length - excerpt.ByteLength) return false;
+        try
+        {
+            return !StrictUtf8.GetString(bytes.AsSpan(excerpt.ByteOffset, excerpt.ByteLength))
+                .Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'));
+        }
+        catch (DecoderFallbackException) { return false; }
+    }
+
+    public string ReadAuthorText(string path) => StrictUtf8.GetString(AuthorBytes(path));
+
+    public string ReadReviewText(string path, ImmutableArray<byte> proposed)
+    {
+        if (!WritableExcerpts.TryGetValue(path, out var excerpt)) return Encoding.UTF8.GetString(proposed.AsSpan());
+        var original = Baseline.BaseFiles[path].AsSpan();
+        var after = proposed.AsSpan();
+        var replacementLength = after.Length - (original.Length - excerpt.ByteLength);
+        if (replacementLength is <= 0 or > MaximumExcerptBytes || !after.StartsWith(original[..excerpt.ByteOffset]) ||
+            !after.EndsWith(original[(excerpt.ByteOffset + excerpt.ByteLength)..]))
+            throw new ArgumentException("Candidate bytes exceed the pinned excerpt grant.", nameof(proposed));
+        return StrictUtf8.GetString(after.Slice(excerpt.ByteOffset, replacementLength));
+    }
+
+    private ReadOnlySpan<byte> AuthorBytes(string path)
+    {
+        var original = Baseline.BaseFiles[path].AsSpan();
+        return WritableExcerpts.TryGetValue(path, out var excerpt)
+            ? original.Slice(excerpt.ByteOffset, excerpt.ByteLength) : original;
+    }
+
+    private string BeforeSha256(string path) => Convert.ToHexString(SHA256.HashData(AuthorBytes(path)));
+
+    public JsonObject DescribeWriteGrant(string path)
+    {
+        var grant = new JsonObject { ["path"] = path,
+            ["beforeSha256"] = Baseline.BaseFiles.ContainsKey(path) ? BeforeSha256(path) : null };
+        if (WritableExcerpts.TryGetValue(path, out var excerpt))
+        {
+            grant["byteOffset"] = excerpt.ByteOffset;
+            grant["byteLength"] = excerpt.ByteLength;
+        }
+        return grant;
     }
 
     // Reconcile isolated full-tree proposals only against their own immutable path grants.

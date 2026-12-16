@@ -219,6 +219,26 @@ This setting is limited to the offline rehearsal recipient. Qualified live
 imported Builds still require a provider route with preventive funding and
 independent settlement for each stage.
 
+### Bound the writable source context
+
+In a pinned local Build policy version 2 or 3 for a remote Git source,
+use `writableExcerpts` to give a serial author a byte range within an
+existing file. For example, an entry for `tools/ConfluxorCli/Program.cs`
+has `byteOffset` and `byteLength` fields. Compute the zero-based offset
+and positive length from the exact bytes at the captured Git revision. The
+range must lie on UTF-8 character boundaries and fit within 8,192 bytes.
+Include the path in `writablePaths` as well. Pin the policy again after
+any change to the grant.
+
+The author and reviewer receive that excerpt and its preimage digest.
+The author returns the replacement excerpt in the existing `utf8` field.
+The Worker reconstructs the file with all bytes outside the grant intact.
+Each excerpt replacement has the same 8,192-byte ceiling. New additive
+regression files still use explicit absent-path grants. Protected checks
+and exact candidate export use the reconstructed full files.
+A configured excerpt reduces disclosed source context, while the selected
+provider still checks the complete request and generated output.
+
 ### Private candidate export
 
 On a direct private loopback listener,

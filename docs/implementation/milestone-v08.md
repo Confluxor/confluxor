@@ -10,6 +10,11 @@ stage graph. The scheduler rechecks source authority and verifies both exact
 child settlements before accepting the protected-check result. The native
 journey requires a disposable PostgreSQL fixture and the pinned Build backend.
 
+Serial remote proposals can bind one excerpt per writable existing file.
+The version 3 proposal carries the excerpt preimage digest. The policy
+digest also covers its byte offset and length. The verifier and export retain
+the complete reconstructed files. [Deployment procedure](../deployment/personal-managed-engineering.md#bound-the-writable-source-context)
+
 The owner confirmed V07 closed and authorized V08 continuation from main
 `d92fba253d40f572b744f7c01939f014d105e733`. The
 [execution specification](../../milestones/milestone-v08-execution.md)

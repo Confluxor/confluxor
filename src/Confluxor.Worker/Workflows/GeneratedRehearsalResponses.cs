@@ -144,10 +144,13 @@ internal static class GeneratedRehearsalResponses
         var grants = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var grant in writable.EnumerateArray())
         {
-            if (!Exact(grant, "path", "beforeSha256") || grant.GetProperty("path").GetString() is not { } path ||
+            var excerpt = Exact(grant, "path", "beforeSha256", "byteOffset", "byteLength");
+            if ((!excerpt && !Exact(grant, "path", "beforeSha256")) || grant.GetProperty("path").GetString() is not { } path ||
                 !GeneratedBuildPolicy.IsRemoteWorkspacePath(path))
                 throw new JsonException();
             var before = grant.GetProperty("beforeSha256").GetString();
+            if (excerpt && (before is null || grant.GetProperty("byteOffset").GetInt32() < 0 ||
+                grant.GetProperty("byteLength").GetInt32() is <= 0 or > 8192)) throw new JsonException();
             if (before is not null && (before.Length != 64 || !before.All(char.IsAsciiHexDigitUpper)) || !grants.TryAdd(path, before))
                 throw new JsonException();
         }

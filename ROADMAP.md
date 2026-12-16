@@ -20,7 +20,8 @@ The notes below preserve revision-bound historical checkpoints.
 The private local engineering bootstrap adds remote candidate export and
 individually pinned paths for CLI, onboarding and additive regressions.
 An opt-in offline imported Build now supports separate author and reviewer
-dispatches. Qualified provider review and real issue delivery remain open
+dispatches. Pinned source excerpts reduce the input and replacement size for
+large authorized files. Qualified provider review and real issue delivery remain open
 under V12.1. [Managed engineering guide](docs/deployment/personal-managed-engineering.md#rehearse-an-imported-build-with-separate-review)
 
 [Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token

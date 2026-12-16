@@ -53,8 +53,7 @@ public sealed partial class EngineeringWorkflowService
         var tree = policy.Baseline;
         var writable = new JsonArray();
         foreach (var path in policy.WritablePaths.Order(StringComparer.Ordinal))
-            writable.Add(new JsonObject { ["path"] = path,
-                ["beforeSha256"] = tree.BaseFiles.TryGetValue(path, out var before) ? Sha(before.AsSpan()) : null });
+            writable.Add(policy.DescribeWriteGrant(path));
         var authorInput = new JsonObject { ["stage"] = "author-v1", ["policy"] = policy.Digest(), ["writable"] = writable };
         if (policy.ProposalVersion == 2)
         {
@@ -69,6 +68,7 @@ public sealed partial class EngineeringWorkflowService
         {
             authorInput["stage"] = "author-v3";
             authorInput["baseRevision"] = tree.BaseRevisions.Single().Value;
+            if (!policy.WritableExcerpts.IsEmpty) authorInput["responseContract"] = GeneratedBuildPolicy.ExcerptResponseContract;
         }
         string authorRole = "author", reviewRole = "review";
         string? previousDiff = null;
@@ -105,7 +105,7 @@ public sealed partial class EngineeringWorkflowService
             var edits = new JsonArray();
             foreach (var path in changed)
                 edits.Add(new JsonObject { ["path"] = path, ["utf8"] = candidate.CandidateFiles.TryGetValue(path, out var bytes)
-                    ? Encoding.UTF8.GetString(bytes.AsSpan()) : null });
+                    ? policy.ReadReviewText(path, bytes) : null });
             JsonObject reviewerInput;
             if (policy.ProposalVersion == 2)
             {

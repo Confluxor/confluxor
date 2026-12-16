@@ -33,7 +33,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
         string[]? WritablePaths = null, string[]? ParallelAuthorPaths = null,
-        string? QualifiedEvidence = null, DateTimeOffset? GrantExpiresAt = null, bool ReviewImportedBuild = false)
+        string? QualifiedEvidence = null, DateTimeOffset? GrantExpiresAt = null, bool ReviewImportedBuild = false,
+        ImmutableDictionary<string, BuildTextExcerpt>? WritableExcerpts = null)
     {
         internal int ProposalVersion => Version == 1 ? 2 : 3;
 
@@ -114,6 +115,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         {
             var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
             if (config is null || config.Catalog != RunningFileDigest ||
+                config.WritableExcerpts is { } excerpts && (!allowRemote ||
+                    config is not { Version: 2 or 3, ParallelAuthorPaths: null, WritablePaths: { } paths } ||
+                    excerpts.Count is < 1 or > 32 || excerpts.Keys.Any(path => !paths.Contains(path, StringComparer.Ordinal))) ||
                 config.ReviewImportedBuild && (!IsOfflineRehearsal || !allowRemote ||
                     config is not { Version: 2, ParallelAuthorPaths: null }) ||
                 (IsOfflineRehearsal ? config is not { Version: 1 or 2, Recipient: RehearsalProvider,
@@ -297,19 +301,11 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     {
         var files = new JsonArray();
         foreach (var entry in policy.Baseline.BaseFiles.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            string text;
-            text = LocalUtf8.GetString(entry.Value.AsSpan());
-            files.Add(new JsonObject { ["path"] = entry.Key, ["text"] = text });
-        }
+            files.Add(new JsonObject { ["path"] = entry.Key, ["text"] = policy.ReadAuthorText(entry.Key) });
 
         var writable = new JsonArray();
         foreach (var path in policy.WritablePaths.Order(StringComparer.Ordinal))
-        {
-            var digest = policy.Baseline.BaseFiles.TryGetValue(path, out var before)
-                ? Convert.ToHexString(SHA256.HashData(before.AsSpan())) : null;
-            writable.Add(new JsonObject { ["path"] = path, ["beforeSha256"] = digest });
-        }
+            writable.Add(policy.DescribeWriteGrant(path));
         var payload = new JsonObject
         {
             ["stage"] = policy.ProposalVersion == 2 ? "author-v2" : "author-v3",
@@ -317,6 +313,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             ["writable"] = writable,
             ["task"] = new JsonObject { ["description"] = instruction, ["files"] = files }
         };
+        if (!policy.WritableExcerpts.IsEmpty)
+            responseContract = responseContract is null ? GeneratedBuildPolicy.ExcerptResponseContract :
+                responseContract + "\n" + GeneratedBuildPolicy.ExcerptResponseContract;
         if (responseContract is not null) payload["responseContract"] = responseContract;
         return payload.ToJsonString();
     }
@@ -359,7 +358,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         var snapshot = await local.Capture.ReadAsync(source, token);
         var configuration = local.Configuration;
         var remotePaths = configuration.Version != 1 && snapshot?.Remote is not null &&
-            (snapshot.Files.Any(file => !GeneratedBuildPolicy.IsWorkspacePath(file.Path)) ||
+            (configuration.WritableExcerpts is not null ||
+                snapshot.Files.Any(file => !GeneratedBuildPolicy.IsWorkspacePath(file.Path)) ||
                 configuration.WritablePaths!.Any(path => !GeneratedBuildPolicy.IsWorkspacePath(path)));
         if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
             (snapshot.Remote is not null) != (intent.Policy.SourceKind == "remote-git") ||
@@ -384,6 +384,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             {
                 ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin,
                 RemoteWorkspacePaths = remotePaths,
+                WritableExcerpts = configuration.WritableExcerpts ?? ImmutableDictionary<string, BuildTextExcerpt>.Empty,
                 ParallelAuthorPaths = (configuration.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal)
             };
         return policy.Valid ? (policy, snapshot.CapturedAt) : null;
