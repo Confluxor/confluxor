@@ -786,5 +786,34 @@
       "CONFLUXOR_TEST_GPT_OSS_VOCABULARY"
     ],
     "terminal": "PASS V1-009 local token accounting (30 checks)"
+  },
+  {
+    "id": "v12.1-mac-managed-personal-authority",
+    "count": 20,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/MacManagedPersonal/MacManagedPersonal.csproj",
+    "platform": "darwin-arm64"
+  },
+  {
+    "id": "v12.1-mac-managed-personal-journey",
+    "count": 4,
+    "mode": "python",
+    "command": [
+      "tests/independent/distribution/MacManagedPersonal/native-journey.py",
+      "{CONFLUXOR_PERSONAL_TEST_RUNTIME}",
+      "{CONFLUXOR_PERSONAL_TEST_CLI}",
+      "{TMPDIR}",
+      "{CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN}"
+    ],
+    "platform": "darwin-arm64",
+    "tools": [
+      "git"
+    ],
+    "terminal": "Native personal setup journey: 4 passed, 0 failed, 0 skipped.",
+    "envRequired": [
+      "CONFLUXOR_PERSONAL_TEST_RUNTIME",
+      "CONFLUXOR_PERSONAL_TEST_CLI",
+      "CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN"
+    ]
   }
 ]
