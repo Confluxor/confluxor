@@ -130,6 +130,14 @@ internal sealed class CredentialEpochFence
 
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
 
+    internal static CredentialEpochFence LoadProviderOnly(string path, string pin)
+    {
+        var epoch = new CredentialEpochFence(path, pin);
+        if (epoch.artifacts.Count != 1 || !epoch.Selects("provider"))
+            throw new InvalidDataException("A personal receiver credential epoch must select only the provider artifact.");
+        return epoch;
+    }
+
     internal bool ProviderVersionRetired(Guid version) => retiredProviderVersions.Contains(version);
 
     internal string ArtifactPin(string backend)

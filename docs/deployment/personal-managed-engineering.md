@@ -66,7 +66,18 @@ and credentials out of the repository and all agent-visible source folders.
   ChatGPT subscription or Bedrock. The profile uses the public gateway key and
   the qualified route. Provider secrets stay under the sender identity in the
   documented credential facility. No private gateway key or provider secret
-  belongs in this installation's managed settings. A ChatGPT grant must retain
+  belongs in this installation's managed settings. The ordinary Worker does
+  need its own route-bound receiver bearer. Use the [existing provider custody
+  and rotation procedure](v06-approved-mechanisms.md#posix-provider-credential-custody)
+  to stage that bearer with its exact endpoint, model and certificate binding.
+  Select the provider-only epoch through `LOCAL_PROVIDER_EPOCH_FILE` and
+  `LOCAL_PROVIDER_EPOCH_SHA256`. Select its approved `PROVIDER_CREDENTIAL_VERSIONS`
+  inventory and distinct Worker-private `PROVIDER_CREDENTIAL_DIRECTORY`.
+  These paths are relative to `engineering/`. The epoch file must be named
+  `credential-epoch.json` in its coordinator directory. Native management
+  TLS, PostgreSQL and account identity do not use this provider epoch.
+  Missing, mismatched or withdrawn Worker custody prevents inference.
+  A ChatGPT grant must retain
   its usage and purchased-credit restrictions and its exact local input
   envelope. A metered route must have qualified input and output bounds,
   applicable tariff, a maximum exposure reservation, and settlement controls.

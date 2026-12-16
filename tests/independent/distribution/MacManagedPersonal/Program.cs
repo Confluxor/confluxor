@@ -4,6 +4,7 @@ using Confluxor.Core.Observability;
 using Confluxor.Core.Scheduling;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Worker.Management;
+using Confluxor.Worker.Inference;
 
 var parent = args is [var supplied] ? supplied : Path.GetTempPath();
 if (args.Length > 1 || !Path.IsPathFullyQualified(parent) || !Directory.Exists(parent) || !OperatingSystem.IsMacOS())
@@ -82,6 +83,57 @@ Reject("a substituted declaration without matching activation cannot supply scop
 File.Delete(declaration);
 Check("withdrawing the account proof invalidates the existing managed bearer", !Has(session, "platform:finance:read"));
 
+var providerDirectory = Path.Combine(scratch, "receiver");
+Directory.CreateDirectory(providerDirectory, privateFile | UnixFileMode.UserExecute);
+using (PosixPrivateStorage.OpenLockFile(providerDirectory, "rotation.lock")) { }
+const string provider = "fixture-provider";
+const string model = "fixture-model";
+const string endpoint = "https://127.0.0.1:28443/v1/dispatch";
+var certificate = new string('B', 64);
+var binding = QualifiedGateway.CredentialBinding(provider, endpoint, certificate);
+var receiverVersion = Guid.NewGuid();
+var envelope = JsonSerializer.SerializeToUtf8Bytes(new
+{
+    provider, endpoint, certificateSha256 = certificate, token = "synthetic-receiver-token"
+});
+using var input = new MemoryStream(envelope);
+var commitment = ProviderCredentialVersion.Stage(providerDirectory, receiverVersion, input);
+var inventory = Path.Combine(providerDirectory, "versions.json");
+File.WriteAllBytes(inventory, JsonSerializer.SerializeToUtf8Bytes(new
+{
+    version = 1, routes = new[] { new { provider, model, binding, credentialVersion = receiverVersion, commitment } }
+}));
+var inventoryHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(inventory)));
+var epochPath = Path.Combine(providerDirectory, "credential-epoch.json");
+string WriteEpoch(object artifacts)
+{
+    var bytes = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, generation = 1, phase = "active", artifacts });
+    File.WriteAllBytes(epochPath, bytes);
+    return Convert.ToHexStringLower(SHA256.HashData(bytes));
+}
+var mixed = WriteEpoch(new { provider = inventoryHash, oidc = inventoryHash });
+Reject("a personal receiver epoch cannot select a management identity artifact",
+    () => CredentialEpochFence.LoadProviderOnly(epochPath, mixed));
+var approved = WriteEpoch(new { provider = inventoryHash });
+var epoch = CredentialEpochFence.LoadProviderOnly(epochPath, approved);
+var credentials = new ProviderEpochCredentials(epoch, inventory, providerDirectory);
+using (credentials.HoldInvocation())
+{
+    credentials.VerifySelected(provider, receiverVersion);
+    Check("the personal receiver has its exact approved version for the bound provider and model",
+        credentials.Read(provider, model, binding) == System.Text.Encoding.UTF8.GetString(envelope));
+}
+Reject("another provider model cannot select the staged receiver credential",
+    () => credentials.Read(provider, "foreign-model", binding));
+var receiverFile = Path.Combine(providerDirectory, receiverVersion.ToString("N") + ".cred");
+File.Move(receiverFile, receiverFile + ".withheld");
+Reject("a missing receiver credential fails inside its private custody boundary",
+    () => credentials.Read(provider, model, binding));
+File.Move(receiverFile + ".withheld", receiverFile);
+File.WriteAllText(epochPath, "{\"phase\":\"fenced\"}");
+Reject("withdrawing the provider epoch prevents new receiver invocations",
+    () => credentials.HoldInvocation());
+
 LocalPersonalEngineering? Read(bool native = true, string? diagnostics = null)
 {
     string? Env(string key) => grantedProfile.GetValueOrDefault(key.Replace("CONFLUXOR_MANAGEMENT_", "", StringComparison.Ordinal));
@@ -95,7 +147,7 @@ bool Has(LocalPersonalIdentity.Grant? grant, string scope) => grant is not null 
 static void Reject(string name, Func<object?> action)
 {
     try { _ = action(); }
-    catch (Exception error) when (error is InvalidOperationException or InvalidDataException)
+    catch (Exception error) when (error is InvalidOperationException or InvalidDataException or IOException)
     {
         Check(name, true);
         return;

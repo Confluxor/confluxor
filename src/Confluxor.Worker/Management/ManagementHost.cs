@@ -189,13 +189,20 @@ public static class ManagementHost
             if ((publicationFile is null) != (publicationPin is null) || publicationFile != null &&
                 (engineeringFile == null || rehearsalPublisher != null))
                 throw new InvalidOperationException("Stock publication requires a pinned deployment selection and a production engineering catalog.");
+            var localProviderEpochPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVIDER_EPOCH_FILE");
+            var localProviderEpochPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVIDER_EPOCH_SHA256");
+            if ((localProviderEpochPath is null) != (localProviderEpochPin is null) ||
+                localProviderEpochPath is not null && (!managedPersonal || epoch is not null))
+                throw new InvalidOperationException("The personal receiver credential epoch requires the exact managed profile and pin.");
+            var providerEpoch = localProviderEpochPath is null ? epoch :
+                CredentialEpochFence.LoadProviderOnly(localProviderEpochPath, localProviderEpochPin!);
             var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
             var providerCustody = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
-            if ((providerManifest != null || providerCustody != null || epoch?.Selects("provider") == true) &&
-                (providerManifest == null || providerCustody == null || epoch?.Selects("provider") != true || engineeringFile == null))
+            if ((providerManifest != null || providerCustody != null || providerEpoch?.Selects("provider") == true) &&
+                (providerManifest == null || providerCustody == null || providerEpoch?.Selects("provider") != true || engineeringFile == null))
                 throw new InvalidOperationException("Provider credential versions require a selected provider epoch, private custody and engineering catalog.");
             var providerCredentials = providerManifest is null ? null :
-                new Confluxor.Worker.Inference.ProviderEpochCredentials(epoch!,providerManifest,providerCustody!);
+                new Confluxor.Worker.Inference.ProviderEpochCredentials(providerEpoch!,providerManifest,providerCustody!);
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
             var workflow = workflowComposition?.Invoke(scheduling!);
             StockEngineeringCatalog? catalog = null;
@@ -215,13 +222,16 @@ public static class ManagementHost
                     generations = await EngineeringGenerations.Load(generationFile,generationPin!,operationConfiguration.Deployment!.Value,engineeringFile,
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
-                        epoch is null ? null : epoch.Current,deadline.Token,rehearsalPublisher != null,
+                        providerEpoch is null ? null : providerEpoch.Current,deadline.Token,rehearsalPublisher != null,
                         gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest);
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
-                    credentialEpoch: epoch is null ? null : epoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
+                    credentialEpoch: providerEpoch is null ? null : providerEpoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
                     gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest);
+                if (managedPersonal && providerCredentials is null &&
+                    (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
+                    throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 if (rehearsalTls && !catalog.IsDeterministicRehearsal ||
@@ -685,7 +695,7 @@ public static class ManagementHost
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
                     infrastructure, queue, epoch is null ? null : epoch.Current,
                     workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
-                    holdRegistrationEpoch: epoch is null ? null : epoch.HoldActiveEpoch, exceptionRegistry: eligibility,
+                    holdRegistrationEpoch: providerEpoch is null ? null : providerEpoch.HoldActiveEpoch, exceptionRegistry: eligibility,
                     telemetryProfiles: telemetryProfiles, modelCatalogue: modelCatalogue, qualifiedRoute: id => catalog?.CredentialRoute(id));
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
