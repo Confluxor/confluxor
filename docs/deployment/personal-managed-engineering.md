@@ -68,7 +68,7 @@ and credentials out of the repository and all agent-visible source folders.
   documented credential facility. No private gateway key or provider secret
   belongs in this installation's managed settings. The ordinary Worker does
   need its own route-bound receiver bearer. Use the [existing provider custody
-  and rotation procedure](v06-approved-mechanisms.md#posix-provider-credential-custody)
+  and rotation procedure](v06-approved-mechanisms.md#qualified-gateway-credential-versions)
   to stage that bearer with its exact endpoint, model and certificate binding.
   Select the provider-only epoch through `LOCAL_PROVIDER_EPOCH_FILE` and
   `LOCAL_PROVIDER_EPOCH_SHA256`. Select its approved `PROVIDER_CREDENTIAL_VERSIONS`
