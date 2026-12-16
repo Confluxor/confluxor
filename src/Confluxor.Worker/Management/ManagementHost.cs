@@ -427,7 +427,7 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
-            var localEngineering = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_ENGINEERING") switch
+            var localEngineering = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_DIRECT_LOCAL_ENGINEERING") switch
             {
                 null or "enabled" => directListener && ingressPort == 0 && consolePublicOrigin is null,
                 "disabled" => false,

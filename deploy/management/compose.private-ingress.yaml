@@ -2,7 +2,7 @@
 services:
   management:
     environment:
-      CONFLUXOR_MANAGEMENT_LOCAL_ENGINEERING: disabled
+      CONFLUXOR_MANAGEMENT_DIRECT_LOCAL_ENGINEERING: disabled
   ingress:
     profiles: [management]
     image: ${CONFLUXOR_PRIVATE_INGRESS_IMAGE:?approved digest-pinned unprivileged nginx image required}
