@@ -144,11 +144,17 @@ class PrepaidHttps(installed.InstalledEngineeringWorker):
                         dict(version=question["version"], scope=question["scope"], values=dict(acceptance="regression")))[0])
         for _ in range(150):
             status, job = self.api("GET", path)
+            if status == 409:
+                self.assertIsNone(job, "A changed run projection must withhold its response body.")
+                time.sleep(0.1)
+                continue
             if status != 200:
                 raise self.http_failure("prepaid-run-poll", 200, status)
             if job["state"] in ("Completed", "Failed", "Interrupted", "Cancelled"):
                 break
             time.sleep(0.1)
+        else:
+            self.fail("Prepaid run did not reach a terminal state within the polling budget.")
         self.assertEqual("Completed", job["state"], job["reason"])
         self.assertFalse(failures)
         graph = self.cli("run", "graph", self.source_task, run)
