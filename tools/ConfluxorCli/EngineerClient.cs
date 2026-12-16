@@ -10,6 +10,7 @@ namespace Confluxor.Cli;
 public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter output, bool privateLoopback = false)
 {
     public const int MaximumBytes = 1024 * 1024;
+    private const int MaximumCandidateExportBytes = 13 * MaximumBytes;
     internal static readonly TimeSpan ExtendedOperationDeadline = TimeSpan.FromSeconds(150);
     private string? bearer;
     private Guid workspace;
@@ -528,6 +529,18 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post; path = root + $"/observability/incidents/{rule}/ack?revision={revision}"; break;
                 case ["task", "list"]: path = root + "/backlog"; break;
                 case ["task", "show", var task] when Id(task, out _): path = root + $"/backlog/{task}"; break;
+                case ["source", "status" or "sync" or "reconcile", var connectionArg, var container]
+                    when Id(connectionArg, out var connection) && container is { Length: > 0 and <= 256 } &&
+                        !container.Any(char.IsControl) && paging.Count == 0:
+                    var sourcePath = root + $"/work-sources/{connection:D}";
+                    var selection = "?container=" + Uri.EscapeDataString(container);
+                    if (args[1] == "status") path = sourcePath + selection;
+                    else
+                    {
+                        method = HttpMethod.Post;
+                        path = sourcePath + "/sync" + selection + (args[1] == "reconcile" ? "&reconcile=true" : "");
+                    }
+                    break;
                 case ["run", "history", var task] when Id(task, out _): path = root + $"/backlog/{task}/runs"; break;
                 case ["run", "history", var task, var run] when Id(task, out _) && Id(run, out _):
                     path = Run(root, task, run) + "/history"; break;
@@ -539,6 +552,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = Run(root, task, run); break;
                 case ["run", "review-intent", var reviewedOperationArg] when Id(reviewedOperationArg, out var reviewedOperation):
                     path = root + $"/engineering/intents/{reviewedOperation:D}/candidate";
+                    break;
+                case ["run", "export-intent", var exportOperationArg] when Id(exportOperationArg, out var exportOperation):
+                    path = root + $"/engineering/intents/{exportOperation:D}/candidate/export";
                     break;
                 case ["run", "apply-intent", var applyOperationArg, var approvedDigest]
                     when Id(applyOperationArg, out var applyOperation) && approvedDigest is { Length: 64 } &&
@@ -682,13 +698,15 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _];
             var extended = privateBuild || publicationCommand;
             var guardedApply = privateLoopback && origin.IsLoopback && args is ["run", "apply-intent", _, _];
+            var maximumResponse = privateLoopback && origin.IsLoopback && args is ["run", "export-intent", _]
+                ? MaximumCandidateExportBytes : MaximumBytes;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(extended ? ExtendedOperationDeadline : TimeSpan.FromSeconds(60));
             Response response = new("unavailable", 503, null);
             for (var attempt = 0; attempt < poll; attempt++)
             {
                 if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
-                response = await Send(method, path, body, deadline.Token, extended, guardedApply);
+                response = await Send(method, path, body, deadline.Token, extended, guardedApply, maximumResponse);
                 if (response.Code != 401 && commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
                 if (response.Status != "waiting" || attempt + 1 == poll) break;
                 await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
@@ -971,7 +989,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         return bytes;
     }
 
-    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token, bool extended = false, bool guardedApply = false)
+    private async Task<Response> Send(HttpMethod method, string path, byte[]? body, CancellationToken token,
+        bool extended = false, bool guardedApply = false, int maximumResponse = MaximumBytes)
     {
         var requestGeneration = Volatile.Read(ref generation);
         var requestBearer = bearer;
@@ -1003,13 +1022,13 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             }));
         if (code is < 200 or >= 300) return new(code switch
         { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
-        if (response.Content.Headers.ContentLength > MaximumBytes) throw new IOException("Response size.");
+        if (response.Content.Headers.ContentLength > maximumResponse) throw new IOException("Response size.");
         await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
         using var buffer = new MemoryStream();
         var chunk = new byte[8192];
         int read;
         while ((read = await stream.ReadAsync(chunk, deadline.Token)) > 0)
-        { if (buffer.Length + read > MaximumBytes) throw new IOException("Response size."); await buffer.WriteAsync(chunk.AsMemory(0, read), deadline.Token); }
+        { if (buffer.Length + read > maximumResponse) throw new IOException("Response size."); await buffer.WriteAsync(chunk.AsMemory(0, read), deadline.Token); }
         JsonElement? data = null;
         if (buffer.Length > 0)
         {

@@ -106,6 +106,9 @@ provider evidence. [Local token accounting](docs/deployment/metered-local-token-
 
 ## Documentation
 
+The [managed engineering guide](docs/deployment/personal-managed-engineering.md#private-candidate-export)
+describes private remote Build candidate export and its review evidence.
+
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture/overview.md) and [diagrams](docs/architecture/diagrams.md)

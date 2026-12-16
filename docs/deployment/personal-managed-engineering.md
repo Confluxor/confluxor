@@ -184,6 +184,12 @@ selection="$engineering/selection.json"
    the engineering workspace and use **Admin mode** to sync the enrolled
    source. Give only independently verified GitHub actors the matching local
    mapping. Switch to **User mode** to select the imported issue.
+   The local CLI can read the enrolled source checkpoint with
+   `source status CONNECTION CONTAINER` and synchronize one page with
+   `source sync CONNECTION CONTAINER`. Use `source reconcile CONNECTION
+   CONTAINER` for a full scan, continuing while the receipt reports
+   `more: true`. The Worker checks the same workspace administrator and
+   source registration authority as the portal.
 2. Select the enrolled project and profile. Request Build for this issue
    revision under an eligible route, exact source and available funding.
    Capture the source and submit the intent in the portal, or use
@@ -200,6 +206,26 @@ selection="$engineering/selection.json"
    RUN` and then `candidate publish TASK RUN DIGEST` in the interactive
    `confluxor local --profile confluxor-production` session. Review and merge
    the resulting draft using the repository's normal GitHub process.
+
+### Private candidate export
+
+On a direct private loopback listener,
+`confluxor local --profile confluxor-production --json run export-intent OPERATION`
+reads an accepted remote Build through the existing intent review authority.
+It returns the pinned Git base commit and tree, ordinary Git file mode
+`100644`, review evidence and the exact version 1 diff bytes in base64.
+Verify the decoded SHA-256 against `evidence.diffDigest`. The diff starts with
+little-endian 32-bit version and path count, then contains each .NET
+length-prefixed UTF-8 path and two little-endian signed lengths followed by
+the corresponding before and after bytes. A length of −1 means absence.
+Remote delivery requires separate checks of Git preimages, file modes, the
+resulting tree, independent review and delivery authority.
+
+The pinned remote version 3 proposal can grant individual CLI source and
+onboarding documentation files. An independent Python regression needs an
+individual write grant and a source policy that proves the path was absent at
+the pinned commit. Existing tests, test enrollment and verifier commands
+remain protected. Additive files require separate review before enrollment.
 
 A provider configuration read does not qualify a sender, establish funding,
 or authorize inference. A failed authority or qualification check leaves the

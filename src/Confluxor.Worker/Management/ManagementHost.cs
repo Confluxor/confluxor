@@ -737,7 +737,8 @@ public static class ManagementHost
                                     allowLocalDelivery: localSourcePolicies is not null,
                                     allowRemoteReview: remoteSourcePolicies is not null, allowDirectLocal: localEngineering,
                                     localApplyEnabled: nativeEngineering is null ? null : () =>
-                                        nativeEngineering.AllowLocalApply && workflow.Controls.AdmissionEnabled && workflow.Controls.DispatchEnabled);
+                                        nativeEngineering.AllowLocalApply && workflow.Controls.AdmissionEnabled && workflow.Controls.DispatchEnabled,
+                                    readSource: localEngineering ? localSource.ReadAsync : null);
                                 if (!OperatingSystem.IsWindows())
                                     githubTrigger?.Map(app, backlog!, localBuildStore, profilePolicies, workflow, localSource, Transport,
                                         currentSourceAuthority, catalog.IsOfflineRehearsal);

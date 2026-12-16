@@ -14,17 +14,21 @@ internal static partial class EngineeringWorkflowApi
         Func<HttpContext, CryptoEvidence> transport, Func<EngineeringRunIntent, CancellationToken, Task<ReviewedBuild?>> readCandidate,
         CancellationToken effectDrain = default, Func<EngineeringRunIntent, bool>? currentBuildPolicy = null,
         bool allowLocalDelivery = true, bool allowRemoteReview = false, Func<bool>? localApplyEnabled = null,
-        bool allowDirectLocal = true)
+        bool allowDirectLocal = true,
+        Func<EngineeringSourceBaseline, CancellationToken, Task<LocalDirectorySourceCapture.Snapshot?>>? readSource = null)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/candidate";
-        app.MapGet(route, (HttpContext context, Guid workspace, Guid operation) => Handle(context, workspace, operation, null));
+        app.MapGet(route, (HttpContext context, Guid workspace, Guid operation) => Handle(context, workspace, operation, null, false));
+        app.MapGet(route + "/export", (HttpContext context, Guid workspace, Guid operation) =>
+            Handle(context, workspace, operation, null, true));
         app.MapPost(route + "/{digest}/apply", (HttpContext context, Guid workspace, Guid operation, string digest) =>
-            Handle(context, workspace, operation, digest));
+            Handle(context, workspace, operation, digest, false));
 
-        async Task<IResult> Handle(HttpContext context, Guid workspace, Guid operation, string? approval)
+        async Task<IResult> Handle(HttpContext context, Guid workspace, Guid operation, string? approval, bool export)
         {
             context.Response.Headers.CacheControl = "no-store";
-            if ((!Loopback() && (approval is not null || !allowRemoteReview)) ||
+            if (export && (!Loopback() || !allowRemoteReview || readSource is null) ||
+                (!Loopback() && (approval is not null || !allowRemoteReview)) ||
                 approval is not null && !allowLocalDelivery) return Results.NotFound();
             if (Actor() is not { } actor) return Results.Unauthorized();
             if (approval is not null && (!LocalApplyOpen())) return Results.StatusCode(503);
@@ -33,7 +37,7 @@ internal static partial class EngineeringWorkflowApi
                 return Results.BadRequest();
 
             bool LocalApplyOpen() => (localApplyEnabled?.Invoke() ?? controls.PublicationEnabled) && !effectDrain.IsCancellationRequested;
-            bool CanDisclose() => (Loopback() || approval is null && allowRemoteReview) && Actor() == actor;
+            bool CanDisclose() => (Loopback() || !export && approval is null && allowRemoteReview) && Actor() == actor;
             bool Current() => CanDisclose() && (approval is null || LocalApplyOpen());
             EngineeringProfilePolicy? Resolve(Guid project, EngineeringProfileBinding binding) =>
                 policies.ResolvePolicy(workspace, project, actor.PrincipalId, binding.Policy) is { } policy &&
@@ -55,12 +59,23 @@ internal static partial class EngineeringWorkflowApi
                     currentBuildPolicy?.Invoke(intent) != false;
                 bool Scoped() => Current() && DisclosureScope();
                 var digest = build.Candidate.DiffDigest;
+                var projection = new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest);
+                if (export)
+                {
+                    if (!remoteReview || build.Candidate.ChangedFiles.IsDefaultOrEmpty ||
+                        await readSource!(baseline, ct) is not { Remote: { } source })
+                        return Results.NotFound();
+                    var response = new EngineeringExportResponse(1, build.Candidate, build.ReportDigest,
+                        source.Commit, source.Tree, "100644", build.Diff);
+                    return await WorkspaceResponse.Write(context, store, actor.PrincipalId, projection, Scoped,
+                        response, EngineeringOutputJson.Default.EngineeringExportResponse);
+                }
                 if (approval is null)
                 {
                     var response = new EngineeringReviewResponse(build.Candidate, build.ReadDisplayChanges(), build.ReportDigest,
                         DeliveryCompleted: remoteReview ? null : delivery.ReadCompletion(baseline, build));
                     return await WorkspaceResponse.Write(context, store, actor.PrincipalId,
-                        new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest), Scoped,
+                        projection, Scoped,
                         response, EngineeringOutputJson.Default.EngineeringReviewResponse);
                 }
 

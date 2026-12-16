@@ -188,6 +188,13 @@ remains open. [V08 flow](diagrams.md#v08-source-bound-build-and-observation)
 
 ## V08 execution architecture target
 
+Private direct loopback can export the exact accepted remote Build diff
+through the existing intent review and durable disclosure boundary. The
+response binds the diff digest to the pinned Git base and ordinary file mode.
+Publication authorization remains a separate operation. Remote path grants
+can include individually selected CLI and onboarding files and previously
+absent independent regression files.
+
 The [V08 execution specification](../../milestones/milestone-v08-execution.md)
 extends the bounded assigned-ticket production path. It plans one authenticated
 admission lifecycle for direct requests and supported work-item triggers.

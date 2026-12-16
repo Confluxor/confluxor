@@ -46,7 +46,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         {
             1 => WritablePaths is null && ParallelAuthorPaths is null && GeneratedBuildPolicy.IsSourcePath(WritablePath),
             2 or 3 => WritablePath is null && WritablePaths is { Length: > 0 and <= 32 } paths &&
-                paths.All(GeneratedBuildPolicy.IsWorkspacePath) &&
+                paths.All(GeneratedBuildPolicy.IsRemoteWorkspacePath) &&
                 paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length &&
                 (ParallelAuthorPaths is null || ParallelAuthorPaths is { Length: > 0 } partition &&
                     partition.Length < paths.Length && partition.Distinct(StringComparer.Ordinal).Count() == partition.Length &&
@@ -355,12 +355,14 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     {
         var snapshot = await local.Capture.ReadAsync(source, token);
         var configuration = local.Configuration;
+        var remotePaths = configuration.Version != 1 && snapshot?.Remote is not null &&
+            (snapshot.Files.Any(file => !GeneratedBuildPolicy.IsWorkspacePath(file.Path)) ||
+                configuration.WritablePaths!.Any(path => !GeneratedBuildPolicy.IsWorkspacePath(path)));
         if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
             (snapshot.Remote is not null) != (intent.Policy.SourceKind == "remote-git") ||
             snapshot.Remote is not null && (OperatingSystem.IsWindows() ||
                 !await local.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token)) ||
-            snapshot.Files.Any(file => file.Executable || !(configuration.Version == 1
-                ? GeneratedBuildPolicy.IsSourcePath(file.Path) : GeneratedBuildPolicy.IsWorkspacePath(file.Path))))
+            snapshot.Files.Any(file => file.Executable || !AllowedPath(file.Path)))
             return null;
         var files = snapshot.Files.ToImmutableDictionary(file => file.Path, file => (ImmutableArray<byte>)[..file.Content],
             StringComparer.Ordinal);
@@ -372,14 +374,19 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             ? ImmutableHashSet.Create(StringComparer.Ordinal, configuration.WritablePath!)
             : configuration.WritablePaths!.ToImmutableHashSet(StringComparer.Ordinal);
         if (configuration.Version != 1 &&
-            paths.Any(path => !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
+            paths.Any(path => !AllowedPath(path) ||
+                !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
             return null;
         var policy = new GeneratedBuildPolicy(baseline, paths)
             {
                 ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin,
+                RemoteWorkspacePaths = remotePaths,
                 ParallelAuthorPaths = (configuration.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal)
             };
         return policy.Valid ? (policy, snapshot.CapturedAt) : null;
+
+        bool AllowedPath(string path) => configuration.Version == 1 ? GeneratedBuildPolicy.IsSourcePath(path) :
+            remotePaths ? GeneratedBuildPolicy.IsRemoteWorkspacePath(path) : GeneratedBuildPolicy.IsWorkspacePath(path);
     }
 
     public Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>

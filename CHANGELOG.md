@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Add a private loopback export of exact remote Build review bytes and the pinned Git base. Support individual CLI, onboarding documentation and new independent regression paths in remote Build grants.
+- Expose enrolled issue-source checkpoint and one-page synchronization through the CLI using the existing workspace administration endpoints.
+
 - Add an opt-in managed engineering configuration for the private Mac profile. Reuse activated installation grants, scoped GitHub import and draft publication, and the existing provider and funding controls.
 
 - Consolidate the Mac and Builvero production pilots into V12.1. The existing final release guard requires both pilot dispositions alongside the transferred live gates.

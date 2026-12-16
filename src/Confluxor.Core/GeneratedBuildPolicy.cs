@@ -12,8 +12,10 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     public int ProposalVersion { get; init; } = 1;
     public string VerificationPolicyDigest { get; init; } = "";
     public string? ExecutableCheckPolicyDigest { get; init; }
+    public bool RemoteWorkspacePaths { get; init; }
 
     public bool Valid => ProposalVersion is 1 or 2 or 3 &&
+        (!RemoteWorkspacePaths || ProposalVersion == 3) &&
         (ExecutableCheckPolicyDigest is null || ExecutableCheckPolicyDigest is { Length: 64 } digest &&
             digest.All(char.IsAsciiHexDigit)) &&
         VerificationPolicyDigest.Length == 64 && VerificationPolicyDigest.All(char.IsAsciiHexDigit) &&
@@ -31,7 +33,9 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     {
         var paths = Baseline.BaseFiles.Keys.Concat(WritablePaths).ToHashSet(StringComparer.Ordinal);
         var portablePaths = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (paths.Count != portablePaths.Count || !paths.All(IsWorkspacePath)) return false;
+        if (paths.Count != portablePaths.Count ||
+            !paths.All(path => RemoteWorkspacePaths ? IsRemoteWorkspacePath(path) : IsWorkspacePath(path)) ||
+            Baseline.BaseFiles.Keys.Any(IsIndependentTestPath)) return false;
         var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths)
             for (var slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
@@ -67,6 +71,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                 w.Write("supplemental-executable-check-v1");
                 w.Write(ExecutableCheckPolicyDigest);
             }
+            if (RemoteWorkspacePaths) w.Write("remote-workspace-paths-v1");
         }
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
     }
@@ -132,7 +137,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             if (rename)
             {
                 if (!exists || edit.GetProperty("renameTo").GetString() is not { } destination ||
-                    !Authorize(destination) || Baseline.BaseFiles.ContainsKey(destination))
+                    !Authorize(destination) || Baseline.BaseFiles.ContainsKey(destination) || IsIndependentTestPath(destination))
                     return null;
                 tree.Remove(path);
                 tree.Add(destination, before);
@@ -199,6 +204,33 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             name.EndsWith(".csproj", StringComparison.Ordinal);
     }
 
+    public static bool IsRemoteWorkspacePath(string? path)
+    {
+        if (IsWorkspacePath(path) || IsIndependentTestPath(path)) return true;
+        if (path is not { Length: > 0 and <= 240 }) return false;
+        const string cli = "tools/ConfluxorCli/";
+        if (path.StartsWith(cli, StringComparison.Ordinal))
+            return (path == cli + "README.md" || path.EndsWith(".cs", StringComparison.Ordinal)) &&
+                SafeWorkspacePath(path[cli.Length..]);
+        return path == "README.md" ||
+            ((path.StartsWith("docs/deployment/", StringComparison.Ordinal) ||
+                path.StartsWith("docs/getting-started/", StringComparison.Ordinal)) &&
+                path.EndsWith(".md", StringComparison.Ordinal) && SafeWorkspacePath(path[5..]));
+    }
+
+    private static bool IsIndependentTestPath(string? path)
+    {
+        if (path is not { Length: > 0 and <= 240 }) return false;
+        var parts = path.Split('/');
+        if (parts is not ["tests", "independent", var suite, var file] ||
+            !file.StartsWith("test_", StringComparison.Ordinal) || !file.EndsWith(".py", StringComparison.Ordinal) ||
+            file.Length is <= 8 or > 128 || suite.Length is 0 or > 128) return false;
+        return char.IsAsciiLetterOrDigit(suite[0]) && suite.All(c => IsTestNameCharacter(c) || c == '-') &&
+            IsPortableSegment(suite) && file[5..^3].All(IsTestNameCharacter);
+
+        static bool IsTestNameCharacter(char c) => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_';
+    }
+
     private static bool SafeWorkspacePath(string path)
     {
         var parts = path.Split('/');
@@ -213,12 +245,17 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                 .Any(name.Contains) || name is "scripts" or "tools" or "build" or "obj" or "bin" or
                 "node_modules" or "vendor" or "deploy" or "ci")
                 return false;
-            var stem = name.Split('.')[0];
-            if (stem is "con" or "prn" or "aux" or "nul" ||
-                stem.Length == 4 && (stem.StartsWith("com") || stem.StartsWith("lpt")) && char.IsAsciiDigit(stem[3]))
-                return false;
+            if (!IsPortableSegment(name)) return false;
         }
         return true;
+    }
+
+    private static bool IsPortableSegment(string name)
+    {
+        var stem = name.Split('.')[0];
+        return stem is not ("con" or "prn" or "aux" or "nul") &&
+            !(stem.Length == 4 && (stem.StartsWith("com", StringComparison.Ordinal) ||
+                stem.StartsWith("lpt", StringComparison.Ordinal)) && char.IsAsciiDigit(stem[3]));
     }
 
     internal static bool Exact(JsonElement obj, params string[] keys) =>

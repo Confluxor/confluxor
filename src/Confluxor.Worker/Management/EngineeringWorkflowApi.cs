@@ -245,6 +245,8 @@ internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, 
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     bool? DeliveryCompleted = null);
 internal sealed record EngineeringPublicationResponse(string State, PublishedDraft? PullRequest);
+internal sealed record EngineeringExportResponse(int Version, EngineeringCandidate Evidence, string ReportDigest,
+    string BaseCommit, string BaseTree, string FileMode, ReadOnlyMemory<byte> Diff);
 internal sealed record EngineeringManifestResponse(DraftReviewManifest Manifest, string Digest);
 internal sealed record EngineeringResponse<T>(string Status, string Reason, string? State, T? Output) where T : class;
 
@@ -253,6 +255,7 @@ internal sealed record EngineeringResponse<T>(string Status, string Reason, stri
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringResponse<string>), TypeInfoPropertyName="StatusResponse")]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringCandidate))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringReviewResponse))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringExportResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringManifestResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringPublicationResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(EngineeringRunGraph))]

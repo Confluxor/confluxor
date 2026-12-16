@@ -142,7 +142,7 @@ internal static class GeneratedRehearsalResponses
         foreach (var grant in writable.EnumerateArray())
         {
             if (!Exact(grant, "path", "beforeSha256") || grant.GetProperty("path").GetString() is not { } path ||
-                !GeneratedBuildPolicy.IsWorkspacePath(path))
+                !GeneratedBuildPolicy.IsRemoteWorkspacePath(path))
                 throw new JsonException();
             var before = grant.GetProperty("beforeSha256").GetString();
             if (before is not null && (before.Length != 64 || !before.All(char.IsAsciiHexDigitUpper)) || !grants.TryAdd(path, before))
