@@ -27,7 +27,7 @@ internal static class ChatGptOAuthReauthorizationChecks
             ("claim-type", "IdentityTokenLifetime"), ("subject-type", "IdentityTokenSubject"),
             ("grant", "GrantedPermissions"), ("refresh-token", "GrantedPermissions"),
             ("missing-id-token", "IdentityToken"), ("jwks", "SigningKeys"),
-            ("different-client", "CallbackValidation"), ("missing-registration", "CredentialStore")
+            ("different-client", "CallbackWait"), ("missing-registration", "CredentialStore")
         ];
 
         foreach (var (name, stage) in cases)
@@ -116,6 +116,13 @@ internal static class ChatGptOAuthReauthorizationChecks
                             });
                             using var browser = new HttpClient(new SocketsHttpHandler { UseProxy = false });
                             using var response = await browser.GetAsync(callback, ct);
+                            if (name == "different-client")
+                            {
+                                if (response.StatusCode != HttpStatusCode.BadRequest)
+                                    throw new Exception("The foreign client callback did not receive an HTTP denial.");
+                                // End the synthetic browser interaction without waiting for the enrollment deadline.
+                                throw new OperationCanceledException();
+                            }
                             response.EnsureSuccessStatusCode();
                         });
                 }

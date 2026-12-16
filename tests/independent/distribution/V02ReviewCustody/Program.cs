@@ -42,7 +42,8 @@ static class Cases
             await check(fixture);
             Console.WriteLine("PASS " + description);
         }
-        Console.WriteLine($"V02 accepted review custody: {cases.Length} passed, 0 failed, 0 skipped.");
+        ReviewPresentation();
+        Console.WriteLine($"V02 accepted review custody: {cases.Length + 1} passed, 0 failed, 0 skipped.");
     }
 
     private static async Task TerminalCustodyAsync(Fixture f)
@@ -145,11 +146,26 @@ static class Cases
         throw new InvalidOperationException("Conflicting candidate evidence did not fail closed.");
     }
 
-    private static ReviewedBuild Build(Guid run)
+    private static void ReviewPresentation()
+    {
+        const string ordinary = "ordinary UTF-8: café";
+        const string directional = "before\u202Eafter\u2069";
+        var safe = Build(Guid.NewGuid(), ordinary);
+        var unsafeText = Build(Guid.NewGuid(), directional + @"\u202E");
+        Need(safe.ReadDisplayChanges() is [{ After: { Encoding: "utf-8", Content: ordinary } }],
+            "Ordinary international text should remain readable.");
+        Need(unsafeText.ReadDisplayChanges() is [{ After: { Encoding: "utf-8-escaped", Content: var encoded } }] &&
+            encoded == @"before\u202Eafter\u2069\\u202E" &&
+            unsafeText.ReadChanges() is [{ After: { Encoding: "utf-8", Content: var raw } }] &&
+            raw == directional + @"\u202E" && unsafeText.HasBoundDiff(), "Directional review text must be presented losslessly without rendering the control characters.");
+        Console.WriteLine("PASS exact review content encodes unsafe directional text without changing the candidate digest");
+    }
+
+    private static ReviewedBuild Build(Guid run, string after = After)
     {
         var baseline = ImmutableDictionary<string, ImmutableArray<byte>>.Empty
             .Add(PathReviewed, [.. Encoding.UTF8.GetBytes(Before)]);
-        var (paths, diff) = EngineeringBuild.EncodeDiff(baseline, baseline.SetItem(PathReviewed, [.. Encoding.UTF8.GetBytes(After)]));
+        var (paths, diff) = EngineeringBuild.EncodeDiff(baseline, baseline.SetItem(PathReviewed, [.. Encoding.UTF8.GetBytes(after)]));
         var candidate = EngineeringCandidate.Capture(run, "exact-task-revision",
             ImmutableDictionary<string, string>.Empty.Add("fixture-repository", "source-baseline"), paths,
             diff.Span, [new("independent-check", 0)], []) with { AuthorDispatch = Guid.NewGuid(), ReviewDispatch = Guid.NewGuid() };

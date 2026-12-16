@@ -90,7 +90,7 @@
     "mode": "dotnet",
     "project": "tests/independent/distribution/V02ReviewCustody/V02ReviewCustody.csproj",
     "platform": "posix64",
-    "terminal": "V02 accepted review custody: 5 passed, 0 failed, 0 skipped."
+    "terminal": "V02 accepted review custody: 6 passed, 0 failed, 0 skipped."
   },
   {
     "id": "v02-clarification-authority",

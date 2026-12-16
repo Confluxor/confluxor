@@ -234,7 +234,7 @@
     "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
     "platform": "posix64",
     "runOptions": ["--", "--chatgpt-oauth-diagnostics"],
-    "terminal": "PASS ChatGPT OAuth stage, redaction and recovery checks (17 checks)"
+    "terminal": "PASS ChatGPT OAuth stage, redaction and recovery checks (19 checks)"
   },
   {
     "id": "v09.1-chatgpt-oauth-trust-configuration",

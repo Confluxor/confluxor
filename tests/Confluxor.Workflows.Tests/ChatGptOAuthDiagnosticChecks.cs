@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 
 internal static class ChatGptOAuthDiagnosticChecks
@@ -38,7 +40,65 @@ internal static class ChatGptOAuthDiagnosticChecks
         finally { Console.SetError(original); }
         Console.WriteLine("PASS Worker custody rejection diagnostic");
         await CheckRecovery();
-        Console.WriteLine("PASS ChatGPT OAuth stage, redaction and recovery checks (17 checks)");
+        DirectEngineeringBoundary();
+        await CallbackAdmission();
+        Console.WriteLine("PASS ChatGPT OAuth stage, redaction and recovery checks (19 checks)");
+    }
+
+    private static void DirectEngineeringBoundary()
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.LocalIpAddress = IPAddress.Loopback;
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        if (!EngineeringWorkflowApi.AllowsDirectLocalEngineering(context, true) ||
+            EngineeringWorkflowApi.AllowsDirectLocalEngineering(context, false))
+            throw new InvalidOperationException("Direct-local policy did not distinguish approved local and proxied loopback requests.");
+        context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.1");
+        if (EngineeringWorkflowApi.AllowsDirectLocalEngineering(context, true))
+            throw new InvalidOperationException("An ordinary remote request was considered directly local.");
+        Console.WriteLine("PASS direct-local engineering policy distinguishes private ingress and native loopback");
+    }
+
+    private static async Task CallbackAdmission()
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var directory = Directory.CreateTempSubdirectory("confluxor-oauth-callback-");
+        try
+        {
+            string path = directory.FullName;
+            if (OperatingSystem.IsMacOS() && path.StartsWith("/var/", StringComparison.Ordinal)) path = "/private" + path;
+            int exchanges = 0;
+            var result = await ChatGptCredentialStore.Run("provider-login", path, "synthetic", "fixture-model",
+                _ => new Handler(request =>
+                {
+                    if (request.Method != HttpMethod.Post) throw new InvalidOperationException("Unexpected provider request.");
+                    exchanges++;
+                    return Response(HttpStatusCode.BadRequest, "synthetic exchange stop");
+                }),
+                async (authorize, token) =>
+                {
+                    using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+                    var query = QueryHelpers.ParseQuery(authorize.Query);
+                    string redirect = query["redirect_uri"].ToString();
+                    string nonce = query["state"].ToString();
+                    await Require(new Dictionary<string, string?> { ["state"] = "unrelated", ["error"] = "access_denied" }, HttpStatusCode.BadRequest);
+                    await Require(new Dictionary<string, string?> { ["state"] = nonce }, HttpStatusCode.BadRequest);
+                    var valid = new Dictionary<string, string?> { ["state"] = nonce, ["code"] = "fixture-code",
+                        ["client_id"] = "fixture-issued-client" };
+                    await Require(valid, HttpStatusCode.BadRequest, redirect + "/");
+                    await Require(valid, HttpStatusCode.OK);
+
+                    async Task Require(Dictionary<string, string?> response, HttpStatusCode expected, string? location = null)
+                    {
+                        using var receipt = await client.GetAsync(QueryHelpers.AddQueryString(location ?? redirect, response), token);
+                        if (receipt.StatusCode != expected) throw new InvalidOperationException("Unexpected loopback callback admission.");
+                    }
+                });
+            if (result != 1 || exchanges != 1)
+                throw new InvalidOperationException("Only the legitimate callback should reach the synthetic token endpoint once.");
+            Console.WriteLine("PASS unrelated and malformed callbacks leave the legitimate enrollment callback available");
+        }
+        finally { directory.Delete(true); }
     }
 
     private static async Task CheckRecovery()

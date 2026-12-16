@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildReview } from '../src/pages/engineering-intent';
 import { reviewed, type Selection } from '../src/pages/engineering-review';
 
 const id = (suffix: number) => '10000000-0000-0000-0000-' + String(suffix).padStart(12, '0');
@@ -78,4 +79,21 @@ describe('canonical protected candidate review binding', () => {
     substitute(value);
     expect(reviewed(value.changes, value.publication, value.selection)).toBe(false);
   });
+});
+
+it('displays visible directional escapes without changing the exact candidate binding', () => {
+  const diffDigest = 'A'.repeat(64);
+  const content = String.raw`before\u202Eafter`;
+  const value = {
+    evidence: { run, taskRevision: revision, baseRevisions: { [repository]: sourceDigest },
+      diffDigest, changedFiles: ['example.txt'], checks: [{ name: 'review', exitCode: 0 }], outstandingRisks: [] },
+    reportDigest,
+    changes: [{ path: 'example.txt', before: null, after: { encoding: 'utf-8-escaped', content } }],
+  };
+  const intent = { run, taskRevision: revision };
+  const source = { repository, digest: sourceDigest };
+  expect(buildReview(value, intent, source)).toMatchObject({
+    diffDigest, reportDigest, changes: [{ after: { encoding: 'utf-8-escaped', content } }],
+  });
+  expect(() => buildReview({ ...value, evidence: { ...value.evidence, run: id(9) } }, intent, source)).toThrow();
 });
