@@ -1,4 +1,3 @@
-using System.Net;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Persistence.PostgreSql;
@@ -14,7 +13,8 @@ internal static partial class EngineeringWorkflowApi
         LocalEngineeringDelivery delivery, EngineeringOperationalControls controls, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, Func<EngineeringRunIntent, CancellationToken, Task<ReviewedBuild?>> readCandidate,
         CancellationToken effectDrain = default, Func<EngineeringRunIntent, bool>? currentBuildPolicy = null,
-        bool allowLocalDelivery = true, bool allowRemoteReview = false, Func<bool>? localApplyEnabled = null)
+        bool allowLocalDelivery = true, bool allowRemoteReview = false, Func<bool>? localApplyEnabled = null,
+        bool allowDirectLocal = true)
     {
         const string route = "/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/candidate";
         app.MapGet(route, (HttpContext context, Guid workspace, Guid operation) => Handle(context, workspace, operation, null));
@@ -57,7 +57,7 @@ internal static partial class EngineeringWorkflowApi
                 var digest = build.Candidate.DiffDigest;
                 if (approval is null)
                 {
-                    var response = new EngineeringReviewResponse(build.Candidate, build.ReadChanges(), build.ReportDigest,
+                    var response = new EngineeringReviewResponse(build.Candidate, build.ReadDisplayChanges(), build.ReportDigest,
                         DeliveryCompleted: remoteReview ? null : delivery.ReadCompletion(baseline, build));
                     return await WorkspaceResponse.Write(context, store, actor.PrincipalId,
                         new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest), Scoped,
@@ -88,8 +88,7 @@ internal static partial class EngineeringWorkflowApi
                 return Results.StatusCode(503);
             }
 
-            bool Loopback() => context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
-                context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);
+            bool Loopback() => AllowsDirectLocalEngineering(context, allowDirectLocal);
             ApiActor? Actor() => identity.Authorize(context.Request.Headers.Authorization, "workflow:run",
                 ApiIdentityKind.User, transport(context));
         }

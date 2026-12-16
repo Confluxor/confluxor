@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
@@ -19,7 +18,7 @@ internal static partial class EngineeringWorkflowApi
     internal static void MapLocalSource(WebApplication app, IEngineeringRunSourceStore store, EngineeringProfilePolicies policies,
         LocalDirectorySourceCapture capture, EngineeringOperationalControls controls, ManagementIdentity identity,
         Func<HttpContext, CryptoEvidence> transport, bool allowLocal = true, bool allowRemote = false,
-        bool allowLoopbackFixture = false)
+        bool allowLoopbackFixture = false, bool allowDirectLocal = true)
     {
         app.MapPost("/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/source",
             async (HttpContext context, Guid workspace, Guid operation) =>
@@ -72,8 +71,7 @@ internal static partial class EngineeringWorkflowApi
 
             Task<EngineeringSourceAcquisition?> Read(CancellationToken token) =>
                 store.ReadEngineeringSourceAcquisitionAsync(workspace, actor.PrincipalId, operation, Resolve, Current, token);
-            bool Loopback() => context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
-                context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);
+            bool Loopback() => AllowsDirectLocalEngineering(context, allowDirectLocal);
             ApiActor? Actor() => identity.Authorize(context.Request.Headers.Authorization, "workflow:run",
                 ApiIdentityKind.User, transport(context));
         });

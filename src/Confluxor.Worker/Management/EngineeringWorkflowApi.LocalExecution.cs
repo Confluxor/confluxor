@@ -8,6 +8,10 @@ namespace Confluxor.Worker.Management;
 
 internal static partial class EngineeringWorkflowApi
 {
+    internal static bool AllowsDirectLocalEngineering(HttpContext context, bool enabled) =>
+        enabled && context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
+        context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);
+
     private static IResult ExplainCapacity(HttpContext context, SchedulingResult result)
     {
         if (result is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.MissingCapacity })
@@ -17,7 +21,8 @@ internal static partial class EngineeringWorkflowApi
 
     internal static void MapLocalExecution(WebApplication app, IEngineeringRunSourceStore store,
         EngineeringProfilePolicies policies, EngineeringWorkflowService workflow, ManagementIdentity identity,
-        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain, bool allowRemote = false)
+        Func<HttpContext, CryptoEvidence> transport, CancellationToken effectDrain, bool allowRemote = false,
+        bool allowDirectLocal = true)
     {
         app.MapPost("/api/v1/workspaces/{workspace:guid}/engineering/intents/{operation:guid}/execute",
             async (HttpContext context, Guid workspace, Guid operation) =>
@@ -51,8 +56,7 @@ internal static partial class EngineeringWorkflowApi
                 effect.Token, ScopedCurrent);
             return ScopedCurrent() ? ExplainCapacity(context, continued) : Results.NotFound();
 
-            bool Loopback() => context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
-                context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);
+            bool Loopback() => AllowsDirectLocalEngineering(context, allowDirectLocal);
             ApiActor? Actor() => identity.Authorize(context.Request.Headers.Authorization, "workflow:run",
                 ApiIdentityKind.User, transport(context));
         });

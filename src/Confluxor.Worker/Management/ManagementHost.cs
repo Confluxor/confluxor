@@ -427,7 +427,13 @@ public static class ManagementHost
             var ingressPort = ReadInteger("INGRESS_PORT", 0, 1024, 65535);
             if (ingressPort == port || !directListener && ingressPort == 0)
                 throw new InvalidOperationException("Management requires distinct enabled listener ports.");
-            if (localSourcePolicies is not null && (!directListener || ingressPort != 0 || consolePublicOrigin is not null))
+            var localEngineering = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_ENGINEERING") switch
+            {
+                null or "enabled" => directListener && ingressPort == 0 && consolePublicOrigin is null,
+                "disabled" => false,
+                _ => throw new InvalidOperationException("Invalid local engineering listener policy.")
+            };
+            if (localSourcePolicies is not null && !localEngineering)
                 throw new InvalidOperationException("Local source capture requires private direct loopback management without forwarding.");
             if (localBuildRecovery is not null)
             {
@@ -441,8 +447,8 @@ public static class ManagementHost
             if (epoch?.Selects("management-tls") == true)
                 epoch.RequireArtifact("management-tls", certificate.RawData);
             if (personalIdentity is not null && (!workspaceEnabled ||
-                (databaseProfile != "portable" && !(rehearsalTls && (nativeEngineering is not null || nativeRehearsalSetup))) || !directListener ||
-                ingressPort != 0 || consolePublicOrigin is not null || scheduling is not (IOwnerBootstrapFenceStore and IGovernanceDecisionJournal)))
+                (databaseProfile != "portable" && !(rehearsalTls && (nativeEngineering is not null || nativeRehearsalSetup))) || !localEngineering ||
+                scheduling is not (IOwnerBootstrapFenceStore and IGovernanceDecisionJournal)))
                 throw new InvalidOperationException("Native personal identity requires the private loopback workspace listener and durable owner evidence.");
             var ingressEpoch = epoch?.Selects("ingress-trust") == true ? epoch : null;
             if (ingressEpoch != null && ingressPort == 0)
@@ -686,17 +692,18 @@ public static class ManagementHost
                             if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)
                                 EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport,
                                     allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
-                                    allowLoopbackFixture: catalog?.IsOfflineRehearsal == true);
+                                    allowLoopbackFixture: catalog?.IsOfflineRehearsal == true, allowDirectLocal: localEngineering);
                             if (localBuildFile is not null && workflow is not null && localSource is not null && catalog is not null &&
                                 projectStore is IEngineeringRunSourceStore localBuildStore)
                             {
                                 EngineeringWorkflowApi.MapLocalExecution(app, localBuildStore, profilePolicies, workflow, identity, Transport,
-                                    app.Lifetime.ApplicationStopping, allowRemote: remoteSourcePolicies is not null);
+                                    app.Lifetime.ApplicationStopping, allowRemote: remoteSourcePolicies is not null,
+                                    allowDirectLocal: localEngineering);
                                 EngineeringWorkflowApi.MapLocalDelivery(app, localBuildStore, profilePolicies,
                                     new LocalEngineeringDelivery(localSource), workflow.Controls, identity, Transport,
                                     catalog.ReadLocalVerifiedBuildAsync, app.Lifetime.ApplicationStopping, catalog.LocalBuildPolicyCurrent,
                                     allowLocalDelivery: localSourcePolicies is not null,
-                                    allowRemoteReview: remoteSourcePolicies is not null,
+                                    allowRemoteReview: remoteSourcePolicies is not null, allowDirectLocal: localEngineering,
                                     localApplyEnabled: nativeEngineering is null ? null : () =>
                                         nativeEngineering.AllowLocalApply && workflow.Controls.AdmissionEnabled && workflow.Controls.DispatchEnabled);
                                 if (!OperatingSystem.IsWindows())
