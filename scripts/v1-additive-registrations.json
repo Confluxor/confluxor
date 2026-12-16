@@ -774,5 +774,17 @@
     "platform": "posix64",
     "tools": ["git", "/usr/bin/ssh-keygen"],
     "command": ["tests/independent/governance/v11_acceptance_gate.py"]
+  },
+  {
+    "id": "v1-009-local-token-accounting",
+    "count": 30,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/distribution/V1009LocalTokenAccounting/V1009LocalTokenAccounting.csproj",
+    "envRequired": [
+      "CONFLUXOR_ENGINEERING_CUSTODY",
+      "CONFLUXOR_TEST_GPT_OSS_VOCABULARY"
+    ],
+    "terminal": "PASS V1-009 local token accounting (30 checks)"
   }
 ]

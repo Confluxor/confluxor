@@ -235,7 +235,7 @@ authorize inference.
 
 The opt-in `dedicated-metered-v1` gateway uses the reviewed loopback TLS 1.3
 receiver at `/v1/dedicated-metered`. Signed route evidence binds the exact
-Converse model, endpoint, counter, tariff, maximum input and output, approved
+Converse model, endpoint, selected input accounting mechanism, tariff, maximum input and output, approved
 price, sender configuration digest, sender permit public key and separate
 reconciliation public key. The scheduler commits the exact monetary funding
 authority and original reservation. Worker sends only the bounded permit and
@@ -248,8 +248,9 @@ The dedicated PostgreSQL login uses a separate enrollment and only
 its workspace, deployment, provider, qualification, funding authority and
 epoch. A changed qualification needs a reviewed database enrollment and
 receiver restart. The definer checks the effective exact holds under the
-scheduler lock. CountTokens and Converse each require the live check before
-their separate durable claims.
+scheduler lock. A remote-count route fences CountTokens and Converse before
+their respective durable claims. A local route verifies the qualified bound
+locally and fences only Converse. [Local accounting and pilot prerequisites](metered-local-token-accounting.md)
 
 The scheduler retains the original exposure hold when the sender cannot prove
 the actual upstream request identity and usage. A successful wire observation does not create

@@ -1,6 +1,3 @@
-#:property AssemblyName=Confluxor.Workflows.Tests
-#:property PublishAot=false
-#:project ../../../src/Confluxor.Worker/Confluxor.Worker.csproj
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -106,6 +103,52 @@ try
             DedicatedProviderSender.Digest(wire), limit, output, price, exposure, now, deadline, binding) { LocalInputUpperBound = exactBound };
     }
 
+    using var enrollmentKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    using var reconciliationKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var evidence = new QualifiedGateway.Document(6, "dedicated-metered-v1", route.Id, route.Model, "metered",
+        "https://localhost:45454/v1/dedicated-metered", proofDigest, "fixture-recipient", "outside", "bounded-charge-v1",
+        true, true, proofDigest, null, 1, price, "USD", 0.025m, null, route.InputBytes, limit, output, 256,
+        now, now.AddMinutes(1), now.AddMinutes(2),
+        [new("positive", "v1", now, 1, 8, true), new("denial", "v1", now, 1, 8, true)],
+        Native: route, InstrumentPublicKey: reconciliationKey.ExportSubjectPublicKeyInfo(),
+        ModelRevision: revision, TransportPolicy: "tls13")
+    {
+        BedrockPricing = tariff,
+        DedicatedMetered = new(configDigest, DedicatedProviderSender.Digest(publicKey), publicKey)
+    };
+    var fixtureClock = new FixtureClock(now);
+    QualifiedGateway Qualify(QualifiedGateway.Document document) => QualifiedGateway.Load(Sign(document, enrollmentKey),
+        enrollmentKey.ExportSubjectPublicKeyInfo(), fixtureClock, null);
+    var gateway = Qualify(evidence);
+    var seed = Permit();
+    var scheduled = seed.Scope;
+    var committedBinding = seed.DispatchBinding with { Qualification = gateway.EvidenceDigest, FundingAuthority = gateway.EvidenceDigest };
+    var request = ExecutionRequest.ForPureInference(prompt, route.Model, deadline - now);
+    typeof(ExecutionRequest).GetProperty(nameof(ExecutionRequest.ScheduledScope))!.SetValue(request, scheduled);
+    typeof(ExecutionRequest).GetProperty(nameof(ExecutionRequest.DurableProviderDispatch))!.SetValue(request, committedBinding);
+    var grant = new MonetaryRouteAuthorisation(scheduled.Workspace, scheduled.Member, scheduled.WorkId, scheduled.Task, scheduled.Revision,
+        gateway.Route, gateway.Funding, price, new(exposure, "USD"), now, deadline);
+    var invocationLimit = new MonetaryInvocationLimit(scheduled.Dispatch, grant, gateway.EvidenceDigest);
+    var workerPermit = await DedicatedMeteredHandoff.CreatePermitAsync(gateway, request, invocationLimit, now, deadline, CancellationToken.None);
+    Check("worker and sender agree on exact local bound, digest and tariff", workerPermit is not null &&
+        workerPermit.LocalInputUpperBound == exactBound && workerPermit.RequestSha256 == seed.RequestSha256 &&
+        workerPermit.ReservedUsd == exposure && workerPermit.OutputTokens == output);
+    Check("worker denies inadequate hold or wrong committed funding evidence",
+        await DedicatedMeteredHandoff.CreatePermitAsync(gateway, request, invocationLimit with
+        { Authorisation = grant with { Maximum = new(exposure - 0.000001m, "USD") } }, now, deadline, CancellationToken.None) is null &&
+        await DedicatedMeteredHandoff.CreatePermitAsync(gateway, request, invocationLimit with
+        { EvidenceDigest = proofDigest }, now, deadline, CancellationToken.None) is null);
+    bool RefusesQualification(QualifiedGateway.Document invalid)
+    {
+        try { _ = Qualify(invalid); return false; }
+        catch (InvalidDataException) { return true; }
+    }
+    Check("signed metered route refuses missing, stale or mismatched qualification",
+        RefusesQualification(evidence with { Native = bareRoute }) &&
+        RefusesQualification(evidence with { Native = route with { LocalInputAccounting = proof with { ExpiresAt = now } } }) &&
+        RefusesQualification(evidence with { ModelRevision = "other" }) &&
+        RefusesQualification(evidence with { BedrockPricing = tariff with { Region = "us-east-1" } }));
+
     int sent = 0, launches = 0;
     var clock = new FixtureClock(now);
     Task<ExecutionResult> Send(DedicatedProviderSender.Permit permit, int? actual, bool authority = true,
@@ -132,6 +175,15 @@ try
             return authority ? next(token) : Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
         } : null);
     }
+
+    using var unsupported = JsonContent.Create(new { system = new[] { new { text = "extra system input" } },
+        messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } },
+        inferenceConfig = new { maxTokens = output } });
+    var unsupportedDigest = DedicatedProviderSender.Digest(await unsupported.ReadAsByteArrayAsync());
+    bool refusedShape = false;
+    try { await Send(Permit() with { RequestSha256 = unsupportedDigest }, 1); }
+    catch (InvalidDataException) { refusedShape = true; }
+    Check("sender rejects other signed wire shapes before launch", refusedShape && sent == 0 && launches == 0);
 
     var denied = (await Send(Permit() with { ReservedUsd = exposure - 0.000001m }, 1)).Status;
     Check("insufficient authenticated reservation refuses before transport", denied == ExecutionStatus.PolicyUnavailable && sent == 0);

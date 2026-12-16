@@ -183,22 +183,15 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             return Refused();
         var account = configuration.Tariff!.Account;
         string? senderRole = Role(configuration.Sender, account);
-        if (senderRole is null)
-            return Refused(ExecutionStatus.AuthenticationUnavailable);
-        var sender = ReadAws("bedrock-sender.json", configuration.Sender!);
-        if (!Usable(sender))
+        string? counterRole = local ? null : Role(configuration.Counter, account);
+        if (senderRole is null || !local && (counterRole is null || counterRole == senderRole))
             return Refused(ExecutionStatus.AuthenticationUnavailable);
 
-        BedrockSignedTransport.Credential? counter = null;
-        if (!local)
-        {
-            string? counterRole = Role(configuration.Counter, account);
-            if (counterRole is null || counterRole == senderRole)
-                return Refused(ExecutionStatus.AuthenticationUnavailable);
-            counter = ReadAws("bedrock-counter.json", configuration.Counter!);
-            if (!Usable(counter) || counter.AccessKeyId == sender.AccessKeyId || counter.SessionToken == sender.SessionToken)
-                return Refused(ExecutionStatus.AuthenticationUnavailable);
-        }
+        var counter = local ? null : ReadAws("bedrock-counter.json", configuration.Counter!);
+        var sender = ReadAws("bedrock-sender.json", configuration.Sender!);
+        if (!Usable(sender) || counter is not null && (!Usable(counter) ||
+            counter.AccessKeyId == sender.AccessKeyId || counter.SessionToken == sender.SessionToken))
+            return Refused(ExecutionStatus.AuthenticationUnavailable);
 
         int? counted = null;
         using var bedrock = new BedrockConverseProvider(route.Region!, route.Model, route.InputBytes, route.OutputTokens,

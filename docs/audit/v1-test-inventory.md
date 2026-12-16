@@ -168,6 +168,10 @@ native targets.
 
 ### Additional executable coverage
 
+V1-009 adds `v1-009-local-token-accounting` (30 checks) to the cumulative
+registration. It uses the pinned GPT-OSS tokenizer artifact and synthetic proof,
+credentials, provider responses and debit evidence. [Qualification and artifact requirements](../deployment/metered-local-token-accounting.md)
+
 | Requirements or defect | Mandatory selector | Actual evidence and residual scope |
 | --- | --- | --- |
 | R-CORE-002 | `v02-postgresql-paused-trigger-convergence` (3) | Authenticated CLI and operator requests converge on one durable prerequisite, deny foreign and stale answers after host recreation, and produce one resumed execution and zero-dollar settlement. The stock signed webhook Build supplies its prerequisite automatically and retains separate replay coverage. |
