@@ -5,8 +5,9 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Worker.Management;
 
-if (args is not [var parent] || !Path.IsPathFullyQualified(parent) || !Directory.Exists(parent) || !OperatingSystem.IsMacOS())
-    throw new ArgumentException("Supply an existing private macOS test directory.");
+var parent = args is [var supplied] ? supplied : Path.GetTempPath();
+if (args.Length > 1 || !Path.IsPathFullyQualified(parent) || !Directory.Exists(parent) || !OperatingSystem.IsMacOS())
+    throw new ArgumentException("Use an existing private macOS test directory.");
 
 var grantedProfile = new Dictionary<string, string>
 {
