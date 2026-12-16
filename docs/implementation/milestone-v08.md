@@ -5,6 +5,11 @@ the digest-bound candidate bytes through the direct loopback review authority.
 See [private candidate export](../deployment/personal-managed-engineering.md#private-candidate-export)
 for the wire contract and the independent checks required before delivery.
 
+An opt-in offline remote policy connects an imported issue to the serial
+stage graph. The scheduler rechecks source authority and verifies both exact
+child settlements before accepting the protected-check result. The native
+journey requires a disposable PostgreSQL fixture and the pinned Build backend.
+
 The owner confirmed V07 closed and authorized V08 continuation from main
 `d92fba253d40f572b744f7c01939f014d105e733`. The
 [execution specification](../../milestones/milestone-v08-execution.md)

@@ -33,7 +33,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
         string[]? WritablePaths = null, string[]? ParallelAuthorPaths = null,
-        string? QualifiedEvidence = null, DateTimeOffset? GrantExpiresAt = null)
+        string? QualifiedEvidence = null, DateTimeOffset? GrantExpiresAt = null, bool ReviewImportedBuild = false)
     {
         internal int ProposalVersion => Version == 1 ? 2 : 3;
 
@@ -114,6 +114,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         {
             var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
             if (config is null || config.Catalog != RunningFileDigest ||
+                config.ReviewImportedBuild && (!IsOfflineRehearsal || !allowRemote ||
+                    config is not { Version: 2, ParallelAuthorPaths: null }) ||
                 (IsOfflineRehearsal ? config is not { Version: 1 or 2, Recipient: RehearsalProvider,
                     Model: OfflineEngineeringProvider.Model, Funding: "local", MaximumUsd: 0, QualifiedEvidence: null, GrantExpiresAt: null } :
                     settings.Gateways?.DirectIntents != true ||
@@ -193,7 +195,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity)
     {
-        if (intent.Mode != WorkflowMode.Build || intent.Imported &&
+        if (intent.Mode != WorkflowMode.Build || configured.Configuration.ReviewImportedBuild && !intent.Imported || intent.Imported &&
             (intent.Policy.SourceKind != "remote-git" || configured.Configuration.Version == 3) ||
             !SupportsEngineeringSource(configured, intent, historicalActivity) ||
             intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
@@ -247,14 +249,15 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             boundaries = boundaries.Add(WorkflowBoundary.PreparePublication);
         var definition = new StepInputDefinition(1, selected.Pin, "local-author", WorkflowMode.Build, boundaries, [requirement]);
         var checks = build.Policy.Baseline.Checks;
+        var parallel = !build.Policy.ParallelAuthorPaths.IsEmpty;
         var step = new EngineeringWorkflowStep(definition, [sourceId], [], [RehearsalProvider],
             [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
                 ToolIsolationGuarantee.BlocksExternalSideEffects], LocalOutputLimit, 0, checks)
             {
                 RoutingEvidence = decision,
-                StageGraph = build.Policy.ParallelAuthorPaths.IsEmpty ? null : new(1, true,
-                    [.. EngineeringStageGraph.Roles(true).Select(role => new EngineeringStageGrant(role, RehearsalProvider,
-                        OfflineEngineeringProvider.Model, ExecutionFunding.Local, 0, LocalOutputLimit))])
+                StageGraph = parallel || selected.Configuration.ReviewImportedBuild ? new(1, parallel,
+                    [.. EngineeringStageGraph.Roles(parallel).Select(role => new EngineeringStageGrant(role, RehearsalProvider,
+                        OfflineEngineeringProvider.Model, ExecutionFunding.Local, 0, LocalOutputLimit))]) : null
             };
         var action = new EngineeringWorkflowAction(WorkflowMode.Build, RehearsalProvider, ExecutionMode.PureInference,
             [sourceId], [], checks, LocalOutputLimit, true, false) { BuildInputDigest = build.Policy.Digest() };
@@ -400,7 +403,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         SelectLocal(binding.Intent) is { } selected && ExactIntentGrant(selected, binding) &&
             review.Candidate.Run == binding.Intent.Run && review.Candidate.TaskRevision == binding.Intent.TaskRevision &&
             review.Candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
-            review.Candidate.CoauthorDispatch is not null
+            HasReviewDispatches(review.Candidate, selected.Configuration.ParallelAuthorPaths is { Length: > 0 }) &&
+            (selected.Configuration.ReviewImportedBuild || review.Candidate.CoauthorDispatch is not null)
             ? await selected.Artifacts.StageReviewAsync(review, token) : null;
 
     public async Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
@@ -467,11 +471,12 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             state.HasConflictingReceipt) return null;
 
         ReviewedBuild? review;
-        if (state.Current.Inputs.StageGraph is not null)
+        if (state.Current.Inputs.StageGraph is { } graph)
         {
             if (state.AcceptedIntegratedCandidate is not { } reference ||
                 expectedReference is not null && reference != expectedReference ||
-                await selected.Artifacts.ReadCandidateAsync(intent.Run, reference, token) is not { CoauthorDispatch: not null } candidate)
+                await selected.Artifacts.ReadCandidateAsync(intent.Run, reference, token) is not { } candidate ||
+                !HasReviewDispatches(candidate, graph.ParallelAuthors))
                 return null;
             review = await selected.Artifacts.ReadReviewAsync(candidate, token);
         }
@@ -489,4 +494,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             remote && verifyCurrentRemoteSource && !await CheckCapturedRemoteSourceAsync(selected, binding, token)) return null;
         return review;
     }
+
+    private static bool HasReviewDispatches(EngineeringCandidate candidate, bool parallel) =>
+        candidate.AuthorDispatch is { } author && author != Guid.Empty &&
+        candidate.ReviewDispatch is { } reviewer && reviewer != Guid.Empty && reviewer != author &&
+        (parallel ? candidate.CoauthorDispatch is { } coauthor && coauthor != Guid.Empty &&
+            coauthor != author && coauthor != reviewer : candidate.CoauthorDispatch is null);
 }

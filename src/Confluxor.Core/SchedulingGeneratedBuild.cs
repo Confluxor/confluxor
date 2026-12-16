@@ -27,21 +27,23 @@ public sealed partial class SchedulingTransaction
     }
 
     internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
-        Guid author, Guid reviewer, bool passed, bool revised = false, Guid? coauthor = null)
+        Guid author, Guid reviewer, bool passed, bool revised = false, Guid? coauthor = null,
+        EngineeringIntentExecution? intent = null)
     {
         const string prefix = "t04-candidate:";
         if (!MayRunBuildChecks(expected) || !artifact.StartsWith(prefix, StringComparison.Ordinal) ||
             artifact.Length != prefix.Length + 64 || !artifact[prefix.Length..].All(char.IsAsciiHexDigit))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var checkpoint = clarifications.LastOrDefault(c => c.JobId == expected.Work.Id);
-        if (checkpoint?.Id != checkpointId || author == reviewer ||
+        if (checkpoint?.Id != checkpointId || checkpoint.Inputs.EngineeringIntent != intent ||
+            intent is not null && checkpoint.Inputs.StageGraph is null || author == reviewer ||
             (checkpoint.Inputs.StageGraph?.ParallelAuthors == true) != coauthor.HasValue ||
             (coauthor is { } second && (second == author || second == reviewer || !SettledStage("coauthor", second))) ||
             !SettledStage(revised ? "author-revision" : "author", author) ||
             !SettledStage(revised ? "review-revision" : "review", reviewer))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
-        if (passed) return AcceptBuildCandidate(expected, artifact);
-        var failed = AcceptBuildCandidate(expected, "v02-verification-failed:" + artifact[prefix.Length..]);
+        if (passed) return AcceptBuildCandidate(expected, artifact, verifiedStages: true);
+        var failed = AcceptBuildCandidate(expected, "v02-verification-failed:" + artifact[prefix.Length..], verifiedStages: true);
         if (failed is not { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Completed } job }) return failed;
         // Completed is the existing ledger state for terminal confirmed zero-use local
         // checks. Keep its failure reason and immutable failed artifact in the same commit.

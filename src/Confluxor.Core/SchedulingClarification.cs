@@ -163,13 +163,16 @@ public sealed partial class SchedulingTransaction
             (job.Claims == 1 || inputs.Evaluate(WorkflowBoundary.Retry, now).Covered);
     }
 
-    internal SchedulingResult AcceptBuildCandidate(ScheduledJob job, string reference)
+    internal SchedulingResult AcceptBuildCandidate(ScheduledJob job, string reference, bool verifiedStages = false)
     {
         if (!MayRunBuildChecks(job))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var inputs = clarifications.Last(item => item.JobId == job.Work.Id).Inputs;
+        var integrated = inputs.EngineeringIntent is not null && inputs.StageGraph is not null;
+        if (integrated && !verifiedStages)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         var dispatch = DispatchGoverned(job, Guid.NewGuid(), inputs,
-            integratedVerification: inputs.EngineeringIntent is not null && inputs.StageGraph?.ParallelAuthors == true);
+            integratedVerification: integrated);
         if (dispatch.Status != SchedulingStatus.Applied) return dispatch;
 
         // This attempt ran local checks only. It did not acquire an inference provider.

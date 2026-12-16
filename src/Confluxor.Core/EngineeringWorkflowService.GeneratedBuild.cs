@@ -189,9 +189,9 @@ public sealed partial class EngineeringWorkflowService
             : await intentPlans!.StageIntentBuildReviewAsync(intent, reviewed, token);
         if (reference is null || !await CurrentAsync(token)) return Unavailable();
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
-        if (intent is not null && coauthorDispatch is { } coauthor)
+        if (intent is not null)
             return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
-                reference, authorDispatch, reviewDispatch, coauthor, passed, intent, () => MayDispatch(work.ProviderId)), token);
+                reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, () => MayDispatch(work.ProviderId)), token);
         return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
             ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
                 authorDispatch, reviewDispatch, passed, previousDiff is not null, coauthorDispatch)

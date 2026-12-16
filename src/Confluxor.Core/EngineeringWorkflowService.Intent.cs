@@ -91,8 +91,10 @@ public sealed partial class EngineeringWorkflowService
             plan.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             plan.Action.Mode != intent.Mode || plan.Step.Inputs.Mode != intent.Mode ||
             plan.Step.FallbackFrom is not null ||
-            plan.Step.StageGraph is { } graph && (intent.Mode != WorkflowMode.Build || !graph.ParallelAuthors ||
-                authorized.MaximumAllowanceUsd != 0 || graph.Grants.Any(grant => grant.Funding != ExecutionFunding.Local ||
+            plan.Step.StageGraph is { } graph && (intent.Mode != WorkflowMode.Build ||
+                (!graph.ParallelAuthors && intent is not { Imported: true, Policy.SourceKind: "remote-git" }) ||
+                plan.Work.Funding != ExecutionFunding.Local || authorized.MaximumAllowanceUsd != 0 || !graph.Within(0) ||
+                graph.Grants.Any(grant => grant.Funding != ExecutionFunding.Local ||
                     grant.Provider != plan.Work.ProviderId || grant.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model)) ||
             plan.Step.RoutingEvidence is not { ProposedRoute: { } route } decision ||
             decision.TaskId != plan.Work.TaskId || route.ProviderId != plan.Work.ProviderId ||

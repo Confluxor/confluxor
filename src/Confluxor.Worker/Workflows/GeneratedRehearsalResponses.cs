@@ -124,11 +124,14 @@ internal static class GeneratedRehearsalResponses
 
     private static JsonObject RehearseWorkspaceEdits(JsonElement request)
     {
-        var description = request.GetProperty("task").GetProperty("description").GetString();
-        if (description is not { Length: > 0 and <= 8192 } || Encoding.UTF8.GetByteCount(description) > 8192)
-            throw new JsonException();
-        using var ticket = JsonDocument.Parse(description,
-            new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 4 });
+        using var ticket = ReadWorkspaceDirective(request);
+        // The stock GitHub fixture uses this exact directive for both proposal formats.
+        if (!request.TryGetProperty("allWritable", out _) && Exact(ticket.RootElement, "operation", "path", "function"))
+        {
+            var proposal = JsonNode.Parse(RehearseSourceEdit(request))!.AsObject();
+            proposal["version"] = 3;
+            return proposal;
+        }
         if (!Exact(ticket.RootElement, "operations")) throw new JsonException();
         var operations = ticket.RootElement.GetProperty("operations");
         var writable = request.TryGetProperty("allWritable", out var allWritable) ? allWritable : request.GetProperty("writable");
@@ -182,13 +185,27 @@ internal static class GeneratedRehearsalResponses
             ["policy"] = request.GetProperty("policy").GetString(), ["edits"] = edits
         };
 
-        static bool Exact(JsonElement obj, params string[] keys) =>
-            obj.ValueKind == JsonValueKind.Object && obj.EnumerateObject().Count() == keys.Length &&
-            keys.All(key => obj.TryGetProperty(key, out _));
     }
+
+    private static JsonDocument ReadWorkspaceDirective(JsonElement request)
+    {
+        var description = request.GetProperty("task").GetProperty("description").GetString();
+        if (description is not { Length: > 0 and <= 8192 } || Encoding.UTF8.GetByteCount(description) > 8192)
+            throw new JsonException();
+        return JsonDocument.Parse(description, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 4 });
+    }
+
+    private static bool Exact(JsonElement obj, params string[] keys) =>
+        obj.ValueKind == JsonValueKind.Object && obj.EnumerateObject().Count() == keys.Length &&
+        keys.All(key => obj.TryGetProperty(key, out _));
 
     private static string ReviewWorkspaceEdits(JsonElement request)
     {
+        using var ticket = ReadWorkspaceDirective(request);
+        var proposed = request.GetProperty("edits");
+        if (Exact(ticket.RootElement, "operation", "path", "function"))
+            return Decision(SourceCandidateReview.AcceptsRangeEdit(ticket.RootElement, proposed));
+
         var expected = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var edit in RehearseWorkspaceEdits(request)["edits"]!.AsArray())
         {
@@ -203,14 +220,16 @@ internal static class GeneratedRehearsalResponses
         }
 
         var accepted = true;
-        foreach (var edit in request.GetProperty("edits").EnumerateArray())
+        foreach (var edit in proposed.EnumerateArray())
         {
             var path = edit.GetProperty("path").GetString();
             if (path is null || !expected.Remove(path, out var bytes) || bytes != edit.GetProperty("utf8").GetString())
                 accepted = false;
         }
-        return new JsonObject { ["policy"] = request.GetProperty("policy").GetString(),
-            ["diff"] = request.GetProperty("diff").GetString(), ["accepted"] = accepted && expected.Count == 0 }.ToJsonString();
+        return Decision(accepted && expected.Count == 0);
+
+        string Decision(bool verdict) => new JsonObject { ["policy"] = request.GetProperty("policy").GetString(),
+            ["diff"] = request.GetProperty("diff").GetString(), ["accepted"] = verdict }.ToJsonString();
     }
 
 }

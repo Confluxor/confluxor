@@ -10,7 +10,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
 {
     public string? AcceptedIntegratedCandidate =>
         Job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true, DispatchId: not null } &&
-        Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph.ParallelAuthors: true } &&
+        Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph: not null, Inputs.EngineeringIntent: not null } &&
         !HasExactReceipt && !HasConflictingReceipt && LastTerminalReference is { Length: 78 } reference &&
         reference.StartsWith("t04-candidate:", StringComparison.Ordinal) && reference[14..].All(char.IsAsciiHexDigit)
             ? reference : null;

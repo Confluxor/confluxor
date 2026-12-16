@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Add an opt-in deterministic imported Build with separate author and reviewer dispatches. Both terminal settlements and successful protected checks are required before the candidate becomes available for private export.
+
 - Add a private loopback export of exact remote Build review bytes and the pinned Git base. Support individual CLI, onboarding documentation and new independent regression paths in remote Build grants.
 - Expose enrolled issue-source checkpoint and one-page synchronization through the CLI using the existing workspace administration endpoints.
 

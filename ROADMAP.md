@@ -19,8 +19,9 @@ The notes below preserve revision-bound historical checkpoints.
 
 The private local engineering bootstrap adds remote candidate export and
 individually pinned paths for CLI, onboarding and additive regressions.
-Imported Build with separate provider review and real issue delivery remain
-open under V12.1. [Managed engineering guide](docs/deployment/personal-managed-engineering.md#private-candidate-export)
+An opt-in offline imported Build now supports separate author and reviewer
+dispatches. Qualified provider review and real issue delivery remain open
+under V12.1. [Managed engineering guide](docs/deployment/personal-managed-engineering.md#rehearse-an-imported-build-with-separate-review)
 
 [Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token
 accounting for metered inference as a V1 release blocker. The initial Haiku 5.5

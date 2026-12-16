@@ -207,6 +207,18 @@ selection="$engineering/selection.json"
    `confluxor local --profile confluxor-production` session. Review and merge
    the resulting draft using the repository's normal GitHub process.
 
+### Rehearse an imported Build with separate review
+
+Use a version 2 local Build policy in the disposable offline rehearsal
+deployment. Set `reviewImportedBuild` to `true` and leave
+`parallelAuthorPaths` unset. Bind the policy to the fixture issue source
+and pinned remote Git source. The Worker creates separate zero-dollar author
+and reviewer jobs, confirms each terminal settlement, then runs the pinned
+checks. The run graph identifies both dispatches and the verification step.
+This setting is limited to the offline rehearsal recipient. Qualified live
+imported Builds still require a provider route with preventive funding and
+independent settlement for each stage.
+
 ### Private candidate export
 
 On a direct private loopback listener,
