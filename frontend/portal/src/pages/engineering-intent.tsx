@@ -56,7 +56,7 @@ const validRevision = (value: unknown): value is string =>
 function reviewVersion(value: unknown) {
   if (value === null) return null;
   const { encoding, content } = record(value);
-  if ((encoding !== 'utf-8' && encoding !== 'base64') || typeof content !== 'string') {
+  if ((encoding !== 'utf-8' && encoding !== 'utf-8-escaped' && encoding !== 'base64') || typeof content !== 'string') {
     throw new ApiError(0, 'The candidate file version could not be verified.');
   }
   return { encoding, content };
