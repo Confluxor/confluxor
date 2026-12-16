@@ -22,6 +22,7 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
     {
         // Retention is selected only by a reviewed dedicated metered route.
         internal int MaximumOutputBytes { get; init; }
+        internal bool RequiresLocalInputUpperBound { get; init; }
     }
 
     internal sealed record FinalizedDebit(int Version, string Operation, ProviderDispatchBinding Dispatch,
@@ -34,6 +35,12 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? OutputSha256 { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? LocalInputUpperBound { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public decimal? LocalMaximumUsd { get; init; }
     }
 
     private readonly string directory;
@@ -80,10 +87,12 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
     public string Qualification => policy.Qualification;
 
     internal async Task WriteObservedAsync(ProviderDispatchBinding dispatch, string permitSha256, Guid terminalReceipt,
-        ProviderTerminalOutcome outcome, TokenUsage usage, decimal reservedUsd, CancellationToken token, string? response = null)
+        ProviderTerminalOutcome outcome, TokenUsage usage, decimal reservedUsd, CancellationToken token,
+        string? response = null, int? localInputUpperBound = null, decimal? localMaximumUsd = null)
     {
         var observed = new ObservedUsage(1, dispatch, permitSha256, terminalReceipt, outcome,
-            usage.InputTokens, usage.OutputTokens, reservedUsd, policy.PriceVersion, policy.Currency);
+            usage.InputTokens, usage.OutputTokens, reservedUsd, policy.PriceVersion, policy.Currency)
+            { LocalInputUpperBound = localInputUpperBound, LocalMaximumUsd = localMaximumUsd };
         if (!MatchesObserved(dispatch, observed))
             throw new InvalidDataException("Observed metered usage differs from the committed dispatch policy.");
 
@@ -232,7 +241,8 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
                 debit.TerminalReceipt == observed.TerminalReceipt && debit.Outcome == observed.Outcome &&
                 debit.InputTokens == observed.InputTokens && debit.OutputTokens == observed.OutputTokens &&
                 debit.PriceVersion == observed.PriceVersion && debit.Currency == observed.Currency &&
-                debit.Amount >= 0 && debit.Amount <= observed.ReservedUsd ? debit : null;
+                debit.Amount >= 0 && debit.Amount <= (observed.LocalMaximumUsd ?? observed.ReservedUsd) &&
+                (observed.LocalMaximumUsd is null || decimal.Round(debit.Amount, 6) == debit.Amount) ? debit : null;
         }
         catch (Exception error) when (error is JsonException or CryptographicException)
         {
@@ -252,6 +262,10 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
         MatchesDispatch(dispatch) && observed.Version == 1 && observed.Dispatch == dispatch &&
         IsDigest(observed.PermitSha256) && observed.TerminalReceipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
         observed.InputTokens > 0 && observed.InputTokens <= policy.MaximumInputTokens &&
+        (policy.RequiresLocalInputUpperBound ? observed.LocalInputUpperBound is { } bound &&
+            bound >= observed.InputTokens && bound <= policy.MaximumInputTokens &&
+            observed.LocalMaximumUsd is > 0 && observed.LocalMaximumUsd <= observed.ReservedUsd
+            : observed.LocalInputUpperBound is null && observed.LocalMaximumUsd is null) &&
         observed.OutputTokens >= 0 && observed.OutputTokens <= policy.MaximumOutputTokens &&
         observed.ReservedUsd > 0 && observed.ReservedUsd <= policy.MaximumDebit &&
         observed.PriceVersion == policy.PriceVersion && observed.Currency == policy.Currency;

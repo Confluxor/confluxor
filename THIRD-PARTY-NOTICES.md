@@ -6,6 +6,16 @@ Confluxor-owned material uses Apache-2.0. Third-party material retains its upstr
 
 ## Restored package inventory
 
+V1-009 adds `Microsoft.ML.Tokenizers` 3.0.0 (MIT), Copyright Microsoft
+Corporation. The Worker uses the package's .NET 8 asset for its .NET 10 target.
+This asset group adds no transitive packages. Include the package's `LICENSE`
+and `THIRD-PARTY-NOTICES.TXT` in applicable redistribution. The bounded GPT-OSS
+frame follows OpenAI Harmony v0.0.8 (Apache-2.0). The OpenAI vocabulary is staged
+separately from the Worker by the operator. Review vocabulary redistribution
+terms before including it in a release artifact.
+[Package metadata](https://www.nuget.org/packages/Microsoft.ML.Tokenizers/3.0.0) ·
+[Harmony licence](https://github.com/openai/harmony/blob/ec7606df9e87e3d0a1fec9f50928c1e407f0c438/LICENSE)
+
 Each row is a resolved package ID and version. **D** marks a project-level direct package reference. **T** marks a dependency reached through a package or project reference. A dash means the package version is absent for that project. The 31 resolved ID/version pairs represent 29 unique package IDs and include three direct references.
 
 | Key | Solution project | Direct | Transitive |

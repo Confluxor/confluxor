@@ -35,6 +35,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public SubscriptionInputLimits? WorkspaceSubscriptionInputLimits { get; init; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? LocalInputUpperBound { get; init; }
     }
 
     // There is no filesystem or environment credential fallback. Invocation from the Worker UID
@@ -148,7 +151,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             var legacyProof = route.SubscriptionInputLimits is null ? configuration.EffectiveInput : null;
             int? inputBound = legacyProof is null ? null : ProviderPreventiveLimits.SubscriptionInput(legacyProof,
                 configuration.ModelRevision, permit.Prompt, permit.InputTokens, permit.Deadline);
-            if (permit.ReservedUsd != 0 || payload is null || route.SubscriptionInputLimits is null && inputBound is null ||
+            if (permit.ReservedUsd != 0 || permit.LocalInputUpperBound is not null || payload is null || route.SubscriptionInputLimits is null && inputBound is null ||
                 Digest(payload) != permit.RequestSha256)
                 return Refused();
             var credentialBytes = Read(root, "subscription.json", 16384);
@@ -171,40 +174,59 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;
         }
 
-        if (!route.RequireInputTokenCount || ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route,
-            permit.PriceVersion, permit.InputTokens, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
+        bool local = route.LocalInputAccounting is not null;
+        var localInputBound = route.LocalInputBound(configuration.ModelRevision, permit.Prompt, configuration.InputTokens, permit.Deadline);
+        if (!route.HasMeteredInputAccounting || localInputBound != permit.LocalInputUpperBound ||
+            local && (localInputBound is null || configuration.Counter is not null || !configuration.RequireCommittedHandoff) ||
+            ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route, permit.PriceVersion,
+                localInputBound ?? permit.InputTokens, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
             return Refused();
-        string? counterRole = Role(configuration.Counter, configuration.Tariff!.Account);
-        string? senderRole = Role(configuration.Sender, configuration.Tariff.Account);
-        if (counterRole is null || senderRole is null || counterRole == senderRole)
+        var account = configuration.Tariff!.Account;
+        string? senderRole = Role(configuration.Sender, account);
+        if (senderRole is null)
             return Refused(ExecutionStatus.AuthenticationUnavailable);
-        var counter = ReadAws("bedrock-counter.json", configuration.Counter!);
         var sender = ReadAws("bedrock-sender.json", configuration.Sender!);
-        if (!Usable(counter) || !Usable(sender) || counter.AccessKeyId == sender.AccessKeyId || counter.SessionToken == sender.SessionToken)
+        if (!Usable(sender))
             return Refused(ExecutionStatus.AuthenticationUnavailable);
+
+        BedrockSignedTransport.Credential? counter = null;
+        if (!local)
+        {
+            string? counterRole = Role(configuration.Counter, account);
+            if (counterRole is null || counterRole == senderRole)
+                return Refused(ExecutionStatus.AuthenticationUnavailable);
+            counter = ReadAws("bedrock-counter.json", configuration.Counter!);
+            if (!Usable(counter) || counter.AccessKeyId == sender.AccessKeyId || counter.SessionToken == sender.SessionToken)
+                return Refused(ExecutionStatus.AuthenticationUnavailable);
+        }
 
         int? counted = null;
         using var bedrock = new BedrockConverseProvider(route.Region!, route.Model, route.InputBytes, route.OutputTokens,
             permit.Deadline - now, new SenderTransport(async (message, ct) =>
             {
                 var bytes = await ExactBody(message, permit, route.Endpoint, ct);
-                var countedRequest = BedrockSignedTransport.CountedInput(bytes, permit.OutputTokens, permit.Prompt);
-                using var countReply = await Launch(
-                    launchToken => claims.SendCountAsync(scope.Dispatch, permit.Deadline, countedRequest,
-                        () => Current() && Usable(counter),
-                        sendToken => SendAws(route.CountTokensEndpoint, countedRequest, counter, sendToken), launchToken), ct);
-                var tokens = await BedrockSignedTransport.ReadBoundedCount(countReply, permit.InputTokens, ct);
-                if (tokens is not { } count || ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route,
-                    permit.PriceVersion, count, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
-                    return new HttpResponseMessage(HttpStatusCode.Forbidden);
-                counted = count;
+                if (counter is not null)
+                {
+                    var countedRequest = BedrockSignedTransport.CountedInput(bytes, permit.OutputTokens, permit.Prompt);
+                    using var countReply = await Launch(
+                        launchToken => claims.SendCountAsync(scope.Dispatch, permit.Deadline, countedRequest,
+                            () => Current() && Usable(counter),
+                            sendToken => SendAws(route.CountTokensEndpoint, countedRequest, counter, sendToken), launchToken), ct);
+                    var tokens = await BedrockSignedTransport.ReadBoundedCount(countReply, permit.InputTokens, ct);
+                    if (tokens is not { } count || ProviderPreventiveLimits.BedrockExposure(configuration.Tariff, route,
+                        permit.PriceVersion, count, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is null)
+                        return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    counted = count;
+                }
                 return await Launch(
                     launchToken => claims.SendAsync(scope.Dispatch, permit.Deadline, bytes, () => Current() && Usable(sender),
                         sendToken => SendAws(route.Endpoint, bytes, sender, sendToken), launchToken), ct);
             }), route.Id);
         // This path reports observed use. Settlement awaits a separately authenticated provider receipt.
         var observed = await bedrock.ExecuteAsync(request, deadline.Token);
-        return observed.Status == ExecutionStatus.Succeeded && observed.Usage?.InputTokens != counted
+        return observed.Status == ExecutionStatus.Succeeded && (local
+            ? observed.Usage?.InputTokens is not { } actual || actual <= 0 || actual > localInputBound
+            : observed.Usage?.InputTokens != counted)
             ? observed with { Status = ExecutionStatus.InvalidOutput, FinalResponse = null }
             : observed;
 

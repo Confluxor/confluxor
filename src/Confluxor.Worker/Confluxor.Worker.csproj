@@ -20,6 +20,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
   </ItemGroup>
   <Target Name="PublishMacSubscriptionIngress" AfterTargets="Publish" Condition="'$(ConfluxorPublishMacSubscriptionIngress)' == 'true'">
     <Error Condition="!$([MSBuild]::IsOSPlatform('OSX'))" Text="Publishing the Apple subscription ingress requires the macOS SDK." />

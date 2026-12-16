@@ -17,6 +17,11 @@ after separate visibility authorization and before distribution.
 
 The notes below preserve revision-bound historical checkpoints.
 
+[Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token
+accounting for metered inference as a V1 release blocker. The initial Haiku 5.5
+and GPT-OSS 20B targets require exact provider qualification before pilot use.
+[Qualification contract](docs/deployment/metered-local-token-accounting.md)
+
 ## Historical progress snapshots (retained)
 
 All eleven V08 deterministic native acceptance journeys passed at their

@@ -35,6 +35,16 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SubscriptionInputLimits? SubscriptionInputLimits { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LocalTokenQualification? LocalInputAccounting { get; init; }
+
+    internal bool HasMeteredInputAccounting => RequireInputTokenCount || LocalInputAccounting is not null;
+
+    internal int? LocalInputBound(string? revision, string prompt, int limit, DateTimeOffset deadline) =>
+        LocalInputAccounting is { } evidence
+            ? LocalTokenAccounting.Bound(evidence, Model, revision, Endpoint, prompt, InputBytes, limit, deadline)
+            : null;
+
     internal const string DefaultLocalSubscriptionModel = "gpt-6.2-sol";
     internal bool UsesLocalSubscriptionLimits => Protocol == ChatGpt &&
         (SubscriptionInputLimits is not null || Model == DefaultLocalSubscriptionModel);
@@ -56,7 +66,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
             throw new InvalidDataException("Invalid OAuth registration directory.");
         if (OutputSchema is { } schema && (Protocol == ChatGpt || !schema.Valid() || schema.BudgetBytes >= InputBytes))
             throw new InvalidDataException("Invalid native structured output contract.");
-        if (RequireInputTokenCount && (Protocol != Converse || Authentication != "scoped-aws" ||
+        if (RequireInputTokenCount && LocalInputAccounting is not null)
+            throw new InvalidDataException("Metered input accounting must select exactly one mechanism.");
+        if (HasMeteredInputAccounting && (Protocol != Converse || Authentication != "scoped-aws" ||
             OutputSchema != null || OutputTokens > 1024 || TimeoutSeconds != 30 || FundingBasis != ExecutionFunding.MeteredMonetary))
             throw new InvalidDataException("Counted Bedrock routes require tool-free text and scoped metered credentials.");
         if (Protocol == Converse)

@@ -73,6 +73,12 @@ CountTokens result before Converse. The counter and sender receive separately
 bound credentials. A tariff attestation is neither settlement nor proof of
 the actual AWS identity, which must be established in deployment qualification.
 
+V1-009 extends the dedicated metered route with signed local accounting. The
+Worker and sender compute the request input maximum before provider contact.
+Actual usage within that maximum is eligible for settlement with an independently
+authenticated debit. Over-bound or incomplete observations retain the original
+hold. See the [wire and qualification contract](../deployment/metered-local-token-accounting.md).
+
 On a qualified native POSIX filesystem each irreversible handoff claims an
 owner-private permit directory by exact dispatch and stage. The sender records
 only a body digest and syncs it and the parent before starting transport. A

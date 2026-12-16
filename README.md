@@ -100,6 +100,10 @@ can choose different eligible providers or no inference. See the
 [default profile](docs/deployment/default-profile.md) and
 [platform evidence](docs/architecture/platform-portability.md).
 
+Dedicated metered routes can count locally when independently qualified for the exact
+provider wire contract. The Haiku 5.5 and GPT-OSS 20B Bedrock targets still require
+provider evidence. [Local token accounting](docs/deployment/metered-local-token-accounting.md)
+
 ## Documentation
 
 - [Installation and developer verification](docs/installation.md)

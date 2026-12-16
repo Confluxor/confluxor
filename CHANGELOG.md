@@ -1,5 +1,10 @@
 # Changelog
 
+## V1-009 local metered token accounting
+
+- Added local input bounds to the dedicated metered sender, with exact request and tariff checks before inference and actual usage reconciliation through the existing ledger.
+- Added the optional pinned GPT-OSS 20B tokenizer contract. Haiku 5.5 and GPT-OSS 20B still require Bedrock wire and billing qualification before use.
+
 ## V12 assurance planning
 
 - Require a sanitized ordinary issue in the private Confluxor repository for each distinct confirmed V1 vulnerability, including low severity. Keep sensitive supporting evidence restricted and independently review issue redaction before public release.

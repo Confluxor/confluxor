@@ -26,6 +26,9 @@ internal sealed class BedrockSignedTransport(NativeInferenceRoute route, TimePro
     {
         if (message.Method != HttpMethod.Post || message.RequestUri != route.Endpoint || message.Content == null)
             throw new HttpRequestException("Invalid Bedrock destination.");
+        // Local accounting is qualified only inside the committed dedicated sender.
+        if (route.LocalInputAccounting is not null)
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
         if (route.RequireInputTokenCount && (dispatch is null || gateway is null || mandateDeadline is null ||
             Interlocked.Exchange(ref countedDispatchStarted, 1) != 0))
             return new HttpResponseMessage(HttpStatusCode.Forbidden);

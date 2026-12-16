@@ -104,12 +104,16 @@ public sealed class QualifiedGateway
         ? Evidence.SubscriptionInputLimits ?? SubscriptionInputLimits.Default : null;
     internal ProviderPreventiveLimits.SubscriptionBound? LegacySubscriptionBound =>
         Evidence.SubscriptionInputLimits is null ? Evidence.EffectiveInput : null;
-    internal bool RequiresBedrockExposureBound => Evidence.Native is { RequireInputTokenCount: true } &&
-        (Evidence.Native.Model == "amazon.nova-lite-v1:0" || Evidence.BedrockPricing is not null);
+    internal bool RequiresBedrockExposureBound => Evidence.Native is { HasMeteredInputAccounting: true } native &&
+        (native.LocalInputAccounting is not null || native.Model == "amazon.nova-lite-v1:0" || Evidence.BedrockPricing is not null);
+    private bool LocalInputQualificationCurrent(DateTimeOffset deadline) => Evidence.Native?.LocalInputAccounting is not { } local ||
+        LocalTokenAccounting.Qualified(local, Route.Model, Evidence.ModelRevision, Evidence.Native.Endpoint, InputTokens, deadline) &&
+        LocalTokenAccounting.ArtifactReady(local);
     internal bool HasPreventiveLimits(DateTimeOffset deadline) =>
         (!RequiresSubscriptionInputBound || OutputTokens <= 1024 &&
             (Evidence.SubscriptionInputLimits is not null || ProviderPreventiveLimits.SubscriptionInput(LegacySubscriptionBound,
                 Evidence.ModelRevision, "a", InputTokens, deadline).HasValue)) &&
+        LocalInputQualificationCurrent(deadline) &&
         (!RequiresBedrockExposureBound || ProviderPreventiveLimits.BedrockExposure(Evidence.BedrockPricing,
             Evidence.Native!, PriceVersion, InputTokens, OutputTokens, MaximumUsd, deadline).HasValue);
 
@@ -222,7 +226,7 @@ public sealed class QualifiedGateway
                     e.EffectiveInput is null && e.InputBytes <= 65536 && e.InputTokens <= 4096 &&
                     e.OutputTokens <= 1024 && location == InferenceLocation.OutsideDeployment,
                 (6, "dedicated-metered-v1", ExecutionFunding.MeteredMonetary) =>
-                    e.Native is { Protocol: NativeInferenceRoute.Converse, RequireInputTokenCount: true, OutputSchema: null } &&
+                    e.Native is { Protocol: NativeInferenceRoute.Converse, HasMeteredInputAccounting: true, OutputSchema: null } &&
                     e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement is null &&
                     e.DedicatedMetered is { } metered && ValidDigest(metered.ConfigurationSha256) &&
                     ValidDigest(metered.AuthorityKeySha256) &&
@@ -281,7 +285,9 @@ public sealed class QualifiedGateway
                     native.Authentication is not ("api-key" or "scoped-aws") || native.InputBytes != e.InputBytes ||
                     native.OutputTokens != e.OutputTokens || native.TimeoutSeconds != 30 ||
                     native.OutputSchema is { } schema && e.InputTokens <= schema.BudgetBytes + 256 ||
-                    native.RequireInputTokenCount && (e.InputTokens > 4096 || e.MaximumUsd > 0.025m) ||
+                    native.HasMeteredInputAccounting && (e.InputTokens > 4096 || e.MaximumUsd > 0.025m) ||
+                    native.LocalInputAccounting is { } local && (e.Version != 6 || !LocalTokenAccounting.Qualified(local,
+                        e.Model, e.ModelRevision, native.Endpoint, e.InputTokens, e.StatusExpiresAt)) ||
                     location != InferenceLocation.OutsideDeployment || e.Endpoint == native.Endpoint.AbsoluteUri)
                     throw Invalid();
                 using var authority = ECDsa.Create();
@@ -338,7 +344,7 @@ public sealed class QualifiedGateway
             ? artifacts.CreateDedicatedMeteredOutcomeJournal(new(EvidenceDigest, EvidenceDigest, Route.ProviderId, Route.Model,
                 PriceVersion, "USD", InputTokens, OutputTokens, MaximumUsd,
                 Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256)
-                { MaximumOutputBytes = OutputBytes },
+                { MaximumOutputBytes = OutputBytes, RequiresLocalInputUpperBound = Evidence.Native?.LocalInputAccounting is not null },
                 Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
             : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);

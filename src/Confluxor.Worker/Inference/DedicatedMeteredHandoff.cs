@@ -30,11 +30,17 @@ internal static class DedicatedMeteredHandoff
             !MatchesBinding(binding, scope, gateway) || limit.Dispatch != scope.Dispatch ||
             limit.EvidenceDigest != binding.FundingAuthority)
             return null;
+        var inputBound = route.LocalInputBound(gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
+        if (route.LocalInputAccounting is not null && (inputBound is not { } maximum ||
+            ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing, route, gateway.PriceVersion,
+                maximum, gateway.OutputTokens, limit.Authorisation.Maximum.Amount, deadline) is null))
+            return null;
         using var content = BedrockConverseProvider.CreateContent(request.Prompt, route.OutputTokens);
         var upstream = await content.ReadAsByteArrayAsync(token);
         return new(1, "exclusive-provider-send-v1", scope, sender.ConfigurationSha256, route.Endpoint.AbsoluteUri,
             route.Model, request.Prompt, DedicatedProviderSender.Digest(upstream), gateway.InputTokens, gateway.OutputTokens,
-            gateway.PriceVersion, limit.Authorisation.Maximum.Amount, issued, deadline, binding);
+            gateway.PriceVersion, limit.Authorisation.Maximum.Amount, issued, deadline, binding)
+            { LocalInputUpperBound = inputBound };
     }
 
     internal static async Task<Receipt?> SendAsync(QualifiedGateway gateway, ExecutionRequest request,

@@ -257,6 +257,11 @@ uncertain publication before retry. Humans retain merge and release authority.
 
 ## Context, routing and resource governance
 
+The dedicated metered sender can verify an independently qualified local input
+maximum against the exact request, all-in tariff and original ledger reservation
+before its one-use provider effect. The provider usage and independently verified
+debit feed the existing settlement path. [Route contract](../deployment/metered-local-token-accounting.md)
+
 The installed management listener attributes protected route refusals using the registered route template and a verified principal when available. The scheduling transaction and scoped journal retain committed policy decisions separately from optional telemetry. A provider route that requires a committed dispatch supplies an exact qualification digest. The scheduler persists its reservation binding, and the subscription launch transaction compares that binding against the current authorized dispatch before starting transport. The application archive and enterprise custody have separate authorities. A custodian can independently pin an encrypted archive version, retention deadline and digest through the portable custody contract. [Event coverage](../audit/v06-governance-event-coverage.md) · [Custody architecture](../deployment/governance-custody.md)
 
 The stock engineering worker uses the local context retriever on authorized, revision-bound Git blobs and explicitly promoted historical evidence. It ranks and budgets optional references within each stage and persists content-free provenance with dispatch. Current principal, source task, reviewed receipt and recipient grants constrain reuse. AWS Context and MCP remain optional external integrations. [Context implementation and boundaries](../verification/v03-context-intelligence.md)

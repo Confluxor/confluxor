@@ -155,7 +155,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 ExclusiveDispatch is null && gateway.Evidence.DedicatedSubscription is null || gateway.OutputTokens > 1024)
                 return Failure(ExecutionStatus.PolicyUnavailable);
         }
-        if (gateway.RequiresBedrockExposureBound &&
+        if (gateway.RequiresBedrockExposureBound && gateway.Evidence.Native?.LocalInputAccounting is null &&
             ((gateway.Evidence.DedicatedMetered is null ? ExclusiveDispatch is null : MeteredOutcomeJournal is null) ||
                 ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing,
                 gateway.Evidence.Native!, gateway.PriceVersion, gateway.InputTokens, gateway.OutputTokens,
@@ -307,7 +307,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         var pending = new ExecutionResult(ExecutionStatus.UnknownProviderOutcome, null, null, result?.Usage, TimeSpan.Zero, null);
         if (result is not { ProviderRequest: { } providerRequest, Usage: { } use } ||
             providerRequest == Guid.Empty || !DedicatedSubscriptionHandoff.ValidUsage(use) ||
-            use.InputTokens > gateway.InputTokens || use.OutputTokens > gateway.OutputTokens)
+            use.InputTokens > (permit.LocalInputUpperBound ?? gateway.InputTokens) || use.OutputTokens > gateway.OutputTokens)
+            return pending;
+
+        decimal? localMaximum = permit.LocalInputUpperBound is { } bound
+            ? ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing, gateway.Evidence.Native!,
+                permit.PriceVersion, bound, permit.OutputTokens, permit.ReservedUsd, permit.Deadline)
+            : null;
+        if (permit.LocalInputUpperBound is not null && localMaximum is null)
             return pending;
 
         var outcome = result.Status == ExecutionStatus.Succeeded && !string.IsNullOrWhiteSpace(result.Text)
@@ -315,7 +322,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         using var observe = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await MeteredOutcomeJournal!.WriteObservedAsync(permit.DispatchBinding, result.PermitSha256, providerRequest,
             outcome, use, permit.ReservedUsd, observe.Token,
-            response: outcome == ProviderTerminalOutcome.Succeeded ? result.Text : null);
+            response: outcome == ProviderTerminalOutcome.Succeeded ? result.Text : null,
+            localInputUpperBound: permit.LocalInputUpperBound, localMaximumUsd: localMaximum);
         var terminal = await MeteredOutcomeJournal.LookupAsync(permit.DispatchBinding, observe.Token);
         if (terminal?.Observations.SingleOrDefault(row => row.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD"))?.Amount
             is not { } debit)

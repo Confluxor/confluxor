@@ -95,7 +95,7 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
         var result = await sender.ExecuteAsync(frame, token, Launch, id => requestId = id);
         var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
         var validOutput = result.Status == ExecutionStatus.Succeeded && requestId is not null && usage is not null &&
-            usage.InputTokens <= gateway.InputTokens && usage.OutputTokens <= gateway.OutputTokens &&
+            usage.InputTokens <= (permit.LocalInputUpperBound ?? gateway.InputTokens) && usage.OutputTokens <= gateway.OutputTokens &&
             !string.IsNullOrWhiteSpace(result.FinalResponse) && Encoding.UTF8.GetByteCount(result.FinalResponse) <= gateway.OutputBytes;
         var status = result.Status == ExecutionStatus.Succeeded && !validOutput ? ExecutionStatus.InvalidOutput : result.Status;
         return new(scope.Dispatch, DedicatedProviderSender.Digest(exactBody), status,
@@ -148,13 +148,15 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
     {
         var route = gateway.Evidence.Native!;
         var now = gateway.Clock.GetUtcNow();
-        return gateway.ModelQualificationCurrent && permit.ConfigurationSha256 == gateway.Evidence.DedicatedMetered!.ConfigurationSha256 &&
+        var inputBound = route.LocalInputBound(gateway.Evidence.ModelRevision, permit.Prompt, gateway.InputTokens, permit.Deadline);
+        return (route.LocalInputAccounting is null || inputBound is not null) && inputBound == permit.LocalInputUpperBound &&
+            gateway.ModelQualificationCurrent && permit.ConfigurationSha256 == gateway.Evidence.DedicatedMetered!.ConfigurationSha256 &&
             permit.Endpoint == route.Endpoint.AbsoluteUri && permit.Model == route.Model && permit.PriceVersion == gateway.PriceVersion &&
             permit.InputTokens == gateway.InputTokens && permit.OutputTokens == gateway.OutputTokens &&
             permit.Issued <= now && permit.Deadline > now && permit.Deadline <= gateway.StatusExpiresAt &&
             permit.Deadline - permit.Issued <= TimeSpan.FromSeconds(30) && permit.ReservedUsd > 0 &&
             permit.ReservedUsd <= gateway.MaximumUsd && decimal.Round(permit.ReservedUsd, 6) == permit.ReservedUsd &&
             ProviderPreventiveLimits.BedrockExposure(gateway.Evidence.BedrockPricing, route,
-                permit.PriceVersion, permit.InputTokens, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is not null;
+                permit.PriceVersion, inputBound ?? permit.InputTokens, permit.OutputTokens, permit.ReservedUsd, permit.Deadline) is not null;
     }
 }

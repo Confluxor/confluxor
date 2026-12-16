@@ -86,7 +86,7 @@ public sealed partial class StockEngineeringCatalog
         var now = clock.GetUtcNow();
         if (IssueQualifiedIntent(execution, intent, source, now) is not { } grant ||
             await ReadIntentInstructionAsync(execution, intent, source, token) is not { } instruction ||
-            QualifiedPrompt(grant.Gateway.Service, build.Policy, source, instruction) is null)
+            QualifiedPrompt(grant.Gateway.Service, build.Policy, source, instruction, now) is null)
             return null;
 
         var service = grant.Gateway.Service;
@@ -128,7 +128,7 @@ public sealed partial class StockEngineeringCatalog
         if (IssueQualifiedIntent(execution, admission.Intent, admission.Source, now) is not { } grant ||
             grant.Revision != admission.GrantRevision || work.ProviderId != grant.Gateway.Service.Route.ProviderId ||
             work.Funding != grant.Gateway.Service.Funding ||
-            QualifiedPrompt(grant.Gateway.Service, policy, admission.Source, instruction) is not { } payload)
+            QualifiedPrompt(grant.Gateway.Service, policy, admission.Source, instruction, now) is not { } payload)
             return null;
 
         var resolved = grant.Gateway.Plan(plan, work, payload.Prompt, admission.Intent.Workspace, now);
@@ -148,7 +148,7 @@ public sealed partial class StockEngineeringCatalog
     }
 
     private static (string Prompt, ExecutionContextBudget Budget)? QualifiedPrompt(QualifiedGateway route,
-        GeneratedBuildPolicy policy, EngineeringSourceBaseline source, string instruction)
+        GeneratedBuildPolicy policy, EngineeringSourceBaseline source, string instruction, DateTimeOffset now)
     {
         if (ContextDisclosure.ContainsCredential(instruction)) return null;
         try
@@ -160,6 +160,15 @@ public sealed partial class StockEngineeringCatalog
             var budget = route.LocalSubscriptionLimits is not null && route.LegacySubscriptionBound is null
                 ? new ExecutionContextBudget(maximum, maximum, route.OutputTokens, 0)
                 : new ExecutionContextBudget(route.InputBytes, route.InputTokens, route.OutputTokens, 256);
+            if (route.Evidence.Native is { LocalInputAccounting: not null } native)
+            {
+                var deadline = now.AddSeconds(native.TimeoutSeconds);
+                if (deadline > route.StatusExpiresAt ||
+                    native.LocalInputBound(route.Evidence.ModelRevision, prompt, route.InputTokens, deadline) is not { } bound ||
+                    ProviderPreventiveLimits.BedrockExposure(route.Evidence.BedrockPricing, native, route.PriceVersion,
+                        bound, route.OutputTokens, route.MaximumUsd, deadline) is null)
+                    return null;
+            }
             return budget.Fits(prompt) ? (prompt, budget) : null;
         }
         catch (DecoderFallbackException) { return null; }
