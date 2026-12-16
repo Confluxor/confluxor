@@ -15,6 +15,11 @@ The version 3 proposal carries the excerpt preimage digest. The policy
 digest also covers its byte offset and length. The verifier and export retain
 the complete reconstructed files. [Deployment procedure](../deployment/personal-managed-engineering.md#bound-the-writable-source-context)
 
+The imported export and run observation read the accepted staged artifact
+and the review observation under the same run binding. The PostgreSQL
+read checks the terminal reference and the exact reviewer decision in one
+snapshot. A missing, rejected or mismatched review withholds export.
+
 The owner confirmed V07 closed and authorized V08 continuation from main
 `d92fba253d40f572b744f7c01939f014d105e733`. The
 [execution specification](../../milestones/milestone-v08-execution.md)

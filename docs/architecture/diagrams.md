@@ -34,6 +34,11 @@ flowchart LR
     EXEC --> VERIFY["Protected verification"]
     VERIFY --> RECEIPT["Exact accepted candidate receipt"]
     RECEIPT --> OBS["Scoped trace and review"]
+    EXEC -->|"Imported reviewed Build"| REVIEW["Separate settled reviewer"]
+    REVIEW --> VERIFY
+    REVIEW --> DECISION["Durable accept for the exact diff"]
+    RECEIPT --> EXPORT["Private imported export"]
+    DECISION --> EXPORT
     RECEIPT --> APPROVAL["Separate exact approval"]
     APPROVAL --> DELIVERY["Guarded local apply or draft publication"]
 ```

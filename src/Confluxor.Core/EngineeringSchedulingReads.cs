@@ -1,4 +1,5 @@
 using Confluxor.Core.Workflows;
+using Confluxor.Core.Observability;
 
 namespace Confluxor.Core.Scheduling;
 
@@ -14,6 +15,21 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         !HasExactReceipt && !HasConflictingReceipt && LastTerminalReference is { Length: 78 } reference &&
         reference.StartsWith("t04-candidate:", StringComparison.Ordinal) && reference[14..].All(char.IsAsciiHexDigit)
             ? reference : null;
+
+    public bool MatchesAcceptedImportedReview(EngineeringIntentExecution binding, string reference,
+        EngineeringCandidate candidate, OperationalReviewEvidence? decision) =>
+        AcceptedIntegratedCandidate is { } accepted && accepted == reference &&
+        Current?.Inputs is { EngineeringIntent: { } registered, StageGraph: { } graph } && registered == binding &&
+        binding.Intent is { Imported: true, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent &&
+        Job?.Work.Id == intent.Run && Job.Work.WorkVersion == intent.TaskRevision && Current.JobId == intent.Run &&
+        binding.Source.Valid && graph.Within(binding.MaximumAllowanceUsd) &&
+        candidate.Run == intent.Run && candidate.TaskRevision == intent.TaskRevision &&
+        candidate.BaseRevisions.Count == 1 &&
+        candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
+        candidate.HasSeparateReview() && graph.ParallelAuthors == candidate.CoauthorDispatch.HasValue &&
+        decision is { Valid: true, Disposition: "accept" } &&
+        decision.Workspace == intent.Workspace && decision.Task == intent.Task && decision.Run == intent.Run &&
+        decision.Dispatch == candidate.ReviewDispatch && decision.CandidateDigest == candidate.DiffDigest;
 
     public (Guid Dispatch, WorkflowMode Mode)? AuthorizedOutput(StepInputAuthority? currentAuthority)
     {
@@ -53,6 +69,9 @@ public interface IEngineeringSchedulingReads
     Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token);
     Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token);
+
+    Task<bool> HasAcceptedImportedReviewAsync(EngineeringIntentExecution binding, string reference,
+        EngineeringCandidate candidate, CancellationToken token) => Task.FromResult(false);
 
     async Task<EngineeringOutputAuthority?> ReadAuthorizedOutputEvidenceAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token) =>

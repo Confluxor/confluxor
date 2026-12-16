@@ -205,6 +205,10 @@ snapshot. Author and reviewer receive bounded excerpts. Verification and
 export use the complete reconstructed files under the same source and
 review authority.
 
+For imported staged Builds, readback pairs the terminal parent candidate
+reference with the reviewer's durable decision for the exact diff. Bounded
+run observations and private export share this evidence check.
+
 The [V08 execution specification](../../milestones/milestone-v08-execution.md)
 extends the bounded assigned-ticket production path. It plans one authenticated
 admission lifecycle for direct requests and supported work-item triggers.

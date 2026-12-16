@@ -63,6 +63,7 @@ internal static partial class EngineeringWorkflowApi
                 if (export)
                 {
                     if (!remoteReview || build.Candidate.ChangedFiles.IsDefaultOrEmpty ||
+                        intent.Imported && !build.Candidate.HasSeparateReview() ||
                         await readSource!(baseline, ct) is not { Remote: { } source })
                         return Results.NotFound();
                     var response = new EngineeringExportResponse(1, build.Candidate, build.ReportDigest,

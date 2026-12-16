@@ -445,6 +445,15 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
         if (SelectLocal(binding.Intent, historicalActivity: true) is not { } selected || !MatchesRecordedIntentGrant(selected, binding) ||
             selected.Configuration.Verification.Checks is not { Count: > 0 } required)
             return null;
+        if (selected.Configuration.ReviewImportedBuild || selected.Configuration.ParallelAuthorPaths is { Length: > 0 })
+        {
+            var state = await selected.Runs.ReadEngineeringRunAsync(binding.Intent.Run, token);
+            if (state.Job?.DispatchId != dispatch || state.Current?.Inputs.EngineeringIntent != binding) return null;
+            var reviewed = await ReadIntegratedIntentReviewAsync(selected, binding, state, null, token);
+            return reviewed is not null && MatchesVerifiedIntentBuild(selected, binding, reviewed) &&
+                LocalPolicyFilesCurrent(selected) ? reviewed.Candidate : null;
+        }
+
         var remote = binding.Intent.Policy.SourceKind == "remote-git";
         if (await selected.Artifacts.ReadActivityReviewAsync(binding.Intent.Run, dispatch, remote, required.Keys, token) is not { } receipt ||
             remote && (selected.Runs is not IRemoteBuildVerification verification ||
@@ -472,15 +481,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             state.HasConflictingReceipt) return null;
 
         ReviewedBuild? review;
-        if (state.Current.Inputs.StageGraph is { } graph)
-        {
-            if (state.AcceptedIntegratedCandidate is not { } reference ||
-                expectedReference is not null && reference != expectedReference ||
-                await selected.Artifacts.ReadCandidateAsync(intent.Run, reference, token) is not { } candidate ||
-                !HasReviewDispatches(candidate, graph.ParallelAuthors))
-                return null;
-            review = await selected.Artifacts.ReadReviewAsync(candidate, token);
-        }
+        if (state.Current.Inputs.StageGraph is not null)
+            review = await ReadIntegratedIntentReviewAsync(selected, binding, state, expectedReference, token);
         else
         {
             if (!state.HasExactReceipt ||
@@ -490,15 +492,28 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
                     await verification.ReadRemoteBuildVerificationAsync(intent.Run, dispatch, token) != receipt.Reference)) return null;
             review = receipt.Review;
         }
-        if (review is null || !LocalEngineeringDelivery.MatchesBuild(intent, binding.Source, review) ||
-            !review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal)) ||
+        if (review is null || !MatchesVerifiedIntentBuild(selected, binding, review) ||
             remote && verifyCurrentRemoteSource && !await CheckCapturedRemoteSourceAsync(selected, binding, token)) return null;
         return review;
     }
 
+    private static async Task<ReviewedBuild?> ReadIntegratedIntentReviewAsync(LocalExecution selected,
+        EngineeringIntentExecution binding, EngineeringRunEvidence state, string? expectedReference, CancellationToken token)
+    {
+        if (state.AcceptedIntegratedCandidate is not { } reference ||
+            expectedReference is not null && reference != expectedReference ||
+            state.Current?.Inputs.StageGraph is not { } graph ||
+            await selected.Artifacts.ReadCandidateAsync(binding.Intent.Run, reference, token) is not { } candidate ||
+            !HasReviewDispatches(candidate, graph.ParallelAuthors) ||
+            binding.Intent.Imported && !await selected.Runs.HasAcceptedImportedReviewAsync(binding, reference, candidate, token))
+            return null;
+        return await selected.Artifacts.ReadReviewAsync(candidate, token);
+    }
+
+    private static bool MatchesVerifiedIntentBuild(LocalExecution selected, EngineeringIntentExecution binding, ReviewedBuild review) =>
+        LocalEngineeringDelivery.MatchesBuild(binding.Intent, binding.Source, review) &&
+        review.Candidate.RequiredChecksPassed(selected.Configuration.Verification.Checks.Keys.ToImmutableHashSet(StringComparer.Ordinal));
+
     private static bool HasReviewDispatches(EngineeringCandidate candidate, bool parallel) =>
-        candidate.AuthorDispatch is { } author && author != Guid.Empty &&
-        candidate.ReviewDispatch is { } reviewer && reviewer != Guid.Empty && reviewer != author &&
-        (parallel ? candidate.CoauthorDispatch is { } coauthor && coauthor != Guid.Empty &&
-            coauthor != author && coauthor != reviewer : candidate.CoauthorDispatch is null);
+        candidate.HasSeparateReview() && parallel == candidate.CoauthorDispatch.HasValue;
 }

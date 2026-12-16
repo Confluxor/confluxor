@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Require exact staged reviewer acceptance before exporting an imported Build. Use the same verified candidate evidence for bounded run observations.
+
 - Bind remote Build prompts to optional UTF-8 excerpts for existing writable files. The Worker reconstructs complete files for protected verification and digest-bound export.
 
 - Add an opt-in deterministic imported Build with separate author and reviewer dispatches. Both terminal settlements and successful protected checks are required before the candidate becomes available for private export.

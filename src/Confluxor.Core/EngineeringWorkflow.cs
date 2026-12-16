@@ -201,6 +201,11 @@ public sealed record EngineeringCandidate(Guid Run, string TaskRevision,
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? CoauthorDispatch { get; init; }
 
+    public bool HasSeparateReview() =>
+        AuthorDispatch is { } author && author != Guid.Empty &&
+        ReviewDispatch is { } reviewer && reviewer != Guid.Empty && reviewer != author &&
+        (CoauthorDispatch is not { } coauthor || coauthor != Guid.Empty && coauthor != author && coauthor != reviewer);
+
     /// <summary>Records evidence supplied by the trusted checkout and check executor.</summary>
     public static EngineeringCandidate Capture(Guid run, string taskRevision, ImmutableDictionary<string, string> bases,
         ImmutableArray<string> changedFiles, ReadOnlySpan<byte> diff, ImmutableArray<EngineeringCheckEvidence> checks,

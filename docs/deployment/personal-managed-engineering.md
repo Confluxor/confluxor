@@ -253,6 +253,12 @@ the corresponding before and after bytes. A length of −1 means absence.
 Remote delivery requires separate checks of Git preimages, file modes, the
 resulting tree, independent review and delivery authority.
 
+For an imported issue, export requires the accepted staged artifact, distinct
+author and reviewer dispatches, and a durable reviewer accept record for the
+exact task, run and diff digest. Inspection of a single-author result remains
+available through the review view. The imported export command requires
+separate review.
+
 The pinned remote version 3 proposal can grant individual CLI source and
 onboarding documentation files. An independent Python regression needs an
 individual write grant and a source policy that proves the path was absent at

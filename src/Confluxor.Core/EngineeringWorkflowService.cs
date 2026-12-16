@@ -322,6 +322,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 tx.MembershipAllows(inputs) ? current : null;
         }
         if (snapshot is null) return null;
+        var checkpoint = snapshot.Clarifications.LastOrDefault(entry => entry.JobId == run);
+        if (checkpoint?.Inputs is { StageGraph: not null, EngineeringIntent.Intent: { Imported: true } intent })
+            return EngineeringRunEvidence.FromSnapshot(snapshot, run).AcceptedIntegratedCandidate is { } reference &&
+                plans is IEngineeringIntentBuildPlans intentPlans
+                ? await intentPlans.ReadAcceptedIntentCandidateAsync(intent, reference, token) : null;
         return generatedCandidates is not null && plans is IGeneratedEngineeringCatalog
             ? await generatedCandidates.ReadAcceptedAsync(snapshot, run, token)
             : build is null ? null : await build.ReadAcceptedAsync(snapshot, run, token);

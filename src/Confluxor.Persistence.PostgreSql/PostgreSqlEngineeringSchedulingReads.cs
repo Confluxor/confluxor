@@ -1,6 +1,7 @@
 using System.Data;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
+using Confluxor.Core.Observability;
 
 namespace Confluxor.Persistence.PostgreSql;
 
@@ -36,6 +37,26 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
 
     public Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token) =>
         ReadEngineeringAsync((db, ct) => ReadEngineeringRunAsync(db, run, ct), token);
+
+    public Task<bool> HasAcceptedImportedReviewAsync(EngineeringIntentExecution binding, string reference,
+        EngineeringCandidate candidate, CancellationToken token) =>
+        ReadEngineeringAsync(async (db, ct) =>
+        {
+            var intent = binding.Intent;
+            if (candidate.ReviewDispatch is not { } dispatch || dispatch == Guid.Empty) return false;
+            var accepted = await ReadEngineeringRunAsync(db, intent.Run, ct);
+            if (accepted.AcceptedIntegratedCandidate != reference || accepted.Current?.Inputs.EngineeringIntent != binding)
+                return false;
+            using var query = db.Command("""
+                SELECT candidate_digest,disposition,info,warnings,errors FROM observability.review_observations
+                WHERE workspace_id=$1 AND task_id=$2 AND run_id=$3 AND dispatch_id=$4
+                """, Uuid(intent.Workspace), Uuid(intent.Task), Uuid(intent.Run), Uuid(dispatch));
+            await using var row = await query.ExecuteReaderAsync(ct);
+            if (!await row.ReadAsync(ct)) return false;
+            var decision = new OperationalReviewEvidence(intent.Workspace, intent.Task, intent.Run, dispatch,
+                row.GetString(0), row.GetString(1), row.GetInt16(2), row.GetInt16(3), row.GetInt16(4));
+            return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);
+        }, token);
 
     private static async Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Session db, Guid run, CancellationToken ct)
     {
