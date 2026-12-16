@@ -33,7 +33,7 @@ sealed class PostgreSqlOutcomeFixture(Func<PostgreSqlConnectionPurpose, PostgreS
     }
 
     public async Task<ProviderDispatchBinding> DispatchAsync(ProviderDispatchBinding binding, ScheduledWork work,
-        ScheduledStepInputs inputs, Guid administrator, CapacityDefinition[] original, DateTimeOffset now)
+        ScheduledStepInputs inputs, Guid administrator, CapacityDefinition[] original, DateTimeOffset now, bool retainsEngineeringOutput)
     {
         var store = Store;
         var scope = inputs.Authority.Scope;
@@ -73,6 +73,8 @@ sealed class PostgreSqlOutcomeFixture(Func<PostgreSqlConnectionPurpose, PostgreS
         typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(licensed,
             binding with { ReservationDigest = "" });
+        typeof(SchedulingMutation.GovernedDispatch).GetProperty("RetainsEngineeringOutput",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(licensed, retainsEngineeringOutput);
         Applied((await store.ApplyAsync(licensed, default)).Status);
         var exact = (await store.ReadCheckpointAsync(binding.Job, 1, default)).Current?.ProviderDispatch;
         return exact is { ReservationDigest.Length: 64 } && exact.Dispatch == binding.Dispatch ? exact :

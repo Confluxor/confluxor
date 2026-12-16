@@ -207,7 +207,7 @@
   },
   {
     "id": "v09.1-native-outcome-recovery",
-    "count": 9,
+    "count": 33,
     "mode": "postgres",
     "project": "tests/independent/distribution/V091NativeOutcome/V091NativeOutcome.csproj",
     "assembly": "Confluxor.Workflows.Tests.dll",
@@ -217,7 +217,12 @@
       "-p:NuGetAudit=false",
       "-p:RestoreSources=/private/tmp"
     ],
-    "terminal": "V09.1 durable native outcome PostgreSQL VerifyFull: 9 passed, 0 failed, 0 skipped."
+    "variants": {
+      "default": 9,
+      "management-first": 12,
+      "scheduler-first": 12
+    },
+    "terminal": "V09.1 durable native outcome PostgreSQL VerifyFull: {count} passed, 0 failed, 0 skipped."
   },
   {
     "id": "v09.1-subscription-output-limits",

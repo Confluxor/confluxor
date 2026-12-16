@@ -10,6 +10,10 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Workflows;
 
+var fixtureOrder = Environment.GetEnvironmentVariable("CONFLUXOR_QUALIFIED_INTENT_FIXTURE") ?? "default";
+if (fixtureOrder is not ("default" or "management-first" or "scheduler-first"))
+    throw new InvalidDataException("Unknown native outcome recovery fixture variant.");
+var sharedReceipt = fixtureOrder != "default";
 await using var postgres = args.Length == 0 ? null : await PostgreSqlOutcomeFixture.OpenAsync(args);
 var root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(), $"v091-outcome-{Guid.NewGuid():N}");
 if (OperatingSystem.IsWindows()) Directory.CreateDirectory(root);
@@ -58,7 +62,7 @@ try
         [new(row, 0.5m), new(tokens, 10)], now.AddSeconds(-5));
     var inputs = new ScheduledStepInputs(null, new(new(workspace.ToString("D"), task, revision), member, member, []), "checkpoint", [])
         { MembershipRevision = 2 };
-    if (postgres is not null) binding = await postgres.DispatchAsync(binding, work, inputs, administrator, definitions, now);
+    if (postgres is not null) binding = await postgres.DispatchAsync(binding, work, inputs, administrator, definitions, now, sharedReceipt);
     var scope = new ScheduledProviderScope(dispatch, workspace, member, job, task, revision);
     var request = ExecutionRequest.ForPureInference(prompt, route.Model, TimeSpan.FromSeconds(3))
         with { AuthorityExpiresAt = now.AddSeconds(30) };
@@ -165,7 +169,7 @@ try
         ],
         Clarifications = [new(Guid.NewGuid(), job, 1, ClarificationEventKind.Registered, now.AddSeconds(-15), null, inputs, []),
             new(Guid.NewGuid(), job, 3, ClarificationEventKind.Dispatched, now.AddSeconds(-10), null, inputs, [])
-                { ProviderDispatch = binding }]
+                { ProviderDispatch = binding, RetainsEngineeringOutput = sharedReceipt }]
     };
     var cancelled = postgres is null ? null : await postgres.InterruptAsync(job);
     var version = cancelled?.Version ?? 3;
@@ -173,8 +177,13 @@ try
         new FixtureStorage(initial, now.AddTicks(-(now.Ticks % 10)));
     var heldBefore = (await storage.ReadAsync()).Reservations.Sum(entry => entry.Held);
     Need(heldBefore >= 10.5m, "exact dispatched usage and debit stay held after recovery restart");
+    await using var dedicated = new ProviderRegistry();
+    if (sharedReceipt)
+        dedicated.Register(restarted.ListEnabled().Single().Capabilities, false,
+            _ => throw new InvalidOperationException("Outcome recovery must not invoke the provider."),
+            monetaryEvidence: null, outcomeAuthority: new ExternalReceiptAuthority(authority, Guid.NewGuid()));
     var recovery = new WorkspaceReconciliation(storage, (_, _) => Task.FromResult<ExecutionRecord?>(null), clock)
-        { Providers = restarted };
+        { Providers = sharedReceipt ? dedicated : restarted };
     Task<ReceiptResolution> Resolve(Guid actor, long version, bool current = true) =>
         recovery.ResolveAsync(workspace, actor, job, dispatch, version, () => current, default);
     Check((await Resolve(member, version)).Status == SchedulingStatus.NotFound &&
@@ -186,14 +195,33 @@ try
     Check(await authority.LookupAsync(binding, default) is null && (await Resolve(administrator, version)).Status == SchedulingStatus.Conflict &&
         (await storage.ReadAsync()).Reservations.Sum(entry => entry.Held) == heldBefore, "corrupted observed usage preserves all holds");
     await File.WriteAllTextAsync(evidencePath, artifact);
-    Check((await Resolve(administrator, version)) is { Status: SchedulingStatus.Applied, State: ScheduledState.Completed } &&
-        (await Resolve(administrator, version)).Status == SchedulingStatus.AlreadyApplied, "trusted recovery applies and exact replay is idempotent");
+    var schedulerClient = new DurableScheduling(storage);
+    if (fixtureOrder == "scheduler-first")
+        Check(await schedulerClient.ReconcileProviderOutcomeAsync(workspace, job, dispatch, dedicated) == SchedulingStatus.Applied &&
+            (await Resolve(administrator, version)).Status == SchedulingStatus.AlreadyApplied,
+            "management reuses the scheduler-first terminal receipt");
+    else
+        Check((await Resolve(administrator, version)) is { Status: SchedulingStatus.Applied, State: ScheduledState.Completed } &&
+            (await Resolve(administrator, version)).Status == SchedulingStatus.AlreadyApplied, "trusted recovery applies and exact replay is idempotent");
     var settled = await storage.ReadAsync();
     Check(settled.Settlements.Length == 1 && settled.Reservations.All(entry => entry.Held == 0) &&
         settled.Accounts.Where(entry => entry.Definition.Resource == row).All(entry => entry.Consumed == 0.23m) && issued.Count == 3,
         "only one attributed debit and no additional provider effect");
-    Console.WriteLine(postgres is null ? "V09.1 durable native outcome: 9 passed, 0 failed, 0 skipped." :
-        "V09.1 durable native outcome PostgreSQL VerifyFull: 9 passed, 0 failed, 0 skipped.");
+    if (sharedReceipt)
+    {
+        var engineering = storage is IEngineeringSchedulingReads databaseReads
+            ? await databaseReads.ReadEngineeringRunAsync(job, default)
+            : EngineeringRunEvidence.FromSnapshot(settled, job);
+        Check(engineering.HasExactReceipt && !engineering.HasConflictingReceipt &&
+            engineering.LastTerminalReference == $"execution:{dispatch:N}",
+            "the single terminal event preserves the exact engineering receipt");
+        Check(await schedulerClient.ReconcileProviderOutcomeAsync(workspace, job, dispatch, dedicated) == SchedulingStatus.AlreadyApplied &&
+            (await storage.ReadAsync()).Settlements.Length == 1, "subsequent recovery cannot append a second terminal event");
+        Check((await Resolve(administrator, version - 1)).Status == SchedulingStatus.Conflict &&
+            (await Resolve(member, version)).Status == SchedulingStatus.NotFound, "stale and unauthorized callers cannot read the settled case");
+    }
+    var location = postgres is null ? "" : " PostgreSQL VerifyFull";
+    Console.WriteLine($"V09.1 durable native outcome{location}: {(sharedReceipt ? 12 : 9)} passed, 0 failed, 0 skipped.");
 }
 finally { Directory.Delete(root, true); }
 
@@ -244,4 +272,14 @@ sealed class FixtureStorage(SchedulingSnapshot snapshot, DateTimeOffset now) : I
     public Task<ReconciliationDecisionResult> DecideReconciliationAsync(ReconciliationDecision decision, ExecutionRecord? receipt,
         Func<bool> currentIdentity, CancellationToken token) =>
         TransactAsync(transaction => decision.Evaluate(transaction, currentIdentity(), receipt), token);
+}
+
+sealed class ExternalReceiptAuthority(IProviderOutcomeAuthority source, Guid receipt) : IProviderOutcomeAuthority
+{
+    public string Qualification => source.Qualification;
+
+    public async Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token) =>
+        await source.LookupAsync(dispatch, token) is { } outcome
+            ? outcome with { Receipt = receipt, RetainedEngineeringOutputVerified = true }
+            : null;
 }
