@@ -16,7 +16,11 @@ public sealed record ReviewedBuild(EngineeringCandidate Candidate, ReadOnlyMemor
     public bool HasBoundDiff() => Diff.Length is >= 8 and <= MaximumDiffBytes &&
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Diff.Span)) == Candidate.DiffDigest;
 
-    public IReadOnlyList<ReviewFileChange> ReadChanges()
+    public IReadOnlyList<ReviewFileChange> ReadChanges() => ReadChanges(escapeBidiControls: false);
+
+    public IReadOnlyList<ReviewFileChange> ReadDisplayChanges() => ReadChanges(escapeBidiControls: true);
+
+    private IReadOnlyList<ReviewFileChange> ReadChanges(bool escapeBidiControls)
     {
         if (Candidate.ChangedFiles.IsDefault || Candidate.ChangedFiles.Length > 4096 ||
             !HasBoundDiff())
@@ -48,10 +52,27 @@ public sealed record ReviewedBuild(EngineeringCandidate Candidate, ReadOnlyMemor
             {
                 var text = Utf8.GetString(bytes);
                 if (!text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
-                    return new("utf-8", text);
+                    return escapeBidiControls && text.Any(BidiControl) ? new("utf-8-escaped", EscapeBidiControls(text)) : new("utf-8", text);
             }
             catch (DecoderFallbackException) { /* Present binary content losslessly below. */ }
             return new("base64", Convert.ToBase64String(bytes));
         }
+    }
+
+    private static bool BidiControl(char c) => c is '\u061C' or '\u200E' or '\u200F' or
+        (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+
+    // Keep ordinary source legible, and distinguish literal escapes from
+    // characters that would change the review's display order.
+    private static string EscapeBidiControls(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (BidiControl(c)) result.Append("\\u").Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+            else if (c == '\\') result.Append("\\\\");
+            else result.Append(c);
+        }
+        return result.ToString();
     }
 }

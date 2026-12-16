@@ -258,26 +258,32 @@ internal sealed class ChatGptCredentialStore
         await using var listener = builder.Build();
         var returned = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         Uri? callback = null;
+        ChatGptRegistration? attempt = null;
         listener.MapGet("/auth/callback", async (HttpContext context) =>
         {
             if (callback == null || context.Request.Host.Value != callback.Authority ||
+                !string.Equals(context.Request.Path.Value, callback.AbsolutePath, StringComparison.Ordinal) ||
                 context.Connection.RemoteIpAddress == null || !IPAddress.IsLoopback(context.Connection.RemoteIpAddress))
+            { context.Response.StatusCode = 400; return; }
+            if (attempt is not { } active ||
+                !Uri.TryCreate(callback.AbsoluteUri + context.Request.QueryString.Value, UriKind.Absolute, out var redirect) ||
+                !active.AcceptsCallback(redirect))
             { context.Response.StatusCode = 400; return; }
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             context.Response.Headers["Content-Security-Policy"] = "default-src 'none'";
             await context.Response.WriteAsync("Return to Confluxor to see whether sign-in completed.");
-            returned.TrySetResult(new Uri(callback.AbsoluteUri + context.Request.QueryString.Value));
+            returned.TrySetResult(redirect);
         });
         await listener.StartAsync(token);
         callback = new Uri(new Uri(listener.Urls.Single()), "/auth/callback");
-        var attempt = new ChatGptRegistration(route, callback, host, prior, transport, pendingClient: pendingClient);
+        attempt = new ChatGptRegistration(route, callback, host, prior, transport, pendingClient: pendingClient);
         progress(ChatGptOAuthStage.BrowserLaunch);
         using var browser = testBrowser == null
             ? Process.Start(new ProcessStartInfo(attempt.Authorization.AbsoluteUri) { UseShellExecute = true })
             : null;
-        if (testBrowser != null) await testBrowser(attempt.Authorization, token);
         progress(ChatGptOAuthStage.CallbackWait);
+        if (testBrowser != null) await testBrowser(attempt.Authorization, token);
         var redirect = await returned.Task.WaitAsync(token);
         progress(ChatGptOAuthStage.CallbackListenerStop);
         await listener.StopAsync(token);

@@ -62,16 +62,32 @@ internal sealed class ChatGptRegistration
         Authorization = new(QueryHelpers.AddQueryString(Issuer + "/api/accounts/authorize", parameters));
     }
 
+    private Dictionary<string, Microsoft.Extensions.Primitives.StringValues>? CallbackQuery(Uri returned)
+    {
+        if (clock.GetUtcNow() >= expires || returned.GetLeftPart(UriPartial.Path) != callback.AbsoluteUri ||
+            returned.Fragment.Length != 0 || returned.Query.Length > 8192)
+            return null;
+        var query = QueryHelpers.ParseQuery(returned.Query);
+        if (query.Values.Any(values => values.Count != 1) ||
+            !Same(query.GetValueOrDefault("state").ToString(), state))
+            return null;
+        if (query.TryGetValue("error", out var error))
+            return !string.IsNullOrWhiteSpace(error.ToString()) && !query.ContainsKey("code") ? query : null;
+
+        var code = query.GetValueOrDefault("code").ToString();
+        var client = query.TryGetValue("client_id", out var id) ? id.ToString() : issuedClient;
+        return !string.IsNullOrWhiteSpace(code) && code.Length <= 4096 && IsIssuedClient(client) &&
+            (issuedClient == null || issuedClient == client) ? query : null;
+    }
+
+    internal bool AcceptsCallback(Uri returned) => CallbackQuery(returned) is not null;
+
     internal async Task<Session> CompleteAsync(Uri returned, CancellationToken token,
         Action<ChatGptOAuthStage>? progress = null, Action<string>? retainIssuedClient = null)
     {
         progress?.Invoke(ChatGptOAuthStage.CallbackValidation);
-        if (Interlocked.Exchange(ref consumed, 1) != 0 || clock.GetUtcNow() >= expires ||
-            returned.GetLeftPart(UriPartial.Path) != callback.AbsoluteUri || returned.Fragment.Length != 0 ||
-            returned.Query.Length > 8192) throw Invalid();
-        var query = QueryHelpers.ParseQuery(returned.Query);
-        if (query.Values.Any(values => values.Count != 1) ||
-            !Same(query.GetValueOrDefault("state").ToString(), state)) throw Invalid();
+        if (CallbackQuery(returned) is not { } query || Interlocked.Exchange(ref consumed, 1) != 0)
+            throw Invalid();
         if (query.ContainsKey("error"))
         {
             progress?.Invoke(ChatGptOAuthStage.AuthorizationResponse);
@@ -79,8 +95,6 @@ internal sealed class ChatGptRegistration
         }
         string code = query.GetValueOrDefault("code").ToString();
         string? client = query.TryGetValue("client_id", out var id) ? id.ToString() : issuedClient;
-        if (string.IsNullOrWhiteSpace(code) || code.Length > 4096 || !IsIssuedClient(client) ||
-            issuedClient != null && issuedClient != client) throw Invalid();
         if (issuedClient == null && retainIssuedClient != null)
         {
             progress?.Invoke(ChatGptOAuthStage.RegistrationCustody);

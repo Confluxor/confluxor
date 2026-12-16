@@ -85,7 +85,7 @@ internal static partial class EngineeringWorkflowApi
             var review = await workflows.ReadReviewPresentationAsync(workspace,task,reviewer.PrincipalId,run,context.RequestAborted);
             if (!Current()) return Results.Unauthorized();
             return review == null ? Results.NotFound() : await SendPresentation(context,review.Binding,Current,
-                new EngineeringReviewResponse(review.Value.Candidate,review.Value.ReadChanges(),review.Value.ReportDigest, review.RemoteSource),EngineeringOutputJson.Default.EngineeringReviewResponse);
+                new EngineeringReviewResponse(review.Value.Candidate,review.Value.ReadDisplayChanges(),review.Value.ReportDigest, review.RemoteSource),EngineeringOutputJson.Default.EngineeringReviewResponse);
         });
 
         app.MapGet(route + "/candidate/publication", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
