@@ -88,7 +88,9 @@ and credentials out of the repository and all agent-visible source folders.
   closed while preparing the plan. For editable generation, routing and
   execution settings, enroll the existing pinned generation inventory. Its
   default catalog file is named by the default generation UUID without
-  hyphens, followed by `.json`.
+  hyphens, followed by `.json`. The generation inventory uses the same
+  verified personal installation context as the pinned single catalog.
+  Managed deployments retain the managed provider policy.
 - Prepare an [installation grant declaration](../frontend/v06.1/integrated-management.md)
   for this installation and the exact owner. Include the needed read and
   manage operations for providers, finance and execution separately. For

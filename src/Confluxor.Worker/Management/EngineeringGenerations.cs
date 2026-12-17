@@ -47,7 +47,8 @@ internal sealed partial class EngineeringGenerations
 
     internal static async Task<EngineeringGenerations> Load(string path, string pin, Guid deployment, string defaultFile,
         IAtomicSchedulingStorage storage, IEngineeringGenerationStore store, bool rehearsal, string? gatewayTrustKey,
-        ProviderEpochCredentials? credentials, Func<bool>? epoch, CancellationToken token, bool syntheticPublisher = false, string? gatewayTrustKeyDigest = null)
+        ProviderEpochCredentials? credentials, Func<bool>? epoch, CancellationToken token, bool syntheticPublisher = false,
+        string? gatewayTrustKeyDigest = null, bool personalInstallation = false)
     {
         if (!EngineeringGenerationInventory.Digest(pin) || deployment == Guid.Empty || !Path.IsPathFullyQualified(path))
             throw new InvalidDataException("Engineering generations require a trusted deployment and inventory pin.");
@@ -74,7 +75,8 @@ internal sealed partial class EngineeringGenerations
         foreach (var item in manifest.Generations)
         {
             var catalog = StockEngineeringCatalog.Load(FileFor(item.Id), storage, TimeProvider.System, gatewayTrustKey,
-                credentialEpoch: epoch, expectedRevision: item.Revision, gatewayTrustKeyDigest: gatewayTrustKeyDigest);
+                credentialEpoch: epoch, expectedRevision: item.Revision, gatewayTrustKeyDigest: gatewayTrustKeyDigest,
+                personalInstallation: personalInstallation);
             if (catalog.IsOfflineRehearsal && !rehearsal) throw new InvalidDataException("Offline generation requires the rehearsal database.");
             if (syntheticPublisher && !catalog.AllowsSyntheticPublisher)
                 throw new InvalidDataException("A synthetic publisher requires all generations to use offline or loopback-only inference.");

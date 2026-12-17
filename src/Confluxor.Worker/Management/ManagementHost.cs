@@ -223,7 +223,7 @@ public static class ManagementHost
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
                         providerEpoch is null ? null : providerEpoch.Current,deadline.Token,rehearsalPublisher != null,
-                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest);
+                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal);
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),

@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Preserve verified personal installation authority when loading a pinned
+  engineering generation. Managed installations retain the strict policy.
+
 - Reject overlapping sender configuration and permit-ledger directories at
   native preflight, using the same check as dispatch and app activation.
 
