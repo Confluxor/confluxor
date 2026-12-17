@@ -135,6 +135,14 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
                 PrepaidBalance = request.PrepaidBalance, LocalComputeSlotsAvailable = request.LocalComputeSlotsAvailable,
                 IsFallback = request.IsFallback, AttemptsAlreadyUsed = request.AttemptsAlreadyUsed
             };
+            if (registration.PersonalProviderManagedSubscription &&
+                (durable is null || checkDispatch is null || handoff is null ||
+                 request.Execution.DurableProviderDispatch is not { PersonalProviderManagedSubscription: true } binding ||
+                 binding.Qualification != registration.CommittedDispatchQualification ||
+                 binding.Dispatch != request.PersistenceExecutionId || binding.Model != request.Execution.Model ||
+                 binding.Provider != request.ProviderId || binding.Funding != ExecutionFunding.Subscription ||
+                 binding.FundingAuthority is not null))
+                return run.Stop(BudgetDenied, UsageCreditEnforcementUnavailable);
             var initial = BudgetPolicyEngine.Evaluate(budget);
             run.Initial = initial;
             var needsQuota = capabilities.Funding == ExecutionFunding.Subscription &&

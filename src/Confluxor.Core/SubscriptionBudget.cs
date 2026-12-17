@@ -14,6 +14,18 @@ internal static class SubscriptionBudget
             request.Provider!.Capabilities.PreventsAdditionalUsageCredits == CapabilitySupport.Supported;
         if (!authorisation.SubscriptionInference)
             return Deny(BudgetReasonCode.SubscriptionNotAuthorised);
+        if (request.Provider.PersonalProviderManagedSubscription)
+        {
+            if (authorisation.PersonalSubscriptionQualification != request.Provider.CommittedDispatchQualification ||
+                authorisation.RequireNoUsageCreditConsumption || authorisation.AdditionalUsageCredits ||
+                authorisation.UsageCreditRoute is not null || request.Policy.MaximumAdditionalUsageCredits is not null ||
+                estimate is not null || request.IsFallback || request.Tier is not null ||
+                authorisation.MonetaryApiSpending || authorisation.PaidFallback)
+                return Deny(BudgetReasonCode.UsageCreditPreventionUnconfirmed);
+            return Allowed() with { CreditProtection = SubscriptionCreditProtection.ProviderManaged };
+        }
+        if (authorisation.PersonalSubscriptionQualification is not null)
+            return Deny(BudgetReasonCode.UsageCreditPreventionUnconfirmed);
         if (estimate > 0 && !authorisation.AdditionalUsageCredits)
             return Deny(BudgetReasonCode.UsageCreditsNotAuthorised);
         if (authorisation.RequireNoUsageCreditConsumption && !preventsCredits)

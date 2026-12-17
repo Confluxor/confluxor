@@ -231,11 +231,14 @@ public static class EvidenceRouter
                 request.FundingScope != new FundingTaskScope(grant.Workspace, grant.Member, grant.WorkId, grant.Revision) ||
                 !MonetaryExecutionPolicy.Allowed(provider, request.TaskId, candidate.Route, request.Spending,
                 candidate.Estimate, request.EvaluationTime)) ||
-            (funding == ExecutionFunding.Subscription && !provider.Capabilities.SupportsSubscriptionQuota))
+            (funding == ExecutionFunding.Subscription && !provider.Capabilities.SupportsSubscriptionQuota && !provider.PersonalProviderManagedSubscription))
             return Result(RouteGate.UnsupportedFunding);
 
         var spending = request.Spending;
-        if (funding == ExecutionFunding.Subscription)
+        if (provider.PersonalProviderManagedSubscription && (request.Candidates.Length != 1 || request.IsFallback ||
+            candidate.Version != provider.CommittedDispatchQualification))
+            return Result(RouteGate.UnsupportedFunding);
+        if (funding == ExecutionFunding.Subscription && !provider.PersonalProviderManagedSubscription)
         {
             if (request.AllowAuthorisedSubscriptionCredits && spending.AdditionalUsageCredits)
             {

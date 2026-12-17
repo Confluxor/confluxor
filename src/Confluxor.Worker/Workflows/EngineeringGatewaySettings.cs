@@ -69,7 +69,8 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         var authority = new ExecutionAuthorisation { AllowedModes = [mode] };
         var maximum = new MonetaryAmount(service.MaximumUsd, "USD");
         var subscription = service.Funding == ExecutionFunding.Subscription;
-        var spending = new SpendingAuthorisation { SubscriptionInference = subscription, RequireNoUsageCreditConsumption = subscription };
+        var spending = new SpendingAuthorisation { SubscriptionInference = subscription, RequireNoUsageCreditConsumption = subscription && !service.UsesPersonalSubscription,
+            PersonalSubscriptionQualification = service.UsesPersonalSubscription ? service.EvidenceDigest : null };
         var budget = new BudgetPolicy
         {
             MaximumInputTokens = service.LocalSubscriptionLimits is not null && service.LegacySubscriptionBound is null
@@ -87,7 +88,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         }
         var estimate = new EstimatedExecutionResources { InputTokens = service.InputTokens, OutputTokens = service.OutputTokens,
             Duration = TimeSpan.FromSeconds(30), LocalComputeSlots = service.Funding == ExecutionFunding.Local ? 1 : null,
-            AdditionalUsageCredits = subscription ? 0 : null,
+            AdditionalUsageCredits = subscription && !service.UsesPersonalSubscription ? 0 : null,
             MeteredSpend = service.Funding == ExecutionFunding.MeteredMonetary ? maximum : null,
             PrepaidCreditDebit = service.Funding == ExecutionFunding.PrepaidMonetaryCredit ? maximum : null };
         var slots = estimate.LocalComputeSlots;
@@ -129,14 +130,16 @@ internal sealed class EngineeringGatewayRoutes
     private readonly Dictionary<string, string> evidenceFiles = new(StringComparer.Ordinal);
     private readonly string trustKey;
     private readonly string? trustKeyDigest;
+    private readonly bool personalInstallation;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
-        Func<bool>? credentialEpoch = null, string? trustKeyDigest = null)
+        Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false)
     {
         if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: <= 128 } ||
             settings.Runs.Length == 0 && !settings.DirectIntents)
             throw new InvalidDataException("Gateway qualifications and a bounded grant inventory are required.");
         this.trustKey = trustKey;
         this.trustKeyDigest = trustKeyDigest;
+        this.personalInstallation = personalInstallation;
         preferences = settings.Routing?.ToPreferences();
         if (preferences is { } p && (string.IsNullOrWhiteSpace(p.Version) || !Enum.IsDefined(p.Priority) ||
             p.Priority == RoutePriority.Provider && string.IsNullOrWhiteSpace(p.PreferredProvider) ||
@@ -149,11 +152,11 @@ internal sealed class EngineeringGatewayRoutes
         services = new(StringComparer.Ordinal);
         foreach (var path in settings.EvidenceFiles)
         {
-            var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch, trustKeyDigest);
+            var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch, trustKeyDigest, personalInstallation);
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
             evidenceFiles.Add(service.Route.ProviderId, path);
-            service.Register(declarations);
+            service.Register(declarations, null, personalInstallation: personalInstallation);
             var configured = settings.Capacity?.GetValueOrDefault(service.Route.ProviderId) ??
                 new EngineeringConcurrency(service.Route.Model, service.Evidence.MaximumConcurrent);
             if (!configured.Valid || configured.Model != service.Route.Model || configured.RouteLimit > service.Evidence.MaximumConcurrent)
@@ -231,7 +234,7 @@ internal sealed class EngineeringGatewayRoutes
             !hasDirectPolicy && !grants.Values.SelectMany(choices => choices).Any(choice => choice.Service == service)) return false;
         try
         {
-            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock, null, trustKeyDigest);
+            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock, null, trustKeyDigest, personalInstallation);
             return evidence.Current && evidence.EvidenceDigest == service.EvidenceDigest;
         }
         catch (InvalidDataException)
@@ -300,7 +303,7 @@ internal sealed class EngineeringGatewayRoutes
         FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
     {
         custody?.RequireCoverage(services.Values);
-        foreach (var service in services.Values) service.Register(registry, custody, artifacts, inputLimits, deployment);
+        foreach (var service in services.Values) service.Register(registry, custody, artifacts, inputLimits, deployment, personalInstallation);
     }
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)

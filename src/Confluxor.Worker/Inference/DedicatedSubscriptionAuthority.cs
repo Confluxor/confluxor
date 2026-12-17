@@ -146,8 +146,9 @@ internal sealed class DedicatedSubscriptionAuthority(
     private bool Qualified(ScheduledProviderScope scope, DedicatedProviderSender.Permit intent)
     {
         var now = gateway.Clock.GetUtcNow();
-        return gateway.ModelQualificationCurrent && gateway.Quota is { Snapshot: { OrdinaryUsageAllowed: true,
-                RateLimits: { SpendControlReached: false, Primary.UsedPercent: <= 95 } } }
+        return gateway.ModelQualificationCurrent && (gateway.UsesPersonalSubscription ? PersonalInstallation is not null :
+            gateway.Quota is { Snapshot: { OrdinaryUsageAllowed: true,
+                RateLimits: { SpendControlReached: false, Primary.UsedPercent: <= 95 } } })
             && intent.ConfigurationSha256 == gateway.Evidence.DedicatedSubscription!.ConfigurationSha256
             && intent.Endpoint == gateway.DedicatedSubscriptionRoute.Endpoint.AbsoluteUri && intent.Model == gateway.Route.Model
             && intent.InputTokens == gateway.InputTokens && intent.OutputTokens == gateway.OutputTokens

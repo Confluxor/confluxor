@@ -228,7 +228,7 @@ public static class ManagementHost
                 catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: providerEpoch is null ? null : providerEpoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
-                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest);
+                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal);
                 if (managedPersonal && providerCredentials is null &&
                     (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");

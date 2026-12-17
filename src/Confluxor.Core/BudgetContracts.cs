@@ -58,6 +58,7 @@ public sealed record BudgetPolicy
 public sealed record SpendingAuthorisation
 {
     public bool SubscriptionInference { get; init; }
+    public string? PersonalSubscriptionQualification { get; init; }
     public bool AdditionalUsageCredits { get; init; }
     public bool RequireNoUsageCreditConsumption { get; init; }
     public UsageCreditAuthorisation? UsageCreditRoute { get; init; }
@@ -178,7 +179,8 @@ public enum SubscriptionCreditProtection
 {
     NotEvaluated = 0,
     BestEffortQuota = 1,
-    ConfirmedPrevention = 2
+    ConfirmedPrevention = 2,
+    ProviderManaged = 3
 }
 
 public sealed record BudgetEvaluationResult(

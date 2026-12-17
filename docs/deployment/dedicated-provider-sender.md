@@ -25,8 +25,13 @@ The personal ChatGPT receiver can validate a separately signed
 `provider-managed-personal` qualification. It binds the reviewed model
 revision and dedicated loopback transport to the enrolled personal installation.
 The qualification carries no entitlement window. The receiver uses the same
-scoped grant, expiry and configuration checks. Worker admission and imported
-Build completion for this policy remain pending.
+scoped grant, expiry and configuration checks. In an enrolled, pinned personal
+profile the Worker can admit the exact route and still requires its committed
+dispatch and mounted receiver credentials before contact. The provider applies
+its app limits. The product keeps its compute limits and records measured
+usage separately from unknown credit consumption. The run graph uses the
+one-use dispatch ID as the product request identity. Installed and full
+workflow verification remain open.
 
 An account-backed macOS installation can select dedicated receiver jobs in
 its pinned `engineering/selection.json`. The optional `personalSenders`

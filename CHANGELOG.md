@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Bind provider-managed ChatGPT admission and committed dispatch to the
+  signed local personal route. Keep unavailable app billing separate from
+  verified computation in the run graph.
 - Recognize an explicit signed provider-managed ChatGPT qualification at
   the personal receiver boundary. Worker admission and workflow completion
   for this policy remain pending.

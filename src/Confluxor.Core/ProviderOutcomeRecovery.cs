@@ -10,7 +10,11 @@ public enum ProviderTerminalOutcome { Succeeded, Failed }
 /// <summary>Original scheduler and provider identities. Contains no credential or execution content.</summary>
 public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Guid Job, Guid Dispatch,
     long LeaseEpoch, string Provider, string Model, ExecutionFunding Funding, string Qualification,
-    string? FundingAuthority, string WorkRevision, string ReservationDigest);
+    string? FundingAuthority, string WorkRevision, string ReservationDigest)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PersonalProviderManagedSubscription { get; init; }
+}
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
 public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispatch, Guid Receipt,

@@ -183,6 +183,13 @@ public sealed partial class EngineeringWorkflowService
                     new EngineeringStageResource(r.Epoch, a.Definition.WorkspaceFundingOwner.HasValue ? "Workspace" : a.Definition.Scope.ToString(), a.Definition.Resource.Kind.ToString(),
                         a.Definition.Resource.Currency, a.Definition.Resource.QuotaWindow, r.Reserved, r.Held, r.Actual)).ToImmutableArray();
             var settlement = job is null ? null : snapshot.Settlements.LastOrDefault(s => s.Evidence.JobId == job.Work.Id);
+            var personal = job?.DispatchId is { } requestId &&
+                snapshot.Clarifications.LastOrDefault(c => c.JobId == job.Work.Id)?.ProviderDispatch is
+                    { PersonalProviderManagedSubscription: true } binding && binding.Dispatch == requestId;
+            var verified = personal && job is { DispatchId: { } verifiedRequest, TerminalConfirmed: true,
+                State: ScheduledState.Completed, Reason: SchedulingReason.None } &&
+                settlement?.Evidence is { TerminalConfirmed: true } observed &&
+                observed.EvidenceReference == $"execution:{verifiedRequest:N}";
             return new(role, dependencies, job?.Work.ProviderId ?? grant?.Provider ?? parent.Work.ProviderId,
                 grant?.Model ?? checkpoint?.ContextReceipt?.Model, stageState, job?.Work.Id, job?.DispatchId,
                 job?.Reason.ToString(), digest, (job?.Work.Funding ?? ExecutionFunding.Unknown).ToString(),
@@ -191,7 +198,13 @@ public sealed partial class EngineeringWorkflowService
                 PlannedFunding = grant?.Funding.ToString(),
                 RoutingEvidence = checkpoint?.RoutingEvidence, FallbackFrom = checkpoint?.FallbackFrom,
                 Claims = job?.Claims ?? 0, TerminalConfirmed = job?.TerminalConfirmed ?? false,
-                Settlement = settlement?.Evidence.Id, SettledAt = settlement?.RecordedAt
+                Settlement = personal ? null : settlement?.Evidence.Id, SettledAt = personal ? null : settlement?.RecordedAt,
+                BillingState = personal ? "ProviderManaged" : null, BillingFinal = personal ? false : null,
+                OutcomeVerified = personal ? verified : null, PrivatePolicy = personal ? "provider-managed-personal" : null,
+                ProviderRequest = personal ? job?.DispatchId : null,
+                ObservedOutputTokens = verified && settlement?.Evidence.Observations.SingleOrDefault(row =>
+                    row.Resource == new ResourceKey(ResourceKind.OutputTokens))?.Amount is > 0 and <= long.MaxValue and { } output
+                    ? (long)output : null
             };
         }
     }

@@ -168,6 +168,7 @@ public sealed class ScheduledExecution(
             ? new ProviderDispatchBinding(bindingWorkspace, inputs.Authority.Requester, jobId, dispatchId,
                 job.Lease!.Epoch, job.Work.ProviderId, request.Execution.Model, job.Work.Funding,
                 bindingQualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
+                { PersonalProviderManagedSubscription = providerRegistration?.PersonalProviderManagedSubscription == true }
             : null;
         var dispatch = inputs is null
             ? await scheduling.DispatchAsync(job.Lease!, dispatchId, cancellationToken).ConfigureAwait(false)
@@ -221,7 +222,8 @@ public sealed class ScheduledExecution(
         if (memberHold && inputs?.UsageQuote is { } quote && SchedulingTransaction.ProviderCostKind(job.Work.Funding) is null)
             observations = observations.Add(new(SchedulingTransaction.MemberAllowanceUsd,
                 noDispatch ? 0 : result.Consumption.Attempts == 1 ? quote.MaximumUsd : null));
-        var outputValid = acceptsOutput?.Invoke(result) ?? true;
+        var outputValid = (acceptsOutput?.Invoke(result) ?? true) &&
+            (committedBinding?.PersonalProviderManagedSubscription != true || result.Outcome == CoordinatedExecutionOutcome.Succeeded);
         var reference = outputValid ? $"execution:{dispatchId:N}" : $"v02-invalid-output:{dispatchId:N}";
         var adapter = result.ProviderStatus == ExecutionStatus.AuthenticationUnavailable
             ? GovernanceAdapter.Credentials : result.UnavailableAdapter;

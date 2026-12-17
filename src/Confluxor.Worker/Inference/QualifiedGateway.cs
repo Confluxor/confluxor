@@ -170,11 +170,11 @@ public sealed class QualifiedGateway
         Load(evidencePath, publicKeyPath, clock, null);
 
     internal static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock, Func<bool>? credentialEpoch,
-        string? publicKeyDigest = null)
+        string? publicKeyDigest = null, bool personalInstallation = false)
     {
         try
         {
-            return Load(ReadTrustedFile(evidencePath, 32768), ReadTrustedFile(publicKeyPath, 4096), clock, credentialEpoch, publicKeyDigest);
+            return Load(ReadTrustedFile(evidencePath, 32768), ReadTrustedFile(publicKeyPath, 4096), clock, credentialEpoch, publicKeyDigest, personalInstallation);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -328,15 +328,15 @@ public sealed class QualifiedGateway
     public void Register(ProviderRegistry registry) => Register(registry, null);
 
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
-        Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
+        Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default, bool personalInstallation = false)
     {
-        if (!BaseCurrent || UsesPersonalSubscription) throw Invalid();
+        if (!BaseCurrent || UsesPersonalSubscription && !personalInstallation) throw Invalid();
         var yes = CapabilitySupport.Supported;
         var no = CapabilitySupport.Unsupported;
         var monetary = MonetaryExecutionPolicy.IsMonetary(Funding);
         var capabilities = new ProviderCapabilities(Route.ProviderId,
             ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty.Add(ExecutionMode.PureInference, yes),
-            no, Funding == ExecutionFunding.Subscription ? yes : no, yes, monetary ? yes : no, no, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
+            no, Funding == ExecutionFunding.Subscription && !UsesPersonalSubscription ? yes : no, yes, monetary ? yes : no, no, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
             ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty
                 .Add(ToolIsolationGuarantee.BlocksAllToolExecution, yes)
                 .Add(ToolIsolationGuarantee.BlocksExternalDataDisclosure, yes)
@@ -346,7 +346,7 @@ public sealed class QualifiedGateway
             GeneratedOutputTokenLimit = Evidence.Native?.Descriptor.GeneratedOutputTokenLimit ?? CapabilitySupport.Unknown,
             AcceptedOutputTokenLimit = yes,
             Funding = Funding, InferenceLocation = Location, PolicyBoundExecution = yes,
-            PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription ? yes : CapabilitySupport.Unknown,
+            PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription && !UsesPersonalSubscription ? yes : CapabilitySupport.Unknown,
             PerInvocationMonetaryLimit = monetary ? yes : no
         };
         var outcomes = Evidence.Native is not null && Evidence.DedicatedMetered is null && artifacts is not null
@@ -371,13 +371,15 @@ public sealed class QualifiedGateway
         registry.Register(capabilities, Ready(), ct =>
         {
             ct.ThrowIfCancellationRequested();
-            if (!Current || !Ready()) throw Invalid();
+            if (!Current || !Ready() || UsesPersonalSubscription && (custody is null || deployment == Guid.Empty || !RequiresIndependentReview))
+                throw Invalid();
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
                 { EpochCredentials = custody, OutcomeJournal = outcomes, MeteredOutcomeJournal = meteredOutcomes,
                     ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
             usageCreditEvidence: null, outcomeAuthority: (IProviderOutcomeAuthority?)meteredOutcomes ?? outcomes,
-            committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest);
+            committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest,
+            personalProviderManagedSubscription: UsesPersonalSubscription);
     }
 
     private static bool CanonicalEs256(byte[] encoded, string digest)

@@ -342,8 +342,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
     {
         if (gateway.Funding == ExecutionFunding.Local) return limit is null;
         if (gateway.Funding == ExecutionFunding.Subscription)
-            return limit is null && gateway.Quota is { Snapshot: { OrdinaryUsageAllowed: true,
-                RateLimits: { SpendControlReached: false, Primary.UsedPercent: <= 95 } } }
+            return limit is null && (gateway.UsesPersonalSubscription || gateway.Quota is { Snapshot: { OrdinaryUsageAllowed: true,
+                RateLimits: { SpendControlReached: false, Primary.UsedPercent: <= 95 } } })
                 && now + duration <= gateway.StatusExpiresAt;
         return limit is { Authorisation: { } grant } && limit.Dispatch == scope.Dispatch && limit.EvidenceDigest == gateway.EvidenceDigest
             && grant.Route == gateway.Route && grant.Funding == gateway.Funding && grant.WorkId == scope.WorkId

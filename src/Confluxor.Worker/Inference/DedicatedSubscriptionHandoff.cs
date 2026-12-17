@@ -19,7 +19,8 @@ internal static class DedicatedSubscriptionHandoff
         binding.Job == scope.WorkId && binding.Dispatch == scope.Dispatch && binding.WorkRevision == scope.Revision &&
         binding.Provider == gateway.Route.ProviderId && binding.Model == gateway.Route.Model &&
         binding.Funding == ExecutionFunding.Subscription && binding.Qualification == gateway.EvidenceDigest &&
-        binding.FundingAuthority is null && QualifiedGateway.ValidDigest(binding.ReservationDigest);
+        binding.FundingAuthority is null && binding.PersonalProviderManagedSubscription == gateway.UsesPersonalSubscription &&
+        QualifiedGateway.ValidDigest(binding.ReservationDigest);
 
     internal static bool ValidUsage(TokenUsage? usage) =>
         usage is { InputTokens: > 0, OutputTokens: > 0, CachedInputTokens: >= 0, CacheWriteInputTokens: null or >= 0,
@@ -67,6 +68,6 @@ internal static class DedicatedSubscriptionHandoff
         var status = receipt.Status == ExecutionStatus.Succeeded && !validOutput ? ExecutionStatus.InvalidOutput : receipt.Status;
         // Preserve measured usage even when the bounded output cannot be accepted.
         return new ExecutionResult(status, null, validOutput ? receipt.Text : null, usage, TimeSpan.Zero, null)
-        { AdditionalUsageCreditsConsumed = usage is null ? null : 0 };
+        { AdditionalUsageCreditsConsumed = usage is null || gateway.UsesPersonalSubscription ? null : 0 };
     }
 }

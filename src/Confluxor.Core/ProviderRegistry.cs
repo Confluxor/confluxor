@@ -8,6 +8,7 @@ public sealed record ProviderRegistration(ProviderCapabilities Capabilities, boo
     public VerifiedMonetaryRoute? MonetaryEvidence { get; init; }
     public Scheduling.IProviderOutcomeAuthority? OutcomeAuthority { get; init; }
     internal string? CommittedDispatchQualification { get; init; }
+    internal bool PersonalProviderManagedSubscription { get; init; }
 }
 
 /// <summary>Stores provider declarations and owns instances created by its factories.</summary>
@@ -39,7 +40,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
     public void Register(ProviderCapabilities capabilities, bool enabled,
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
         VerifiedUsageCreditRoute? usageCreditEvidence, Scheduling.IProviderOutcomeAuthority? outcomeAuthority,
-        string? committedDispatchQualification)
+        string? committedDispatchQualification, bool personalProviderManagedSubscription = false)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentException.ThrowIfNullOrWhiteSpace(capabilities.ProviderId);
@@ -50,13 +51,19 @@ public sealed class ProviderRegistry : IAsyncDisposable
             throw new ArgumentException("The committed dispatch requires the exact route qualification digest.",
                 nameof(committedDispatchQualification));
 
+        if (personalProviderManagedSubscription && (capabilities.Funding != ExecutionFunding.Subscription ||
+            committedDispatchQualification is null || capabilities.SupportsSubscriptionQuota || usageCreditEvidence is not null ||
+            capabilities.PreventsAdditionalUsageCredits == CapabilitySupport.Supported))
+            throw new ArgumentException("Personal subscription requires a committed route with provider-managed admission.");
+
         lock (gate)
         {
             ThrowIfDisposing();
             var registration = new ProviderRegistration(capabilities, enabled)
             {
                 MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence,
-                OutcomeAuthority = outcomeAuthority, CommittedDispatchQualification = committedDispatchQualification
+                OutcomeAuthority = outcomeAuthority, CommittedDispatchQualification = committedDispatchQualification,
+                PersonalProviderManagedSubscription = personalProviderManagedSubscription
             };
             if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory)))
                 throw new ArgumentException("The provider identifier is already registered.", nameof(capabilities));

@@ -82,7 +82,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     internal bool QualifiedRegistrationCurrent(string provider) =>
         IsOfflineRehearsal && provider == ProviderId || gateways?.RegistrationCurrent(provider, clock.GetUtcNow(), local.Values.Any(entry =>
-            entry.Configuration.Version == 3 && entry.Configuration.Recipient == provider && LocalPolicyFilesCurrent(entry))) == true;
+            entry.Configuration.Version == 3 && (entry.Configuration.Recipient == provider ||
+            entry.Configuration.Reviewer?.Recipient == provider) && LocalPolicyFilesCurrent(entry))) == true;
 
     internal string[] ConfiguredRoles(string provider) => (settings.Gateways?.Runs ?? [])
         .Where(grant => grant.Provider == provider).Select(grant => grant.Role ?? "Default")
@@ -244,7 +245,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     public static StockEngineeringCatalog Load(string path, IAtomicSchedulingStorage storage, TimeProvider clock, string? gatewayTrustKey = null,
         Confluxor.Core.Persistence.IOrchestrationPersistence? executionHistory = null, Func<bool>? credentialEpoch = null, string? expectedRevision = null,
-        string? gatewayTrustKeyDigest = null)
+        string? gatewayTrustKeyDigest = null, bool personalInstallation = false)
     {
         if (!Path.IsPathFullyQualified(path) || !OperatingSystem.IsWindows() && (!TrustedParents(path) ||
             !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null }))
@@ -324,7 +325,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             throw new InvalidDataException("Parallel author paths must be a nonempty proper subset of approved v2 writable paths.");
         var gateways = settings.Gateways is null ? null : new EngineeringGatewayRoutes(settings.Gateways,
             gatewayTrustKey ?? throw new InvalidDataException("An independently provisioned gateway trust key is required."),
-            clock, settings.ParallelAuthorPaths is not null, credentialEpoch, gatewayTrustKeyDigest);
+            clock, settings.ParallelAuthorPaths is not null, credentialEpoch, gatewayTrustKeyDigest, personalInstallation);
         ValidateReviewedAuthorFixtures(settings, gateways);
         return new(settings, Convert.ToHexString(digest), storage, clock, gateways)
             { executionHistory = executionHistory ?? storage as Confluxor.Core.Persistence.IOrchestrationPersistence };
