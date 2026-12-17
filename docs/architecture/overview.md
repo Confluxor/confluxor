@@ -205,13 +205,15 @@ in sequence. The parent records the candidate only after both dispatches
 settle and the configured checks pass. The staged parent uses the existing
 local verification lease.
 
-The qualified local imported route uses the same topology with a separate
-grant per child. The admitted graph binds the full zero-dollar route and its
-expiry. The dispatch record binds the exact source, child policy and request
-digest to the active scheduler reservation. The loopback sender validates
-the output-token and local-compute holds and prerequisite settlements
-under the scheduler lock before launch. The configured verifier runs in a
-separate local lease.
+Qualified imported Builds use the same topology with a separate grant per
+child. The graph binds the funding mode, all stage ceilings and the grant
+expiry. Metered admission commits the full four-call bound in the scheduler
+transaction. Confirmed spend and unresolved holds remain attached to the
+original child in the ledger. The dispatch record binds the exact source,
+child policy and request digest to that child's reservation. The Worker
+validates funding-specific holds and prerequisite settlements before
+handoff. Dedicated funded senders use their existing committed-dispatch
+contracts. The configured verifier runs in a separate local lease.
 
 A pinned excerpt grant binds a UTF-8 byte range to the sealed remote
 snapshot. Author and reviewer receive bounded excerpts. Verification and

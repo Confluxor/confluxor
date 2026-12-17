@@ -19,3 +19,13 @@ This decision qualifies earlier subscription-first wording in ADRs 0002, 0007 an
 ## V09 identity and privilege clarification
 
 The personal platform identity is established locally from the OS account. This neither authenticates a provider or SCM recipient nor qualifies a route or authorizes funds. All deployment models use the shared mediation and accounting path. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
+## Qualified imported Build
+
+Keep the parent verification job on local funding. Its immutable stage graph
+commits the combined metered author and review limits, including one
+optional revision pair. The scheduler counts that outstanding commitment
+against matching monetary and member ceilings in its transaction. Each
+child uses the existing per-dispatch reservation and authoritative
+settlement. Retain any unresolved child hold when the parent ends. This
+uses the existing ledger and qualification formats.

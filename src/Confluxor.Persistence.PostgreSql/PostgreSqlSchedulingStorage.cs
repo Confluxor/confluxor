@@ -69,6 +69,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
+            // A competing lease must see active imported commitments and the child debits
+            // that offset them. Pick the scope under the scheduler writer lock.
+            if (selected is not null && operation is SchedulingMutation.Acquire && await db.ScalarAsync("""
+                SELECT EXISTS (
+                    SELECT FROM orchestration.scheduled_jobs j
+                    JOIN orchestration.clarification_events e USING (job_id)
+                    WHERE j.state NOT IN (5,6,7) AND e.event_kind=5
+                      AND e.payload #>> '{Inputs,StageGraph,QualifiedIntentGrant}' IS NOT NULL
+                      AND (e.payload #>> '{Inputs,EngineeringIntent,MaximumAllowanceUsd}')::numeric > 0)
+                """, token) is true)
+                selected = null;
             var before = await LoadSchedulingAsync(db, token, selected, dependencies, new DateTimeOffset(now));
             var outside = selected is null || before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);

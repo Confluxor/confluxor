@@ -195,7 +195,7 @@ public sealed partial class SchedulingTransaction
             if (!quantities.TryGetValue(account.Definition.Resource, out var amount))
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job)
                     { RefusedResource = account.Definition.Resource, RefusalScope = account.Definition.Scope };
-            if (amount > account.EffectiveLimit - account.Consumed - account.Reserved)
+            if (amount > ImportedFundingAvailable(account, job.Work))
             {
                 DateTimeOffset? reset = account.Definition.EndsAt;
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = reset,
@@ -223,10 +223,7 @@ public sealed partial class SchedulingTransaction
             if (!CurrentQuote(job, credit.Quote))
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job) { RefusedResource = MemberAllowanceUsd };
             var amount = credit.Quote!.MaximumUsd;
-            var balance = CreditBalance(member, credit.History);
-            if (amount > balance.AvailableUsd || balance.HardCeilingUsd is { } ceiling &&
-                amount > ceiling - member.Consumed - member.Reserved ||
-                member.Consumed + member.Reserved > CreditLimit(member, credit.History))
+            if (amount > ImportedMemberFundingAvailable(member, credit.History, job.Work))
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
                     Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred) with { RefusedResource = MemberAllowanceUsd };
             relevant = [.. relevant, member];

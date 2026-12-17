@@ -16,14 +16,27 @@ public sealed partial class StockEngineeringCatalog
             policy.Recipient == provider);
 
     private static bool QualifiedImportedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
-        gateway is { RequiresIndependentReview: true, Funding: ExecutionFunding.Local,
-            Location: InferenceLocation.InsideDeployment, MaximumUsd: 0 } &&
-        IPAddress.TryParse(gateway.Endpoint.Host, out var address) && IPAddress.IsLoopback(address) &&
-        config.Funding == nameof(ExecutionFunding.Local) && config.MaximumUsd == 0 &&
-        gateway.Route.ProviderId == config.Recipient && gateway.Route.Model == config.Model &&
-        gateway.EvidenceDigest == config.QualifiedEvidence &&
-        config.GrantExpiresAt is { Offset: var offset } expires && offset == TimeSpan.Zero &&
-        expires > gateway.VerifiedAt && expires <= gateway.ExpiresAt;
+        gateway is not null && (gateway.Funding switch
+        {
+            ExecutionFunding.Subscription => QualifiedPolicyMatches(config, gateway) &&
+                gateway.Evidence.DedicatedSubscription is not null &&
+                gateway.Evidence.Entitlement is { UsedPercent: < 10 },
+            ExecutionFunding.MeteredMonetary => gateway.Evidence.DedicatedMetered is not null &&
+                ImportedRunMaximum(gateway) == config.MaximumUsd &&
+                QualifiedPolicyMatches(config with { MaximumUsd = gateway.MaximumUsd }, gateway),
+            ExecutionFunding.Local => gateway is { RequiresIndependentReview: true,
+                    Location: InferenceLocation.InsideDeployment, MaximumUsd: 0 } &&
+                IPAddress.TryParse(gateway.Endpoint.Host, out var address) && IPAddress.IsLoopback(address) &&
+                config.Funding == nameof(ExecutionFunding.Local) && config.MaximumUsd == 0 &&
+                gateway.Route.ProviderId == config.Recipient && gateway.Route.Model == config.Model &&
+                gateway.EvidenceDigest == config.QualifiedEvidence &&
+                config.GrantExpiresAt is { Offset.Ticks: 0 } expires &&
+                expires > gateway.VerifiedAt && expires <= gateway.ExpiresAt,
+            _ => false
+        });
+
+    private static decimal ImportedRunMaximum(QualifiedGateway gateway) =>
+        gateway.MaximumUsd * EngineeringStageGraph.Roles(false).Length;
 
     private IssuedIntentGrant? IssueQualifiedImportedStage(LocalExecution execution, EngineeringRunIntent intent,
         EngineeringSourceBaseline source, Guid child, string role, DateTimeOffset now)
@@ -39,8 +52,8 @@ public sealed partial class StockEngineeringCatalog
             return null;
 
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
-            nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, nameof(ExecutionFunding.Local),
-            gateway.Recipient, gateway.EvidenceDigest, 0, policy.GrantExpiresAt!.Value) { Role = role };
+            nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
+            gateway.Recipient, gateway.EvidenceDigest, policy.MaximumUsd, policy.GrantExpiresAt!.Value) { Role = role };
         var exact = new GrantedEngineeringGateway(gateway, grant);
         return exact.Current(now) ? new(exact, QualifiedGrantRevision(execution, intent, source, gateway)) : null;
     }
@@ -56,21 +69,31 @@ public sealed partial class StockEngineeringCatalog
             PrepareQualifiedPlan(execution, intent, source, authority, build, grant, now) is not { } prepared)
             return null;
 
-        // All four possible effects are authorized together at a zero monetary ceiling.
-        // Metered funding must have its own durable whole-run reservation before it can use this topology.
         var service = grant.Gateway.Service;
         var graph = new EngineeringStageGraph(1, false, [.. EngineeringStageGraph.Roles(false).Select(role =>
-            new EngineeringStageGrant(role, service.Route.ProviderId, service.Route.Model, ExecutionFunding.Local,
-                0, service.OutputTokens))])
+            new EngineeringStageGrant(role, service.Route.ProviderId, service.Route.Model, service.Funding,
+                service.MaximumUsd, service.OutputTokens))])
         {
             QualifiedIntentGrant = grant.Revision,
             QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt
         };
         var plan = prepared.Plan;
-        return prepared with { Plan = plan with
+        var maximum = grant.Gateway.Grant.MaximumRunUsd;
+        return prepared with
         {
-            Step = plan.Step with { StageGraph = graph, Capacity = null }
-        } };
+            MaximumAllowanceUsd = maximum,
+            Plan = plan with
+            {
+                Work = plan.Work with
+                {
+                    Funding = ExecutionFunding.Local,
+                    WorkReference = service.Funding == ExecutionFunding.Local
+                        ? plan.Work.WorkReference : plan.Work.WorkReference + ":Build",
+                    Resources = grant.Gateway.Resources(localVerifier: true)
+                },
+                Step = plan.Step with { StageGraph = graph, Capacity = null, MaximumAllowanceUsd = maximum }
+            }
+        };
     }
 
     public async Task<EngineeringSubmissionPlan?> PrepareImportedStageAsync(EngineeringIntentExecution binding,
@@ -121,7 +144,8 @@ public sealed partial class StockEngineeringCatalog
             request["responseContract"] = build.Policy.WritableExcerpts.IsEmpty ? DirectBuildResponseContract
                 : DirectBuildResponseContract + "\n" + GeneratedBuildPolicy.ExcerptResponseContract;
         var prompt = request.ToJsonString();
-        if (!bound.Budget.Fits(prompt) || ContextDisclosure.ContainsCredential(prompt)) return null;
+        if (!bound.Budget.Fits(prompt) || ContextDisclosure.ContainsCredential(prompt) ||
+            !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now)) return null;
         var resolved = grant.Gateway.Plan(plan, child, prompt, binding.Intent.Workspace, now);
         return resolved with
         {
@@ -132,7 +156,11 @@ public sealed partial class StockEngineeringCatalog
                 Execution = resolved.Execution.Execution with
                 {
                     ContextBudget = bound.Budget,
-                    ContextReceipt = IntentReceipt(binding, plan, prompt, bound.Budget)
+                    ContextReceipt = IntentReceipt(binding, plan, prompt, bound.Budget) with
+                    {
+                        ModelRevision = grant.Gateway.Service.Evidence.ModelRevision,
+                        ModelRevisionReference = grant.Gateway.Service.Evidence.ModelRevision is null ? null : binding.RouteVersion
+                    }
                 }
             }
         };

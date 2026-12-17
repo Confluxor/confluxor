@@ -808,3 +808,13 @@ activation can resume. [Activation and recovery](deployment/dedicated-provider-s
 ## V11 preparation inventory
 
 `governance/development.py readiness` returning 0 means inventory collection succeeded. Its permanent unverified blockers keep freeze and release unavailable. Missing or failed canonical selectors are errors, never empty successful inventories. Preserve the private receipt and repair the reported input. See [preparation scope](implementation/milestone-v11-preparation.md).
+
+## Funded imported Build admission and reconciliation
+
+A metered imported Build needs room for four qualified invocations under
+each applicable USD ceiling, including member allowance and the workspace
+account. The verification lease uses local compute capacity. When a metered
+stage shows unknown consumption, reconcile its original dispatch and
+retained output before continuing the parent. A subscription stage needs
+fresh signed entitlement for the duration of its request.
+[Managed engineering guide](deployment/personal-managed-engineering.md#reconcile-a-stage-before-continuing)

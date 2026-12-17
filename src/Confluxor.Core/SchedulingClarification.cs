@@ -89,7 +89,8 @@ public sealed partial class SchedulingTransaction
                 stageParent.Inputs.EngineeringIntent is { } qualified)
             {
                 var imported = qualified.Intent;
-                provider ??= new(imported.Workspace, imported.Principal, lease.JobId, dispatchId, lease.Epoch,
+                if (leased.Work.Funding == ExecutionFunding.Local)
+                    provider ??= new(imported.Workspace, imported.Principal, lease.JobId, dispatchId, lease.Epoch,
                     qualified.Route.ProviderId, qualified.Route.Model, leased.Work.Funding, qualified.RouteVersion,
                     null, imported.TaskRevision, "");
                 if (!QualifiedStageDispatchMatches(leased, dispatchId, qualified, provider))

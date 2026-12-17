@@ -62,7 +62,9 @@ public sealed record WorkspaceRoutingLimit(ImmutableArray<string> ModelRevisionR
 
     internal bool Allows(ScheduledWork work, ScheduledStepInputs inputs, bool prepared)
     {
-        if (!FundingClasses.Contains(work.Funding.ToString(), StringComparer.Ordinal) || MaximumFallbacks == 0 && inputs.FallbackFrom is not null ||
+        var funding = inputs.StageGraph is { QualifiedIntentGrant: not null } graph
+            ? graph.Grants.Select(grant => grant.Funding).Distinct().ToArray() : [work.Funding];
+        if (funding.Length != 1 || !FundingClasses.Contains(funding[0].ToString(), StringComparer.Ordinal) || MaximumFallbacks == 0 && inputs.FallbackFrom is not null ||
             inputs.RoutingEvidence is not { ProposedRoute: { } route } evidence || route.ProviderId != work.ProviderId ||
             evidence.Assessments.IsDefaultOrEmpty)
             return false;

@@ -64,7 +64,7 @@ public abstract record SchedulingMutation
             if (tx.CheckGeneratedStageAdmission(Work, inputs) is { } denied) return denied;
             if (!tx.MatchesEngineeringCheckpoint(Work.Id, inputs))
                 return new SchedulingResult(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
-            return DurableScheduling.Enqueue(tx, Work, inputs, true);
+            return tx.CheckImportedRunFunding(Work, inputs) ?? DurableScheduling.Enqueue(tx, Work, inputs, true);
         }
     }
 

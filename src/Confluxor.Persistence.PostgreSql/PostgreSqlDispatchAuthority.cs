@@ -3,6 +3,7 @@ using System.Data;
 using System.Diagnostics;
 using System.Text.Json;
 using NpgsqlTypes;
+using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Persistence.PostgreSql;
@@ -50,7 +51,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
             if (check is not null)
             {
-                if (evidence is null || evidence.Job.Work.Funding != Confluxor.Core.ExecutionFunding.Subscription ||
+                if (evidence is null || evidence.Job.Work.Funding != ExecutionFunding.Subscription ||
                     check.Provider != evidence.Job.Work.ProviderId ||
                     (check.CommittedDispatch is { } binding &&
                      (binding.Dispatch != dispatch || binding.LeaseEpoch != lease.Epoch ||
@@ -125,6 +126,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         await using var reader = await command.ExecuteReaderAsync(token);
         var rows = new List<(Guid, ResourceKey, decimal)>();
         bool globalTokens = false, providerTokens = false, providerSlot = false;
+        bool globalUsd = false, providerUsd = false, workspaceUsd = false;
+        var funding = job.Work.Funding;
         while (await reader.ReadAsync(token))
         {
             var scope = (CapacityScope)reader.GetInt16(1);
@@ -142,9 +145,25 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
                 if (reserved != 1) return false;
                 providerSlot |= scope == CapacityScope.Provider && OptionalText(reader, 2) == job.Work.ProviderId;
             }
+            if (resource.Kind == ResourceKind.MonetarySpend)
+            {
+                if (funding != ExecutionFunding.MeteredMonetary ||
+                    resource != new ResourceKey(ResourceKind.MonetarySpend, "USD") ||
+                    latest.Inputs.UsageQuote?.MaximumUsd != reserved || reserved <= 0) return false;
+                globalUsd |= scope == CapacityScope.Global && reader.IsDBNull(2);
+                providerUsd |= scope == CapacityScope.Provider && OptionalText(reader, 2) == job.Work.ProviderId;
+                workspaceUsd |= scope == CapacityScope.Project &&
+                    OptionalText(reader, 2) == CapacityDefinition.WorkspaceFundingScope(dispatch.Workspace);
+            }
             rows.Add((reader.GetGuid(0), resource, reserved));
         }
-        return globalTokens && providerTokens && providerSlot &&
+        return globalTokens && providerTokens && (funding switch
+        {
+            ExecutionFunding.Local => providerSlot,
+            ExecutionFunding.Subscription => latest.Inputs.UsageQuote?.MaximumUsd == 0,
+            ExecutionFunding.MeteredMonetary => globalUsd && providerUsd && workspaceUsd,
+            _ => false
+        }) &&
             SchedulingTransaction.ComputeReservationDigest(rows) == dispatch.ReservationDigest;
     }
 

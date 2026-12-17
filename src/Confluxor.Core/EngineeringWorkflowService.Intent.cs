@@ -103,11 +103,15 @@ public sealed partial class EngineeringWorkflowService
             plan.Step.FallbackFrom is not null ||
             plan.Step.StageGraph is { } graph && (intent.Mode != WorkflowMode.Build ||
                 (!graph.ParallelAuthors && intent is not { Imported: true, Policy.SourceKind: "remote-git" }) ||
-                plan.Work.Funding != ExecutionFunding.Local || authorized.MaximumAllowanceUsd != 0 || !graph.Within(0) ||
-                graph.QualifiedIntentGrant is { } grantRevision &&
-                    (scoped is not IQualifiedImportedBuildStages || !intent.Imported || graph.ParallelAuthors ||
-                        grantRevision != authorized.GrantRevision) ||
-                graph.Grants.Any(grant => grant.Funding != ExecutionFunding.Local ||
+                plan.Work.Funding != ExecutionFunding.Local || !graph.Within(authorized.MaximumAllowanceUsd) ||
+                (graph.QualifiedIntentGrant is { } grantRevision
+                    ? scoped is not IQualifiedImportedBuildStages || !intent.Imported || graph.ParallelAuthors ||
+                        grantRevision != authorized.GrantRevision || plan.Action.InferenceFunding is not
+                            (ExecutionFunding.Local or ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary) ||
+                        graph.Grants.Sum(grant => grant.MaximumUsd) != authorized.MaximumAllowanceUsd
+                    : authorized.MaximumAllowanceUsd != 0) ||
+                graph.Grants.Any(grant => grant.Funding != (graph.QualifiedIntentGrant is null
+                        ? ExecutionFunding.Local : plan.Action.InferenceFunding) ||
                     grant.Provider != plan.Work.ProviderId || grant.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model)) ||
             plan.Step.RoutingEvidence is not { ProposedRoute: { } route } decision ||
             decision.TaskId != plan.Work.TaskId || route.ProviderId != plan.Work.ProviderId ||
@@ -115,7 +119,7 @@ public sealed partial class EngineeringWorkflowService
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
 
         var eligible = decision.Assessments.Where(entry => entry.Route == route && entry.Gate == RouteGate.Eligible &&
-            entry.Funding == plan.Work.Funding).Take(2).ToArray();
+            entry.Funding == (plan.Step.StageGraph?.QualifiedIntentGrant is null ? plan.Work.Funding : plan.Action.InferenceFunding)).Take(2).ToArray();
         if (eligible is not [{ SnapshotVersion.Length: > 0 and <= 256 } assessment])
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 

@@ -157,6 +157,8 @@ public sealed partial class SchedulingTransaction
             inputs.UsageQuote is { Enforceable: true } quote && quote.MaximumUsd <= grant.MaximumUsd &&
             (graph.QualifiedIntentGrant is not { } revision ||
                 graph.QualifiedGrantExpiresAt is { } expiry && expiry > now && bound.EngineeringIntent?.GrantRevision == revision &&
+                quote.MaximumUsd == grant.MaximumUsd &&
+                work.Resources.Any(r => r.Resource == new ResourceKey(ResourceKind.OutputTokens) && r.Amount == grant.MaximumOutputTokens) &&
                 inputs.Definition?.DefinitionRevision == EngineeringStageGraph.QualifiedStageRevision(revision, work.Id, role));
     }
 
@@ -180,6 +182,11 @@ public sealed partial class SchedulingTransaction
         binding.LeaseEpoch == lease.Epoch && binding.Principal == parent.Intent.Principal &&
         binding.Workspace == parent.Intent.Workspace && binding.Provider == parent.Route.ProviderId &&
         binding.Model == parent.Route.Model && binding.Qualification == parent.RouteVersion &&
-        binding.WorkRevision == parent.Intent.TaskRevision && binding.Funding == ExecutionFunding.Local &&
-        binding.FundingAuthority is null;
+        binding.WorkRevision == parent.Intent.TaskRevision && binding.Funding == stage.Work.Funding &&
+        (binding.Funding switch
+        {
+            ExecutionFunding.Local or ExecutionFunding.Subscription => binding.FundingAuthority is null,
+            ExecutionFunding.MeteredMonetary => binding.FundingAuthority == parent.RouteVersion,
+            _ => false
+        });
 }

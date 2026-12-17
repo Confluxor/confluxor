@@ -229,33 +229,33 @@ revision or reject. A revision or rejection names a changed path and includes
 a finding. An accepted proposal still runs the deployment's pinned checks.
 ### Configure a qualified local imported Build
 
-Use a pinned version 3 Build policy with `reviewImportedBuild: true`,
-`funding: "Local"` and `maximumUsd: 0`. Leave `parallelAuthorPaths` unset.
-Select an independently reviewed, registered loopback gateway located
-inside the deployment. Pin its recipient, model, exact qualification digest
-and grant expiry. Bind the project profile to the managed GitHub work source
-and the pinned remote Git source. Provision global and provider output-token
-capacity, a provider `LocalComputeSlots` account and the existing local
-verification backend. The author and review dispatches and the final
-verification lease each reserve one slot when they run.
+Use a pinned version 3 Build policy with `reviewImportedBuild: true`.
+Leave `parallelAuthorPaths` unset. Pin the independently reviewed route's
+recipient, model, qualification digest and grant expiry. Bind the project
+profile to the managed GitHub work source and the pinned remote Git source.
+
+| Funding | Build policy `maximumUsd` | Additional requirements |
+| --- | --- | --- |
+| `Local` | `0` | Qualified loopback recipient inside the deployment. Each inference lease uses a provider compute slot. |
+| `Subscription` | `0` | Dedicated subscription sender, current independently signed entitlement below 10% used, and zero additional usage credits. |
+| `MeteredMonetary` | Four times the signed per-call USD maximum | Dedicated metered sender, independently qualified all-in tariff, and global, provider, workspace and member USD ceilings. |
+
+Provision global and provider output-token capacity and a provider
+`LocalComputeSlots` account for the final local verification lease. Metered
+admission commits the full amount for author, review and the optional revision
+pair. Each child lease reserves its exact amount under the same accounting
+lock, and its hold or actual debit offsets the run commitment. Unknown debit
+retains the child hold. A funded Build needs an authoritative settlement and
+retained output before a dependent stage uses that response.
+
 Pin each writable CLI or onboarding document path individually. Independent
-regression additions also need an explicit absent-path grant.
-
-The author, reviewer, and optional revision pair each use an exact child
-grant and a separate scheduler reservation. Admission binds all four roles
-to a zero-dollar ceiling. Later stages require confirmed settlements for
-earlier roles. The loopback sender checks the recorded dispatch and its
-reservation at launch. Export still requires the accepted diff, the separate
-review and the configured checks.
-
-The disposable runtime exercises managed GitHub import, source pinning,
-four settled stage calls, and the protected Docker check. It restarts
-after the first author settles and reads back identical authorized
-export bytes after completion. It runs the Worker composition and the
-PostgreSQL disclosure fence in process. Installed management HTTPS has
-its own acceptance gate.
-Subscription and metered imported routes require preventive whole-run
-funding and independently verified sender handoff before activation.
+regression additions also need an explicit absent-path grant. Export requires
+current source authority, review of the exact diff and the configured local
+checks. Draft delivery has separate authority. Installed management HTTPS
+and live provider qualification have separate acceptance gates. On macOS,
+a funded route using the standard TLS 1.3 transport requires the default
+Network.framework backend. The process-wide `WORK_SOURCE_TLS_BACKEND=platform`
+compatibility selection cannot meet that transport floor.
 
 ### Bound the writable source context
 
@@ -304,9 +304,11 @@ the original dispatch through the existing accounting interface before
 proceeding. The local verification step checks the same stage evidence
 before accepting the candidate.
 
-These checks govern Worker scheduling and handoff. A live imported route
-still needs preventive whole-run funding and current prerequisite evidence
-at any separate sender launch boundary.
+The Worker checks predecessors when admitting and preparing a child and
+when reading launch authority. The dedicated sender also checks its one-use
+permit and current dispatch authority under the scheduler lock. Live
+activation requires an independently qualified sender and current funding
+and entitlement evidence.
 
 ### Private candidate export
 

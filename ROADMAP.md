@@ -32,8 +32,9 @@ route now has separate local child grants and a launch-time reservation
 check. Disposable runtime verification exercises both review rounds,
 restart after author settlement, and exact authorized export. Installed
 activation with an independently qualified local model and real issue
-delivery remain open under V12.1. Subscription and metered paths still
-require preventive whole-run funding and qualified sender launch evidence.
+delivery remain open under V12.1. The implementation also admits qualified
+dedicated subscription and metered senders. Metered admission accounts for
+both review rounds before the first call. Live sender acceptance remains open.
 [Managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
 
 [Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token

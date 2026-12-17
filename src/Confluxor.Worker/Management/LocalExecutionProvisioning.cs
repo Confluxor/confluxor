@@ -89,20 +89,21 @@ internal sealed partial class LocalExecutionProvisioning
         if (!plan.Valid || !MatchesProviders(registry, document.Providers) ||
             (rehearsalTls && (!catalog.IsDeterministicRehearsal || document.Providers.Length != 1 ||
                 document.Providers[0] != new PersonalProviderFunding(StockEngineeringCatalog.RehearsalProvider, ExecutionFunding.Local))) ||
-            !Has(CapacityScope.Global, null) ||
-            document.Providers.Any(provider => !Has(CapacityScope.Provider, provider.Id) ||
+            !Has(CapacityScope.Global, null, document.Providers.Max(provider => catalog.DirectOutputTokensRequired(provider.Id))) ||
+            document.Providers.Any(provider => !Has(CapacityScope.Provider, provider.Id,
+                catalog.DirectOutputTokensRequired(provider.Id)) ||
                 catalog.RequiresImportedLocalComputeSlot(provider.Id) && !plan.Capacity.Any(account =>
                     account.Scope == CapacityScope.Provider && account.ScopeId == provider.Id &&
-                    account.Resource.Kind == ResourceKind.LocalComputeSlots)))
+                    account.Resource.Kind == ResourceKind.LocalComputeSlots && account.Limit >= 1)))
             throw InvalidManagedPlan();
         return plan;
 
-        bool Has(CapacityScope scope, string? provider) =>
+        bool Has(CapacityScope scope, string? provider, int outputTokens) =>
             plan.Capacity.Any(account => account.Scope == scope && account.ScopeId == provider &&
                 account.Resource.Kind == ResourceKind.ConcurrentExecutions &&
                 account.Limit >= (catalog.ParallelAuthorEnabled ? 2 : catalog.PersonalBuildConcurrency)) &&
             plan.Capacity.Any(account => account.Scope == scope && account.ScopeId == provider &&
-                account.Resource.Kind == ResourceKind.OutputTokens && account.Limit >= (rehearsalTls ? catalog.RehearsalTokenCapacity : 1));
+                account.Resource.Kind == ResourceKind.OutputTokens && account.Limit >= (rehearsalTls ? catalog.RehearsalTokenCapacity : Math.Max(1, outputTokens)));
     }
 
     private static bool MatchesProviders(ProviderRegistry registry, PersonalProviderFunding[] providers)

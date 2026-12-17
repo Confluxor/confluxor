@@ -9,6 +9,7 @@ using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
+using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.Workflows;
 
@@ -141,6 +142,11 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 config.Verification.CreateBackend() is not IEngineeringBuildBackend
                     { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery)
                 throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
+            if (OperatingSystem.IsMacOS() && config is { Version: 3, ReviewImportedBuild: true } &&
+                gateways?.FindService(config.Recipient) is { RequiresHybrid: false,
+                    Funding: ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary } &&
+                !PendingTlsRecordsStream.UsesMacNetworkFramework())
+                throw new InvalidDataException("Funded imported Builds on macOS require the default Network.framework TLS backend.");
             executions.Add(digest, new(file, digest, workspace, config, backend, capture, sources, runs, policies, registry,
                 new FileEngineeringCandidateStore(OutputDirectory, workspace)));
         }
@@ -207,7 +213,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 QualifiedPolicyMatches(configured.Configuration, gateway)) && admission.GrantRevision ==
                 QualifiedGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
             gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&
-            gateway.MaximumUsd == admission.MaximumAllowanceUsd;
+            configured.Configuration.MaximumUsd == admission.MaximumAllowanceUsd;
     }
 
     internal bool LocalBuildPolicyCurrent(EngineeringRunIntent intent) => SelectLocal(intent) is not null;

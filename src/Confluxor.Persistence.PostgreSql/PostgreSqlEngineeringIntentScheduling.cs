@@ -15,7 +15,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
         var denied = new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         try
         {
-            return await TransactAsync(mutation.ApplyVerified, MutationDependencies.For(mutation), token, mutation,
+            return await TransactAsync(mutation.ApplyVerified,
+                intent.Imported && binding.MaximumAllowanceUsd > 0 ? null : MutationDependencies.For(mutation), token, mutation,
                 acknowledged: (result, now) => IntentAdmissionDecision(intent, result, now),
                 checkBeforeCommit: async (db, result, ct) =>
                 {

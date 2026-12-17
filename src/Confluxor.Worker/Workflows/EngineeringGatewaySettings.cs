@@ -46,7 +46,8 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         var deadline = now + TimeSpan.FromSeconds(30);
         return Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
             deadline <= Service.ExpiresAt && deadline <= Grant.ExpiresAt &&
-            (Service.Funding != ExecutionFunding.Subscription || deadline <= Service.StatusExpiresAt);
+            (Service.Funding != ExecutionFunding.Subscription && Service.Evidence.DedicatedMetered is null ||
+                deadline <= Service.StatusExpiresAt);
     }
 
     internal ImmutableArray<ResourceQuantity> Resources(bool localVerifier)

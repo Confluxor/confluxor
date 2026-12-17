@@ -1,0 +1,378 @@
+"""Run funded imported GitHub Builds against synthetic dedicated sender endpoints."""
+from datetime import datetime, timedelta, timezone
+import importlib.util
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import re
+from pathlib import Path
+import ssl
+import threading
+import traceback
+import unittest
+from unittest.mock import patch
+import uuid
+
+spec = importlib.util.spec_from_file_location("qualified_imported_runtime",
+    Path(__file__).with_name("test_qualified_imported_runtime.py"))
+local = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(local)
+
+wire = local.wire
+journey = local.journey
+AMOUNT = 0.025
+
+# Reuse the GitHub, Git, Docker, PostgreSQL and export driver from the local
+# test. Only the synthetic source permission, funded setup and stop point differ.
+DRIVER = local.DRIVER_SOURCE.replace(
+    'if (!WorkSourceConfiguration.SelectMacTlsBackend(Environment.GetEnvironmentVariable))',
+    'AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);\n'
+    'if (!WorkSourceConfiguration.SelectMacTlsBackend(Environment.GetEnvironmentVariable))',
+).replace(
+    'catalog.EnableQualifiedSourceFixture();',
+    '''
+// Test-only permission for the synthetic Git origin. Production's fixture
+// entry point continues to require exclusively zero-cost loopback providers.
+typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
+    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(catalog, true);
+''',
+).replace(
+    'catalog.Register(registry, null, artifacts);',
+    'catalog.Register(registry, null, artifacts, store, Guid.Parse(Env("FIXTURE_DEPLOYMENT")));',
+).replace(
+    'var profile = await store.SaveEngineeringCodeProfileAsync',
+    '''
+    if (Env("FIXTURE_FUNDING") == "MeteredMonetary")
+    {
+        var setup = await store.TransactAsync(tx => tx.Configure(new(Guid.NewGuid(), CapacityScope.Project,
+            CapacityDefinition.WorkspaceFundingScope(workspaceId), new(ResourceKind.MonetarySpend, "USD"), .1m)), ct);
+        Require(setup.Status == SchedulingStatus.Applied, "configure exact workspace run ceiling");
+    }
+    var profile = await store.SaveEngineeringCodeProfileAsync''',
+).replace(
+    '    var (returned, _) = await workflow.ContinueAsync',
+    '''
+    if (Env("FIXTURE_FUNDING") == "MeteredMonetary")
+    {
+        var competing = await store.CreateEngineeringRunIntentAsync(workspaceId, actor,
+            new(Guid.NewGuid(), project, saved.Id, saved.Revision, WorkflowMode.Build, task.Id, task.Revision, null),
+            Resolve, Current, ct);
+        var other = competing.Intent ?? throw new InvalidOperationException("register competing imported Build");
+        var otherSource = await capture.CaptureRemoteAsync(other, allowLoopbackFixture: true, _ => Task.FromResult(true), ct)
+            ?? throw new InvalidOperationException("capture competing Build source");
+        var sealedOther = await store.SealEngineeringSourceAsync(other, otherSource, ResolveForProject, Current, ct)
+            ?? throw new InvalidOperationException("seal competing Build source");
+        var refused = await workflow.SubmitIntentAsync(other, sealedOther, Resolve, Current, ct);
+        Require(refused is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.CapacityExhausted,
+            RefusedResource.Kind: ResourceKind.MonetarySpend }, "reserve all four paid stages at admission");
+    }
+    var (returned, _) = await workflow.ContinueAsync''',
+).replace(
+    '    throw new InvalidOperationException($"Fixture failed at author interruption',
+    '''
+    if (Env("FIXTURE_FUNDING") == "MeteredMonetary" && (returned.Status == SchedulingStatus.Deferred ||
+        returned.Job?.State == ScheduledState.ReconciliationRequired))
+        return 73; // Author debit is intentionally withheld until the next process.
+    throw new InvalidOperationException($"Fixture failed at author interruption''',
+)
+
+
+class FundedRuntime(local.DockerDatabase):
+    @classmethod
+    def prepare(cls, case):
+        with patch.object(local, "DRIVER_SOURCE", DRIVER):
+            super().prepare(case)
+        cls.command("dotnet", str(cls.seed), "routes", *cls.seed_args, cls.source_task, data=cls.password + "\n")
+
+
+class FundedImportedBuild(local.QualifiedImportedRuntime):
+    Runtime = FundedRuntime
+    test_import_revise_review_verify_and_export = None
+
+    def test_subscription(self):
+        self.run_build("Subscription", "fixture-subscription", 0)
+
+    def test_metered_monetary(self):
+        self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
+
+    def run_build(self, funding, provider, maximum):
+        runtime = self.runtime
+        driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
+        def invoke(action, env=None):
+            return runtime.command("dotnet", str(driver), action, str(runtime.port), runtime.workspace,
+                                   runtime.owner, runtime.admin,
+                                   data=runtime.password + "\n", env=env, expected=None)
+        project_result = invoke("project")
+        self.assertEqual(0, project_result.returncode)
+        project, = [str(uuid.UUID(line)) for line in project_result.stdout.splitlines()
+                    if re.fullmatch(r"[a-f0-9-]{36}", line)]
+        peer = self.peer
+        self.prepare_delivery_source()
+        connection = str(uuid.uuid4())
+        container = str(peer["repositoryId"])
+        calls = []
+        failures = []
+        endpoint, der, publish_debit = self.funded_recipient(funding, provider, calls, failures)
+        env, qualification, expiry = self.funded_qualification(funding, provider, endpoint, der)
+        catalog = self.local / "qualified-catalog.json"
+        excluded = {"context", "jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected", "draftTarget", "includePriorDraftEvidence"}
+        config = {key: value for key, value in runtime.base_catalog.items() if key not in excluded}
+        config.update(profile="qualified-inference", version=2,
+                      checks=[], readPaths=[runtime.source_path], writablePaths=[],
+                      gateways={"evidenceFiles": [str(qualification)], "runs": [], "directIntents": True})
+        catalog_pin = journey._local_policy(catalog, config)
+        build = self.local / "qualified-build.json"
+        checker = journey._BOUNDARY_CHECK.replace(
+            'exec(compile(source.read(), path, "exec"), namespace)',
+            'exec(compile(source.read().split(bytes([96])*3)[1][7:], path, "exec"), namespace)')
+        verification = dict(backend="docker", dockerExecutable=self.docker_path, dockerSocket=self.docker_socket,
+                            dockerConfigDirectory=str(self.docker_config), image=journey._LOCAL_IMAGE,
+                            checks={"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", checker, local.SOURCE_PATH, "in_range"]},
+                            containmentApproved=True, ownershipDirectory=str(self.local / "ownership"), engineId=self.engine_id)
+        build_pin = journey._local_policy(build, dict(version=3, catalog=catalog_pin, recipient=provider,
+            model=local.MODEL, funding=funding, maximumUsd=maximum, reviewImportedBuild=True, writablePaths=[local.SOURCE_PATH],
+            qualifiedEvidence=env.pop("qualificationDigest"), grantExpiresAt=expiry, verification=verification))
+        policy = dict(id=str(uuid.uuid4()), workspace=runtime.workspace, project=project, repository=self.repo,
+                      sourceKind="remote-git", sourcePolicy=self.source_policy, executionPolicy=build_pin,
+                      principals=[runtime.owner], workSourceConnection=connection, workSourceContainer=container)
+        profiles = dict(version=1, policies=[policy])
+        profile_file = self.local / "qualified-profiles.json"
+        profile_pin = journey._local_policy(profile_file, profiles)
+        fixture_file = self.local / "qualified-source-fixture.json"
+        fixture_pin = journey._local_policy(fixture_file, dict(version=1, origin=peer["uri"],
+            certificatePath=peer["cert"], certificateSha256=peer["pin"]))
+        owner, repo = peer["repository"].split("/")
+        source = dict(workspace=runtime.workspace, connectionId=connection, container=container, kind="github",
+                      owner=owner, repository=repo, readers=[runtime.owner], freshnessMinutes=60,
+                      credential="CONFLUXOR_WORK_SOURCE_TOKEN_QUALIFIED_FIXTURE")
+        prefix = "CONFLUXOR_MANAGEMENT_"
+        env.update({prefix + k: v for k, v in dict(ENGINEERING_FILE=str(catalog), LOCAL_BUILD_FILE=str(build),
+            LOCAL_BUILD_SHA256=build_pin, PROFILE_POLICY_FILE=str(profile_file), PROFILE_POLICY_SHA256=profile_pin,
+            REMOTE_SOURCE_POLICY_DIR=str(self.local / "policies"), LOCAL_SOURCE_ARTIFACT_DIR=str(self.artifacts),
+            WORK_SOURCE_FIXTURE_FILE=str(fixture_file), WORK_SOURCE_FIXTURE_SHA256=fixture_pin,
+            WORK_SOURCES=json.dumps([source])).items()})
+        env.update(FIXTURE_FUNDING=funding, FIXTURE_PROJECT=project, FIXTURE_POLICY=policy["id"], FIXTURE_OPERATION=str(uuid.uuid4()))
+        env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
+        for key in ("PATH", "PGHOST", "PGPORT", "PGUSER", "PGDATABASE"):
+            env[key] = runtime.env[key]
+        env["HOME"] = str(runtime.root)
+        def run(action, expected):
+            result = invoke(action, env)
+            if result.returncode != expected:
+                stages = [line.strip() for line in result.stdout.splitlines()
+                          if "Fixture failed at " in line or line.startswith("Work source read failure")]
+                stages.extend(line.group(1) for line in re.finditer(
+                    r"(?m)^(?:Unhandled exception\. |\s+at )([\w.+<>]+)(?=[:(])", result.stdout))
+                self.fail(f"qualified runtime exit {result.returncode} after {len(calls)} recipient calls · " + " · ".join(stages + failures))
+            return next((line for line in result.stdout.splitlines() if line.startswith("{")), None)
+
+        run("execute", 73)
+        self.assertEqual(1, len(calls), failures)
+        if funding == "MeteredMonetary":
+            unsettled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.resource_reservations "
+                "WHERE held_amount=0.025 AND actual_amount IS NULL")
+            self.assertGreaterEqual(int(unsettled.stdout), 4)
+            publish_debit()
+        packet = run("resume", 0)
+        export = json.loads(packet)
+        self.assertEqual((peer["commit"], peer["tree"]), (export["BaseCommit"], export["BaseTree"]))
+        diff = local.base64.b64decode(export["Diff"], validate=True)
+        self.assertEqual(export["DiffDigest"], wire.digest(diff))
+        self.assertIn(b"return lower <= value < upper", diff)
+        self.assertFalse(failures)
+        stages = {stage["Role"]: stage for stage in export["Stages"]}
+        roles = ["author", "review", "author-revision", "review-revision"]
+        self.assertEqual(set(roles) | {"verify"}, set(stages))
+        self.assertEqual([stages[role]["Dispatch"] for role in roles], calls)
+        self.assertEqual(len(roles), len(set(calls)))
+        self.assertEqual(calls[-2:], [export["AuthorDispatch"], export["ReviewDispatch"]])
+        for role in roles:
+            stage = stages[role]
+            self.assertTrue(stage["Settlement"] and stage["TerminalConfirmed"])
+            self.assertEqual((provider, funding), (stage["Provider"], stage["Funding"]))
+            self.assertEqual(maximum / 4, stage["MaximumUsd"])
+            money = [row for row in stage["Resources"] if row["Kind"] == "MonetarySpend"]
+            if funding == "MeteredMonetary":
+                self.assertEqual(["Global", "Provider", "Workspace"], sorted(row["Scope"] for row in money))
+                for row in money:
+                    self.assertEqual((AMOUNT, 0, 0.001), (row["Reserved"], row["Held"], row["Actual"]))
+            else:
+                self.assertFalse(money)
+        self.assertEqual(export["ExportDigest"], json.loads(run("export", 0))["ExportDigest"])
+        self.assertEqual(len(roles), len(calls))
+        print(f"{funding}: GitHub import admitted, four distinct author/review calls settled, "
+              "protected Docker check passed, exact export survived restart.", flush=True)
+
+    def funded_qualification(self, funding, provider, endpoint, der):
+        runtime = self.runtime
+        key, anchor = self.local / "qualifier.pem", self.local / "qualifier.der"
+        self.reconciler = self.local / "reconciler.pem"
+        authority = self.local / "authority.pem"
+        for path in (key, self.reconciler, authority):
+            runtime.openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(path))
+
+        def public(path):
+            return runtime.openssl("pkey", "-in", str(path), "-pubout", "-outform", "DER")
+
+        anchor.write_bytes(public(key))
+        now = datetime.now(timezone.utc)
+        stamp = lambda seconds: (now + timedelta(seconds=seconds)).isoformat()
+        pin = wire.digest(der)
+        metered = funding == "MeteredMonetary"
+        model = local.MODEL
+        expires = stamp(59 if not metered else 180)
+        price = "fixture-price-v1"
+        payload = dict(version=6 if metered else 5,
+            contract="dedicated-metered-v1" if metered else "dedicated-subscription-v1",
+            provider=provider, model=model, modelRevision="synthetic-immutable-revision-v1",
+            funding="metered" if metered else "subscription", endpoint=endpoint,
+            certificateSha256=pin, tlsRootDer=wire.encode(der), recipient=provider, location="outside",
+            enforcement="bounded-charge-v1" if metered else "entitlement-only-v2",
+            healthy=True, modelReady=True, assessmentSha256=wire.digest(b"synthetic"), localMemoryMiB=None,
+            maximumConcurrent=1, priceVersion=price, currency="USD", maximumUsd=AMOUNT if metered else 0,
+            prepaidBalanceUsd=None, inputBytes=4096, inputTokens=4096, outputTokens=1024,
+            outputBytes=4096, verifiedAt=stamp(0), statusExpiresAt=expires, expiresAt=stamp(300),
+            observations=[dict(fixture=name, reviewVersion="fixture-v1", reviewedAt=stamp(-1), latencyMs=15,
+                               totalTokens=34, passed=True) for name in ("boundary", "review")],
+            transportPolicy="tls13")
+        signer = public(authority)
+        sender = dict(configurationSha256=wire.digest(b"synthetic isolated sender"),
+                      authorityKeySha256=wire.digest(signer))
+        if metered:
+            region = "us-east-1"
+            payload.update(
+                native=dict(id=provider, protocol="bedrock-converse-2023-09-30", model=model,
+                            authentication="scoped-aws", inputBytes=4096, outputTokens=1024,
+                            timeoutSeconds=30, region=region, requireInputTokenCount=True),
+                instrumentPublicKey=wire.encode(public(self.reconciler)),
+                dedicatedMetered={**sender, "authorityPublicKey": wire.encode(signer)},
+                bedrockPricing=dict(account="000000000000", region=region, model=model,
+                    endpoint=f"https://bedrock-runtime.{region}.amazonaws.com/model/{model}/converse",
+                    priceVersion=price, contract="standard-in-region-text-only-all-in-usd-v1",
+                    inputUsdPerMillion=0.1, outputUsdPerMillion=0.4, otherMaximumUsd=0.002,
+                    sourceSha256=wire.digest(b"synthetic tariff"), expiresAt=stamp(301)))
+        else:
+            payload.update(dedicatedSubscription=sender,
+                subscriptionInputLimits=dict(maximumWords=2000, maximumSerializedBytes=16384),
+                entitlement=dict(id="fixture-window", usedPercent=3, durationMinutes=60, resetsAt=stamp(600),
+                                 ordinaryUsageAllowed=True, spendControlReached=False))
+        signed = json.dumps(payload).encode()
+        digest = wire.digest(signed)
+        evidence = self.local / "qualification.json"
+        journey._local_policy(evidence, self.envelope(key, signed))
+        deployment = str(uuid.uuid4())
+        review = self.local / "reviewed-model.json"
+        review_pin = journey._local_policy(review, dict(version=1, deployment=deployment, qualifications=[
+            dict(provider=provider, model=model, modelRevision=payload["modelRevision"],
+                 gatewayQualificationSha256=digest.lower(), reviewSha256=wire.digest(b"fixture review").lower(),
+                 qualifiedAtUtc=stamp(0), expiresAtUtc=stamp(290))]))
+        credential = "CONFLUXOR_GATEWAY_TOKEN_" + wire.digest((provider + "\n" + endpoint + "\n" + pin).encode())
+        return {"CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY": str(anchor), "qualificationDigest": digest,
+                "CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS_FILE": str(review),
+                "CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS_SHA256": review_pin, "FIXTURE_DEPLOYMENT": deployment,
+                credential: json.dumps(dict(provider=provider, endpoint=endpoint, certificateSha256=pin,
+                                             token="qualified-fixture-token"))}, evidence, stamp(290)
+
+    def envelope(self, key, payload):
+        der = self.runtime.openssl("dgst", "-sha256", "-sign", str(key), data=payload)
+        return dict(version=1, algorithm="ES256", payload=wire.encode(payload), signature=wire.encode(wire.p1363(der)))
+
+    def funded_recipient(self, funding, provider, calls, failures):
+        case, runtime = self, self.runtime
+        metered = funding == "MeteredMonetary"
+        path = "/v1/dedicated-metered" if metered else "/v1/dedicated-subscription"
+        cert, key = self.local / "recipient.pem", self.local / "recipient.key"
+        runtime.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                        "-addext", "subjectAltName=DNS:localhost",
+                        "-addext", "extendedKeyUsage=serverAuth", "-keyout", str(key), "-out", str(cert))
+        delayed = []
+
+        def publish_debit(pin=None):
+            target, envelope = pin if pin is not None else delayed.pop()
+            journey._local_policy(target, envelope)
+
+        class Sender(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                try:
+                    response = self.reply()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(response)))
+                    self.end_headers()
+                    self.wfile.write(response)
+                except (AssertionError, KeyError, ValueError) as failure:
+                    failures.append(f"{type(failure).__name__} at sender line {traceback.extract_tb(failure.__traceback__)[1].lineno}")
+                    self.send_error(400)
+
+            def reply(self):
+                case.assertEqual(path, self.path)
+                case.assertEqual("Bearer qualified-fixture-token", self.headers["Authorization"])
+                size = int(self.headers["Content-Length"])
+                case.assertTrue(0 < size < 140000)
+                raw = self.rfile.read(size)
+                permit = json.loads(raw)
+                bind, scope = permit["dispatchBinding"], permit["scope"]
+                dispatch = scope["dispatch"]
+                case.assertEqual((runtime.workspace, runtime.owner, provider, dispatch),
+                                 (bind["workspace"], bind["principal"], bind["provider"], bind["dispatch"]))
+                case.assertEqual(3 if metered else 1, bind["funding"])
+                case.assertEqual(64, len(bind["reservationDigest"]))
+                case.assertEqual((4096, 1024, AMOUNT if metered else 0),
+                                 (permit["inputTokens"], permit["outputTokens"], permit["reservedUsd"]))
+                case.assertNotIn(dispatch, calls)
+                for previous in calls:
+                    settled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.settlement_events "
+                        "WHERE terminal_confirmed AND evidence_reference='execution:" + uuid.UUID(previous).hex + "'")
+                    case.assertEqual("1", settled.stdout.strip())
+                number = len(calls)
+                prompt = json.loads(permit["prompt"])
+                case.assertEqual(("author-v3", "review-v3", "author-v3", "review-v3")[number], prompt["stage"])
+                text = local.document(local.BEFORE.replace("lower <", "lower <="))
+                result = dict(version=3, policy=prompt["policy"])
+                if number in (0, 2):
+                    grant, = prompt["writable"]
+                    result.update(baseRevision=prompt["baseRevision"], edits=[dict(path=local.SOURCE_PATH,
+                        beforeSha256=grant["beforeSha256"], utf8=text if number == 2 else text.replace("< upper", "<= upper"))])
+                else:
+                    findings = [dict(severity="error", path=local.SOURCE_PATH, finding="Upper endpoint included.",
+                                     requestedChange="Exclude the upper endpoint.")] if number == 1 else []
+                    result.update(diff=prompt["diff"], disposition="revise" if number == 1 else "accept",
+                                  findings=findings)
+                permit_sha = wire.digest(raw)
+                usage = dict(inputTokens=500, outputTokens=160, cachedInputTokens=0,
+                             cacheWriteInputTokens=None, reasoningOutputTokens=None)
+                reply = dict(dispatch=dispatch, permitSha256=permit_sha, status=0, text=json.dumps(result), usage=usage)
+                if metered:
+                    receipt = str(uuid.uuid4())
+                    reply["providerRequest"] = receipt
+                    debit = dict(version=1, operation="finalize-dedicated-metered-debit", dispatch=bind,
+                        permitSha256=permit_sha, terminalReceipt=receipt, outcome=0, inputTokens=500,
+                        outputTokens=160, amount=0.001, priceVersion=permit["priceVersion"], currency="USD")
+                    target = runtime.base_catalog["outputDirectory"]
+                    file = Path(target) / (uuid.UUID(dispatch).hex + ".dedicated-metered-debit-inbox")
+                    entry = file, case.envelope(case.reconciler, json.dumps(debit).encode())
+                    if number == 0:
+                        delayed.append(entry)
+                    else:
+                        publish_debit(entry)
+                calls.append(dispatch)
+                return json.dumps(reply).encode()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Sender)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_3
+        tls.load_cert_chain(cert, key)
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"https://localhost:{server.server_port}{path}", runtime.openssl("x509", "-in", str(cert), "-outform", "DER"), publish_debit
+
+
+if __name__ == "__main__":
+    unittest.main()

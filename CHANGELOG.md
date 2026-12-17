@@ -2,6 +2,11 @@
 
 ## V12.1 production qualification
 
+- Allow qualified imported Builds to select a dedicated subscription or
+  metered sender. Commit the metered ceiling for both possible review rounds
+  before admission. Reserve and settle each exact child separately and
+  retain unresolved debit for recovery.
+
 - Add an opt-in qualified loopback route for staged imported Builds. Bind
   author and review children to their requests, and check reservations and
   prior settlements at launch. Reserve a local compute slot for each child
