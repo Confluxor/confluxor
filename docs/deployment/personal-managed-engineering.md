@@ -6,6 +6,21 @@ uses the existing macOS account principal. A claimed workspace and a project
 can remain on this installation while configuration is prepared. They do not
 grant a recipient permission to infer, read a repository or publish.
 
+The Worker can record short-lived catalogue evidence for an activated local
+subscription sender. The observer binds the authenticated catalogue result to
+the named installation, exact registered model, sender configuration, listener,
+permit authority and credential epoch. A grant rotation or configuration change
+requires a fresh observation. The evidence records local provenance. Managed
+gateway registration still uses the signed assessment, and the observer itself
+does not enroll a sender or admit work. Both roles still require separate
+dispatches, and reviewed changes still require engine verification.
+
+The observer and native sender run under the same macOS account as the
+personal Worker. Private files and scoped application checks protect the
+normal execution path. Another process with that account's privileges can
+access or modify those files, so this setup provides no OS-level isolation
+against that process.
+
 ## Claim the workspace and create the project
 
 For a new named production profile, use the installed tools. Use its existing

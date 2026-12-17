@@ -109,13 +109,19 @@ internal sealed class ChatGptCredentialStore
 
     // Catalogue evidence belongs to the exact active grant, not just to the
     // requested model. A refresh or a changed registration invalidates the read.
+    internal sealed record CatalogueObservation(string GrantBindingSha256, string ActivatedCredentialSha256,
+        DateTimeOffset ObservedUtc, DateTimeOffset GrantExpiresUtc);
+
     [UnsupportedOSPlatform("windows")]
     internal async Task<ChatGptRegistration.RegisteredModelResult> ObserveRegisteredModelAsync(
-        TimeProvider clock, Func<Uri, HttpMessageHandler> transport, CancellationToken token)
+        TimeProvider clock, Func<Uri, HttpMessageHandler> transport, CancellationToken token,
+        Action<CatalogueObservation>? observe = null, Func<CatalogueObservation, bool>? authorize = null)
     {
         using var directory = PosixPrivateStorage.OpenDirectory(root);
         PosixPrivateStorage.RequireExclusiveAcl(directory);
         var initial = ReadCurrent();
+        if (authorize is not null && !authorize(Describe(initial)))
+            throw ChatGptRegistration.Invalid();
         var result = await ChatGptRegistration.CheckRegisteredModelAsync(initial, clock, transport, token);
         if (result != ChatGptRegistration.RegisteredModelResult.Visible) return result;
         var current = ReadCurrent();
@@ -124,7 +130,25 @@ internal sealed class ChatGptCredentialStore
             !current.GrantedScopes.SequenceEqual(initial.GrantedScopes, StringComparer.Ordinal) ||
             current.ExpiresAt <= clock.GetUtcNow())
             throw ChatGptRegistration.Invalid();
+        if (observe is not null || authorize is not null)
+        {
+            var observation = Describe(current);
+            if (authorize is not null && !authorize(observation))
+                throw ChatGptRegistration.Invalid();
+            observe?.Invoke(observation);
+        }
         return result;
+
+        CatalogueObservation Describe(ChatGptRegistration.Session session)
+        {
+            var projected = System.Text.Encoding.UTF8.GetBytes(ProjectCredential(route, session));
+            try
+            {
+                return new(SenderSubscriptionActivation.Binding(session), DedicatedProviderSender.Digest(projected),
+                    clock.GetUtcNow(), session.ExpiresAt);
+            }
+            finally { CryptographicOperations.ZeroMemory(projected); }
+        }
 
         ChatGptRegistration.Session ReadCurrent()
         {

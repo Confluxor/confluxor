@@ -8,6 +8,10 @@ if (args is [var operation, var directory, var provider, var model] && operation
 if (args is ["provider-check-registered-model", var registrationDirectory, var registeredProvider, var registeredModel])
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.CheckModelAsync(registrationDirectory, registeredProvider, registeredModel);
 
+if (args is ["provider-observe-personal-subscription", var observationDirectory, var observationSettingsPin]
+    && OperatingSystem.IsMacOS())
+    return await Confluxor.Worker.Inference.PersonalSubscriptionQualification.RunAsync(observationDirectory, observationSettingsPin);
+
 if (args is ["verify-protected-remote-source", var policyDirectory, var scratchDirectory, var policyPin,
     var workspaceValue, var repositoryValue, var principalValue, var expectedTree])
 {
