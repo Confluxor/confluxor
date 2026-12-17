@@ -436,10 +436,18 @@ and an independently observed tree SHA for the approved branch tip.
 Confluxor.Worker verify-protected-remote-source POLICY_DIRECTORY PRIVATE_SCRATCH_DIRECTORY POLICY_SHA256 WORKSPACE_UUID REPOSITORY_UUID PRINCIPAL_UUID EXPECTED_TREE
 ```
 
-The verifier authenticates both configured read credentials, checks the
-repository identity and branch tip, verifies the pinned Git HTTPS peer
-and compares the fetched tree. It discards scratch objects after the check.
+The verifier authenticates both configured read credentials as the enrolled
+actor. It uses the Issues grant for repository metadata and the Contents
+grant for branch refs and the Git fetch. It checks the pinned HTTPS peer
+and compares the fetched tree. The verifier logs only fixed operation names
+and HTTP status codes for API reads. It discards scratch objects after the check.
 The check creates no intent or source artifact and cannot authorize dispatch.
+
+The installed model catalogue check binds its observation to the protected
+registration host and exact current app grant. A pending refresh, changed
+grant, or expired grant invalidates the observation. Catalogue visibility
+does not grant dispatch authority. The current gateway loader and receiver
+still require the configured signed qualification.
 
 The signed provider-managed personal subscription route can supply both
 author and reviewer for an imported Build. Each role still receives its

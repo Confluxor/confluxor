@@ -92,7 +92,7 @@ internal sealed partial class LocalDirectorySourceCapture
     // are discarded by the protected fetch; no intent or source artifact is created.
     [UnsupportedOSPlatform("windows")]
     internal async Task<bool> VerifyProtectedRemoteSourceAsync(string pin, Guid workspace, Guid repository,
-        Guid principal, string expectedTree, CancellationToken token, bool allowLoopbackFixture = false)
+        Guid principal, string expectedTree, CancellationToken token, bool allowLoopbackFixture = false, Action<string, int>? observeStatus = null)
     {
         if (!EngineeringGenerationInventory.Digest(pin) || workspace == Guid.Empty ||
             repository == Guid.Empty || principal == Guid.Empty || !Oid(expectedTree)) return false;
@@ -103,10 +103,10 @@ internal sealed partial class LocalDirectorySourceCapture
             if (expectedTree.Length != policy.Commit.Length) return false;
             var result = await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
                 Target(policy), new(workspace, Guid.NewGuid(), "verify-remote-source", pin),
-                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
+                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct, observeStatus: observeStatus),
                 async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
                 async (acquired, ct) => acquired.Commit == policy.Commit && acquired.Tree == expectedTree &&
-                    await VerifyRemoteAuthorityAsync(policy, Current, ct) ? expectedTree : null, token);
+                    await VerifyRemoteAuthorityAsync(policy, Current, ct, observeStatus: observeStatus) ? expectedTree : null, token);
             return result is not null;
 
             Task<bool> Current(CancellationToken ct) => Task.FromResult(!ct.IsCancellationRequested &&
@@ -277,7 +277,7 @@ internal sealed partial class LocalDirectorySourceCapture
 
     [UnsupportedOSPlatform("windows")]
     private static async Task<bool> VerifyRemoteAuthorityAsync(RemotePolicy policy, Func<CancellationToken, Task<bool>> current,
-        CancellationToken token, bool requireCurrentBase = true)
+        CancellationToken token, bool requireCurrentBase = true, Action<string, int>? observeStatus = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -300,17 +300,17 @@ internal sealed partial class LocalDirectorySourceCapture
         using var http = new HttpClient(handler) { BaseAddress = policy.FixtureApiOrigin ?? new("https://api.github.com/"),
             Timeout = TimeSpan.FromSeconds(15) };
         // Distinct read credentials must belong to the exact enrolled SCM actor.
-        using var apiActor = await ReadAsync("user", policy.ApiCredential);
-        using var gitActor = await ReadAsync("user", policy.GitCredential);
+        using var apiActor = await ReadAsync("user", policy.ApiCredential, "issues-actor");
+        using var gitActor = await ReadAsync("user", policy.GitCredential, "contents-actor");
         if (!MatchesActor(apiActor) || !MatchesActor(gitActor)) return false;
         var root = "repos/" + policy.RepositoryName;
-        using var repository = await ReadAsync(root, policy.ApiCredential);
+        using var repository = await ReadAsync(root, policy.ApiCredential, "repository");
         if (repository is null || !repository.RootElement.GetProperty("id").TryGetInt64(out var id) || id != policy.RepositoryId ||
             repository.RootElement.GetProperty("full_name").GetString() != policy.RepositoryName)
             return false;
         if (!requireCurrentBase) return await current(token);
         using var branch = await ReadAsync(root + "/git/ref/heads/" + string.Join("/", policy.Branch.Split('/').Select(Uri.EscapeDataString)),
-            policy.ApiCredential);
+            BranchRefCredential(policy.FixtureApiOrigin, policy.ApiCredential, policy.GitCredential), "branch-ref");
         if (branch is null) return false;
         var reference = branch.RootElement;
         var target = reference.GetProperty("object");
@@ -321,7 +321,7 @@ internal sealed partial class LocalDirectorySourceCapture
         bool MatchesActor(JsonDocument? evidence) => evidence is not null &&
             evidence.RootElement.GetProperty("id").TryGetInt64(out var id) && id == policy.ScmActorId;
 
-        async Task<JsonDocument?> ReadAsync(string path, string credential)
+        async Task<JsonDocument?> ReadAsync(string path, string credential, string operation)
         {
             if (!await current(token)) return null;
             using var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -330,6 +330,7 @@ internal sealed partial class LocalDirectorySourceCapture
             request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ReadRemoteCredential(credential));
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            observeStatus?.Invoke(operation, (int)response.StatusCode);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 262144 || !await current(token))
                 return null;
             await response.Content.LoadIntoBufferAsync(262144, token);
@@ -337,6 +338,11 @@ internal sealed partial class LocalDirectorySourceCapture
             return JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
         }
     }
+
+    // Production GitHub branch refs require Contents access. The explicitly enabled
+    // loopback fixture retains its separate, synthetic API permission contract.
+    internal static string BranchRefCredential(Uri? fixtureOrigin, string issuesCredential, string contentsCredential) =>
+        fixtureOrigin is null ? contentsCredential : issuesCredential;
 
     [UnsupportedOSPlatform("windows")]
     private static X509Certificate2 ReadFixtureRoot(string path, string pin)

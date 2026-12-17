@@ -107,6 +107,41 @@ internal sealed class ChatGptCredentialStore
         finally { File.Delete(temporary); }
     }
 
+    // Catalogue evidence belongs to the exact active grant, not just to the
+    // requested model. A refresh or a changed registration invalidates the read.
+    [UnsupportedOSPlatform("windows")]
+    internal async Task<ChatGptRegistration.RegisteredModelResult> ObserveRegisteredModelAsync(
+        TimeProvider clock, Func<Uri, HttpMessageHandler> transport, CancellationToken token)
+    {
+        using var directory = PosixPrivateStorage.OpenDirectory(root);
+        PosixPrivateStorage.RequireExclusiveAcl(directory);
+        var initial = ReadCurrent();
+        var result = await ChatGptRegistration.CheckRegisteredModelAsync(initial, clock, transport, token);
+        if (result != ChatGptRegistration.RegisteredModelResult.Visible) return result;
+        var current = ReadCurrent();
+        if (current.AccessToken != initial.AccessToken || current.IssuedClientId != initial.IssuedClientId ||
+            current.Subject != initial.Subject || current.HostId != initial.HostId || current.ExpiresAt != initial.ExpiresAt ||
+            !current.GrantedScopes.SequenceEqual(initial.GrantedScopes, StringComparer.Ordinal) ||
+            current.ExpiresAt <= clock.GetUtcNow())
+            throw ChatGptRegistration.Invalid();
+        return result;
+
+        ChatGptRegistration.Session ReadCurrent()
+        {
+            RequireSelectedRegistrationDirectory(directory);
+            using var refresh = PosixPrivateStorage.OpenReceipt(directory, Path.GetFileName(SessionPath) + ".refresh-pending");
+            if (refresh is not null) throw ChatGptRegistration.Invalid();
+            var saved = JsonSerializer.Deserialize<ChatGptRegistration.Session>(
+                DedicatedProviderSender.Read(directory, Path.GetFileName(SessionPath), 65536), QualifiedGateway.Json);
+            var host = JsonSerializer.Deserialize<string>(DedicatedProviderSender.Read(directory, "host.json", 128));
+            if (saved is null || saved.Provider != route.Id || saved.Model != route.Model ||
+                string.IsNullOrWhiteSpace(host) || saved.HostId != host || string.IsNullOrWhiteSpace(saved.Subject) ||
+                saved.GrantedScopes is null)
+                throw ChatGptRegistration.Invalid();
+            return saved;
+        }
+    }
+
     internal static async Task<int> CheckModelAsync(string directory, string provider, string model)
     {
         try
@@ -114,13 +149,8 @@ internal sealed class ChatGptCredentialStore
             if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
             var route = new NativeInferenceRoute(provider, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
             var store = new ChatGptCredentialStore(directory, route);
-            using var root = PosixPrivateStorage.OpenDirectory(directory);
-            PosixPrivateStorage.RequireExclusiveAcl(root);
-            var pending = Path.GetFileName(store.SessionPath) + ".refresh-pending";
-            var session = ReadCurrent();
             var transport = ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
-            var result = await ChatGptRegistration.CheckRegisteredModelAsync(session, TimeProvider.System,
-                transport, CancellationToken.None);
+            var result = await store.ObserveRegisteredModelAsync(TimeProvider.System, transport, CancellationToken.None);
             if (result != ChatGptRegistration.RegisteredModelResult.Visible)
             {
                 Console.Error.WriteLine(result switch
@@ -131,25 +161,8 @@ internal sealed class ChatGptCredentialStore
                 });
                 return 1;
             }
-            var current = ReadCurrent();
-            if (current.AccessToken != session.AccessToken ||
-                current.IssuedClientId != session.IssuedClientId || current.HostId != session.HostId ||
-                current.Subject != session.Subject)
-                throw ChatGptRegistration.Invalid();
-
             Console.WriteLine("The configured model appears in the current registration's model catalogue.");
             return 0;
-
-            ChatGptRegistration.Session ReadCurrent()
-            {
-                store.RequireSelectedRegistrationDirectory(root);
-                using var refresh = PosixPrivateStorage.OpenReceipt(root, pending);
-                if (refresh is not null)
-                    throw ChatGptRegistration.Invalid();
-                var saved = JsonSerializer.Deserialize<ChatGptRegistration.Session>(
-                    DedicatedProviderSender.Read(root, Path.GetFileName(store.SessionPath), 65536), QualifiedGateway.Json);
-                return saved?.Provider == provider && saved.Model == model ? saved : throw ChatGptRegistration.Invalid();
-            }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
             HttpRequestException or OperationCanceledException or CryptographicException or JsonException or

@@ -22,7 +22,8 @@ if (args is ["verify-protected-remote-source", var policyDirectory, var scratchD
         var capture = new Confluxor.Worker.Workflows.LocalDirectorySourceCapture(policyDirectory, scratchDirectory);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         if (await capture.VerifyProtectedRemoteSourceAsync(policyPin, workspace, repository, principal, expectedTree,
-                deadline.Token))
+                deadline.Token, observeStatus: (operation, status) =>
+                    Console.Error.WriteLine(FormattableString.Invariant($"Protected remote source {operation}: HTTP {status}."))))
         {
             Console.WriteLine("Protected remote source matches the pinned commit and expected tree.");
             return 0;

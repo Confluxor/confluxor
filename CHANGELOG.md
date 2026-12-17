@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Use the scoped Contents grant for protected GitHub branch-ref reads and retain redacted status codes for verification. Bind registered model catalogue observations to the current protected app grant.
+
 - Align the registered ChatGPT model catalog's strict HTTPS response limit with the catalog parser and report bounded transport failures.
 
 - Report safe failure categories for registered-model verification. Retain
