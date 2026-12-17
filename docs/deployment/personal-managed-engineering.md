@@ -291,8 +291,10 @@ exact task, run and diff digest. The Worker reads those records and the exact
 terminal settlements in one database snapshot. It repeats the checks under
 the response delivery lock before sending the prepared bytes. A missing or
 contradictory stage settlement withholds export even after local verification
-completes. For a revised candidate, the original settlements and the first
-reviewer's recorded revision request must also match. Inspection of a
+completes. Recorded models in stage context receipts and provider dispatch
+bindings must match the corresponding stage grant. For a revised candidate,
+the original settlements and the first reviewer's recorded revision request
+must also match. Inspection of a
 single-author result remains available through the review view.
 
 The pinned remote version 3 proposal can grant individual CLI source and

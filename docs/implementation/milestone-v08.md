@@ -24,7 +24,9 @@ Imported candidate export revalidates the exact author and reviewer
 settlements bound to the original stage checkpoint in the same database
 snapshot as the independent reviewer decision. The locked PostgreSQL
 response handoff also rechecks the exact accepted artifact and contributing
-settlements before the Worker discloses the prepared response.
+settlements before the Worker discloses the prepared response. When a stage
+includes model evidence, the settlement check compares the model in each
+recorded context receipt and provider dispatch binding to the stage grant.
 The read-only candidate metadata view uses the accepted imported artifact
 and the same locked receipt check. Publication evidence retains its
 separate eligibility requirements.

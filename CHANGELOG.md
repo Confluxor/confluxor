@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Reject generated Build stage evidence when a recorded dispatch or context model differs from the exact stage grant.
+
 - Show accepted imported candidate metadata to the mapped issue owner through the private candidate view. Keep receipt checks at handoff and native draft publication approval separate.
 
 - Recheck the exact imported candidate and its review settlements under the PostgreSQL response delivery lock before disclosing candidate bytes.

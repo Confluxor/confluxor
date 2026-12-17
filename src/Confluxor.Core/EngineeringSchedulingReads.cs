@@ -84,9 +84,14 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             current.Inputs.Authority.Requester != parentCheckpoint.Inputs.Authority.Requester)
             return false;
 
-        return parentCheckpoint.Inputs.StageGraph is { } graph
-            ? graph.Find(role) is { } grant && grant.Provider == stage.Work.ProviderId && grant.Funding == stage.Work.Funding
-            : stage.Work.ProviderId == parent.Work.ProviderId && role != "coauthor";
+        if (parentCheckpoint.Inputs.StageGraph is not { } graph)
+            return stage.Work.ProviderId == parent.Work.ProviderId && role != "coauthor";
+
+        // Older checkpoints may omit model metadata. Any recorded model must match the stage grant.
+        return graph.Find(role) is { } grant && grant.Provider == stage.Work.ProviderId &&
+            grant.Funding == stage.Work.Funding &&
+            (current.Inputs.ContextReceipt is not { } context || context.Model == grant.Model) &&
+            (current.ProviderDispatch is not { } binding || binding.Model == grant.Model);
     }
 
     public (Guid Dispatch, WorkflowMode Mode)? AuthorizedOutput(StepInputAuthority? currentAuthority)
