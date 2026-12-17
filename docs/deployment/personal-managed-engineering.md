@@ -239,6 +239,21 @@ and exact candidate export use the reconstructed full files.
 A configured excerpt reduces disclosed source context, while the selected
 provider still checks the complete request and generated output.
 
+### Reconcile a stage before continuing
+
+The scheduler checks the exact terminal settlement of every earlier effect
+the next stage depends on, including original effects before a revision.
+A terminal provider response with unknown consumption retains its hold.
+A conflicting execution receipt prevents dependent dispatch or Worker
+handoff, even if the earlier job still displays a completed state. Reconcile
+the original dispatch through the existing accounting interface before
+proceeding. The local verification step checks the same stage evidence
+before accepting the candidate.
+
+These checks govern Worker scheduling and handoff. A live imported route
+still needs preventive whole-run funding and current prerequisite evidence
+at any separate sender launch boundary.
+
 ### Private candidate export
 
 On a direct private loopback listener,

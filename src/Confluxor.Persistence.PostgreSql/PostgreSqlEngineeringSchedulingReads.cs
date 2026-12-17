@@ -17,22 +17,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             return await read(db, ct);
         }, token);
 
-    public Task<PriorEngineeringStage?> ReadPriorStageAsync(string referencePrefix, CancellationToken token)
+    public Task<PriorEngineeringStage?> ReadPriorStageAsync(string referencePrefix, CancellationToken token) =>
+        ReadEngineeringAsync((db, ct) => ReadPriorStageAsync(db, referencePrefix, ct), token);
+
+    private static async Task<PriorEngineeringStage?> ReadPriorStageAsync(Session db, string referencePrefix, CancellationToken token)
     {
         // work_reference has C collation. The next ASCII byte after ':' bounds this whole role prefix.
         if (!referencePrefix.EndsWith(':')) throw new ArgumentException("Invalid stage reference prefix.", nameof(referencePrefix));
-        return ReadEngineeringAsync<PriorEngineeringStage?>(async (db, ct) =>
-        {
-            using var command = db.Command("""
-                SELECT job_id,work_reference FROM orchestration.scheduled_jobs
-                WHERE work_reference >= $1 AND work_reference < $2 LIMIT 2
-                """, Text(referencePrefix), Text(referencePrefix[..^1] + ";"));
-            await using var rows = await command.ExecuteReaderAsync(ct);
-            if (!await rows.ReadAsync(ct)) return null;
-            var stage = new PriorEngineeringStage(rows.GetGuid(0), rows.GetString(1));
-            if (await rows.ReadAsync(ct)) throw new InvalidOperationException("Ambiguous generated stage identity.");
-            return stage;
-        }, token);
+        using var command = db.Command("""
+            SELECT job_id,work_reference FROM orchestration.scheduled_jobs
+            WHERE work_reference >= $1 AND work_reference < $2 LIMIT 2
+            """, Text(referencePrefix), Text(referencePrefix[..^1] + ";"));
+        await using var rows = await command.ExecuteReaderAsync(token);
+        if (!await rows.ReadAsync(token)) return null;
+        var stage = new PriorEngineeringStage(rows.GetGuid(0), rows.GetString(1));
+        if (await rows.ReadAsync(token)) throw new InvalidOperationException("Ambiguous generated stage identity.");
+        return stage;
     }
 
     public Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token) =>
@@ -68,7 +68,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             SELECT EXISTS(SELECT FROM accounting.settlement_events
                 WHERE job_id=$1 AND terminal_confirmed AND evidence_reference=$2),
                 EXISTS(SELECT FROM accounting.settlement_events
-                WHERE job_id=$1 AND terminal_confirmed AND evidence_reference LIKE 'execution:%' AND lower(evidence_reference)<>$2),
+                WHERE job_id=$1 AND terminal_confirmed AND lower(evidence_reference) LIKE 'execution:%' AND lower(evidence_reference)<>$2),
                 (SELECT evidence_reference FROM accounting.settlement_events
                 WHERE job_id=$1 AND terminal_confirmed ORDER BY event_id DESC LIMIT 1)
             """, Uuid(run), Text($"execution:{dispatch:N}"));

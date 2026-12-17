@@ -83,7 +83,7 @@ public sealed partial class SchedulingTransaction
         if (GeneratedStageIntent(leased.Work.WorkReference) is { } parentIntent &&
             !parentIntent.MatchesReceipt(inputs.ContextReceipt))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-        if (!GeneratedParentAllows(leased))
+        if (!GeneratedParentAllows(leased) || !GeneratedStagePrerequisitesSettled(leased.Work.WorkReference))
             return Defer(lease, null) with { Status = SchedulingStatus.Denied, Reason = SchedulingReason.PolicyDenied };
         if (leased.Claims > 1)
         {

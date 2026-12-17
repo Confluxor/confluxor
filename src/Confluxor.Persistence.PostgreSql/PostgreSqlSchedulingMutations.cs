@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Npgsql;
 using NpgsqlTypes;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
@@ -59,10 +60,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
 
     private static async Task<bool> GeneratedStageAuthorityCurrentAsync(Session db, string reference, CancellationToken token)
     {
-        if (!SchedulingTransaction.TryGeneratedStage(reference, out var parent, out var checkpoint, out _)) return true;
+        if (!reference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
+        if (!SchedulingTransaction.TryGeneratedStage(reference, out var parent, out var checkpoint, out var role)) return false;
         var current = await ReadCheckpointEventAsync(db, parent, false, token);
-        return current?.Id == checkpoint && (current.Inputs.EngineeringIntent is not { } binding ||
-            await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token));
+        if (current?.Id != checkpoint || current.Inputs.EngineeringIntent is { } binding &&
+            !await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token)) return false;
+        var prerequisites = EngineeringStageGraph.RequiredSettlements(role, current.Inputs.StageGraph?.ParallelAuthors == true).ToArray();
+        if (prerequisites.Length == 0) return true;
+        if (await ReadAuthorityJobAsync(db, parent, token) is not { } parentJob) return false;
+        foreach (var previous in prerequisites)
+        {
+            if (await ReadPriorStageAsync(db, $"v02-stage:{parent:N}:{checkpoint:N}:{previous}:", token) is not { } child ||
+                !(await ReadEngineeringRunAsync(db, child.Job, token)).ConfirmsGeneratedStage(parentJob, current, previous))
+                return false;
+        }
+        return true;
     }
 
     private static async Task<bool> MayCancelEngineeringIntentAsync(Session db,
@@ -124,7 +136,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             SchedulingMutation.DraftReceipt r => new(r.Run, Digest: r.Digest),
             SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true),
             SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
-            SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true),
+            SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true,
+                StageParent: DispatchAuthorityEvidence.ReferencedParent(g.Job.Work)),
             SchedulingMutation.ResumeGeneratedBuild r => new(r.Job.Work.Id),
             SchedulingMutation.CompleteIntentBuild c => new(c.Job.Work.Id, WakeWaiters: true, StageParent: c.Job.Work.Id),
             SchedulingMutation.Prerequisites p => new(p.Job.Work.Id, WakeWaiters: true),

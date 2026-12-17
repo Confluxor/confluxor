@@ -134,7 +134,7 @@ public sealed partial class SchedulingTransaction
     internal bool MayInvokeDispatched(Guid jobId, Guid dispatchId) =>
         jobs.TryGetValue(jobId, out var job) && job.State == ScheduledState.Dispatching &&
         job.DispatchId == dispatchId && job.LeaseExpiresAt > now && MembershipAllows(job) &&
-        ProviderPolicyAllows(job) && CreditAllowsDispatch(job);
+        ProviderPolicyAllows(job) && CreditAllowsDispatch(job) && GeneratedStagePrerequisitesSettled(job.Work.WorkReference);
 
     private bool MembershipAllows(ScheduledJob job) =>
         job.Governed ? clarifications.LastOrDefault(e => e.JobId == job.Work.Id) is { } checkpoint &&

@@ -23,7 +23,9 @@ An opt-in offline imported Build now supports separate author and reviewer
 dispatches. Pinned source excerpts reduce the input and replacement size for
 large authorized files. Imported export requires a durable acceptance of the
 exact diff by a separate reviewer. Qualified provider review and real issue
-delivery remain open under V12.1.
+delivery remain open under V12.1. Generated roles now recheck earlier
+settlements at Worker boundaries. Whole-run funding and dedicated sender
+launch qualification remain outstanding for live imported Build.
 [Managed engineering guide](docs/deployment/personal-managed-engineering.md#rehearse-an-imported-build-with-separate-review)
 
 [Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token

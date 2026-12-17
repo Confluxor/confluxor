@@ -38,9 +38,11 @@ public sealed partial class SchedulingTransaction
         if (checkpoint?.Id != checkpointId || checkpoint.Inputs.EngineeringIntent != intent ||
             intent is not null && checkpoint.Inputs.StageGraph is null || author == reviewer ||
             (checkpoint.Inputs.StageGraph?.ParallelAuthors == true) != coauthor.HasValue ||
-            (coauthor is { } second && (second == author || second == reviewer || !SettledStage("coauthor", second))) ||
-            !SettledStage(revised ? "author-revision" : "author", author) ||
-            !SettledStage(revised ? "review-revision" : "review", reviewer))
+            (coauthor is { } second && (second == author || second == reviewer ||
+                !GeneratedStageSettled(expected, checkpoint, "coauthor", second))) ||
+            (revised && !GeneratedStagePrerequisitesSettled(expected, checkpoint, "review-revision")) ||
+            !GeneratedStageSettled(expected, checkpoint, revised ? "author-revision" : "author", author) ||
+            !GeneratedStageSettled(expected, checkpoint, revised ? "review-revision" : "review", reviewer))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
         if (passed) return AcceptBuildCandidate(expected, artifact, verifiedStages: true);
         var failed = AcceptBuildCandidate(expected, "v02-verification-failed:" + artifact[prefix.Length..], verifiedStages: true);
@@ -48,22 +50,29 @@ public sealed partial class SchedulingTransaction
         // Completed is the existing ledger state for terminal confirmed zero-use local
         // checks. Keep its failure reason and immutable failed artifact in the same commit.
         return Save(job with { Reason = SchedulingReason.WorkUnavailable, Version = job.Version + 1 }, SchedulingStatus.Denied);
+    }
 
-        bool SettledStage(string role, Guid dispatch)
-        {
-            var prefix = $"v02-stage:{expected.Work.Id:N}:{checkpointId:N}:{role}:";
-            var stage = jobs.Values.SingleOrDefault(j => j.DispatchId == dispatch);
-            if (stage is not { State: ScheduledState.Completed, Reason: SchedulingReason.None,
-                    TerminalConfirmed: true, Governed: true } ||
-                !stage.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) ||
-                stage.Work.WorkVersion != expected.Work.WorkVersion || stage.Work.TaskId != expected.Work.TaskId ||
-                stage.Work.ProviderId != (checkpoint.Inputs.StageGraph?.Find(role)?.Provider ?? expected.Work.ProviderId)) return false;
-            var inputs = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
-            return inputs?.Authority.Scope == checkpoint.Inputs.Authority.Scope &&
-                inputs.Authority.Requester == checkpoint.Inputs.Authority.Requester &&
-                settlements.Values.Any(s => s.Evidence.JobId == stage.Work.Id && s.Evidence.TerminalConfirmed &&
-                    s.Evidence.EvidenceReference == $"execution:{dispatch:N}");
-        }
+    private bool GeneratedStageSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role, Guid? dispatch = null)
+    {
+        var prefix = $"v02-stage:{parent.Work.Id:N}:{checkpoint.Id:N}:{role}:";
+        var matches = jobs.Values.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal)).Take(2).ToArray();
+        if (matches is not [var stage]) return false;
+        var current = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id);
+        return EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id))
+            .ConfirmsGeneratedStage(parent, checkpoint, role, dispatch);
+    }
+
+    private bool GeneratedStagePrerequisitesSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role) =>
+        EngineeringStageGraph.RequiredSettlements(role, checkpoint.Inputs.StageGraph?.ParallelAuthors == true)
+            .All(previous => GeneratedStageSettled(parent, checkpoint, previous));
+
+    private bool GeneratedStagePrerequisitesSettled(string reference)
+    {
+        if (!reference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
+        return TryGeneratedStage(reference, out var parent, out var checkpoint, out var role) &&
+            jobs.TryGetValue(parent, out var job) &&
+            clarifications.LastOrDefault(c => c.JobId == parent) is { } bound && bound.Id == checkpoint &&
+            GeneratedStagePrerequisitesSettled(job, bound, role);
     }
 
     internal EngineeringIntentExecution? GeneratedStageIntent(string reference) =>
@@ -103,15 +112,8 @@ public sealed partial class SchedulingTransaction
         if (!StageAuthorized(parent, bound.Inputs, role, work, inputs))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
-        foreach (var previous in EngineeringStageGraph.Prerequisites(role, bound.Inputs.StageGraph?.ParallelAuthors == true))
-        {
-            var prefix = $"v02-stage:{parentId:N}:{checkpointId:N}:{previous}:";
-            if (!jobs.Values.Any(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) &&
-                j.TerminalConfirmed && j.State == ScheduledState.Completed && j.Reason == SchedulingReason.None &&
-                settlements.Values.Any(s => s.Evidence.JobId == j.Work.Id && s.Evidence.TerminalConfirmed &&
-                    s.Evidence.EvidenceReference == $"execution:{j.DispatchId:N}")))
-                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-        }
+        if (!GeneratedStagePrerequisitesSettled(parent, bound, role))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
         // Even after an uncertain external effect or a changed question, no second
         // dispatch identity may replace the same stage. Resolve a conflicting history explicitly.

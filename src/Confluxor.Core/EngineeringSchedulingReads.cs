@@ -31,6 +31,27 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         decision.Workspace == intent.Workspace && decision.Task == intent.Task && decision.Run == intent.Run &&
         decision.Dispatch == candidate.ReviewDispatch && decision.CandidateDigest == candidate.DiffDigest;
 
+    public bool ConfirmsGeneratedStage(ScheduledJob parent, ClarificationEvent parentCheckpoint, string role,
+        Guid? expectedDispatch = null)
+    {
+        if (!HasExactReceipt || HasConflictingReceipt ||
+            Job is not { Governed: true, State: ScheduledState.Completed, Reason: SchedulingReason.None,
+                TerminalConfirmed: true, DispatchId: { } dispatch } stage ||
+            dispatch == Guid.Empty || expectedDispatch is { } expected && dispatch != expected ||
+            !SchedulingTransaction.TryGeneratedStage(stage.Work.WorkReference, out var parentId, out var checkpointId, out var stageRole) ||
+            parentId != parent.Work.Id || checkpointId != parentCheckpoint.Id || stageRole != role ||
+            stage.Work.TaskId != parent.Work.TaskId || stage.Work.ProjectId != parent.Work.ProjectId ||
+            stage.Work.WorkVersion != parent.Work.WorkVersion ||
+            Current is not { Kind: ClarificationEventKind.Dispatched, Inputs.Definition.Mode: WorkflowMode.Analyze } current ||
+            current.Inputs.Definition.Step != role || current.Inputs.Authority.Scope != parentCheckpoint.Inputs.Authority.Scope ||
+            current.Inputs.Authority.Requester != parentCheckpoint.Inputs.Authority.Requester)
+            return false;
+
+        return parentCheckpoint.Inputs.StageGraph is { } graph
+            ? graph.Find(role) is { } grant && grant.Provider == stage.Work.ProviderId && grant.Funding == stage.Work.Funding
+            : stage.Work.ProviderId == parent.Work.ProviderId && role != "coauthor";
+    }
+
     public (Guid Dispatch, WorkflowMode Mode)? AuthorizedOutput(StepInputAuthority? currentAuthority)
     {
         var inputs = Current?.Inputs;
@@ -54,12 +75,19 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
     {
         var job = snapshot.Jobs.SingleOrDefault(j => j.Work.Id == run);
         var checkpoint = snapshot.Clarifications.LastOrDefault(c => c.JobId == run);
+        return FromRecords(job, checkpoint, snapshot.Settlements.Where(s => s.Evidence.JobId == run));
+    }
+
+    internal static EngineeringRunEvidence FromRecords(ScheduledJob? job, ClarificationEvent? checkpoint,
+        IEnumerable<RecordedSettlement> settlements)
+    {
         new JobCheckpoint(job, checkpoint, null, []).Validate();
-        var terminal = snapshot.Settlements.Where(s => s.Evidence.JobId == run && s.Evidence.TerminalConfirmed)
+        var terminal = settlements.Where(s => s.Evidence.TerminalConfirmed)
             .OrderBy(s => s.Evidence.Id).Select(s => s.Evidence.EvidenceReference).ToArray();
         var exact = job?.DispatchId is { } dispatch ? $"execution:{dispatch:N}" : null;
         return new(job, checkpoint, terminal.Contains(exact), terminal.Any(r =>
-            r.StartsWith("execution:", StringComparison.Ordinal) && !string.Equals(r, exact, StringComparison.OrdinalIgnoreCase)), terminal.LastOrDefault());
+            r.StartsWith("execution:", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(r, exact, StringComparison.OrdinalIgnoreCase)), terminal.LastOrDefault());
     }
 }
 

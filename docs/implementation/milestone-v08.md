@@ -20,6 +20,11 @@ and the review observation under the same run binding. The PostgreSQL
 read checks the terminal reference and the exact reviewer decision in one
 snapshot. A missing, rejected or mismatched review withholds export.
 
+Generated stages now revalidate the exact settlement of dependent effects
+at the scheduler writer and common Worker handoff. Final protected
+verification checks the same chain. A separate sender must establish the
+applicable launch evidence under its own scoped authority.
+
 The owner confirmed V07 closed and authorized V08 continuation from main
 `d92fba253d40f572b744f7c01939f014d105e733`. The
 [execution specification](../../milestones/milestone-v08-execution.md)

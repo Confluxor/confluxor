@@ -209,6 +209,12 @@ For imported staged Builds, readback pairs the terminal parent candidate
 reference with the reviewer's durable decision for the exact diff. Bounded
 run observations and private export share this evidence check.
 
+Generated Build dependencies are checked at scheduler admission, dispatch,
+Worker handoff and verification completion. Each dependent stage requires
+the correct terminal settlement for every prior role on its path. A
+conflicting reference fences further work without releasing an uncertain
+hold or changing a settled debit.
+
 The [V08 execution specification](../../milestones/milestone-v08-execution.md)
 extends the bounded assigned-ticket production path. It plans one authenticated
 admission lifecycle for direct requests and supported work-item triggers.

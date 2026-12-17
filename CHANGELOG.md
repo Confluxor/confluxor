@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Recheck the settlements of earlier generated Build stages at scheduler admission, dispatch, Worker handoff and candidate completion. Unconfirmed or contradictory terminal evidence fences dependent work and preserves the original financial record.
+
 - Require exact staged reviewer acceptance before exporting an imported Build. Use the same verified candidate evidence for bounded run observations.
 
 - Bind remote Build prompts to optional UTF-8 excerpts for existing writable files. The Worker reconstructs complete files for protected verification and digest-bound export.

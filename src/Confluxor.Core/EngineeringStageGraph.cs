@@ -22,6 +22,14 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         _ => throw new ArgumentOutOfRangeException(nameof(role))
     };
 
+    /// <summary>All completed effects a role depends on, including earlier rounds.</summary>
+    public static IEnumerable<string> RequiredSettlements(string role, bool parallel) => role switch
+    {
+        "author" or "coauthor" => [],
+        "review" or "author-revision" or "review-revision" => Roles(parallel).TakeWhile(previous => previous != role),
+        _ => throw new ArgumentOutOfRangeException(nameof(role))
+    };
+
     public bool Within(decimal maximum) => Version == 1 && !Grants.IsDefault &&
         Grants.Select(g => g.Role).SequenceEqual(Roles(ParallelAuthors)) &&
         Grants.All(g => !string.IsNullOrWhiteSpace(g.Provider) && !string.IsNullOrWhiteSpace(g.Model) &&
