@@ -46,6 +46,25 @@ only with that signed contract. Synthetic measurements test request
 fit. Live entitlement, framing, pricing and session authority require
 their respective independent evidence.
 
+## Pending debit evidence
+
+An independently signed, dedicated personal Qwen qualification may explicitly
+select `native.privateSettlementPolicy: private-v1-reserve-until-reconciled`.
+Omitting this field keeps strict settlement. The Worker persists the exact
+wire and permit digests and ties the authenticated response, positive usage and
+retained output to the original dispatch. The imported Build graph exposes
+`PendingReconciliation` only after matching the stage's qualified dispatch
+and confirming the full USD hold. It reports the provider request and observed
+tokens separately from any nonterminal accounting event. The stage remains
+in reconciliation and dependent review and export still require final debit.
+
+If a stage remains in reconciliation without the pending-billing fields,
+check the original stage and lease binding, intact scoped reserves,
+retained output integrity and any finalization or inbox receipt. An
+unreadable or conflicting receipt keeps the original exposure held.
+Reconcile using the independently authenticated debit for the original
+dispatch. Replaying the invocation cannot resolve evidence about that dispatch.
+
 ## Initial targets and readiness
 
 - **Claude Haiku 5.5.** AWS documents the bare model ID for in-region Bedrock Runtime in London and states the higher tariff applies above 100,000 prompt tokens. The current route stays ineligible until independent evidence bounds byte transformation and all framing and other billable input for this exact Converse request. The published context window and sample requests do not establish that bound. The installed pilot still needs qualification. [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html)

@@ -10,7 +10,7 @@ using Confluxor.Worker.Workflows;
 namespace Confluxor.Worker.Inference;
 
 /// <summary>Retains committed metered usage and verifies independent debit finalization.</summary>
-internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineeringOutputAuthority
+internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineeringOutputAuthority, IPendingMeteredComputationAuthority
 {
     internal const string FinalizationOperation = "finalize-dedicated-metered-debit";
     private const int MaximumEvidenceBytes = 65536;
@@ -23,6 +23,7 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
         // Retention is selected only by a reviewed dedicated metered route.
         internal int MaximumOutputBytes { get; init; }
         internal bool RequiresLocalInputUpperBound { get; init; }
+        internal bool RetainPendingComputation { get; init; }
     }
 
     internal sealed record FinalizedDebit(int Version, string Operation, ProviderDispatchBinding Dispatch,
@@ -41,6 +42,9 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public decimal? LocalMaximumUsd { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? RequestSha256 { get; init; }
     }
 
     private readonly string directory;
@@ -59,6 +63,8 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
             policy.PriceVersion is not { Length: > 0 and <= 256 } || policy.Currency != "USD" ||
             policy.MaximumInputTokens <= 0 || policy.MaximumOutputTokens <= 0 ||
             policy.MaximumDebit <= 0 || policy.MaximumOutputBytes is < 0 or > 32768 ||
+            policy.RetainPendingComputation && (!policy.RequiresLocalInputUpperBound ||
+                policy.Model != LocalTokenAccounting.QwenModel || policy.MaximumOutputBytes == 0) ||
             reconciliationPublicKey is not { Length: > 0 and <= 4096 } ||
             permitAuthorityPublicKey is not { Length: > 0 and <= 4096 })
             throw new ArgumentException("The dedicated metered journal requires a separately pinned reconciliation policy.");
@@ -88,11 +94,15 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
 
     internal async Task WriteObservedAsync(ProviderDispatchBinding dispatch, string permitSha256, Guid terminalReceipt,
         ProviderTerminalOutcome outcome, TokenUsage usage, decimal reservedUsd, CancellationToken token,
-        string? response = null, int? localInputUpperBound = null, decimal? localMaximumUsd = null)
+        string? response = null, int? localInputUpperBound = null, decimal? localMaximumUsd = null,
+        string? requestSha256 = null)
     {
         var observed = new ObservedUsage(1, dispatch, permitSha256, terminalReceipt, outcome,
             usage.InputTokens, usage.OutputTokens, reservedUsd, policy.PriceVersion, policy.Currency)
-            { LocalInputUpperBound = localInputUpperBound, LocalMaximumUsd = localMaximumUsd };
+            {
+                LocalInputUpperBound = localInputUpperBound, LocalMaximumUsd = localMaximumUsd,
+                RequestSha256 = policy.RetainPendingComputation ? requestSha256 : null
+            };
         if (!MatchesObserved(dispatch, observed))
             throw new InvalidDataException("Observed metered usage differs from the committed dispatch policy.");
 
@@ -152,16 +162,43 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
         return await ReadVerifiedOutputAsync(observed, token);
     }
 
+    public async Task<PendingMeteredComputation?> ReadPendingComputationAsync(ProviderDispatchBinding dispatch,
+        CancellationToken token)
+    {
+        if (!policy.RetainPendingComputation ||
+            await ReadObservedAsync(dispatch, token) is not { Outcome: ProviderTerminalOutcome.Succeeded, OutputTokens: > 0,
+                RequestSha256: { } requestSha, OutputSha256: { } outputSha } observed ||
+            await ReadVerifiedOutputAsync(observed, token) is null ||
+            !FinalizationAbsent(InboxPath(dispatch.Dispatch)) || !FinalizationAbsent(FinalizationPath(dispatch.Dispatch)))
+            return null;
+
+        return new(dispatch, observed.TerminalReceipt, observed.PermitSha256, requestSha, outputSha,
+            observed.InputTokens, observed.OutputTokens, observed.ReservedUsd, observed.PriceVersion);
+    }
+
     private async Task<FinalizedDebit?> ReadVerifiedDebitAsync(ObservedUsage observed, CancellationToken token)
     {
         var dispatch = observed.Dispatch.Dispatch;
         var path = FinalizationPath(dispatch);
         var bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
+        if (policy.RetainPendingComputation && bytes is not null)
+        {
+            var finalized = VerifyDebit(bytes, observed);
+            var inbox = InboxPath(dispatch);
+            if (finalized is null || FinalizationAbsent(inbox))
+                return finalized;
+            var staged = await artifacts.ReadArtifactAsync(inbox, 1, MaximumEvidenceBytes, token);
+            return staged is not null && VerifyDebit(staged, observed) == finalized ? finalized : null;
+        }
         if (bytes is null && FinalizationAbsent(path))
         {
-            var inbox = Path.Combine(directory, $"{dispatch:N}.dedicated-metered-debit-inbox");
-            var staged = await artifacts.ReadArtifactAsync(inbox, 1, MaximumEvidenceBytes, token);
+            var staged = await artifacts.ReadArtifactAsync(InboxPath(dispatch), 1, MaximumEvidenceBytes, token);
             bytes = await artifacts.ReadArtifactAsync(path, 1, MaximumEvidenceBytes, token);
+            if (policy.RetainPendingComputation && bytes is not null)
+            {
+                var finalized = VerifyDebit(bytes, observed);
+                return finalized is not null && staged is not null && VerifyDebit(staged, observed) == finalized ? finalized : null;
+            }
             if (bytes is null && FinalizationAbsent(path))
                 bytes = staged;
         }
@@ -261,6 +298,7 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
     private bool MatchesObserved(ProviderDispatchBinding dispatch, ObservedUsage observed) =>
         MatchesDispatch(dispatch) && observed.Version == 1 && observed.Dispatch == dispatch &&
         IsDigest(observed.PermitSha256) && observed.TerminalReceipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
+        (policy.RetainPendingComputation ? IsDigest(observed.RequestSha256) : observed.RequestSha256 is null) &&
         observed.InputTokens > 0 && observed.InputTokens <= policy.MaximumInputTokens &&
         (policy.RequiresLocalInputUpperBound ? observed.LocalInputUpperBound is { } bound &&
             bound >= observed.InputTokens && bound <= policy.MaximumInputTokens &&
@@ -272,5 +310,6 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
 
     private string ObservationPath(Guid dispatch) => Path.Combine(directory, $"{dispatch:N}.dedicated-metered-usage");
     private string FinalizationPath(Guid dispatch) => Path.Combine(directory, $"{dispatch:N}.dedicated-metered-debit");
+    private string InboxPath(Guid dispatch) => Path.Combine(directory, $"{dispatch:N}.dedicated-metered-debit-inbox");
     private static bool IsDigest(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit);
 }

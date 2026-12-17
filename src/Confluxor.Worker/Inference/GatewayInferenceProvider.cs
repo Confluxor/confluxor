@@ -323,7 +323,8 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         await MeteredOutcomeJournal!.WriteObservedAsync(permit.DispatchBinding, result.PermitSha256, providerRequest,
             outcome, use, permit.ReservedUsd, observe.Token,
             response: outcome == ProviderTerminalOutcome.Succeeded ? result.Text : null,
-            localInputUpperBound: permit.LocalInputUpperBound, localMaximumUsd: localMaximum);
+            localInputUpperBound: permit.LocalInputUpperBound, localMaximumUsd: localMaximum,
+            requestSha256: permit.RequestSha256);
         var terminal = await MeteredOutcomeJournal.LookupAsync(permit.DispatchBinding, observe.Token);
         if (terminal?.Observations.SingleOrDefault(row => row.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD"))?.Amount
             is not { } debit)

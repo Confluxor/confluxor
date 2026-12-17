@@ -345,7 +345,11 @@ public sealed class QualifiedGateway
             ? artifacts.CreateDedicatedMeteredOutcomeJournal(new(EvidenceDigest, EvidenceDigest, Route.ProviderId, Route.Model,
                 PriceVersion, "USD", InputTokens, OutputTokens, MaximumUsd,
                 Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256)
-                { MaximumOutputBytes = OutputBytes, RequiresLocalInputUpperBound = Evidence.Native?.LocalInputAccounting is not null },
+                {
+                    MaximumOutputBytes = OutputBytes,
+                    RequiresLocalInputUpperBound = Evidence.Native?.LocalInputAccounting is not null,
+                    RetainPendingComputation = Evidence.Native?.PrivateSettlementPolicy == PendingMeteredComputation.Policy
+                },
                 Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
             : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);

@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Record the wire digest for authenticated private Qwen computation and show
+  pending debit evidence on a matching imported Build stage with full holds.
+  The projection reports billing separately from computation.
+
 - Add an independently qualified personal Qwen request envelope for direct
   regional Bedrock Converse. The Worker and committed sender measure the
   exact request bytes before contact and enforce the signed framing, output

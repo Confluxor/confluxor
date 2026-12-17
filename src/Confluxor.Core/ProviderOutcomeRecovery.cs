@@ -40,6 +40,19 @@ public interface IProviderRetainedEngineeringOutputAuthority : IProviderOutcomeA
     Task<string?> ReadRetainedEngineeringOutputAsync(ProviderDispatchBinding dispatch, CancellationToken token);
 }
 
+/// <summary>Authenticated computational evidence. It has no settlement authority.</summary>
+public sealed record PendingMeteredComputation(ProviderDispatchBinding Dispatch, Guid ProviderRequest,
+    string PermitSha256, string RequestSha256, string OutputSha256, long InputTokens, long OutputTokens,
+    decimal ReservedUsd, string PriceVersion)
+{
+    public const string Policy = "private-v1-reserve-until-reconciled";
+}
+
+public interface IPendingMeteredComputationAuthority : IProviderOutcomeAuthority
+{
+    Task<PendingMeteredComputation?> ReadPendingComputationAsync(ProviderDispatchBinding dispatch, CancellationToken token);
+}
+
 public sealed partial class DurableScheduling
 {
     internal Task<SchedulingStatus> ReconcileRetainedEngineeringOutcomeAsync(Guid workspace, ScheduledJob job,

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Context;
 
@@ -19,6 +20,22 @@ public sealed record EngineeringStageStatus(string Role, string[] Prerequisites,
     public Guid? Settlement { get; init; }
     public DateTimeOffset? SettledAt { get; init; }
     public bool TerminalConfirmed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BillingState { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OutcomeVerified { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BillingFinal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrivatePolicy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ProviderRequest { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ObservedInputTokens { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ObservedOutputTokens { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? NonterminalEvent { get; init; }
 }
 
 public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision, string State, ImmutableArray<EngineeringStageStatus> Stages);
@@ -27,10 +44,14 @@ public sealed partial class EngineeringWorkflowService
 {
     public async Task<EngineeringRunGraph?> ReadGraphAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token)
     {
-        if (storage is not IEngineeringPresentationReader reader)
-            return await storage.TransactAsync(tx => DescribeGraph(tx,workspace,task,principal,run),token);
-        var rows = await reader.ReadPresentationRowsAsync(workspace,task,principal,run,EngineeringPresentationKind.Graph,token);
-        return rows == null ? null : DescribeGraph(rows);
+        if (storage is IEngineeringPresentationReader reader)
+        {
+            var rows = await reader.ReadPresentationRowsAsync(workspace,task,principal,run,EngineeringPresentationKind.Graph,token);
+            return rows == null ? null : await DescribeGraphAsync(rows, token);
+        }
+        var (snapshot, authority) = await storage.TransactAsync(tx =>
+            (tx.Snapshot, tx.ResolveBacklogAuthority(workspace,task,principal)), token);
+        return await DescribeGraphAsync(snapshot, authority, principal, run, token);
     }
 
     private Task<EngineeringPresentationRows?> ReadPresentationRowsAsync(Guid workspace, Guid task, Guid principal, Guid run,
@@ -40,14 +61,73 @@ public sealed partial class EngineeringWorkflowService
     public async Task<PresentedEngineering<EngineeringRunGraph>?> ReadGraphPresentationAsync(Guid workspace, Guid task, Guid actor, Guid run, CancellationToken token)
     {
         var rows = await ReadPresentationRowsAsync(workspace,task,actor,run,EngineeringPresentationKind.Graph,token);
-        return rows != null && DescribeGraph(rows) is { } graph ? new(rows.Binding,graph) : null;
+        return rows != null && await DescribeGraphAsync(rows, token) is { } graph ? new(rows.Binding,graph) : null;
     }
 
-    private EngineeringRunGraph? DescribeGraph(EngineeringPresentationRows rows) =>
-        DescribeGraph(rows.Snapshot,rows.Authority,rows.Binding.Actor,rows.Binding.Run);
+    private Task<EngineeringRunGraph?> DescribeGraphAsync(EngineeringPresentationRows rows, CancellationToken token) =>
+        DescribeGraphAsync(rows.Snapshot,rows.Authority,rows.Binding.Actor,rows.Binding.Run,token);
 
     public EngineeringRunGraph? DescribeGraph(SchedulingTransaction tx, Guid workspace, Guid task, Guid principal, Guid run)
         => DescribeGraph(tx.Snapshot,tx.ResolveBacklogAuthority(workspace,task,principal),principal,run);
+
+    public Task<EngineeringRunGraph?> DescribeGraphAsync(SchedulingTransaction tx, Guid workspace, Guid task, Guid principal,
+        Guid run, CancellationToken token) =>
+        DescribeGraphAsync(tx.Snapshot, tx.ResolveBacklogAuthority(workspace,task,principal), principal, run, token);
+
+    private async Task<EngineeringRunGraph?> DescribeGraphAsync(SchedulingSnapshot snapshot, StepInputAuthority? authority,
+        Guid principal, Guid run, CancellationToken token)
+    {
+        var graph = DescribeGraph(snapshot, authority, principal, run);
+        if (graph is null) return null;
+        var stages = graph.Stages.ToBuilder();
+        for (var index = 0; index < stages.Count; index++)
+        {
+            var stage = stages[index];
+            if (stage is not { Job: { } job, Dispatch: { } dispatch, TerminalConfirmed: false } ||
+                stage.State != nameof(ScheduledState.ReconciliationRequired) ||
+                stage.Role is not ("author" or "author-revision") || job == run)
+                continue;
+            var scheduled = snapshot.Jobs.Single(j => j.Work.Id == job);
+            var checkpoint = snapshot.Clarifications.LastOrDefault(c => c.JobId == job);
+            if (!SchedulingTransaction.TryGeneratedStage(scheduled.Work.WorkReference, out var parent, out var parentCheckpointId, out var role) ||
+                parent != run || role != stage.Role ||
+                snapshot.Clarifications.SingleOrDefault(c => c.JobId == run && c.Id == parentCheckpointId)?.Inputs is not
+                    { EngineeringIntent: { Intent.Imported: true } intent, StageGraph: { } grants } parentInputs ||
+                checkpoint is not { Kind: ClarificationEventKind.Dispatched,
+                    ProviderDispatch: { Funding: ExecutionFunding.MeteredMonetary } binding } ||
+                binding.Dispatch != dispatch || binding.Job != job || binding.Principal != principal ||
+                scheduled.Lease?.Epoch != binding.LeaseEpoch ||
+                !SchedulingTransaction.QualifiedStageDispatchMatches(scheduled, dispatch, intent, grants, binding) ||
+                !SchedulingTransaction.GeneratedStageReceiptMatches(scheduled.Work, parentInputs, checkpoint.Inputs) ||
+                registry.FindRegistration(binding.Provider)?.OutcomeAuthority is not IPendingMeteredComputationAuthority reader ||
+                reader.Qualification != binding.Qualification ||
+                snapshot.Settlements.Any(s => s.Evidence.JobId == job && s.Evidence.TerminalConfirmed))
+                continue;
+
+            var reservations = snapshot.Reservations.Where(r => r.JobId == job && r.Epoch == binding.LeaseEpoch)
+                .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (Row: r, Account: a.Definition)).ToArray();
+            var money = reservations.Where(x => x.Account.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD")).ToArray();
+            if (!money.Any(x => x.Account.Scope == CapacityScope.Global) ||
+                !money.Any(x => x.Account.Scope == CapacityScope.Provider && x.Account.ScopeId == binding.Provider) ||
+                !money.Any(x => x.Account.WorkspaceFundingOwner == binding.Workspace) ||
+                SchedulingTransaction.ComputeReservationDigest(reservations.Select(x =>
+                    (x.Row.AccountId, x.Account.Resource, x.Row.Reserved))) != binding.ReservationDigest ||
+                await reader.ReadPendingComputationAsync(binding, token) is not { } outcome ||
+                outcome.Dispatch != binding || outcome.ProviderRequest == Guid.Empty || outcome.ReservedUsd <= 0 ||
+                outcome.InputTokens <= 0 || outcome.OutputTokens <= 0 ||
+                money.Any(x => x.Row.Reserved != outcome.ReservedUsd || x.Row.Held != x.Row.Reserved || x.Row.Actual is not null))
+                continue;
+
+            stages[index] = stage with
+            {
+                BillingState = "PendingReconciliation", OutcomeVerified = true, BillingFinal = false,
+                PrivatePolicy = PendingMeteredComputation.Policy, ProviderRequest = outcome.ProviderRequest,
+                ObservedInputTokens = outcome.InputTokens, ObservedOutputTokens = outcome.OutputTokens,
+                NonterminalEvent = stage.Settlement, Settlement = null, SettledAt = null
+            };
+        }
+        return graph with { Stages = stages.ToImmutable() };
+    }
 
     private EngineeringRunGraph? DescribeGraph(SchedulingSnapshot snapshot, StepInputAuthority? current, Guid principal, Guid run)
     {

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Worker.Inference;
 
@@ -37,6 +38,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LocalTokenQualification? LocalInputAccounting { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrivateSettlementPolicy { get; init; }
 
     internal bool HasMeteredInputAccounting => RequireInputTokenCount || LocalInputAccounting is not null;
 
@@ -75,6 +79,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
             throw new InvalidDataException("Invalid native structured output contract.");
         if (RequireInputTokenCount && LocalInputAccounting is not null)
             throw new InvalidDataException("Metered input accounting must select exactly one mechanism.");
+        if (PrivateSettlementPolicy is not null &&
+            (PrivateSettlementPolicy != PendingMeteredComputation.Policy || !UsesPrivateQwenEnvelope))
+            throw new InvalidDataException("Pending billing requires the private qualified Qwen route.");
         if (HasMeteredInputAccounting && (Protocol != Converse || Authentication != "scoped-aws" ||
             OutputSchema != null || OutputTokens > MaximumMeteredOutputTokens || TimeoutSeconds != 30 ||
             FundingBasis != ExecutionFunding.MeteredMonetary ||

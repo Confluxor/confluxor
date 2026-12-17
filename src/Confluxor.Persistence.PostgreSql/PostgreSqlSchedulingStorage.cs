@@ -217,6 +217,29 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             while (await reader.ReadAsync(token))
                 clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
                     ?? throw new InvalidOperationException("Invalid clarification event."));
+        if (presentation == EngineeringPresentationKind.Graph)
+        {
+            // The child pins the original parent checkpoint. It can differ from the current
+            // parent projection after restart or completion of another stage.
+            var parentCheckpoints = new HashSet<Guid>();
+            foreach (var job in jobs.Where(j => j.State == ScheduledState.ReconciliationRequired &&
+                         j.Work.Funding == ExecutionFunding.MeteredMonetary))
+                if (SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var parent, out var checkpoint, out _) &&
+                    selected!.Contains(parent) && !clarifications.Any(c => c.JobId == parent && c.Id == checkpoint))
+                    parentCheckpoints.Add(checkpoint);
+            if (parentCheckpoints.Count > 0)
+            {
+                using var command = db.Command("""
+                    SELECT payload::text FROM orchestration.clarification_events
+                    WHERE event_id=ANY($1) AND job_id=ANY($2)
+                    """, Ids(parentCheckpoints.ToArray()), Ids(selected!));
+                await using var reader = await command.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token))
+                    clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
+                        ?? throw new InvalidOperationException("Invalid clarification event."));
+                clarifications.Sort((left, right) => left.Version.CompareTo(right.Version));
+            }
+        }
         var workspaces = clarifications.Select(c => c.Inputs.Authority.Scope.Workspace)
             .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
             .Append(registration?.Workspace ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToArray();

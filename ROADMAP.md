@@ -17,6 +17,11 @@ after separate visibility authorization and before distribution.
 
 The notes below preserve revision-bound historical checkpoints.
 
+The private Qwen pending-debit projection distinguishes a verified response
+from final settlement when the exact dispatch's USD holds remain intact.
+Durable continuation through review and export while billing is pending
+still needs implementation and PostgreSQL restart verification.
+
 The private local engineering bootstrap adds remote candidate export and
 individually pinned paths for CLI, onboarding and additive regressions.
 Remote capture checks proposed additions against the complete pinned Git

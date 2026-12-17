@@ -171,7 +171,8 @@ public static class WorkspaceObservabilityApi
             var direct = registration.Inputs.EngineeringIntent is { Intent.Imported: false };
             var graph = direct
                 ? await workflow.ReadGraphAsync(workspace, task, actor.PrincipalId, run, token)
-                : workflow.DescribeGraph(SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System), workspace, task, actor.PrincipalId, run);
+                : await workflow.DescribeGraphAsync(SchedulingTransaction.ReadAtCurrentTime(snapshot, TimeProvider.System),
+                    workspace, task, actor.PrincipalId, run, token);
             if (graph is null) return Results.NotFound();
             const int pageSize = 50;
             var events = await evidence.ReadRunEventsAsync(workspace, task, run, after ?? 0, pageSize + 1, DateTimeOffset.UnixEpoch, token);
@@ -201,6 +202,8 @@ public static class WorkspaceObservabilityApi
                     stage.PlannedFunding, stage.Funding, stage.MaximumUsd, Resources = stage.Resources.Take(256),
                     TotalResourceRows = stage.Resources.Length,
                     stage.Settlement, stage.SettledAt, stage.TerminalConfirmed, stage.InputDigest,
+                    stage.BillingState, stage.OutcomeVerified, stage.BillingFinal, stage.PrivatePolicy,
+                    stage.ProviderRequest, stage.ObservedInputTokens, stage.ObservedOutputTokens, stage.NonterminalEvent,
                     Context = stage.Context is {} contextReceipt ? new
                     {
                         contextReceipt.Version, contextReceipt.RepositoryRevision, contextReceipt.PromptSha256,

@@ -36,6 +36,13 @@ before contact. The sender's SQL authority keeps the same bounded
 dispatch deadline.
 [Qwen qualification](../deployment/metered-local-token-accounting.md#personal-qwen-request-envelope)
 
+For a signed private pending-billing route, the metered journal binds
+authenticated responses to the exact request, permit, usage and output
+digest. The run graph joins that observation to the committed stage and
+intact USD reservations. The financial terminal event still comes from
+independently authenticated debit evidence.
+[Pending debit evidence](../deployment/metered-local-token-accounting.md#pending-debit-evidence)
+
 A serial imported Build can seal distinct qualified author and reviewer
 routes in its persisted graph. Each child uses the exact role's provider,
 model, funding, recipient and qualification at dispatch and settlement

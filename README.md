@@ -68,6 +68,10 @@ installation account. Installed acceptance of this sender configuration
 remains open.
 [Personal sender lifecycle](docs/deployment/dedicated-provider-sender.md#personal-macos-receivers)
 
+The qualified private Qwen route can show verified computation while its full
+debit remains held. Imported Build progression still requires final settlement.
+[Pending debit evidence](docs/deployment/metered-local-token-accounting.md#pending-debit-evidence)
+
 ## Architecture
 
 Confluxor keeps one authority boundary for admission, policy, execution,
