@@ -292,6 +292,8 @@ eligibility and approval controls.
 On a direct private loopback listener,
 `confluxor local --profile confluxor-production --json run export-intent OPERATION`
 reads an accepted remote Build through the existing intent review authority.
+The CLI requires a trusted private loopback connection before it sends the
+export request.
 It returns the pinned Git base commit and tree, ordinary Git file mode
 `100644`, review evidence and the exact version 1 diff bytes in base64.
 Verify the decoded SHA-256 against `evidence.diffDigest`. The diff starts with

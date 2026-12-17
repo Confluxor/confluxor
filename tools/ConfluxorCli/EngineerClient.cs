@@ -554,6 +554,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = root + $"/engineering/intents/{reviewedOperation:D}/candidate";
                     break;
                 case ["run", "export-intent", var exportOperationArg] when Id(exportOperationArg, out var exportOperation):
+                    if (!privateLoopback || !origin.IsLoopback) return Emit("local-export-required", 403, null, json);
                     path = root + $"/engineering/intents/{exportOperation:D}/candidate/export";
                     break;
                 case ["run", "apply-intent", var applyOperationArg, var approvedDigest]

@@ -47,7 +47,7 @@ Commands inside the session:
 | `run start TASK RUN Analyze\|Assist\|Build` | Explicit caller-chosen run UUID and mode |
 | `run graph TASK RUN` | Inspect authorized stage dependencies, dispatches and reservations |
 | `run output TASK RUN` | Read the durable Analyze or Assist result when the engineering profile is enabled |
-| `run export-intent OPERATION` | Read exact reviewed remote Build bytes over the direct private loopback listener. Put `--json` before `run` for machine output. |
+| `run export-intent OPERATION` | Read exact reviewed remote Build bytes over a trusted private loopback connection. The client refuses to send the candidate request to other origins. Put `--json` before `run` for machine output. |
 | `source status\|sync\|reconcile CONNECTION CONTAINER` | Read an enrolled issue source checkpoint or import one page with workspace administrator authority |
 | `run show TASK RUN` / `run history TASK` | Current run / task run list |
 | `questions list` | Current scoped questions |
