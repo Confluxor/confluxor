@@ -53,6 +53,12 @@ provider's documented app settings and Responses interface do not
 establish per-call credit bounds or request-level credit settlement.
 Live readiness and complete installed rehearsal remain open.
 
+V6.1 binds distinct metered author and included-only subscription reviewer
+routes to the exact imported Build and its revisions. The assigned stage
+qualification now survives scheduler persistence, restart and reviewed
+export. The private Qwen request envelope and live provider funding
+contracts remain separate gates.
+
 ## Historical implementation and verification notes
 
 ### Earlier status notes (historical checkpoint)

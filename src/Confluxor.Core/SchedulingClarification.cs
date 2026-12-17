@@ -85,7 +85,7 @@ public sealed partial class SchedulingTransaction
         {
             if (!GeneratedStageReceiptMatches(leased.Work, stageParent.Inputs, inputs))
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
-            if (stageParent.Inputs.StageGraph?.QualifiedIntentGrant is not null &&
+            if (stageParent.Inputs.StageGraph is { QualifiedIntentGrant: not null } graph &&
                 stageParent.Inputs.EngineeringIntent is { } qualified)
             {
                 var imported = qualified.Intent;
@@ -93,7 +93,7 @@ public sealed partial class SchedulingTransaction
                     provider ??= new(imported.Workspace, imported.Principal, lease.JobId, dispatchId, lease.Epoch,
                     qualified.Route.ProviderId, qualified.Route.Model, leased.Work.Funding, qualified.RouteVersion,
                     null, imported.TaskRevision, "");
-                if (!QualifiedStageDispatchMatches(leased, dispatchId, qualified, provider))
+                if (!QualifiedStageDispatchMatches(leased, dispatchId, qualified, graph, provider))
                     return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             }
         }

@@ -96,7 +96,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
                 current.Inputs.Definition.DefinitionRevision == EngineeringStageGraph.QualifiedStageRevision(revision, stage.Work.Id, role) &&
                 graph.QualifiedGrantExpiresAt > current.RecordedAt &&
                 parentCheckpoint.Inputs.EngineeringIntent is { } qualified &&
-                SchedulingTransaction.QualifiedStageDispatchMatches(stage, dispatch, qualified, current.ProviderDispatch) &&
+                SchedulingTransaction.QualifiedStageDispatchMatches(stage, dispatch, qualified, graph, current.ProviderDispatch) &&
                 SchedulingTransaction.GeneratedStageReceiptMatches(stage.Work, parentCheckpoint.Inputs, current.Inputs)) &&
             (current.Inputs.ContextReceipt is not { } context || context.Model == grant.Model) &&
             (current.ProviderDispatch is not { } binding || binding.Model == grant.Model);

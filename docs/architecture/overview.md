@@ -28,6 +28,13 @@ account trust boundary. Managed sender operation requires OS identity
 separation. Installed verification remains open.
 [Sender lifecycle](../deployment/dedicated-provider-sender.md#personal-macos-receivers)
 
+A serial imported Build can seal distinct qualified author and reviewer
+routes in its persisted graph. Each child uses the exact role's provider,
+model, funding, recipient and qualification at dispatch and settlement
+readback. The parent commits the worst-case monetary exposure and retains
+the local verification boundary.
+[Mixed imported Build policy](../deployment/personal-managed-engineering.md#select-separate-author-and-reviewer-routes)
+
 Assigned-run provider evidence links scoped dispatch transitions to immutable checkpoints and exact execution outcomes. The bounded disclosure service revalidates the current recipient and evidence snapshot at HTTP handoff. [Evidence flow](diagrams.md#v04-telemetry-and-evidence-flow) · [Provider evidence contract](../frontend/v06.1/personal-provider-evidence.md)
 
 Delegated provider restrictions intersect current workspace authority with installation routing. A short PostgreSQL scheduler lease orders allowlist, membership and job state changes against provider acquisition and invocation. Gateway adapters use the same lease at later credential and transport handoffs. [Provider eligibility diagram and runtime contract](../frontend/v06.1/workspace-provider-policy.md#runtime-and-storage)

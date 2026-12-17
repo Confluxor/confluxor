@@ -5,7 +5,13 @@ using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Core.Workflows;
 
-public sealed record EngineeringStageGrant(string Role, string Provider, string Model, ExecutionFunding Funding, decimal MaximumUsd, int MaximumOutputTokens);
+public sealed record EngineeringStageGrant(string Role, string Provider, string Model, ExecutionFunding Funding, decimal MaximumUsd, int MaximumOutputTokens)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Qualification { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Recipient { get; init; }
+}
 
 /// <summary>A versioned, server-selected graph. Its closed topology bounds both cycles and the number of chargeable effects.</summary>
 public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, ImmutableArray<EngineeringStageGrant> Grants)
@@ -47,7 +53,20 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
             g.MaximumOutputTokens > 0 && Enum.IsDefined(g.Funding) && g.Funding != ExecutionFunding.Unknown && g.MaximumUsd >= 0 && g.MaximumUsd <= maximum) &&
         (QualifiedIntentGrant is null ? QualifiedGrantExpiresAt is null :
             WorkspaceProviderPolicy.ValidRevision(QualifiedIntentGrant) && QualifiedGrantExpiresAt is { Offset.Ticks: 0 }) &&
+        (Grants.All(g => g.Qualification is null && g.Recipient is null) || HasQualifiedPair()) &&
         FitsTotal(maximum);
+
+    internal bool HasQualifiedPair() =>
+        QualifiedIntentGrant is not null && !ParallelAuthors && Grants is { Length: 4 } &&
+        Grants[0].Role == "author" && Grants[1].Role == "review" &&
+        Grants[2].Role == "author-revision" && Grants[3].Role == "review-revision" &&
+        Grants.All(g => g.Qualification is { Length: 64 } qualification && qualification.All(char.IsAsciiHexDigit) &&
+            WorkspaceProviderPolicy.ValidProvider(g.Recipient)) &&
+        Grants[0].Funding == ExecutionFunding.MeteredMonetary && Grants[0].MaximumUsd > 0 &&
+        Grants[1].Funding == ExecutionFunding.Subscription && Grants[1].MaximumUsd == 0 &&
+        Grants[0].Provider != Grants[1].Provider && Grants[0].Recipient != Grants[1].Recipient &&
+        Grants[0] == (Grants[2] with { Role = "author" }) &&
+        Grants[1] == (Grants[3] with { Role = "review" });
 
     private bool FitsTotal(decimal remaining)
     {
@@ -76,6 +95,15 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
                 w.Write((int)g.Funding);
                 w.Write(g.MaximumOutputTokens);
                 w.Write(g.MaximumUsd.ToString("G29", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            if (HasQualifiedPair())
+            {
+                w.Write("qualified-pair");
+                foreach (var g in Grants)
+                {
+                    w.Write(g.Qualification!);
+                    w.Write(g.Recipient!);
+                }
             }
             if (QualifiedIntentGrant is { } grant)
             {

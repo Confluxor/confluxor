@@ -30,7 +30,9 @@ public sealed record WorkspaceProviderPolicy(Guid Workspace, long Revision, Guid
         WorkspaceSubscriptionInputLimit.ValidOverrides(SubscriptionInputLimitOverrides);
 
     internal bool Allows(ScheduledWork work, ScheduledStepInputs inputs, bool prepared = false) =>
-        (InheritsProviderEligibility || AllowedProviderRefs.Contains(work.ProviderId, StringComparer.Ordinal)) &&
+        (InheritsProviderEligibility || AllowedProviderRefs.Contains(work.ProviderId, StringComparer.Ordinal) &&
+            (inputs.StageGraph is not { } graph || !graph.HasQualifiedPair() ||
+                graph.Grants.All(g => AllowedProviderRefs.Contains(g.Provider, StringComparer.Ordinal)))) &&
         (RoutingLimit is null || RoutingLimit.Allows(work, inputs, prepared));
 }
 
@@ -62,8 +64,13 @@ public sealed record WorkspaceRoutingLimit(ImmutableArray<string> ModelRevisionR
 
     internal bool Allows(ScheduledWork work, ScheduledStepInputs inputs, bool prepared)
     {
+        if (inputs.StageGraph is { } pair && pair.HasQualifiedPair() &&
+            pair.Grants.Any(grant => !FundingClasses.Contains(grant.Funding.ToString(), StringComparer.Ordinal) ||
+                !ModelRevisionRefs.Contains(grant.Qualification!, StringComparer.OrdinalIgnoreCase)))
+            return false;
         var funding = inputs.StageGraph is { QualifiedIntentGrant: not null } graph
-            ? graph.Grants.Select(grant => grant.Funding).Distinct().ToArray() : [work.Funding];
+            ? (graph.HasQualifiedPair() ? [graph.Grants[0].Funding] : graph.Grants.Select(grant => grant.Funding).Distinct().ToArray())
+            : [work.Funding];
         if (funding.Length != 1 || !FundingClasses.Contains(funding[0].ToString(), StringComparer.Ordinal) || MaximumFallbacks == 0 && inputs.FallbackFrom is not null ||
             inputs.RoutingEvidence is not { ProposedRoute: { } route } evidence || route.ProviderId != work.ProviderId ||
             evidence.Assessments.IsDefaultOrEmpty)

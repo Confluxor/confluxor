@@ -2,6 +2,11 @@
 
 ## V12.1 production qualification
 
+- Allow an explicitly pinned metered author and included-usage subscription
+  reviewer on a serial imported Build. Bind each role and revision to its
+  qualification and recipient. The parent commits both possible paid author
+  calls, and the exact stage still needs a committed reservation at dispatch.
+
 - Bind personal Mac sender jobs to a pinned local engineering selection and the
   prepared installation. Add same-grant registered ChatGPT model catalogue
   verification. Installed acceptance and paid-credit enforcement remain open.

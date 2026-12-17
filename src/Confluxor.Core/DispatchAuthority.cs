@@ -191,8 +191,8 @@ public sealed partial class SchedulingTransaction
         var intent = registered.Inputs.EngineeringIntent;
         if (evidence.ParentCheckpoint is { } parent &&
             !GeneratedStageReceiptMatches(job.Work, parent.Inputs, latest.Inputs)) return false;
-        if (evidence.ParentCheckpoint?.Inputs is { StageGraph.QualifiedIntentGrant: not null, EngineeringIntent: { } qualified } &&
-            (!QualifiedStageDispatchMatches(job, dispatch, qualified, latest.ProviderDispatch) ||
+        if (evidence.ParentCheckpoint?.Inputs is { StageGraph: { QualifiedIntentGrant: not null } graph, EngineeringIntent: { } qualified } &&
+            (!QualifiedStageDispatchMatches(job, dispatch, qualified, graph, latest.ProviderDispatch) ||
                 latest.ProviderDispatch?.ReservationDigest is not { Length: 64 } seal || !seal.All(char.IsAsciiHexDigit)))
             return false;
         if (latest.Inputs.EngineeringIntent != intent || intent is not null && !intent.MatchesReceipt(latest.Inputs.ContextReceipt))

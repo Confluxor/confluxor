@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -35,27 +36,56 @@ public sealed partial class StockEngineeringCatalog
             _ => false
         });
 
+    private bool ImportedPolicyMatches(LocalBuildConfiguration config)
+    {
+        var author = gateways?.FindService(config.Recipient);
+        if (config.Reviewer is null) return QualifiedImportedPolicyMatches(config, author);
+        var reviewer = gateways?.FindService(config.Reviewer.Recipient);
+        return author is { Funding: ExecutionFunding.MeteredMonetary, Evidence.DedicatedMetered: not null } &&
+            reviewer is { Funding: ExecutionFunding.Subscription, Evidence.DedicatedSubscription: not null,
+                Evidence.Entitlement.UsedPercent: < 10 } &&
+            author.Route.ProviderId != reviewer.Route.ProviderId && author.Recipient != reviewer.Recipient &&
+            config.MaximumUsd == 2 * author.MaximumUsd &&
+            QualifiedPolicyMatches(config with { MaximumUsd = author.MaximumUsd }, author) &&
+            QualifiedPolicyMatches(config with
+            {
+                Recipient = config.Reviewer.Recipient, Model = config.Reviewer.Model,
+                QualifiedEvidence = config.Reviewer.QualifiedEvidence, Funding = nameof(ExecutionFunding.Subscription), MaximumUsd = 0
+            }, reviewer);
+    }
+
     private static decimal ImportedRunMaximum(QualifiedGateway gateway) =>
         gateway.MaximumUsd * EngineeringStageGraph.Roles(false).Length;
+
+    private bool ImportedAuthorityCurrent(LocalExecution execution, EngineeringIntentExecution admission)
+    {
+        var now = clock.GetUtcNow();
+        return IssueQualifiedImportedStage(execution, admission.Intent, admission.Source, admission.Intent.Run, "author", now) is not null &&
+            (execution.Configuration.Reviewer is null ||
+                IssueQualifiedImportedStage(execution, admission.Intent, admission.Source, admission.Intent.Run, "review", now) is not null);
+    }
 
     private IssuedIntentGrant? IssueQualifiedImportedStage(LocalExecution execution, EngineeringRunIntent intent,
         EngineeringSourceBaseline source, Guid child, string role, DateTimeOffset now)
     {
         var policy = execution.Configuration;
-        var gateway = gateways?.FindService(policy.Recipient);
+        var author = gateways?.FindService(policy.Recipient);
+        var provider = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
+            ? reviewer.Recipient : policy.Recipient;
+        var gateway = gateways?.FindService(provider);
         if (policy is not { Version: 3, ReviewImportedBuild: true } ||
             intent is not { Imported: true, Policy.SourceKind: "remote-git" } ||
             !WorkspaceProviderPolicy.ValidRevision(intent.RequestDigest) || !ExactIntentSource(intent, source) ||
             !EngineeringStageGraph.Roles(false).Contains(role, StringComparer.Ordinal) || child == Guid.Empty ||
-            !QualifiedImportedPolicyMatches(policy, gateway) || gateway is null || !Controls.MayDispatch(policy.Recipient) ||
-            gateways?.RegistrationCurrent(policy.Recipient, now, hasDirectPolicy: true) != true)
+            !ImportedPolicyMatches(policy) || author is null || gateway is null || !Controls.MayDispatch(provider) ||
+            gateways?.RegistrationCurrent(provider, now, hasDirectPolicy: true) != true)
             return null;
 
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
             nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
-            gateway.Recipient, gateway.EvidenceDigest, policy.MaximumUsd, policy.GrantExpiresAt!.Value) { Role = role };
+            gateway.Recipient, gateway.EvidenceDigest, gateway.MaximumUsd, policy.GrantExpiresAt!.Value) { Role = role };
         var exact = new GrantedEngineeringGateway(gateway, grant);
-        return exact.Current(now) ? new(exact, QualifiedGrantRevision(execution, intent, source, gateway)) : null;
+        return exact.Current(now) ? new(exact, QualifiedGrantRevision(execution, intent, source, author)) : null;
     }
 
     private async Task<EngineeringIntentPlan?> PrepareQualifiedImportedIntentAsync(LocalExecution execution,
@@ -70,15 +100,28 @@ public sealed partial class StockEngineeringCatalog
             return null;
 
         var service = grant.Gateway.Service;
-        var graph = new EngineeringStageGraph(1, false, [.. EngineeringStageGraph.Roles(false).Select(role =>
-            new EngineeringStageGrant(role, service.Route.ProviderId, service.Route.Model, service.Funding,
-                service.MaximumUsd, service.OutputTokens))])
+        var mixed = execution.Configuration.Reviewer is not null;
+        var review = mixed ? IssueQualifiedImportedStage(execution, intent, source, intent.Run, "review", now) : grant;
+        if (review is null || mixed && QualifiedPrompt(review.Gateway.Service, build.Policy, source, instruction, now) is null)
+            return null;
+        var stages = EngineeringStageGraph.Roles(false).Select(role =>
+            (Role: role, Stage: role is "review" or "review-revision" ? review : grant)).ToArray();
+        var graph = new EngineeringStageGraph(1, false, [.. stages.Select(stage =>
+        {
+            var selected = stage.Stage.Gateway.Service;
+            return new EngineeringStageGrant(stage.Role, selected.Route.ProviderId, selected.Route.Model, selected.Funding,
+                selected.MaximumUsd, selected.OutputTokens)
+            {
+                Qualification = mixed ? selected.EvidenceDigest : null,
+                Recipient = mixed ? selected.Recipient : null
+            };
+        })])
         {
             QualifiedIntentGrant = grant.Revision,
             QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt
         };
         var plan = prepared.Plan;
-        var maximum = grant.Gateway.Grant.MaximumRunUsd;
+        var maximum = execution.Configuration.MaximumUsd;
         return prepared with
         {
             MaximumAllowanceUsd = maximum,
@@ -91,7 +134,14 @@ public sealed partial class StockEngineeringCatalog
                         ? plan.Work.WorkReference : plan.Work.WorkReference + ":Build",
                     Resources = grant.Gateway.Resources(localVerifier: true)
                 },
-                Step = plan.Step with { StageGraph = graph, Capacity = null, MaximumAllowanceUsd = maximum }
+                Step = plan.Step with
+                {
+                    StageGraph = graph, Capacity = null, MaximumAllowanceUsd = maximum,
+                    MaximumOutputTokens = graph.Grants.Max(stage => stage.MaximumOutputTokens),
+                    InferenceRecipients = graph.Grants.Select(stage => stage.Provider).ToImmutableHashSet(StringComparer.Ordinal),
+                    AllowedEgress = stages.Where(stage => stage.Stage.Gateway.Service.Location == InferenceLocation.OutsideDeployment)
+                        .Select(stage => stage.Stage.Gateway.Service.Route.ProviderId).ToImmutableHashSet(StringComparer.Ordinal)
+                }
             }
         };
     }
@@ -158,8 +208,10 @@ public sealed partial class StockEngineeringCatalog
                     ContextBudget = bound.Budget,
                     ContextReceipt = IntentReceipt(binding, plan, prompt, bound.Budget) with
                     {
+                        Model = grant.Gateway.Service.Route.Model,
+                        Recipient = execution.Configuration.Reviewer is null ? binding.Route.ProviderId : grant.Gateway.Service.Recipient,
                         ModelRevision = grant.Gateway.Service.Evidence.ModelRevision,
-                        ModelRevisionReference = grant.Gateway.Service.Evidence.ModelRevision is null ? null : binding.RouteVersion
+                        ModelRevisionReference = grant.Gateway.Service.Evidence.ModelRevision is null ? null : grant.Gateway.Service.EvidenceDigest
                     }
                 }
             }

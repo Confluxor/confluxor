@@ -166,10 +166,11 @@ public sealed partial class SchedulingTransaction
     {
         if (parent.EngineeringIntent is not { } binding) return true;
         var receipt = child.ContextReceipt;
-        if (!binding.MatchesReceipt(receipt)) return false;
-        if (parent.StageGraph?.QualifiedIntentGrant is null) return true;
+        if (parent.StageGraph?.QualifiedIntentGrant is null) return binding.MatchesReceipt(receipt);
         return TryGeneratedStage(work.WorkReference, out _, out _, out var role) &&
-            parent.StageGraph.Find(role) is { } grant && receipt!.Stage == role &&
+            parent.StageGraph.Find(role) is { } grant && receipt is not null &&
+            binding.MatchesStageReceipt(receipt, grant) &&
+            receipt.Stage == role &&
             receipt.Version == 1 && receipt.PromptSha256 is { Length: 64 } prompt && prompt.All(char.IsAsciiHexDigit) &&
             receipt.PolicyDigest == child.EngineeringPolicyDigest &&
             receipt.Budget.ReservedOutputTokens == grant.MaximumOutputTokens &&
@@ -177,16 +178,19 @@ public sealed partial class SchedulingTransaction
     }
 
     internal static bool QualifiedStageDispatchMatches(ScheduledJob stage, Guid dispatch,
-        EngineeringIntentExecution parent, ProviderDispatchBinding? binding) =>
-        binding is not null && stage.Lease is { } lease && binding.Job == stage.Work.Id && binding.Dispatch == dispatch &&
+        EngineeringIntentExecution parent, EngineeringStageGraph graph, ProviderDispatchBinding? binding) =>
+        TryGeneratedStage(stage.Work.WorkReference, out _, out _, out var role) &&
+        graph.Find(role) is { } grant && binding is not null && stage.Lease is { } lease && binding.Job == stage.Work.Id && binding.Dispatch == dispatch &&
         binding.LeaseEpoch == lease.Epoch && binding.Principal == parent.Intent.Principal &&
-        binding.Workspace == parent.Intent.Workspace && binding.Provider == parent.Route.ProviderId &&
-        binding.Model == parent.Route.Model && binding.Qualification == parent.RouteVersion &&
+        binding.Workspace == parent.Intent.Workspace && binding.Provider == grant.Provider &&
+        binding.Model == grant.Model &&
+        (grant.Qualification is not null || binding.Provider == parent.Route.ProviderId && binding.Model == parent.Route.Model) &&
+        binding.Qualification == (grant.Qualification ?? parent.RouteVersion) &&
         binding.WorkRevision == parent.Intent.TaskRevision && binding.Funding == stage.Work.Funding &&
         (binding.Funding switch
         {
             ExecutionFunding.Local or ExecutionFunding.Subscription => binding.FundingAuthority is null,
-            ExecutionFunding.MeteredMonetary => binding.FundingAuthority == parent.RouteVersion,
+            ExecutionFunding.MeteredMonetary => binding.FundingAuthority == (grant.Qualification ?? parent.RouteVersion),
             _ => false
         });
 }

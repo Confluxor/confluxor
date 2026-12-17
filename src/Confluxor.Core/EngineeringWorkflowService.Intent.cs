@@ -11,6 +11,11 @@ public sealed record EngineeringIntentExecution(EngineeringRunIntent Intent, Eng
     internal bool MatchesReceipt(ExecutionContextReceipt? receipt) =>
         receipt is { } && receipt.RepositoryRevision == Source.Digest &&
         receipt.Model == Route.Model && receipt.Recipient == Route.ProviderId;
+
+    internal bool MatchesStageReceipt(ExecutionContextReceipt? receipt, EngineeringStageGrant grant) =>
+        grant.Qualification is null ? MatchesReceipt(receipt) :
+        receipt is not null && receipt.RepositoryRevision == Source.Digest && receipt.Model == grant.Model &&
+        receipt.Recipient == grant.Recipient && receipt.ModelRevisionReference == grant.Qualification;
 }
 
 /// <summary>Normalized plan and independently authorized exact per-run grant from trusted composition.</summary>
@@ -110,9 +115,16 @@ public sealed partial class EngineeringWorkflowService
                             (ExecutionFunding.Local or ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary) ||
                         graph.Grants.Sum(grant => grant.MaximumUsd) != authorized.MaximumAllowanceUsd
                     : authorized.MaximumAllowanceUsd != 0) ||
-                graph.Grants.Any(grant => grant.Funding != (graph.QualifiedIntentGrant is null
-                        ? ExecutionFunding.Local : plan.Action.InferenceFunding) ||
-                    grant.Provider != plan.Work.ProviderId || grant.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model)) ||
+                (graph.HasQualifiedPair()
+                    ? graph.Find("author") is not { } author || author.Provider != plan.Work.ProviderId ||
+                        author.Funding != plan.Action.InferenceFunding ||
+                        author.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model ||
+                        plan.Step.RoutingEvidence is not { ProposedRoute: { } authorRoute, Assessments.IsDefaultOrEmpty: false } authorDecision ||
+                        !authorDecision.Assessments.Any(item => item.Route == authorRoute && item.Gate == RouteGate.Eligible &&
+                            item.SnapshotVersion == author.Qualification)
+                    : graph.Grants.Any(grant => grant.Funding != (graph.QualifiedIntentGrant is null
+                            ? ExecutionFunding.Local : plan.Action.InferenceFunding) ||
+                        grant.Provider != plan.Work.ProviderId || grant.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model))) ||
             plan.Step.RoutingEvidence is not { ProposedRoute: { } route } decision ||
             decision.TaskId != plan.Work.TaskId || route.ProviderId != plan.Work.ProviderId ||
             string.IsNullOrWhiteSpace(route.Model) || decision.Assessments.IsDefaultOrEmpty)

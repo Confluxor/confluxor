@@ -148,7 +148,8 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
             action.Mode == WorkflowMode.Build && action.InferenceFunding == work.Funding;
         bool qualifiedImport = intent is { Intent.Imported: true, Intent.Policy.SourceKind: "remote-git" } &&
             step.StageGraph?.QualifiedIntentGrant == intent.GrantRevision && work.Funding == ExecutionFunding.Local &&
-            step.StageGraph.Grants.All(grant => grant.Funding == action.InferenceFunding);
+            (step.StageGraph.HasQualifiedPair() ? step.StageGraph.Grants[0].Funding == action.InferenceFunding :
+                step.StageGraph.Grants.All(grant => grant.Funding == action.InferenceFunding));
         if (work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
             !DisclosureAllows(registration.Capabilities, action) ||

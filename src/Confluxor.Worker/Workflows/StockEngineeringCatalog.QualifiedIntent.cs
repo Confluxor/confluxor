@@ -27,7 +27,8 @@ public sealed partial class StockEngineeringCatalog
     internal bool HasDirectMeteredRoute => DirectMeteredRoutes.Any();
 
     internal int DirectOutputTokensRequired(string provider) =>
-        local.Values.Any(entry => entry.Configuration.Version == 3 && entry.Configuration.Recipient == provider)
+        local.Values.Any(entry => entry.Configuration.Version == 3 &&
+            (entry.Configuration.Recipient == provider || entry.Configuration.Reviewer?.Recipient == provider))
             ? gateways?.FindService(provider)?.OutputTokens ?? int.MaxValue : 0;
 
     internal bool DirectMeteredFundingFits(PersonalExecutionProvisioning plan) =>

@@ -303,6 +303,25 @@ dispatch database authority. Ordinary local setup can start with provider
 actions disabled. Installed positive and denial exercises for the complete
 single-account path remain pending.
 
+### Select separate author and reviewer routes
+
+A version 3 reviewed imported Build can pin an optional `reviewer`
+object in its Build policy. Set `recipient` to the provider registration,
+`model` to its exact model and `qualifiedEvidence` to its qualification
+digest. The top-level route selects a dedicated metered author. The
+reviewer uses a distinct dedicated subscription route with included
+usage only. The shared grant deadline must fit both routes. In this
+configuration `maximumUsd` equals twice the metered author's per-call
+maximum. The protected verifier remains local.
+
+The persisted workflow binds both route qualifications and recipients.
+Author revision uses the original author route, and review revision uses
+the original reviewer route. The parent checks both workspace permissions
+and funding classes before scheduling. Each child checks its own
+qualification, claim and settlement. The legacy single-route policy still
+applies when no reviewer is selected. Live mixed-route verification is
+pending and the registered-app credit dependency remains open.
+
 ### Reconcile a stage before continuing
 
 The scheduler checks the exact terminal settlement of every earlier effect

@@ -45,7 +45,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
         string[]? WritablePaths = null, string[]? ParallelAuthorPaths = null,
         string? QualifiedEvidence = null, DateTimeOffset? GrantExpiresAt = null, bool ReviewImportedBuild = false,
-        ImmutableDictionary<string, BuildTextExcerpt>? WritableExcerpts = null)
+        ImmutableDictionary<string, BuildTextExcerpt>? WritableExcerpts = null, ImportedReviewer? Reviewer = null)
     {
         internal int ProposalVersion => Version == 1 ? 2 : 3;
 
@@ -69,6 +69,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
         internal bool ValidVerification() => Verification is not null && (Version == 1 || HasProtectedChecks());
     }
+    private sealed record ImportedReviewer(string Recipient, string Model, string QualifiedEvidence);
+
     private sealed record LocalExecution(string ConfigurationPath, string Pin, Guid Workspace, LocalBuildConfiguration Configuration,
         IEngineeringBuildBackend Backend, LocalDirectorySourceCapture Capture, IEngineeringRunSourceStore Sources,
         IEngineeringSchedulingReads Runs, EngineeringProfilePolicies Policies, ProviderRegistry Registry,
@@ -127,6 +129,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         {
             var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
             if (config is null || config.Catalog != RunningFileDigest ||
+                config.Reviewer is not null && config is not { Version: 3, ReviewImportedBuild: true } ||
                 config.WritableExcerpts is { } excerpts && (!allowRemote ||
                     config is not { Version: 2 or 3, ParallelAuthorPaths: null, WritablePaths: { } paths } ||
                     excerpts.Count is < 1 or > 32 || excerpts.Keys.Any(path => !paths.Contains(path, StringComparer.Ordinal))) ||
@@ -136,7 +139,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     Model: OfflineEngineeringProvider.Model, Funding: "local", MaximumUsd: 0, QualifiedEvidence: null, GrantExpiresAt: null } :
                     settings.Gateways?.DirectIntents != true ||
                     config is not { Version: 3, ParallelAuthorPaths: null, QualifiedEvidence: not null } ||
-                    !(config.ReviewImportedBuild ? QualifiedImportedPolicyMatches(config, gateways?.FindService(config.Recipient)) :
+                    !(config.ReviewImportedBuild ? ImportedPolicyMatches(config) :
                         QualifiedPolicyMatches(config, gateways?.FindService(config.Recipient)))) ||
                 !config.ValidPaths() || !config.ValidVerification() ||
                 config.Verification.CreateBackend() is not IEngineeringBuildBackend
@@ -198,8 +201,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
         MatchesRecordedIntentGrant(configured, admission) && (configured.Configuration.Version != 3 ||
             (configured.Configuration.ReviewImportedBuild
-                ? IssueQualifiedImportedStage(configured, admission.Intent, admission.Source, admission.Intent.Run, "author", clock.GetUtcNow())
-                : IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow())) is not null);
+                ? ImportedAuthorityCurrent(configured, admission)
+                : IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow()) is not null));
 
     private bool MatchesRecordedIntentGrant(LocalExecution configured, EngineeringIntentExecution admission)
     {
@@ -209,7 +212,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
                 admission.RouteVersion == configured.Pin;
         return gateways?.FindService(configured.Configuration.Recipient) is { } gateway &&
-            (configured.Configuration.ReviewImportedBuild ? QualifiedImportedPolicyMatches(configured.Configuration, gateway) :
+            (configured.Configuration.ReviewImportedBuild ? ImportedPolicyMatches(configured.Configuration) :
                 QualifiedPolicyMatches(configured.Configuration, gateway)) && admission.GrantRevision ==
                 QualifiedGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
             gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&

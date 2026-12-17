@@ -727,9 +727,16 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 route.LocalComputeSlotsAvailable != execution.LocalComputeSlotsAvailable || route.PrepaidBalance != execution.PrepaidBalance ||
                 proposal.Routing.AttemptsAlreadyUsed != execution.AttemptsAlreadyUsed)
                 return null;
-            if (intent is not null && (exact != intent.Route || route.Version != intent.RouteVersion ||
-                !intent.MatchesReceipt(execution.Execution.ContextReceipt) || proposal.Routing.IsFallback))
-                return null;
+            if (intent is not null)
+            {
+                var receipt = execution.Execution.ContextReceipt;
+                var grant = resolveStage is not null && role is not null ? registered.StageGraph?.Find(role) : null;
+                if (proposal.Routing.IsFallback || (grant is { Qualification: { } qualification }
+                    ? exact.ProviderId != grant.Provider || exact.Model != grant.Model ||
+                        route.Version != qualification || !intent.MatchesStageReceipt(receipt, grant)
+                    : exact != intent.Route || route.Version != intent.RouteVersion || !intent.MatchesReceipt(receipt)))
+                    return null;
+            }
             return execution;
         }
     }
