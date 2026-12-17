@@ -270,9 +270,11 @@ resulting tree, independent review and delivery authority.
 
 For an imported issue, export requires the accepted staged artifact, distinct
 author and reviewer dispatches, and a durable reviewer accept record for the
-exact task, run and diff digest. Inspection of a single-author result remains
-available through the review view. The imported export command requires
-separate review.
+exact task, run and diff digest. The Worker reads those records and the exact
+terminal settlements in one database snapshot. A missing or contradictory
+stage settlement withholds the export even after the local verification
+completes. Inspection of a single-author result remains available through
+the review view.
 
 The pinned remote version 3 proposal can grant individual CLI source and
 onboarding documentation files. An independent Python regression needs an

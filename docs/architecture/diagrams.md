@@ -38,8 +38,9 @@ flowchart LR
     FENCE -->|"Imported reviewed Build"| REVIEW["Separate settled reviewer"]
     REVIEW --> VERIFY
     REVIEW --> DECISION["Durable accept for the exact diff"]
-    RECEIPT --> EXPORT["Private imported export"]
-    DECISION --> EXPORT
+    RECEIPT --> EXPORT_FENCE["Same-snapshot review and settlement check"]
+    DECISION --> EXPORT_FENCE
+    EXPORT_FENCE --> EXPORT["Private imported export"]
     RECEIPT --> APPROVAL["Separate exact approval"]
     APPROVAL --> DELIVERY["Guarded local apply or draft publication"]
 ```

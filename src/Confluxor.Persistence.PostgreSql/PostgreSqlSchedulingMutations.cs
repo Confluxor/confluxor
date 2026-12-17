@@ -70,8 +70,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         if (await ReadAuthorityJobAsync(db, parent, token) is not { } parentJob) return false;
         foreach (var previous in prerequisites)
         {
-            if (await ReadPriorStageAsync(db, $"v02-stage:{parent:N}:{checkpoint:N}:{previous}:", token) is not { } child ||
-                !(await ReadEngineeringRunAsync(db, child.Job, token)).ConfirmsGeneratedStage(parentJob, current, previous))
+            if (await ReadGeneratedStageAsync(db, parent, checkpoint, previous, token) is not { } child ||
+                !child.ConfirmsGeneratedStage(parentJob, current, previous))
                 return false;
         }
         return true;

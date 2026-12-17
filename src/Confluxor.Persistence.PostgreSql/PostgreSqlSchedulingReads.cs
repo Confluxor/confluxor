@@ -89,9 +89,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
             return context;
         }, token);
 
-    private static async Task<ClarificationEvent?> ReadCheckpointEventAsync(Session db, Guid id, bool registered, CancellationToken token)
+    private static async Task<ClarificationEvent?> ReadCheckpointEventAsync(Session db, Guid id, bool registered,
+        CancellationToken token, bool previous = false)
     {
-        var predicate = registered ? " AND event_kind=5 ORDER BY job_version LIMIT 2" : " ORDER BY job_version DESC LIMIT 1";
+        var predicate = registered ? " AND event_kind=5 ORDER BY job_version LIMIT 2" :
+            previous ? " ORDER BY job_version DESC LIMIT 1 OFFSET 1" : " ORDER BY job_version DESC LIMIT 1";
         using var command = db.Command("""
             SELECT event_id, job_version, event_kind, payload::text FROM orchestration.clarification_events WHERE job_id=$1
             """ + predicate, Uuid(id));

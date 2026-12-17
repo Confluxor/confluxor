@@ -107,7 +107,7 @@ provider evidence. [Local token accounting](docs/deployment/metered-local-token-
 ## Documentation
 
 The [managed engineering guide](docs/deployment/personal-managed-engineering.md#private-candidate-export)
-describes offline imported Build rehearsal, settlement checks, bounded source excerpts and private candidate export.
+describes offline imported Build rehearsal, settlement checks at dispatch and export, bounded source excerpts and private candidate export.
 
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)

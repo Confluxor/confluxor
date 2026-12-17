@@ -20,6 +20,11 @@ and the review observation under the same run binding. The PostgreSQL
 read checks the terminal reference and the exact reviewer decision in one
 snapshot. A missing, rejected or mismatched review withholds export.
 
+Imported candidate export revalidates the exact author and reviewer
+settlements bound to the original stage checkpoint in the same database
+snapshot as the independent reviewer decision. The later local verification
+checkpoint and candidate receipt still bind the final artifact.
+
 Generated stages now revalidate the exact settlement of dependent effects
 at the scheduler writer and common Worker handoff. Final protected
 verification checks the same chain. A separate sender must establish the

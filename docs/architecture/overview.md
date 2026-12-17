@@ -73,6 +73,11 @@ The [canonical context](../project-context.md) reconciles decisions and evidence
 Deterministic quality verification, review and escalation are product boundaries:
 model success alone never establishes accepted engineering work. The scoped source workflow records the graph and exact review evidence. [Current graph](diagrams.md#v03-engineering-stages)
 
+Imported candidate reads recheck the contributing author and reviewer
+settlements along with the reviewer decision in one PostgreSQL snapshot.
+The stages retain their original parent checkpoint when the local
+verification step appends its own checkpoint.
+
 The graph projects accounting resource rows in lease-epoch and account order. The trusted Git adapter classifies executable preflight failures before launch and keeps source-path and Git-object refusals independently attributed.
 
 ## Default profile and deployment model

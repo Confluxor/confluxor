@@ -31,6 +31,29 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         decision.Workspace == intent.Workspace && decision.Task == intent.Task && decision.Run == intent.Run &&
         decision.Dispatch == candidate.ReviewDispatch && decision.CandidateDigest == candidate.DiffDigest;
 
+    public bool MatchesAcceptedImportedSettlements(EngineeringCandidate candidate, ClarificationEvent stageCheckpoint,
+        EngineeringRunEvidence? author, EngineeringRunEvidence? reviewer, EngineeringRunEvidence? coauthor)
+    {
+        if (AcceptedIntegratedCandidate is null || Job is not { } parent ||
+            Current is not { Inputs: { StageGraph: { } graph, EngineeringIntent: { } binding } } checkpoint ||
+            stageCheckpoint.JobId != parent.Work.Id || stageCheckpoint.Version >= checkpoint.Version ||
+            stageCheckpoint.Kind == ClarificationEventKind.Dispatched ||
+            stageCheckpoint.Inputs is not { Definition.Mode: WorkflowMode.Build, StageGraph: { } original } inputs ||
+            inputs.EngineeringIntent != binding || inputs.Authority.Scope != checkpoint.Inputs.Authority.Scope ||
+            inputs.Authority.Requester != checkpoint.Inputs.Authority.Requester ||
+            inputs.EngineeringPolicyDigest != checkpoint.Inputs.EngineeringPolicyDigest ||
+            !graph.Within(binding.MaximumAllowanceUsd) || !original.Within(binding.MaximumAllowanceUsd) ||
+            graph.ParallelAuthors != original.ParallelAuthors || !graph.Grants.SequenceEqual(original.Grants) ||
+            !candidate.HasSeparateReview() || graph.ParallelAuthors != candidate.CoauthorDispatch.HasValue ||
+            author?.ConfirmsGeneratedStage(parent, stageCheckpoint, "author", candidate.AuthorDispatch) != true ||
+            reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint, "review", candidate.ReviewDispatch) != true)
+            return false;
+
+        return graph.ParallelAuthors
+            ? coauthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "coauthor", candidate.CoauthorDispatch) == true
+            : coauthor is null;
+    }
+
     public bool ConfirmsGeneratedStage(ScheduledJob parent, ClarificationEvent parentCheckpoint, string role,
         Guid? expectedDispatch = null)
     {

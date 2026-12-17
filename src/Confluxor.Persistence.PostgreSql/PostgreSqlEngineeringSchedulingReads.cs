@@ -20,7 +20,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
     public Task<PriorEngineeringStage?> ReadPriorStageAsync(string referencePrefix, CancellationToken token) =>
         ReadEngineeringAsync((db, ct) => ReadPriorStageAsync(db, referencePrefix, ct), token);
 
-    private static async Task<PriorEngineeringStage?> ReadPriorStageAsync(Session db, string referencePrefix, CancellationToken token)
+    private static async Task<PriorEngineeringStage?> ReadPriorStageAsync(Session db, string referencePrefix,
+        CancellationToken token, bool denyAmbiguity = false)
     {
         // work_reference has C collation. The next ASCII byte after ':' bounds this whole role prefix.
         if (!referencePrefix.EndsWith(':')) throw new ArgumentException("Invalid stage reference prefix.", nameof(referencePrefix));
@@ -31,9 +32,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         await using var rows = await command.ExecuteReaderAsync(token);
         if (!await rows.ReadAsync(token)) return null;
         var stage = new PriorEngineeringStage(rows.GetGuid(0), rows.GetString(1));
-        if (await rows.ReadAsync(token)) throw new InvalidOperationException("Ambiguous generated stage identity.");
+        if (await rows.ReadAsync(token))
+            return denyAmbiguity ? null : throw new InvalidOperationException("Ambiguous generated stage identity.");
         return stage;
     }
+
+    private static async Task<EngineeringRunEvidence?> ReadGeneratedStageAsync(Session db, Guid parent,
+        Guid checkpoint, string role, CancellationToken token) =>
+        await ReadPriorStageAsync(db, $"v02-stage:{parent:N}:{checkpoint:N}:{role}:", token, denyAmbiguity: true)
+            is { } stage ? await ReadEngineeringRunAsync(db, stage.Job, token) : null;
 
     public Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token) =>
         ReadEngineeringAsync((db, ct) => ReadEngineeringRunAsync(db, run, ct), token);
@@ -45,7 +52,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             var intent = binding.Intent;
             if (candidate.ReviewDispatch is not { } dispatch || dispatch == Guid.Empty) return false;
             var accepted = await ReadEngineeringRunAsync(db, intent.Run, ct);
-            if (accepted.AcceptedIntegratedCandidate != reference || accepted.Current?.Inputs.EngineeringIntent != binding)
+            if (accepted.AcceptedIntegratedCandidate != reference || accepted.Current?.Inputs.EngineeringIntent != binding ||
+                await ReadCheckpointEventAsync(db, intent.Run, false, ct, previous: true) is not { } stageCheckpoint)
+                return false;
+            // The local verification dispatch appended the terminal checkpoint. The stages retain
+            // the preceding checkpoint in their identities. Read their live settlements in this snapshot.
+            var author = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", ct);
+            var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", ct);
+            var coauthor = candidate.CoauthorDispatch.HasValue
+                ? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "coauthor", ct) : null;
+            if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor))
                 return false;
             using var query = db.Command("""
                 SELECT candidate_digest,disposition,info,warnings,errors FROM observability.review_observations
