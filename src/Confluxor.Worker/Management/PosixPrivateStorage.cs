@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 using NativeMetadata = Confluxor.Persistence.PostgreSql.PostgreSqlMountedCredential.Native;
 
@@ -16,6 +17,17 @@ internal static class PosixPrivateStorage
         (Arm ? 0x8000 : 0x20000) | 0x80000 | 0x800 | 0x100);
 
     internal static uint User => NativeMetadata.EffectiveUser();
+
+    internal static bool DirectoryTreesOverlap(string first, string second)
+    {
+        if (Mac)
+        {
+            first = first.Normalize(NormalizationForm.FormD).ToUpperInvariant();
+            second = second.Normalize(NormalizationForm.FormD).ToUpperInvariant();
+        }
+        return first == second || first.StartsWith(second + "/", StringComparison.Ordinal) ||
+            second.StartsWith(first + "/", StringComparison.Ordinal);
+    }
 
     internal const string InstalledConsoleRoot = "/Applications/Confluxor/console";
 

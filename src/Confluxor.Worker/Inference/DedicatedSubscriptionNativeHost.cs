@@ -336,6 +336,7 @@ internal static class DedicatedSubscriptionNativeHost
                 var configuration = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configurationBytes, QualifiedGateway.Json);
                 if (DedicatedProviderSender.Digest(configurationBytes) != senderDigest ||
                     configuration is not { RequireCommittedHandoff: true, PermitLedgerDirectory: { } ledgerPath } ||
+                    PosixPrivateStorage.DirectoryTreesOverlap(Directory, ledgerPath) ||
                     (metered is null ? !QualifiedGateway.ValidDigest(configuration.SubscriptionGrantBindingSha256)
                         : configuration.SubscriptionGrantBindingSha256 is not null || configuration.Tariff != gateway.Evidence.BedrockPricing) ||
                     configuration.Route.UsesPrivateQwenEnvelope && Configuration.PersonalInstallation is null ||

@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Reject overlapping sender configuration and permit-ledger directories at
+  native preflight, using the same check as dispatch and app activation.
+
 - Persist the personal subscription policy beside the committed dispatch
   binding so the native sender can read it through the existing scoped
   PostgreSQL function. The receiver still compares the full binding.

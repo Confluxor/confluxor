@@ -44,7 +44,9 @@ internal static class SenderSubscriptionActivation
             route.RegistrationDirectory is not null ||
             !PersonalSenderInstallation.Allows(configuration, configuration.PersonalInstallation, directory) ||
             configuration.PermitLedgerDirectory is not { } ledgerPath ||
-            Overlaps(directory, grantDirectory) || Overlaps(directory, ledgerPath) || Overlaps(grantDirectory, ledgerPath))
+            PosixPrivateStorage.DirectoryTreesOverlap(directory, grantDirectory) ||
+            PosixPrivateStorage.DirectoryTreesOverlap(directory, ledgerPath) ||
+            PosixPrivateStorage.DirectoryTreesOverlap(grantDirectory, ledgerPath))
             throw Refused();
 
         using var ledger = PosixPrivateStorage.OpenDirectory(ledgerPath);
@@ -131,16 +133,6 @@ internal static class SenderSubscriptionActivation
     internal static string Binding(ChatGptRegistration.Session session) =>
         DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(
             new[] { session.Provider, session.Model, session.HostId, session.IssuedClientId, session.Subject }));
-
-    private static bool Overlaps(string x, string y)
-    {
-        if (OperatingSystem.IsMacOS())
-        {
-            x = x.Normalize(NormalizationForm.FormD).ToUpperInvariant();
-            y = y.Normalize(NormalizationForm.FormD).ToUpperInvariant();
-        }
-        return x == y || x.StartsWith(y + "/", StringComparison.Ordinal) || y.StartsWith(x + "/", StringComparison.Ordinal);
-    }
 
     private static InvalidDataException Refused() => new("The subscription sender activation was refused.");
 }

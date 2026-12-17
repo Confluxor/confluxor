@@ -71,6 +71,10 @@ carries the policy beside the provider binding. The scoped PostgreSQL function
 checks the existing binding fields, and the receiver reconstructs and checks the
 full binding, including the policy. This uses the existing database schema.
 
+A sender's native preflight and dispatch both reject a permit ledger inside
+or above its configuration directory. Keep the ledger in a separate private
+directory so restoring configuration cannot restore an earlier claim state.
+
 A signed configuration digest pins the separate original permit ledger's
 location and identity. Keep that ledger outside configuration restore, retain
 all claims, and deny activation after rollback until the authoritative

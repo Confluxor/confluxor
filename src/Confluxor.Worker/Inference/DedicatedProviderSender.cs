@@ -92,8 +92,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         route.Validate();
         if (configuration.PermitLedgerDirectory is not { Length: > 0 } ledgerPath ||
             configuration.PermitLedgerIdentity is not { Length: > 0 } ledgerIdentity ||
-            ledgerPath == directory || ledgerPath.StartsWith(directory + "/", StringComparison.Ordinal) ||
-            directory.StartsWith(ledgerPath + "/", StringComparison.Ordinal))
+            PosixPrivateStorage.DirectoryTreesOverlap(directory, ledgerPath))
             return Refused();
         if (configuration.Version != 1 || !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory) ||
             configuration.RequireCommittedHandoff && committedLaunch is null ||
