@@ -311,6 +311,14 @@ preserves the exported bytes, and refuses an unrelated anchor before
 sending an HTTP request. The fixture leaves trust stores untouched and
 preserves the CLI's offline revocation policy.
 
+The standalone macOS `ManagementLoopbackHostChecks.cs` regression takes an
+absolute fixture content directory. It checks that the Worker-style explicit
+host builder starts and serves a request on an ephemeral IPv4 loopback port.
+The joined imported Build fixture uses that builder to bind the real
+membership and export routes, with a separate pinned TLS ingress confined
+to the fixture. This arrangement supports disposable HTTP handoff testing
+without importing a server private key into the macOS Keychain.
+
 For an imported issue, export requires the accepted staged artifact, distinct
 author and reviewer dispatches, and a durable reviewer accept record for the
 exact task, run and diff digest. The Worker reads those records and the exact
