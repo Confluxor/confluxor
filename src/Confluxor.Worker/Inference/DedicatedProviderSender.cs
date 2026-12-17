@@ -12,7 +12,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Confluxor.Worker.Inference;
 
-/// <summary>One operation in a dedicated OS identity. The controller possesses neither upstream credential.</summary>
+/// <summary>One operation using the dedicated sender configuration and its upstream credentials.</summary>
 internal sealed class DedicatedProviderSender(string directory, TimeProvider clock, Func<Uri, string, HttpMessageHandler> transport)
 {
     internal sealed record Configuration(int Version, uint SenderUid, uint WorkerUid, NativeInferenceRoute Route,
@@ -23,7 +23,11 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         string? SubscriptionGrantBindingSha256 = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-        bool RequireCommittedHandoff = false);
+        bool RequireCommittedHandoff = false)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public PersonalSenderInstallation? PersonalInstallation { get; init; }
+    }
 
     internal static string PromptDigest(string prompt) => Digest(new System.Text.UTF8Encoding(false, true).GetBytes(prompt));
 
@@ -40,8 +44,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         public int? LocalInputUpperBound { get; init; }
     }
 
-    // There is no filesystem or environment credential fallback. Invocation from the Worker UID
-    // cannot read the dedicated sender directory even if it guesses every pathname.
+    // The standalone command has no committed receiver authority.
     [UnsupportedOSPlatform("windows")]
     internal static async Task<int> RunAsync(string directory)
     {
@@ -74,7 +77,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
     [UnsupportedOSPlatform("windows")]
     internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token,
         Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null,
-        Action<Guid>? observeProviderRequest = null)
+        Action<Guid>? observeProviderRequest = null, PersonalSenderInstallation? personalInstallation = null)
     {
         ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
             new(status, null, null, null, TimeSpan.Zero, null);
@@ -92,8 +95,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             ledgerPath == directory || ledgerPath.StartsWith(directory + "/", StringComparison.Ordinal) ||
             directory.StartsWith(ledgerPath + "/", StringComparison.Ordinal))
             return Refused();
-        if (configuration.Version != 1 || configuration.SenderUid == 0 || configuration.SenderUid != PosixPrivateStorage.User ||
-            configuration.SenderUid == configuration.WorkerUid || configuration.WorkerUid == 0 ||
+        if (configuration.Version != 1 || !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory) ||
             configuration.RequireCommittedHandoff && committedLaunch is null ||
             configuration.InputTokens is < 1 or > 4096 || route.OutputTokens is < 1 or > 1024 ||
             route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
@@ -231,7 +233,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
             using var activation = route.Protocol == NativeInferenceRoute.ChatGpt
                 ? PosixPrivateStorage.OpenReceipt(root, SenderSubscriptionActivation.PendingFile) : null;
-            if (withdrawal is not null || activation is not null || Digest(Read(root, "configuration.json", 16384)) != configurationDigest)
+            if (withdrawal is not null || activation is not null ||
+                Digest(Read(root, "configuration.json", 16384)) != configurationDigest ||
+                !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory))
                 return false;
             // The credential directory may be restored independently. The
             // signed permit still names the original, separately retained ledger.

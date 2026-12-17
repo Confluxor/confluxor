@@ -2,6 +2,14 @@
 
 ## V12.1 production qualification
 
+- Bind personal Mac sender jobs to a pinned local engineering selection and the
+  prepared installation. Add same-grant registered ChatGPT model catalogue
+  verification. Installed acceptance and paid-credit enforcement remain open.
+
+- Include admitted imported Build commitments in the member allowance's
+  reserved amount. Child holds and confirmed debits replace portions of that
+  commitment so the same funds cannot be revoked or counted twice.
+
 - Allow qualified imported Builds to select a dedicated subscription or
   metered sender. Commit the metered ceiling for both possible review rounds
   before admission. Reserve and settle each exact child separately and

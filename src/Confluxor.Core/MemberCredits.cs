@@ -81,13 +81,17 @@ public sealed partial class SchedulingTransaction
     private MemberCreditEvent[] CreditHistory(Guid workspace, Guid member) =>
         memberCreditEvents.Where(e => e.Workspace == workspace && e.Member == member).ToArray();
 
-    private MemberCreditBalance CreditBalance(CapacityAccount account, MemberCreditEvent[] history) =>
-        new(Math.Max(0, CreditLimit(account, history) - account.Consumed - account.Reserved),
-            account.Reserved, account.Consumed,
+    private MemberCreditBalance CreditBalance(CapacityAccount account, MemberCreditEvent[] history)
+    {
+        // The remaining parent commitment excludes child holds and actuals already booked here.
+        var reserved = account.Reserved + ImportedRunCommitments(account.Definition);
+        return new(Math.Max(0, CreditLimit(account, history) - account.Consumed - reserved),
+            reserved, account.Consumed,
             history.Where(e => e.Command.Change == MemberCreditChange.Revoke).Sum(e => e.Command.Usd!.Value),
             reservations.Values.Where(r => r.AccountId == account.Definition.Id &&
                 jobs[r.JobId].State == ScheduledState.ReconciliationRequired).Sum(r => r.Held),
             history.LastOrDefault(e => e.Command.Change == MemberCreditChange.SetCeiling)?.Command.Usd);
+    }
 
     private static decimal CreditLimit(CapacityAccount account, MemberCreditEvent[] history) =>
         account.Definition.Limit + history.Sum(e => e.Command.Change switch

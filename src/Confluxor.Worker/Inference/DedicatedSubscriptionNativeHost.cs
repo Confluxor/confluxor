@@ -30,15 +30,18 @@ internal static class DedicatedSubscriptionNativeHost
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public Guid? MeteredWorkspace { get; init; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public PersonalSenderInstallation? PersonalInstallation { get; init; }
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false)
+    internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false, string? personalSettingsPin = null)
     {
         try
         {
-            using var state = new Selection(directory, TimeProvider.System, metered);
+            using var state = new Selection(directory, TimeProvider.System, metered, personalSettingsPin);
             var gateway = state.LoadQualification();
             state.RequirePrivateFiles(gateway);
             if (checkOnly)
@@ -88,12 +91,13 @@ internal static class DedicatedSubscriptionNativeHost
     internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority,
         Func<Uri, string, HttpMessageHandler>? fixtureTransport) =>
         BuildListener(state, (gateway, context) => new DedicatedSubscriptionAuthority(state.Directory, gateway,
-            state.Configuration.Deployment, authority) { FixtureTransport = fixtureTransport }.HandleAsync(context));
+            state.Configuration.Deployment, authority)
+            { FixtureTransport = fixtureTransport, PersonalInstallation = state.Configuration.PersonalInstallation }.HandleAsync(context));
 
     internal static WebApplication BuildMetered(Selection state, DedicatedMeteredAuthority.BeginDispatch authority,
         Func<Uri, string, HttpMessageHandler>? fixtureTransport = null) =>
         BuildListener(state, (gateway, context) => new DedicatedMeteredAuthority(state.Directory, gateway, authority)
-            { FixtureTransport = fixtureTransport }.HandleAsync(context));
+            { FixtureTransport = fixtureTransport, PersonalInstallation = state.Configuration.PersonalInstallation }.HandleAsync(context));
 
     private static WebApplication BuildListener(Selection state, Func<QualifiedGateway, HttpContext, Task<IResult>> receive)
     {
@@ -252,7 +256,7 @@ internal static class DedicatedSubscriptionNativeHost
         private DateTimeOffset latestVerified;
         private string? latestDigest;
 
-        internal Selection(string directory, TimeProvider clock, bool metered = false)
+        internal Selection(string directory, TimeProvider clock, bool metered = false, string? personalSettingsPin = null)
         {
             this.clock = clock;
             Directory = directory;
@@ -263,10 +267,15 @@ internal static class DedicatedSubscriptionNativeHost
                 var settings = DedicatedProviderSender.Read(DirectoryHandle, "native-receiver.json", 8192);
                 settingsDigest = DedicatedProviderSender.Digest(settings);
                 Configuration = JsonSerializer.Deserialize<Settings>(settings, QualifiedGateway.Json) ?? throw Refused();
-                if (Configuration.Version != (metered ? 2 : 1) ||
+                if ((Configuration.PersonalInstallation is null ? personalSettingsPin is not null :
+                        personalSettingsPin is null || !string.Equals(settingsDigest, personalSettingsPin, StringComparison.OrdinalIgnoreCase)) ||
+                    Configuration.Version != (metered ? 2 : 1) ||
                     (metered ? Configuration.MeteredWorkspace is not { } workspace || workspace == Guid.Empty
                         : Configuration.MeteredWorkspace is not null) || Configuration.Port is < 1024 or > 65535 || Configuration.Deployment == Guid.Empty ||
-                    Configuration.AuthorityEpoch == Guid.Empty || !QualifiedGateway.ValidDigest(Configuration.QualificationKeySha256) ||
+                    Configuration.AuthorityEpoch == Guid.Empty ||
+                    Configuration.PersonalInstallation is { } personal &&
+                        (personal.Deployment != Configuration.Deployment || Configuration.DatabaseHost is not ("localhost" or "127.0.0.1")) ||
+                    !QualifiedGateway.ValidDigest(Configuration.QualificationKeySha256) ||
                     !QualifiedGateway.ValidDigest(Configuration.ReviewedRuntimeVersion) ||
                     !QualifiedGateway.ValidDigest(Configuration.ListenerCertificateSha256) ||
                     !QualifiedGateway.ValidDigest(Configuration.DatabaseRootSha256) ||
@@ -328,8 +337,7 @@ internal static class DedicatedSubscriptionNativeHost
                     configuration is not { RequireCommittedHandoff: true, PermitLedgerDirectory: { } ledgerPath } ||
                     (metered is null ? !QualifiedGateway.ValidDigest(configuration.SubscriptionGrantBindingSha256)
                         : configuration.SubscriptionGrantBindingSha256 is not null || configuration.Tariff != gateway.Evidence.BedrockPricing) ||
-                    configuration.SenderUid != PosixPrivateStorage.User || configuration.SenderUid == 0 ||
-                    configuration.WorkerUid == 0 || configuration.SenderUid == configuration.WorkerUid ||
+                    !PersonalSenderInstallation.Allows(configuration, Configuration.PersonalInstallation, Directory) ||
                     configuration.Route != (metered is null ? gateway.DedicatedSubscriptionRoute : gateway.Evidence.Native) ||
                     configuration.AuthorizationKeySha256 != authorityDigest ||
                     configuration.PriceVersion != gateway.PriceVersion || configuration.InputTokens != gateway.InputTokens ||

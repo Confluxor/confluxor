@@ -5,6 +5,9 @@ using Confluxor.Worker.WorkSources;
 if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-reauthorize" or "provider-refresh")
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
 
+if (args is ["provider-check-registered-model", var registrationDirectory, var registeredProvider, var registeredModel])
+    return await Confluxor.Worker.Inference.ChatGptCredentialStore.CheckModelAsync(registrationDirectory, registeredProvider, registeredModel);
+
 if (args is ["provider-activate-subscription-sender", var activationDirectory, var grantDirectory, var configurationDigest]
     && !OperatingSystem.IsWindows())
     return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(activationDirectory, grantDirectory, configurationDigest);
@@ -20,6 +23,14 @@ if (args is [var nativeSenderOperation, var receiverDirectory] &&
     Console.Error.WriteLine("The dedicated provider receiver requires supported POSIX storage.");
     return 2;
 }
+
+if (args is [var personalSenderOperation, var personalReceiverDirectory, var receiverPin] &&
+    personalSenderOperation is "provider-serve-personal-subscription" or "provider-serve-personal-metered" or
+        "provider-check-personal-subscription" or "provider-check-personal-metered" &&
+    OperatingSystem.IsMacOS())
+    return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(personalReceiverDirectory,
+        checkOnly: personalSenderOperation.StartsWith("provider-check-", StringComparison.Ordinal),
+        metered: personalSenderOperation.EndsWith("-metered", StringComparison.Ordinal), personalSettingsPin: receiverPin);
 
 if (args is ["provider-send", var senderDirectory])
 {

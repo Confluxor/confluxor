@@ -19,6 +19,7 @@ internal sealed class DedicatedSubscriptionAuthority(
     string directory, QualifiedGateway gateway, Guid deployment,
     ISenderDispatchAuthority handoff)
 {
+    internal PersonalSenderInstallation? PersonalInstallation { get; init; }
     internal Func<Uri, string, HttpMessageHandler>? FixtureTransport { get; init; }
 
     internal async Task<IResult> HandleAsync(HttpContext context)
@@ -82,8 +83,7 @@ internal sealed class DedicatedSubscriptionAuthority(
         if (configuration is not { RequireCommittedHandoff: true } || configuration.Route != gateway.DedicatedSubscriptionRoute ||
             configuration.AuthorizationKeySha256 != qualification.AuthorityKeySha256 || configuration.InputTokens != gateway.InputTokens ||
             configuration.PriceVersion != gateway.PriceVersion || configuration.TransportPolicy != gateway.Evidence.TransportPolicy ||
-            configuration.SenderUid != PosixPrivateStorage.User || configuration.SenderUid == 0 ||
-            configuration.WorkerUid == 0 || configuration.SenderUid == configuration.WorkerUid)
+            !PersonalSenderInstallation.Allows(configuration, PersonalInstallation, directory))
             return null;
 
         var key = DedicatedProviderSender.Read(root, "permit-authority.pkcs8", 4096);
@@ -102,7 +102,7 @@ internal sealed class DedicatedSubscriptionAuthority(
         using var frame = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
             new QualifiedGateway.Envelope(1, "ES256", exactBody, signature), QualifiedGateway.Json));
         var sender = new DedicatedProviderSender(directory, gateway.Clock, FixtureTransport ?? CreateTransport);
-        var result = await sender.ExecuteAsync(frame, token, Launch);
+        var result = await sender.ExecuteAsync(frame, token, Launch, personalInstallation: PersonalInstallation);
         var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
         var valid = result.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&
             !string.IsNullOrWhiteSpace(result.FinalResponse) && System.Text.Encoding.UTF8.GetByteCount(result.FinalResponse) <= gateway.OutputBytes;

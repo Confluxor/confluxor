@@ -21,6 +21,7 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
         decimal maximumUsd, string priceVersion, DateTimeOffset deadline, Func<CancellationToken, Task<HttpResponseMessage>> begin,
         CancellationToken token);
 
+    internal PersonalSenderInstallation? PersonalInstallation { get; init; }
     internal Func<Uri, string, HttpMessageHandler>? FixtureTransport { get; init; }
 
     internal async Task<IResult> HandleAsync(HttpContext context)
@@ -79,8 +80,7 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
             configuration.Route != route || configuration.AuthorizationKeySha256 != qualification.AuthorityKeySha256 ||
             configuration.InputTokens != gateway.InputTokens || configuration.PriceVersion != gateway.PriceVersion ||
             configuration.TransportPolicy != gateway.Evidence.TransportPolicy || configuration.Tariff != gateway.Evidence.BedrockPricing ||
-            configuration.SenderUid != PosixPrivateStorage.User || configuration.SenderUid == 0 ||
-            configuration.WorkerUid == 0 || configuration.SenderUid == configuration.WorkerUid)
+            !PersonalSenderInstallation.Allows(configuration, PersonalInstallation, directory))
             return null;
 
         var promptSha256 = DedicatedProviderSender.PromptDigest(permit.Prompt);
@@ -92,7 +92,7 @@ internal sealed class DedicatedMeteredAuthority(string directory, QualifiedGatew
         var sender = new DedicatedProviderSender(directory, gateway.Clock,
             FixtureTransport ?? ((uri, _) => NativeInferenceRoute.Transport(uri, SslProtocols.Tls13)));
         Guid? requestId = null;
-        var result = await sender.ExecuteAsync(frame, token, Launch, id => requestId = id);
+        var result = await sender.ExecuteAsync(frame, token, Launch, id => requestId = id, PersonalInstallation);
         var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
         var validOutput = result.Status == ExecutionStatus.Succeeded && requestId is not null && usage is not null &&
             usage.InputTokens <= (permit.LocalInputUpperBound ?? gateway.InputTokens) && usage.OutputTokens <= gateway.OutputTokens &&

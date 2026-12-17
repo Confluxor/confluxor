@@ -813,7 +813,10 @@ activation can resume. [Activation and recovery](deployment/dedicated-provider-s
 
 A metered imported Build needs room for four qualified invocations under
 each applicable USD ceiling, including member allowance and the workspace
-account. The verification lease uses local compute capacity. When a metered
+account. The verification lease uses local compute capacity.
+The member allowance shows the admitted parent commitment before any child
+leases. A child hold or confirmed debit replaces that portion of the
+commitment. An allowance revocation can use only the uncommitted balance. When a metered
 stage shows unknown consumption, reconcile its original dispatch and
 retained output before continuing the parent. A subscription stage needs
 fresh signed entitlement for the duration of its request.

@@ -27,6 +27,14 @@ insufficient evidence of exclusive single use. The native instrument
 adapter remains eligible only where the upstream instrument proves the
 claimed restrictions.
 
+Personal macOS can bind its dedicated receiver to a pinned local
+installation and run it as a separate process under the owner account.
+This is account-scoped custody. The signed dispatch, recipient, qualification,
+lease and funding controls continue to fence egress. Unrestricted
+same-account processes remain within the OS trust boundary. Managed
+deployments continue to require distinct process identities at the OS
+account level. [Personal receiver binding](../deployment/dedicated-provider-sender.md#personal-macos-receivers)
+
 | Control | Preventive enforcement and evidence |
 |---|---|
 | Principal, entitlement, intent, deadline and exact request binding | Confluxor admits and reserves atomically under current authorization. The exclusive sender rechecks the current immutable permit, revocation and total request deadline before its first possible transmission, including any separately authorized input-count disclosure. The provider owns its actual entitlement and credential enforcement. |

@@ -293,6 +293,16 @@ identity, and two cached image digests. Pass the volume-free digest first.
 It verifies that the volume-free image is eligible, while an image declaring
 a volume and a missing digest are refused. It launches no Build container.
 
+### Select personal sender jobs
+
+The optional `personalSenders` declaration is part of the [pinned sender
+configuration](dedicated-provider-sender.md#personal-macos-receivers). The
+local Host starts each selected sender as a separate user launchd job for
+the installation account. Each receiver requires its own committed
+dispatch database authority. Ordinary local setup can start with provider
+actions disabled. Installed positive and denial exercises for the complete
+single-account path remain pending.
+
 ### Reconcile a stage before continuing
 
 The scheduler checks the exact terminal settlement of every earlier effect

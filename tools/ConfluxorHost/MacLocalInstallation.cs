@@ -26,6 +26,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private string Domain => $"gui/{user}";
     private string WorkerLabel => ServiceLabel("management", profileName);
     private string DatabaseLabel => ServiceLabel("postgres", profileName);
+    private string MeteredSenderLabel => ServiceLabel("sender-metered", profileName);
+    private string SubscriptionSenderLabel => ServiceLabel("sender-subscription", profileName);
     private string Worker => Path.Combine(release, "Confluxor.Worker");
     private string Portal => Path.Combine(release, "local-portal");
     private string Profile => Path.Combine(root, "profile");
@@ -165,7 +167,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             }
             else
             {
-                if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database))
+                if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database) ||
+                    await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
                     throw new LocalSetupException("Local shutdown is not confirmed. Run local stop before taking a backup.");
                 Console.WriteLine($"Local installation prepared and stopped. State is in {root}.");
             }
@@ -202,8 +205,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
         var diagnostics = arguments is ["start", "--diagnostics"];
         var engineeringSetup = arguments is ["start", "--engineering-setup"];
+        PersonalSender[]? senders = null;
         var engineering = arguments is ["start", "--engineering-profile", var selection, "--sha256", var pin]
-            ? ReadEngineeringSettings(selection, pin, deployment) : null;
+            ? ReadEngineeringSettings(selection, pin, deployment, out senders) : null;
+        var personalSenders = senders ?? [];
         if (rehearsal && !engineeringSetup && engineering is null)
             throw new LocalSetupException("The dedicated rehearsal database requires an explicit engineering setup or engineering profile.");
         var identity = arguments.Length >= 3 && arguments[1] == "--identity-file" ? arguments[2] : null;
@@ -217,8 +222,13 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         var workerWasLoaded = await JobLoaded(WorkerLabel, token);
         if (workerWasLoaded)
             throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
-        if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database))
+        if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database) ||
+                    await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
             throw new LocalSetupException("An existing local process has not stopped. Run local stop before starting again.");
+
+        foreach (var sender in personalSenders)
+            if ((await Process(Worker, ["provider-check-personal-" + sender.Kind, sender.Directory, sender.Pin], token)).Code != 0)
+                throw new LocalSetupException("The selected personal sender configuration is unavailable. Check its installation, qualification and credential bindings.");
 
         await MacLocalPostgreSql.Find(bin, token);
         if (diagnostics)
@@ -272,8 +282,18 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             await Bootstrap(databaseProfile, "PostgreSQL", token);
             await MacLocalPostgreSql.WaitForPostmasterReady(Database, postgresPort, token);
             await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true, rehearsal: rehearsal);
+            foreach (var sender in personalSenders)
+            {
+                var senderProfile = WriteAgent(sender.Label, [Worker, "provider-serve-personal-" + sender.Kind, sender.Directory, sender.Pin]);
+                await Bootstrap(senderProfile, sender.Label, token);
+                if (!(await InspectJob(sender.Label, token)).Loaded)
+                    throw new LocalSetupException("The selected personal sender launchd job is unavailable.");
+            }
             await Bootstrap(workerProfile, "Confluxor", token);
             await WaitForWorker(workerPort, token, engineering?.ContainsKey("LOCAL_PROVISIONING_FILE") == true);
+            foreach (var sender in personalSenders)
+                if ((await InspectJob(sender.Label, token)).Process?.IsRunning() != true)
+                    throw new LocalSetupException("The selected personal sender did not stay running. Inspect its private log.");
             if (registration is not null)
                 PublishPrivate(FilePath("cli-registration.json"), registration);
         }
@@ -510,7 +530,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         return JsonSerializer.Serialize(values);
     }
 
-    private Dictionary<string, string> ReadEngineeringSettings(string path, string pin, Guid deployment)
+    private sealed record PersonalSender(string Label, string Kind, string Directory, string Pin);
+
+    private Dictionary<string, string> ReadEngineeringSettings(string path, string pin, Guid deployment,
+        out PersonalSender[] personalSenders)
     {
         var directory = FilePath("engineering");
         var selection = Path.Combine(directory, "selection.json");
@@ -522,7 +545,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (configuration.ValueKind != JsonValueKind.Object ||
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or
-                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or "managedSha256")) ||
+                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -568,7 +591,32 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
         if (String("managedSha256") is { } managedPin)
             AddManagedEngineeringSettings(directory, managedPin, settings);
+        personalSenders = ReadPersonalSenders();
         return settings;
+
+        PersonalSender[] ReadPersonalSenders()
+        {
+            if (!configuration.TryGetProperty("personalSenders", out var declarations))
+                return [];
+            if (declarations.ValueKind != JsonValueKind.Object || !declarations.EnumerateObject().Any())
+                throw new LocalSetupException("Select at least one personal sender and its exact settings pin.");
+            var selected = new List<PersonalSender>();
+            foreach (var declaration in declarations.EnumerateObject())
+            {
+                var (kind, label) = declaration.Name switch
+                {
+                    "metered" => ("metered", MeteredSenderLabel),
+                    "subscription" => ("subscription", SubscriptionSenderLabel),
+                    _ => throw new LocalSetupException("Unsupported personal sender.")
+                };
+                if (declaration.Value.ValueKind != JsonValueKind.String || declaration.Value.GetString() is not { } senderPin)
+                    throw new LocalSetupException("A personal sender requires a settings pin.");
+                var receiver = Path.Combine(directory, "senders", kind);
+                _ = ReadPinnedEngineeringFile(Path.Combine(receiver, "native-receiver.json"), senderPin, 8192);
+                selected.Add(new(label, kind, receiver, senderPin));
+            }
+            return selected.ToArray();
+        }
 
         string? String(string field)
         {
@@ -904,6 +952,14 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             await WaitUntilStopped(() => worker.Process?.IsRunning() == true || WorkerOwnsState(), stop);
             if (await JobLoaded(WorkerLabel, stop))
                 throw new LocalSetupException("The private management job remains loaded.");
+            foreach (var label in new[] { MeteredSenderLabel, SubscriptionSenderLabel })
+            {
+                var sender = await InspectJob(label, stop);
+                await Bootout(label, stop);
+                await WaitUntilStopped(() => sender.Process?.IsRunning() == true, stop);
+                if (await JobLoaded(label, stop))
+                    throw new LocalSetupException("A private sender job remains loaded.");
+            }
 
             // Do not ask launchd to terminate a live postmaster: it may escalate
             // after ExitTimeOut. Let PostgreSQL shut itself down before unloading.

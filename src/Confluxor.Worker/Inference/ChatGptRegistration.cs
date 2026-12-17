@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +12,7 @@ internal sealed class ChatGptRegistration
 {
     internal const string Issuer = "https://auth.openai.com";
     private const string Resource = "https://api.openai.com/v1";
+    internal static readonly Uri ModelsEndpoint = new(Resource + "/models");
     internal static readonly Uri TokenEndpoint = new(Issuer + "/api/accounts/oauth/token");
     internal static readonly Uri KeysEndpoint = new(Issuer + "/.well-known/jwks.json");
     internal sealed record Session(string Provider, string Model, string HostId, string IssuedClientId, string Subject,
@@ -200,10 +202,39 @@ internal sealed class ChatGptRegistration
                 party.ValueKind == JsonValueKind.String && party.GetString() == client);
     }
 
-    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, MaxDepth = 12 };
-    private async Task<JsonDocument> Fetch(HttpRequestMessage message, CancellationToken token)
+    internal static async Task<bool> HasRegisteredModelAsync(Session session, TimeProvider clock,
+        Func<Uri, HttpMessageHandler> transport, CancellationToken token)
     {
-        using var client = new HttpClient(transport(message.RequestUri!)) { MaxResponseContentBufferSize = 131072, Timeout = TimeSpan.FromSeconds(10) };
+        if (session.ExpiresAt <= clock.GetUtcNow() || !IsIssuedClient(session.IssuedClientId) ||
+            !Opaque(session.AccessToken) || session.GrantedScopes is not { } scopes ||
+            !scopes.Contains("resource.invoke") || !scopes.Contains("chatgpt.tokens.use.direct"))
+            return false;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, ModelsEndpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        using var inventory = await Fetch(request, transport, 1024 * 1024, token);
+        if (!inventory.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
+            return false;
+
+        var matches = models.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object &&
+            entry.TryGetProperty("slug", out var slug) && slug.ValueKind == JsonValueKind.String &&
+            slug.GetString() == session.Model).ToArray();
+        return session.ExpiresAt > clock.GetUtcNow() && matches.Length == 1 &&
+            matches[0].TryGetProperty("visibility", out var visibility) && visibility.ValueKind == JsonValueKind.String &&
+            visibility.GetString() == "list";
+    }
+
+    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, MaxDepth = 12 };
+    private Task<JsonDocument> Fetch(HttpRequestMessage message, CancellationToken token) =>
+        Fetch(message, transport, 131072, token);
+
+    private static async Task<JsonDocument> Fetch(HttpRequestMessage message, Func<Uri, HttpMessageHandler> transport,
+        int maximumBytes, CancellationToken token)
+    {
+        using var client = new HttpClient(transport(message.RequestUri!))
+        {
+            MaxResponseContentBufferSize = maximumBytes, Timeout = TimeSpan.FromSeconds(10)
+        };
         using var response = await client.SendAsync(message, token);
         if (response.StatusCode != HttpStatusCode.OK)
             throw new HttpRequestException("The OAuth endpoint returned a non-success response.", null, response.StatusCode);

@@ -42,6 +42,12 @@ accounting for metered inference as a V1 release blocker. The initial Haiku 5.5
 and GPT-OSS 20B targets require exact provider qualification before pilot use.
 [Qualification contract](docs/deployment/metered-local-token-accounting.md)
 
+V6 adds a personal sender selection and a registered model catalogue
+check. Complete installed rehearsal, mixed-provider funding and
+independent evidence of bounded subscription usage before live
+qualification.
+[Personal sender lifecycle](docs/deployment/dedicated-provider-sender.md#personal-macos-receivers)
+
 ## Historical progress snapshots (retained)
 
 All eleven V08 deterministic native acceptance journeys passed at their

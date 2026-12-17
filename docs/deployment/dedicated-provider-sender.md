@@ -19,6 +19,38 @@ configuration requires TLS 1.3 or an explicitly qualified hybrid transport.
 Current machine trust and actual peer compatibility remain separate
 deployment predicates.
 
+## Personal macOS receivers
+
+An account-backed macOS installation can select dedicated receiver jobs in
+its pinned `engineering/selection.json`. The optional `personalSenders`
+object maps `metered` and `subscription` to the SHA-256 of each enabled
+receiver's `native-receiver.json`, under `engineering/senders/<kind>/`
+inside the profile. Each selected receiver requires matching
+`personalInstallation` objects in its sender configuration and receiver
+settings. Each object carries `deployment` (the installation UUID) and
+`profile` (the local profile name, omitted for the unnamed installation).
+The receiver checks the local marker, current non-root UID, settings pin,
+loopback database address and committed handoff. The sender rechecks the
+installation before upstream contact.
+
+The local Host checks selected receivers before starting services. User
+launchd starts PostgreSQL, then the sender jobs, then the management
+Worker. Stop unloads the Worker and profile's senders before shutting down
+PostgreSQL. Managed receiver and standalone sender commands require
+distinct OS identities. Native ingress, signed permits, scoped database
+roles, qualification and funding still govern personal calls. Unrestricted
+applications running as the same macOS user can read or alter the account's
+files and interfere with its processes. Keep contained workloads outside
+the trusted account's credential and IPC boundary.
+
+`Confluxor.Worker provider-check-registered-model DIRECTORY PROVIDER MODEL`
+checks the configured model using the existing registered app credential.
+It reads the current grant without signing in, refreshing it or invoking
+inference. The result is model visibility for that grant at read time.
+Credit authority and live qualification require independent evidence.
+
+## Permit custody and settlement
+
 A signed configuration digest pins the separate original permit ledger's
 location and identity. Keep that ledger outside configuration restore, retain
 all claims, and deny activation after rollback until the authoritative

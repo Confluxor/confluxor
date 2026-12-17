@@ -46,6 +46,13 @@ The sections following this status summary preserve historical implementation no
 
 Authenticated V11 and V12 assurance is accepted for the existing V12 source at `1038d6f9dffe1dba65fc5d70db7f983656dc6b97`. The [V11 readiness record](implementation/milestone-v11-preparation.md) is historical. Actual remote enforcement remains pending V13-G01.
 
+The V6 Mac pilot introduces an installation-bound sender identity and
+per-route user launch jobs for the personal profile. Registered model
+visibility can be checked with the app's existing OAuth grant. The
+provider's documented app settings and Responses interface do not
+establish per-call credit bounds or request-level credit settlement.
+Live readiness and complete installed rehearsal remain open.
+
 ## Historical implementation and verification notes
 
 ### Earlier status notes (historical checkpoint)

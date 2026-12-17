@@ -63,6 +63,11 @@ and exact candidate freeze are assigned to V11; independent security assurance
 is assigned to V12. V13 owns public release after mandatory V12.1 acceptance
 and separate explicit operator approval. See the [milestone sequence](milestones/00-index.md).
 
+Personal Mac engineering can select separate sender processes under the
+installation account. Installed acceptance of this sender configuration
+remains open.
+[Personal sender lifecycle](docs/deployment/dedicated-provider-sender.md#personal-macos-receivers)
+
 ## Architecture
 
 Confluxor keeps one authority boundary for admission, policy, execution,

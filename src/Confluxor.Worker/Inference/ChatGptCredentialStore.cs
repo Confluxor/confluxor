@@ -107,6 +107,49 @@ internal sealed class ChatGptCredentialStore
         finally { File.Delete(temporary); }
     }
 
+    internal static async Task<int> CheckModelAsync(string directory, string provider, string model)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
+            var route = new NativeInferenceRoute(provider, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
+            var store = new ChatGptCredentialStore(directory, route);
+            using var root = PosixPrivateStorage.OpenDirectory(directory);
+            PosixPrivateStorage.RequireExclusiveAcl(root);
+            var pending = Path.GetFileName(store.SessionPath) + ".refresh-pending";
+            var session = ReadCurrent();
+            var transport = ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
+            if (!await ChatGptRegistration.HasRegisteredModelAsync(session, TimeProvider.System, transport, CancellationToken.None))
+                throw ChatGptRegistration.Invalid();
+            var current = ReadCurrent();
+            if (current.AccessToken != session.AccessToken ||
+                current.IssuedClientId != session.IssuedClientId || current.HostId != session.HostId ||
+                current.Subject != session.Subject)
+                throw ChatGptRegistration.Invalid();
+
+            Console.WriteLine("The configured model appears in the current registration's model catalogue.");
+            return 0;
+
+            ChatGptRegistration.Session ReadCurrent()
+            {
+                store.RequireSelectedRegistrationDirectory(root);
+                using var refresh = PosixPrivateStorage.OpenReceipt(root, pending);
+                if (refresh is not null)
+                    throw ChatGptRegistration.Invalid();
+                var saved = JsonSerializer.Deserialize<ChatGptRegistration.Session>(
+                    DedicatedProviderSender.Read(root, Path.GetFileName(store.SessionPath), 65536), QualifiedGateway.Json);
+                return saved?.Provider == provider && saved.Model == model ? saved : throw ChatGptRegistration.Invalid();
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            HttpRequestException or OperationCanceledException or CryptographicException or JsonException or
+            ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            Console.Error.WriteLine("Registered model verification was unavailable.");
+            return 1;
+        }
+    }
+
     internal static async Task<int> Run(string action, string directory, string id, string model,
         Func<Uri, HttpMessageHandler>? testTransport = null, Func<Uri, CancellationToken, Task>? testBrowser = null)
     {

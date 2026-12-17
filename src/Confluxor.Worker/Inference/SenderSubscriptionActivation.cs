@@ -41,8 +41,8 @@ internal static class SenderSubscriptionActivation
         var route = configuration.Route;
         route.Validate();
         if (configuration.Version != 1 || route.Protocol != NativeInferenceRoute.ChatGpt ||
-            route.RegistrationDirectory is not null || configuration.SenderUid != PosixPrivateStorage.User ||
-            configuration.SenderUid == 0 || configuration.WorkerUid == 0 || configuration.SenderUid == configuration.WorkerUid ||
+            route.RegistrationDirectory is not null ||
+            !PersonalSenderInstallation.Allows(configuration, configuration.PersonalInstallation, directory) ||
             configuration.PermitLedgerDirectory is not { } ledgerPath ||
             Overlaps(directory, grantDirectory) || Overlaps(directory, ledgerPath) || Overlaps(grantDirectory, ledgerPath))
             throw Refused();

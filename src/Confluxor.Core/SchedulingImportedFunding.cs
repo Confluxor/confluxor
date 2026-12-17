@@ -46,10 +46,10 @@ public sealed partial class SchedulingTransaction
             ImportedRunCommitments(account.Definition, claimant);
     }
 
-    private decimal ImportedRunCommitments(CapacityDefinition account, ScheduledWork claimant)
+    private decimal ImportedRunCommitments(CapacityDefinition account, ScheduledWork? claimant = null)
     {
         if (account.Resource != MeteredUsd && account.Resource != MemberAllowanceUsd) return 0;
-        TryGeneratedStage(claimant.WorkReference, out var claimantParent, out _, out var claimantRole);
+        TryGeneratedStage(claimant?.WorkReference ?? "", out var claimantParent, out _, out var claimantRole);
         decimal committed = 0;
         foreach (var registration in clarifications.Where(entry => entry.Kind == ClarificationEventKind.Registered))
         {

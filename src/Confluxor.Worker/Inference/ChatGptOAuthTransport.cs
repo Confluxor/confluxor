@@ -31,7 +31,7 @@ internal static class ChatGptOAuthTransport
         return endpoint =>
         {
             if (endpoint != ChatGptRegistration.TokenEndpoint && endpoint != ChatGptRegistration.KeysEndpoint &&
-                endpoint != Discovery)
+                endpoint != Discovery && endpoint != ChatGptRegistration.ModelsEndpoint)
                 throw new InvalidOperationException("The request is outside the approved OAuth endpoints.");
             return hybrid.HandlerWithRevocation(uri => uri == endpoint, rootBytes, crlBytes);
         };
