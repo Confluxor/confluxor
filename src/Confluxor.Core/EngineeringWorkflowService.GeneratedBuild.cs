@@ -310,6 +310,9 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stored.State is ScheduledState.Cancelled or ScheduledState.Rejected)
                 return (await RejectParentAsync(), default, null);
+            if (stored.State == ScheduledState.ReconciliationRequired && role is "author" or "author-revision" &&
+                hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
+                await scheduler.RecordHeldComputationAsync(stage, registry, ct);
             if (stored.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired)
                 return (new(SchedulingStatus.Deferred, stored.Reason, parent), default, null);
             if (stored.State != ScheduledState.Completed)
@@ -328,6 +331,9 @@ public sealed partial class EngineeringWorkflowService
                     CheckSourceAuthority = intent is null ? null : SourceCurrentAsync
                 };
                 var done = await execution.RunAsync(stageId, Worker, TimeSpan.FromMinutes(6), ct);
+                if (done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
+                    role is "author" or "author-revision" && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
+                    await scheduler.RecordHeldComputationAsync(await scheduler.ReadEngineeringRunAsync(stageId, ct), registry, ct);
                 if (done.Scheduling.Job?.State != ScheduledState.Completed) return (done.Scheduling, default, null);
                 stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);
             }

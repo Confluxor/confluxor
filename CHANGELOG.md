@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Record the private held Bedrock computation under the scheduler fence.
+  The nonterminal record binds dispatch, permit, request, output, usage and
+  price without posting a debit or changing any reservation.
 - Admit the signed personal ChatGPT reviewer at imported Build configuration
   and preserve both returned token counts in authenticated run reads across
   process restart. Keep the strict reviewer entitlement threshold in managed

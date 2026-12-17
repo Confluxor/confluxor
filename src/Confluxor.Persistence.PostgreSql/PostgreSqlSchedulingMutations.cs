@@ -145,6 +145,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             SchedulingMutation.Cancel c => new(c.Job, WakeWaiters: true),
             SchedulingMutation.Settle s => new(s.Evidence.JobId, Settlement: s.Evidence.Id, WakeWaiters: true),
             SchedulingMutation.RecordProviderOutcome p => new(p.Observation.Dispatch.Job, Settlement: p.Observation.Receipt, WakeWaiters: true),
+            SchedulingMutation.RecordHeldComputation p => new(p.Computation.Dispatch.Job, Settlement: p.EventId),
             SchedulingMutation.Reconcile r => new(r.Evidence.JobId, Settlement: r.Evidence.Id, WakeWaiters: true),
             _ => throw new InvalidOperationException("Unknown scheduling dependencies.")
         };

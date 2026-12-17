@@ -54,9 +54,12 @@ Omitting this field keeps strict settlement. The Worker persists the exact
 wire and permit digests and ties the authenticated response, positive usage and
 retained output to the original dispatch. The imported Build graph exposes
 `PendingReconciliation` only after matching the stage's qualified dispatch
-and confirming the full USD hold. It reports the provider request and observed
-tokens separately from any nonterminal accounting event. The stage remains
-in reconciliation and dependent review and export still require final debit.
+and confirming the full USD hold. For an eligible imported author, the
+scheduler records a digest of the verified computation in a nonterminal
+event with no resource observations. The record survives restart and leaves
+all holds intact. The graph reports the provider request and token usage
+separately from settlement. Dependent review and export still require final
+debit.
 
 If a stage remains in reconciliation without the pending-billing fields,
 check the original stage and lease binding, intact scoped reserves,

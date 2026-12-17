@@ -121,17 +121,9 @@ public sealed partial class EngineeringWorkflowService
                 continue;
 
             var reservations = snapshot.Reservations.Where(r => r.JobId == job && r.Epoch == binding.LeaseEpoch)
-                .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (Row: r, Account: a.Definition)).ToArray();
-            var money = reservations.Where(x => x.Account.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD")).ToArray();
-            if (!money.Any(x => x.Account.Scope == CapacityScope.Global) ||
-                !money.Any(x => x.Account.Scope == CapacityScope.Provider && x.Account.ScopeId == binding.Provider) ||
-                !money.Any(x => x.Account.WorkspaceFundingOwner == binding.Workspace) ||
-                SchedulingTransaction.ComputeReservationDigest(reservations.Select(x =>
-                    (x.Row.AccountId, x.Account.Resource, x.Row.Reserved))) != binding.ReservationDigest ||
-                await reader.ReadPendingComputationAsync(binding, token) is not { } outcome ||
-                outcome.Dispatch != binding || outcome.ProviderRequest == Guid.Empty || outcome.ReservedUsd <= 0 ||
-                outcome.InputTokens <= 0 || outcome.OutputTokens <= 0 ||
-                money.Any(x => x.Row.Reserved != outcome.ReservedUsd || x.Row.Held != x.Row.Reserved || x.Row.Actual is not null))
+                .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (Row: r, Account: a.Definition));
+            if (await reader.ReadPendingComputationAsync(binding, token) is not { } outcome ||
+                outcome.Dispatch != binding || !outcome.MatchesFullHold(reservations))
                 continue;
 
             stages[index] = stage with

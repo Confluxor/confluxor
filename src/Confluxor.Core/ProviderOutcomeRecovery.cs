@@ -50,6 +50,29 @@ public sealed record PendingMeteredComputation(ProviderDispatchBinding Dispatch,
     decimal ReservedUsd, string PriceVersion)
 {
     public const string Policy = "private-v1-reserve-until-reconciled";
+
+    internal string EvidenceReference => "held-computation:" + Convert.ToHexString(SHA256.HashData(
+        Encoding.UTF8.GetBytes(FormattableString.Invariant(
+            $"{Dispatch.Dispatch:N}\n{Dispatch.ReservationDigest}\n{ProviderRequest:N}\n{PermitSha256}\n{RequestSha256}\n{OutputSha256}\n{InputTokens}\n{OutputTokens}\n{ReservedUsd:G29}\n{PriceVersion}"))));
+
+    internal bool MatchesFullHold(IEnumerable<(ResourceReservation Row, CapacityDefinition Account)> reservations)
+    {
+        var rows = reservations.ToArray();
+        var money = rows.Where(x => x.Account.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD")).ToArray();
+        return Dispatch.Funding == ExecutionFunding.MeteredMonetary &&
+            ProviderRequest != Guid.Empty && InputTokens is > 0 and <= 65536 && OutputTokens is > 0 and <= 8192 &&
+            ReservedUsd is > 0 and <= 0.50m && PriceVersion is { Length: > 0 and <= 256 } &&
+            Digest(PermitSha256) && Digest(RequestSha256) && Digest(OutputSha256) &&
+            money.Any(x => x.Account.Scope == CapacityScope.Global) &&
+            money.Any(x => x.Account.Scope == CapacityScope.Provider && x.Account.ScopeId == Dispatch.Provider) &&
+            money.Any(x => x.Account.WorkspaceFundingOwner == Dispatch.Workspace) &&
+            SchedulingTransaction.ComputeReservationDigest(rows.Select(x =>
+                (x.Row.AccountId, x.Account.Resource, x.Row.Reserved))) == Dispatch.ReservationDigest &&
+            money.Concat(rows.Where(x => x.Account.Resource.Kind == ResourceKind.MemberAllowanceUsd))
+                .All(x => x.Row.Reserved == ReservedUsd && x.Row.Held == x.Row.Reserved && x.Row.Actual is null);
+
+        static bool Digest(string value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+    }
 }
 
 public interface IPendingMeteredComputationAuthority : IProviderOutcomeAuthority
@@ -59,6 +82,19 @@ public interface IPendingMeteredComputationAuthority : IProviderOutcomeAuthority
 
 public sealed partial class DurableScheduling
 {
+    internal async Task<SchedulingStatus> RecordHeldComputationAsync(EngineeringRunEvidence stage,
+        ProviderRegistry registry, CancellationToken token)
+    {
+        if (stage.Job is not { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
+            stage.Current?.ProviderDispatch is not { } binding ||
+            registry.FindRegistration(binding.Provider)?.OutcomeAuthority is not IPendingMeteredComputationAuthority authority ||
+            authority.Qualification != binding.Qualification ||
+            await authority.ReadPendingComputationAsync(binding, token) is not { } computation || computation.Dispatch != binding)
+            return SchedulingStatus.Deferred;
+
+        return (await ApplyAsync(new SchedulingMutation.RecordHeldComputation(computation, Guid.NewGuid()), token)).Status;
+    }
+
     internal Task<SchedulingStatus> ReconcileRetainedEngineeringOutcomeAsync(Guid workspace, ScheduledJob job,
         ProviderRegistry providers, CancellationToken token) =>
         job is { State: ScheduledState.ReconciliationRequired, DispatchId: { } dispatch } &&
@@ -106,6 +142,34 @@ public sealed partial class DurableScheduling
 
 public sealed partial class SchedulingTransaction
 {
+    internal SchedulingResult RecordHeldComputation(PendingMeteredComputation computation, Guid eventId)
+    {
+        var binding = computation.Dispatch;
+        if (!jobs.TryGetValue(binding.Job, out var job) ||
+            job is not { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
+            !MatchesProviderDispatch(job, binding) || !GeneratedParentAllows(job) ||
+            !TryGeneratedStage(job.Work.WorkReference, out var parent, out _, out var role) ||
+            role is not ("author" or "author-revision") ||
+            clarifications.LastOrDefault(c => c.JobId == parent)?.Inputs.EngineeringIntent?.Intent.Imported != true ||
+            clarifications.LastOrDefault(c => c.JobId == binding.Job) is not { RetainsEngineeringOutput: true } ||
+            !computation.MatchesFullHold(reservations.Values.Where(r => r.JobId == binding.Job && r.Epoch == binding.LeaseEpoch)
+                .Select(r => (r, accounts[r.AccountId].Definition))))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
+        var recorded = settlements.Values.Where(s => s.Evidence.JobId == binding.Job &&
+            (s.Evidence.TerminalConfirmed || s.Evidence.EvidenceReference.StartsWith("held-computation:", StringComparison.Ordinal)))
+            .Take(2).ToArray();
+        var reference = computation.EvidenceReference;
+        if (recorded.Length > 0)
+            return new(recorded is [var prior] && !prior.Evidence.TerminalConfirmed && prior.Evidence.EvidenceReference == reference
+                ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict, SchedulingReason.Replay, job);
+        var evidence = new SettlementEvidence(eventId, binding.Job, false, [], reference);
+        Validate(evidence);
+        if (settlements.ContainsKey(eventId)) return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
+        settlements.Add(eventId, new(evidence, now));
+        return Save(job with { Version = job.Version + 1 }, SchedulingStatus.Applied);
+    }
+
     private string ReservationDigest(LeaseIdentity lease) => ComputeReservationDigest(
         reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch)
             .Select(row => (row.AccountId, accounts[row.AccountId].Definition.Resource, row.Reserved)));

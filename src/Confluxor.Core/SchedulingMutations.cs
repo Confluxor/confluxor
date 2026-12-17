@@ -122,6 +122,13 @@ public abstract record SchedulingMutation
         internal RecordProviderOutcome(AuthoritativeProviderOutcome observation) => Observation = observation;
         public AuthoritativeProviderOutcome Observation { get; }
     }
+    public sealed record RecordHeldComputation : SchedulingMutation
+    {
+        internal RecordHeldComputation(PendingMeteredComputation computation, Guid eventId) =>
+            (Computation, EventId) = (computation, eventId);
+        public PendingMeteredComputation Computation { get; }
+        public Guid EventId { get; }
+    }
     public sealed record ResumeGeneratedBuild(ScheduledJob Job) : SchedulingMutation;
     public sealed record Prerequisites(ScheduledJob Job, ScheduledStepInputs Inputs, WorkflowBoundary Boundary) : SchedulingMutation;
     public sealed record Defer(LeaseIdentity Lease, DateTimeOffset? Until) : SchedulingMutation;
@@ -159,6 +166,7 @@ public abstract record SchedulingMutation
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
         GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs, g.Provider, retainsEngineeringOutput: g.RetainsEngineeringOutput),
         RecordProviderOutcome p => tx.RecordProviderOutcome(p.Observation),
+        RecordHeldComputation p => tx.RecordHeldComputation(p.Computation, p.EventId),
         ResumeGeneratedBuild r => tx.ResumeEligibleGeneratedBuild(r.Job),
         Prerequisites p => tx.CheckPrerequisites(p.Job.Work.Id, p.Job.Version, p.Inputs, p.Boundary),
         Defer d => tx.Defer(d.Lease, d.Until),
