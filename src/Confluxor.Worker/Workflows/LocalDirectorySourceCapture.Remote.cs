@@ -52,6 +52,12 @@ internal sealed partial class LocalDirectorySourceCapture
                 async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
                 async (acquired, ct) =>
                 {
+                    if (policy.AbsentPaths is { Length: > 0 } creations &&
+                        (!await Current(ct) ||
+                            await acquired.Repository.RunAsync(ct, "ls-tree", "-r", "-t", "-z", "--full-tree", acquired.Commit)
+                                is not { } listing || !GitTreePaths.AllowsCreations(listing, creations)))
+                        return null;
+
                     var entries = new List<Entry>(policy.Files.Length);
                     var oids = new Dictionary<string, string>(StringComparer.Ordinal);
                     var total = 0;
@@ -64,9 +70,6 @@ internal sealed partial class LocalDirectorySourceCapture
                         oids.Add(path, blob.ObjectId);
                         entries.Add(new(path, false, Digest(content), content));
                     }
-                    foreach (var path in policy.AbsentPaths ?? [])
-                        if (!await Current(ct) || await acquired.Repository.RunAsync(ct, "ls-tree", "-z", acquired.Commit, "--", path) != "")
-                            return null;
                     if (!await VerifyRemoteAuthorityAsync(policy, Current, ct)) return null;
                     var remote = new RemoteSource(policy.RepositoryId, policy.RepositoryName, policy.Branch, acquired.Commit, acquired.Tree, oids);
                     var provenance = Digest(Encoding.UTF8.GetBytes($"{policy.RepositoryId.ToString(CultureInfo.InvariantCulture)}\n{remote.Commit}\n{remote.Tree}"));

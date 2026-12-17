@@ -300,7 +300,9 @@ single-author result remains available through the review view.
 The pinned remote version 3 proposal can grant individual CLI source and
 onboarding documentation files. An independent Python regression needs an
 individual write grant and a source policy that proves the path was absent at
-the pinned commit. Existing tests, test enrollment and verifier commands
+the pinned commit. Capture also checks the full pinned Git tree for
+case-insensitive path collisions and tracked non-directory ancestors.
+Existing tests, test enrollment and verifier commands
 remain protected. Additive files require separate review before enrollment.
 
 A provider configuration read does not qualify a sender, establish funding,

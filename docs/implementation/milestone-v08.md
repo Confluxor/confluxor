@@ -15,6 +15,10 @@ The version 3 proposal carries the excerpt preimage digest. The policy
 digest also covers its byte offset and length. The verifier and export retain
 the complete reconstructed files. [Deployment procedure](../deployment/personal-managed-engineering.md#bound-the-writable-source-context)
 
+For a remote creation grant, capture checks the full pinned Git tree before
+sealing the source. A tracked non-directory ancestor or a case-insensitive
+collision outside the selected source files invalidates the grant.
+
 The imported export and run observation read the accepted staged artifact
 and the review observation under the same run binding. The PostgreSQL
 read checks the terminal reference and the exact reviewer decision in one

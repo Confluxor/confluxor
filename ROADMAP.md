@@ -19,6 +19,8 @@ The notes below preserve revision-bound historical checkpoints.
 
 The private local engineering bootstrap adds remote candidate export and
 individually pinned paths for CLI, onboarding and additive regressions.
+Remote capture checks proposed additions against the complete pinned Git
+tree before granting an absent path.
 An opt-in offline imported Build now supports separate author and reviewer
 dispatches. Pinned source excerpts reduce the input and replacement size for
 large authorized files. Imported export requires a durable acceptance of the

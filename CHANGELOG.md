@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Reject remote creation grants that collide with an uncaptured Git path or put a new file below a tracked non-directory.
+
 - Reject generated Build stage evidence when a recorded dispatch or context model differs from the exact stage grant.
 
 - Show accepted imported candidate metadata to the mapped issue owner through the private candidate view. Keep receipt checks at handoff and native draft publication approval separate.
