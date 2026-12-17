@@ -402,6 +402,9 @@ Role and membership changes use the scoped management routes. See the
 
 On macOS, an installation using compatible HTTPS work sources can explicitly set
 `CONFLUXOR_MANAGEMENT_WORK_SOURCE_TLS_BACKEND=platform` before Worker startup.
+The named macOS managed-profile launcher accepts the same selector as
+`"WORK_SOURCE_TLS_BACKEND": "platform"` in its pinned `managed.json`
+when that file also selects at least one work source.
 This selects the alternate .NET platform TLS backend for that Worker process.
 Use it if Network.framework stalls while a guarded source socket write waits
 for its verified PostgreSQL authorization check. The Worker rejects the

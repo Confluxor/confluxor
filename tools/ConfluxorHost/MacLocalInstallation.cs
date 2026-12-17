@@ -602,6 +602,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             settings[field.Name] = field.Name switch
             {
                 "WORK_SOURCES" when field.Value.ValueKind == JsonValueKind.Array => field.Value.GetRawText(),
+                "WORK_SOURCE_TLS_BACKEND" when field.Value.ValueKind == JsonValueKind.String &&
+                    field.Value.GetString() == "platform" &&
+                    document.RootElement.TryGetProperty("WORK_SOURCES", out var sources) &&
+                    sources.ValueKind == JsonValueKind.Array && sources.GetArrayLength() > 0 => "platform",
                 "PUBLICATION" when field.Value.ValueKind == JsonValueKind.String &&
                     field.Value.GetString() is "enabled" or "disabled" => field.Value.GetString()!,
                 "FUNDING_CEILINGS" when field.Value.ValueKind == JsonValueKind.String &&

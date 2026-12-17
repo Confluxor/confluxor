@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Allow a pinned macOS managed profile with configured work sources to select the existing compatible platform TLS backend.
+
 - Keep GitHub source reconciliation pending when its first request finishes an in-progress incremental scan. The next reconcile request starts the full inventory.
 
 - Let the version 3 imported Build rehearsal request a bounded revision tied to the exact proposal, including CLI, docs and additive regression edits.

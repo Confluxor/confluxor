@@ -142,6 +142,11 @@ credential in the owner-private file
 `issue-credentials/confluxor_work_source_token_confluxor_issues` (mode 0600).
 Do not put the credential value in JSON or a command argument. The adapter
 still pins the numeric repository, connection, tenant and enrolled readers.
+For a compatible HTTPS source, a managed macOS selection can explicitly set
+`"WORK_SOURCE_TLS_BACKEND": "platform"` in the pinned `managed.json` with a
+nonempty `WORK_SOURCES` array. The Worker applies that selector at startup.
+Omitting it preserves the default backend. Source peer and hostname checks,
+credential pins and the PostgreSQL authorization fence still apply.
 
 For governed draft publication, add `GITHUB_PUBLICATION_FILE` and
 `GITHUB_PUBLICATION_SHA256` for the existing reviewed publisher selection,
