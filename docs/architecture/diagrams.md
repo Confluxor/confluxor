@@ -37,7 +37,10 @@ flowchart LR
     EXEC -->|"Earlier effects settled"| FENCE["Exact prerequisite settlement check"]
     FENCE -->|"Imported reviewed Build"| REVIEW["Separate settled reviewer"]
     REVIEW --> VERIFY
-    REVIEW --> DECISION["Durable accept for the exact diff"]
+    REVIEW -->|"Revision requested"| REVISED["One revised author and reviewer round"]
+    REVISED --> VERIFY
+    REVIEW -->|"Accepted"| DECISION["Durable accept for the exact diff"]
+    REVISED -->|"Accepted"| DECISION
     RECEIPT --> EXPORT_FENCE["Same-snapshot review and settlement check"]
     DECISION --> EXPORT_FENCE
     EXPORT_FENCE --> EXPORT["Private imported export"]

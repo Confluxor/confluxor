@@ -22,8 +22,11 @@ snapshot. A missing, rejected or mismatched review withholds export.
 
 Imported candidate export revalidates the exact author and reviewer
 settlements bound to the original stage checkpoint in the same database
-snapshot as the independent reviewer decision. The later local verification
-checkpoint and candidate receipt still bind the final artifact.
+snapshot as the independent reviewer decision. When the reviewer requests a
+revision, the completion mutation selects the revised dispatches and checks
+the original settlements. Export also checks the recorded revision request
+for a different diff and the final reviewer's exact acceptance. The later
+local verification checkpoint and candidate receipt still bind the final artifact.
 
 Generated stages now revalidate the exact settlement of dependent effects
 at the scheduler writer and common Worker handoff. Final protected

@@ -215,6 +215,8 @@ deployment. Set `reviewImportedBuild` to `true` and leave
 and pinned remote Git source. The Worker creates separate zero-dollar author
 and reviewer jobs, confirms each terminal settlement, then runs the pinned
 checks. The run graph identifies both dispatches and the verification step.
+If the first reviewer requests a change, the workflow allows one revised
+author and reviewer round under the same task and source pins.
 This setting is limited to the offline rehearsal recipient. Qualified live
 imported Builds still require a provider route with preventive funding and
 independent settlement for each stage.
@@ -273,8 +275,9 @@ author and reviewer dispatches, and a durable reviewer accept record for the
 exact task, run and diff digest. The Worker reads those records and the exact
 terminal settlements in one database snapshot. A missing or contradictory
 stage settlement withholds the export even after the local verification
-completes. Inspection of a single-author result remains available through
-the review view.
+completes. For a revised candidate, the original settlements and the first
+reviewer's recorded revision request must also match. Inspection of a
+single-author result remains available through the review view.
 
 The pinned remote version 3 proposal can grant individual CLI source and
 onboarding documentation files. An independent Python regression needs an

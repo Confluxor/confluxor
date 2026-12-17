@@ -171,7 +171,7 @@ public sealed partial class EngineeringWorkflowService
             (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
         // Seal the contributing dispatch identities with the candidate bytes and independently verified report.
         var accepted = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch,
-            CoauthorDispatch = coauthorDispatch };
+            CoauthorDispatch = coauthorDispatch, Revised = previousDiff is not null };
         if (supplemental is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
         {
             using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
@@ -191,10 +191,11 @@ public sealed partial class EngineeringWorkflowService
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
         if (intent is not null)
             return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
-                reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, () => MayDispatch(work.ProviderId)), token);
+                reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, () => MayDispatch(work.ProviderId))
+                { Revised = accepted.Revised }, token);
         return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
             ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
-                authorDispatch, reviewDispatch, passed, previousDiff is not null, coauthorDispatch)
+                authorDispatch, reviewDispatch, passed, accepted.Revised, coauthorDispatch)
             : Unavailable(), token);
 
         JsonObject AuthorRequest(IEnumerable<string> paths)

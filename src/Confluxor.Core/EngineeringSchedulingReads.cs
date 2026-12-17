@@ -32,7 +32,9 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         decision.Dispatch == candidate.ReviewDispatch && decision.CandidateDigest == candidate.DiffDigest;
 
     public bool MatchesAcceptedImportedSettlements(EngineeringCandidate candidate, ClarificationEvent stageCheckpoint,
-        EngineeringRunEvidence? author, EngineeringRunEvidence? reviewer, EngineeringRunEvidence? coauthor)
+        EngineeringRunEvidence? author, EngineeringRunEvidence? reviewer, EngineeringRunEvidence? coauthor,
+        EngineeringRunEvidence? initialAuthor = null, EngineeringRunEvidence? initialReviewer = null,
+        OperationalReviewEvidence? revisionRequest = null)
     {
         if (AcceptedIntegratedCandidate is null || Job is not { } parent ||
             Current is not { Inputs: { StageGraph: { } graph, EngineeringIntent: { } binding } } checkpoint ||
@@ -45,13 +47,25 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             !graph.Within(binding.MaximumAllowanceUsd) || !original.Within(binding.MaximumAllowanceUsd) ||
             graph.ParallelAuthors != original.ParallelAuthors || !graph.Grants.SequenceEqual(original.Grants) ||
             !candidate.HasSeparateReview() || graph.ParallelAuthors != candidate.CoauthorDispatch.HasValue ||
-            author?.ConfirmsGeneratedStage(parent, stageCheckpoint, "author", candidate.AuthorDispatch) != true ||
-            reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint, "review", candidate.ReviewDispatch) != true)
+            author?.ConfirmsGeneratedStage(parent, stageCheckpoint,
+                candidate.Revised ? "author-revision" : "author", candidate.AuthorDispatch) != true ||
+            reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint,
+                candidate.Revised ? "review-revision" : "review", candidate.ReviewDispatch) != true ||
+            (graph.ParallelAuthors
+                ? coauthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "coauthor", candidate.CoauthorDispatch) != true
+                : coauthor is not null))
             return false;
 
-        return graph.ParallelAuthors
-            ? coauthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "coauthor", candidate.CoauthorDispatch) == true
-            : coauthor is null;
+        if (!candidate.Revised)
+            return initialAuthor is null && initialReviewer is null && revisionRequest is null;
+
+        var intent = binding.Intent;
+        return initialAuthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "author") == true &&
+            revisionRequest is { Valid: true, Disposition: "revise" } &&
+            revisionRequest.Workspace == intent.Workspace && revisionRequest.Task == intent.Task &&
+            revisionRequest.Run == intent.Run && revisionRequest.Info + revisionRequest.Warnings + revisionRequest.Errors > 0 &&
+            !string.Equals(revisionRequest.CandidateDigest, candidate.DiffDigest, StringComparison.OrdinalIgnoreCase) &&
+            initialReviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint, "review", revisionRequest.Dispatch) == true;
     }
 
     public bool ConfirmsGeneratedStage(ScheduledJob parent, ClarificationEvent parentCheckpoint, string role,

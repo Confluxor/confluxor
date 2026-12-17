@@ -200,6 +200,8 @@ public sealed record EngineeringCandidate(Guid Run, string TaskRevision,
     public Guid? ReviewDispatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? CoauthorDispatch { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Revised { get; init; }
 
     public bool HasSeparateReview() =>
         AuthorDispatch is { } author && author != Guid.Empty &&

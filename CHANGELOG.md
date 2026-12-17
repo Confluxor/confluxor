@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Complete a revised imported Build using the revised author and reviewer dispatches. Export verifies both rounds of settlements, the original revision request and final acceptance.
+
 - Revalidate the exact author and reviewer settlements when reading an accepted imported Build for export or scoped run presentation.
 
 - Recheck the settlements of earlier generated Build stages at scheduler admission, dispatch, Worker handoff and candidate completion. Unconfirmed or contradictory terminal evidence fences dependent work and preserves the original financial record.

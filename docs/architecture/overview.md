@@ -212,7 +212,9 @@ review authority.
 
 For imported staged Builds, readback pairs the terminal parent candidate
 reference with the reviewer's durable decision for the exact diff. Bounded
-run observations and private export share this evidence check.
+run observations and private export share this evidence check. A revised
+Build seals the revised dispatches in the candidate and requires settlements
+for both rounds, the original revision request and final acceptance.
 
 Generated Build dependencies are checked at scheduler admission, dispatch,
 Worker handoff and verification completion. Each dependent stage requires

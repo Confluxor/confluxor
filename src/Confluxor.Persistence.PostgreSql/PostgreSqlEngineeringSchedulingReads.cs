@@ -57,22 +57,41 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
                 return false;
             // The local verification dispatch appended the terminal checkpoint. The stages retain
             // the preceding checkpoint in their identities. Read their live settlements in this snapshot.
-            var author = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", ct);
-            var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", ct);
+            var author = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
+                candidate.Revised ? "author-revision" : "author", ct);
+            var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
+                candidate.Revised ? "review-revision" : "review", ct);
             var coauthor = candidate.CoauthorDispatch.HasValue
                 ? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "coauthor", ct) : null;
-            if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor))
+            EngineeringRunEvidence? initialAuthor = null, initialReviewer = null;
+            OperationalReviewEvidence? revisionRequest = null;
+            if (candidate.Revised)
+            {
+                initialAuthor = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", ct);
+                initialReviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", ct);
+                if (initialReviewer?.Job?.DispatchId is { } initialDispatch)
+                    revisionRequest = await ReadReviewDecisionAsync(db, intent, initialDispatch, ct);
+            }
+            if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
+                initialAuthor, initialReviewer, revisionRequest))
                 return false;
-            using var query = db.Command("""
-                SELECT candidate_digest,disposition,info,warnings,errors FROM observability.review_observations
-                WHERE workspace_id=$1 AND task_id=$2 AND run_id=$3 AND dispatch_id=$4
-                """, Uuid(intent.Workspace), Uuid(intent.Task), Uuid(intent.Run), Uuid(dispatch));
-            await using var row = await query.ExecuteReaderAsync(ct);
-            if (!await row.ReadAsync(ct)) return false;
-            var decision = new OperationalReviewEvidence(intent.Workspace, intent.Task, intent.Run, dispatch,
-                row.GetString(0), row.GetString(1), row.GetInt16(2), row.GetInt16(3), row.GetInt16(4));
+            var decision = await ReadReviewDecisionAsync(db, intent, dispatch, ct);
             return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);
         }, token);
+
+    private static async Task<OperationalReviewEvidence?> ReadReviewDecisionAsync(Session db, EngineeringRunIntent intent,
+        Guid dispatch, CancellationToken token)
+    {
+        using var query = db.Command("""
+            SELECT candidate_digest,disposition,info,warnings,errors FROM observability.review_observations
+            WHERE workspace_id=$1 AND task_id=$2 AND run_id=$3 AND dispatch_id=$4
+            """, Uuid(intent.Workspace), Uuid(intent.Task), Uuid(intent.Run), Uuid(dispatch));
+        await using var row = await query.ExecuteReaderAsync(token);
+        return await row.ReadAsync(token)
+            ? new(intent.Workspace, intent.Task, intent.Run, dispatch, row.GetString(0), row.GetString(1),
+                row.GetInt16(2), row.GetInt16(3), row.GetInt16(4))
+            : null;
+    }
 
     private static async Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Session db, Guid run, CancellationToken ct)
     {

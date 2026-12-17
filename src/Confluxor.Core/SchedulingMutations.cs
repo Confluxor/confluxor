@@ -91,7 +91,10 @@ public abstract record SchedulingMutation
     }
 
     public sealed record CompleteIntentBuild(ScheduledJob Job, Guid Checkpoint, string Artifact, Guid Author, Guid Reviewer,
-        Guid? Coauthor, bool Passed, EngineeringIntentExecution Binding, Func<bool> HasCurrentIdentity) : SchedulingMutation;
+        Guid? Coauthor, bool Passed, EngineeringIntentExecution Binding, Func<bool> HasCurrentIdentity) : SchedulingMutation
+    {
+        public bool Revised { get; init; }
+    }
 
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
     public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation
@@ -144,7 +147,7 @@ public abstract record SchedulingMutation
         RegisterEngineering e => e.Register(tx),
         CompleteIntentBuild c => c.HasCurrentIdentity()
             ? tx.CompleteGeneratedVerification(c.Job, c.Checkpoint, c.Artifact, c.Author, c.Reviewer, c.Passed,
-                coauthor: c.Coauthor, intent: c.Binding)
+                revised: c.Revised, coauthor: c.Coauthor, intent: c.Binding)
             : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         RegisterEngineeringIntent => new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),
