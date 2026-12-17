@@ -14,7 +14,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         UseAsync(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
             await CheckSchedulingFormatAsync(db, false, ct);
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
@@ -39,7 +39,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         return await UseAsync<Task<T>?>(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await db.ExecuteAsync("""
                 SET LOCAL lock_timeout = '2s';
                 SET LOCAL statement_timeout = '2s';

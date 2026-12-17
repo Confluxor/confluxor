@@ -7,11 +7,45 @@ namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSchedulingReads
 {
+    private Func<ProviderDispatchBinding, CancellationToken, Task<PendingMeteredComputation?>>? heldComputationReader;
+
+    public void BindHeldComputationReader(Func<ProviderDispatchBinding, CancellationToken, Task<PendingMeteredComputation?>> reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        heldComputationReader = reader;
+    }
+
+    private Session AuthoritySession(Npgsql.NpgsqlConnection connection, Npgsql.NpgsqlTransaction transaction) =>
+        new(connection, transaction) { HeldComputationReader = heldComputationReader };
+
+    private static async Task<PendingMeteredComputation?> VerifyHeldComputationAsync(Session db, SchedulingSnapshot snapshot,
+        ScheduledJob job, CancellationToken token)
+    {
+        if (db.HeldComputationReader is not { } reader ||
+            job is not { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false, DispatchId: { } dispatch,
+                Lease: { } lease } ||
+            snapshot.Clarifications.LastOrDefault(c => c.JobId == job.Work.Id) is not
+                { RetainsEngineeringOutput: true, ProviderDispatch: { } binding } ||
+            binding.Dispatch != dispatch || binding.Job != job.Work.Id || binding.LeaseEpoch != lease.Epoch)
+            return null;
+
+        var relevant = snapshot.Settlements.Where(s => s.Evidence.JobId == job.Work.Id &&
+            (s.Evidence.TerminalConfirmed || s.Evidence.EvidenceReference.StartsWith("held-computation:", StringComparison.Ordinal)))
+            .Take(2).ToArray();
+        if (relevant is not [{ Evidence: { TerminalConfirmed: false, Observations.IsEmpty: true } recorded }] ||
+            await reader(binding, token) is not { } outcome || outcome.Dispatch != binding ||
+            outcome.EvidenceReference != recorded.EvidenceReference ||
+            !outcome.MatchesFullHold(snapshot.Reservations.Where(r => r.JobId == binding.Job && r.Epoch == binding.LeaseEpoch)
+                .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (r, a.Definition))))
+            return null;
+        return outcome;
+    }
+
     private Task<T> ReadEngineeringAsync<T>(Func<Session, CancellationToken, Task<T>> read, CancellationToken token) =>
         UseAsync(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
             await CheckSchedulingFormatAsync(db, false, ct);
             return await read(db, ct);
@@ -102,6 +136,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         var current = await ReadCheckpointEventAsync(db, run, false, ct);
         new JobCheckpoint(job, current, null, []).Validate();
         if (job?.DispatchId is not { } dispatch) return new(job, current, false, false, null);
+        var held = job.State == ScheduledState.ReconciliationRequired && db.HeldComputationReader is not null
+            ? await VerifyHeldComputationAsync(db, await LoadSchedulingAsync(db, ct, [run]), job, ct)
+            : null;
         using var command = db.Command("""
             SELECT EXISTS(SELECT FROM accounting.settlement_events
                 WHERE job_id=$1 AND terminal_confirmed AND evidence_reference=$2),
@@ -112,7 +149,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             """, Uuid(run), Text($"execution:{dispatch:N}"));
         await using var rows = await command.ExecuteReaderAsync(ct);
         if (!await rows.ReadAsync(ct)) throw new InvalidOperationException("Missing settlement projection.");
-        return new(job, current, rows.GetBoolean(0), rows.GetBoolean(1), OptionalText(rows, 2));
+        return new(job, current, rows.GetBoolean(0), rows.GetBoolean(1), OptionalText(rows, 2)) { HeldComputation = held };
     }
 
     public async Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,

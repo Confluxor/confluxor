@@ -187,7 +187,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 async Task<SchedulingStatus> AttemptAsync(ProjectionCheckpoint? checkpoint)
                 {
                     await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-                    var db = new Session(connection, transaction);
+                    var db = AuthoritySession(connection, transaction);
                     await CheckSchedulingFormatAsync(db, true, ct);
                     var status = currentIdentity() ? await ValidateAsync(db, actor, projection, checkpoint, ct) : SchedulingStatus.Denied;
                     if (!currentIdentity()) status = SchedulingStatus.Denied;

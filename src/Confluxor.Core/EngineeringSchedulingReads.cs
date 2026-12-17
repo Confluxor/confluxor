@@ -9,6 +9,8 @@ public sealed record EngineeringOutputAuthority(Guid Dispatch, WorkflowMode Mode
 public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEvent? Current,
     bool HasExactReceipt, bool HasConflictingReceipt, string? LastTerminalReference)
 {
+    public PendingMeteredComputation? HeldComputation { get; init; }
+
     public string? AcceptedIntegratedCandidate =>
         Job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true, DispatchId: not null } &&
         Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph: not null, Inputs.EngineeringIntent: not null } &&
@@ -73,9 +75,12 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
     public bool ConfirmsGeneratedStage(ScheduledJob parent, ClarificationEvent parentCheckpoint, string role,
         Guid? expectedDispatch = null)
     {
-        if (!HasExactReceipt || HasConflictingReceipt ||
-            Job is not { Governed: true, State: ScheduledState.Completed, Reason: SchedulingReason.None,
-                TerminalConfirmed: true, DispatchId: { } dispatch } stage ||
+        if (HasConflictingReceipt || Job is not { Governed: true, DispatchId: { } dispatch } stage ||
+            !(HasExactReceipt && stage is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true } ||
+                HeldComputation is { } held && Current?.ProviderDispatch == held.Dispatch &&
+                stage is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } &&
+                role is ("author" or "author-revision") &&
+                parentCheckpoint.Inputs.EngineeringIntent?.Intent.Imported == true) ||
             dispatch == Guid.Empty || expectedDispatch is { } expected && dispatch != expected ||
             !SchedulingTransaction.TryGeneratedStage(stage.Work.WorkReference, out var parentId, out var checkpointId, out var stageRole) ||
             parentId != parent.Work.Id || checkpointId != parentCheckpoint.Id || stageRole != role ||

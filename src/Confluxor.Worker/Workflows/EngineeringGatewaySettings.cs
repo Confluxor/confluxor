@@ -131,6 +131,7 @@ internal sealed class EngineeringGatewayRoutes
     private readonly string trustKey;
     private readonly string? trustKeyDigest;
     private readonly bool personalInstallation;
+    internal bool PersonalInstallation => personalInstallation;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
         Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false)
     {

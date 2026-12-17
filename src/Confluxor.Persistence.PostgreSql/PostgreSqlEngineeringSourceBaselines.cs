@@ -30,7 +30,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         return UseAsync<EngineeringSourceAcquisition?>(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             if (await db.ScalarAsync("SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE", ct)
                 is not short version || version != SchedulingTransaction.FormatVersion)
                 throw new InvalidOperationException("Unsupported scheduling storage format.");
@@ -52,7 +52,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         return UseAsync<EngineeringSourceBaseline?>(async (connection, committing, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
             var current = await ReadAuthorizedSourceAcquisitionAsync(db, intent.Workspace, intent.Principal, intent.Operation,
                 resolvePolicy, currentAuthority, ct);
@@ -85,7 +85,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         UseAsync<T?>(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             if (await db.ScalarAsync("SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE", ct)
                 is not short version || version != SchedulingTransaction.FormatVersion)
                 throw new InvalidOperationException("Unsupported scheduling storage format.");
@@ -117,7 +117,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         UseAsync<string?>(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             if (!await IntentBindingIsCurrentAsync(db, intent, source, ct)) return null;
             if (intent.Imported)
             {

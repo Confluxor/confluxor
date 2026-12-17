@@ -176,6 +176,13 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
             observed.InputTokens, observed.OutputTokens, observed.ReservedUsd, observed.PriceVersion);
     }
 
+    public async Task<string?> ReadHeldOutputAsync(PendingMeteredComputation proof, CancellationToken token)
+    {
+        var response = await ((IEngineeringOutputStore)artifacts).ReadAsync(proof.Dispatch.Dispatch, token);
+        return OutputDigest(response) == proof.OutputSha256 &&
+            await ReadPendingComputationAsync(proof.Dispatch, token) == proof ? response : null;
+    }
+
     private async Task<FinalizedDebit?> ReadVerifiedDebitAsync(ObservedUsage observed, CancellationToken token)
     {
         var dispatch = observed.Dispatch.Dispatch;

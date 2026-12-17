@@ -51,11 +51,11 @@ public sealed record PendingMeteredComputation(ProviderDispatchBinding Dispatch,
 {
     public const string Policy = "private-v1-reserve-until-reconciled";
 
-    internal string EvidenceReference => "held-computation:" + Convert.ToHexString(SHA256.HashData(
+    public string EvidenceReference => "held-computation:" + Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(FormattableString.Invariant(
             $"{Dispatch.Dispatch:N}\n{Dispatch.ReservationDigest}\n{ProviderRequest:N}\n{PermitSha256}\n{RequestSha256}\n{OutputSha256}\n{InputTokens}\n{OutputTokens}\n{ReservedUsd:G29}\n{PriceVersion}"))));
 
-    internal bool MatchesFullHold(IEnumerable<(ResourceReservation Row, CapacityDefinition Account)> reservations)
+    public bool MatchesFullHold(IEnumerable<(ResourceReservation Row, CapacityDefinition Account)> reservations)
     {
         var rows = reservations.ToArray();
         var money = rows.Where(x => x.Account.Resource == new ResourceKey(ResourceKind.MonetarySpend, "USD")).ToArray();
@@ -78,6 +78,9 @@ public sealed record PendingMeteredComputation(ProviderDispatchBinding Dispatch,
 public interface IPendingMeteredComputationAuthority : IProviderOutcomeAuthority
 {
     Task<PendingMeteredComputation?> ReadPendingComputationAsync(ProviderDispatchBinding dispatch, CancellationToken token);
+
+    Task<string?> ReadHeldOutputAsync(PendingMeteredComputation proof, CancellationToken token) =>
+        Task.FromResult<string?>(null);
 }
 
 public sealed partial class DurableScheduling
@@ -160,14 +163,31 @@ public sealed partial class SchedulingTransaction
             (s.Evidence.TerminalConfirmed || s.Evidence.EvidenceReference.StartsWith("held-computation:", StringComparison.Ordinal)))
             .Take(2).ToArray();
         var reference = computation.EvidenceReference;
-        if (recorded.Length > 0)
-            return new(recorded is [var prior] && !prior.Evidence.TerminalConfirmed && prior.Evidence.EvidenceReference == reference
-                ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict, SchedulingReason.Replay, job);
-        var evidence = new SettlementEvidence(eventId, binding.Job, false, [], reference);
-        Validate(evidence);
-        if (settlements.ContainsKey(eventId)) return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
-        settlements.Add(eventId, new(evidence, now));
-        return Save(job with { Version = job.Version + 1 }, SchedulingStatus.Applied);
+        if (recorded.Length > 0 &&
+            !(recorded is [var prior] && !prior.Evidence.TerminalConfirmed && prior.Evidence.EvidenceReference == reference))
+            return new(SchedulingStatus.Conflict, SchedulingReason.Replay, job);
+        if (recorded.Length == 0)
+        {
+            var evidence = new SettlementEvidence(eventId, binding.Job, false, [], reference);
+            Validate(evidence);
+            if (settlements.ContainsKey(eventId)) return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
+            settlements.Add(eventId, new(evidence, now));
+        }
+        // Successful computation no longer occupies execution slots. The original USD
+        // and usage reservations remain held until independent debit reconciliation.
+        var occupied = reservations.Values.Where(r => r.JobId == binding.Job && r.Epoch == binding.LeaseEpoch &&
+            r.Held > 0 && Occupancy(accounts[r.AccountId].Definition.Resource.Kind)).ToArray();
+        foreach (var row in occupied)
+        {
+            var account = accounts[row.AccountId];
+            accounts[row.AccountId] = account with { Reserved = account.Reserved - row.Held };
+            reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = 0, Actual = 0 };
+        }
+        if (recorded.Length > 0 && occupied.Length == 0)
+            return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
+        var saved = Save(job with { Version = job.Version + 1 }, SchedulingStatus.Applied);
+        if (occupied.Length > 0) WakeCapacityWaiters();
+        return saved;
     }
 
     private string ReservationDigest(LeaseIdentity lease) => ComputeReservationDigest(

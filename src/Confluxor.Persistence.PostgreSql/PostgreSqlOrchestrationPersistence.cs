@@ -337,6 +337,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
 
     internal sealed class Session(NpgsqlConnection connection, NpgsqlTransaction? transaction)
     {
+        internal Func<Confluxor.Core.Scheduling.ProviderDispatchBinding, CancellationToken,
+            Task<Confluxor.Core.Scheduling.PendingMeteredComputation?>>? HeldComputationReader { get; init; }
+
         internal NpgsqlBatch Batch() => new(connection, transaction);
 
         internal NpgsqlCommand Command(string sql, params NpgsqlParameter[] arguments)

@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Allow the enrolled personal Build to verify and export reviewed work using
+  an authenticated held Bedrock outcome. Recheck the journal and full
+  reservations at the scheduler and export fences. Release completed compute
+  slots independently of debit settlement.
 - Record the private held Bedrock computation under the scheduler fence.
   The nonterminal record binds dispatch, permit, request, output, usage and
   price without posting a debit or changing any reservation.

@@ -52,13 +52,16 @@ public sealed partial class SchedulingTransaction
         return Save(job with { Reason = SchedulingReason.WorkUnavailable, Version = job.Version + 1 }, SchedulingStatus.Denied);
     }
 
+    public IReadOnlyDictionary<Guid, PendingMeteredComputation>? VerifiedHeldComputations { private get; init; }
+
     private bool GeneratedStageSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role, Guid? dispatch = null)
     {
         var prefix = $"v02-stage:{parent.Work.Id:N}:{checkpoint.Id:N}:{role}:";
         var matches = jobs.Values.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal)).Take(2).ToArray();
         if (matches is not [var stage]) return false;
         var current = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id);
-        return EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id))
+        var evidence = EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id));
+        return (evidence with { HeldComputation = VerifiedHeldComputations?.GetValueOrDefault(stage.Work.Id) })
             .ConfirmsGeneratedStage(parent, checkpoint, role, dispatch);
     }
 

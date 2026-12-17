@@ -312,7 +312,13 @@ public sealed partial class EngineeringWorkflowService
                 return (await RejectParentAsync(), default, null);
             if (stored.State == ScheduledState.ReconciliationRequired && role is "author" or "author-revision" &&
                 hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
-                await scheduler.RecordHeldComputationAsync(stage, registry, ct);
+            {
+                if (await scheduler.RecordHeldComputationAsync(stage, registry, ct) is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied &&
+                    (await scheduler.ReadEngineeringRunAsync(stageId, ct)).HeldComputation is { } held &&
+                    registry.FindRegistration(held.Dispatch.Provider)?.OutcomeAuthority is IPendingMeteredComputationAuthority pending &&
+                    await pending.ReadHeldOutputAsync(held, ct) is { } heldOutput)
+                    return (received, held.Dispatch.Dispatch, heldOutput);
+            }
             if (stored.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired)
                 return (new(SchedulingStatus.Deferred, stored.Reason, parent), default, null);
             if (stored.State != ScheduledState.Completed)

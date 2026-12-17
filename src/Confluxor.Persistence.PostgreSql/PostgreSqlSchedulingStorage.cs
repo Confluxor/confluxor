@@ -64,7 +64,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         return UseAsync(async (connection, markCommitting, token) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, token);
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
@@ -83,7 +83,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var before = await LoadSchedulingAsync(db, token, selected, dependencies, new DateTimeOffset(now));
             var outside = selected is null || before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
                 await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
-            var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside);
+            var held = new Dictionary<Guid, PendingMeteredComputation>();
+            Guid? stageParent = operation switch
+            {
+                SchedulingMutation.CompleteIntentBuild complete => complete.Job.Work.Id,
+                { Registration.Work: { } registering } => DispatchAuthorityEvidence.ReferencedParent(registering),
+                SchedulingMutation.GovernedDispatch dispatch => DispatchAuthorityEvidence.ReferencedParent(dispatch.Job.Work),
+                SchedulingMutation.Acquire acquire when before.Jobs.SingleOrDefault(j => j.Work.Id == acquire.Job) is { } work =>
+                    DispatchAuthorityEvidence.ReferencedParent(work.Work),
+                _ => null
+            };
+            if (stageParent is { } parent && db.HeldComputationReader is not null)
+                foreach (var job in before.Jobs.Where(j => j.State == ScheduledState.ReconciliationRequired &&
+                             DispatchAuthorityEvidence.ReferencedParent(j.Work) == parent))
+                    if (await VerifyHeldComputationAsync(db, before, job, token) is { } proof)
+                        held.Add(job.Work.Id, proof);
+            var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside) { VerifiedHeldComputations = held };
             var result = mayApply is null || await mayApply(db, token)
                 ? transition(changes) : (deny ?? throw new InvalidOperationException("A scheduling authority gate requires a denial outcome."))();
             var after = changes.Snapshot;
@@ -123,7 +138,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         UseAsync(async (connection, markCommitting, token) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await db.ExecuteAsync("SET TRANSACTION READ ONLY", token);
             await CheckSchedulingFormatAsync(db, false, token);
             var snapshot = await LoadSchedulingAsync(db, token);

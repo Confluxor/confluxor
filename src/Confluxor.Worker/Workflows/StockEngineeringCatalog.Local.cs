@@ -89,6 +89,14 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         if ((!IsOfflineRehearsal && gateways is null) || !Path.IsPathFullyQualified(path) ||
             !EngineeringGenerationInventory.Digest(pin) || OperatingSystem.IsWindows())
             throw new InvalidOperationException("Build requires an explicitly pinned rehearsal or qualified deployment.");
+        if (gateways is { PersonalInstallation: true } &&
+            runs is Confluxor.Persistence.PostgreSql.PostgreSqlOrchestrationPersistence postgres)
+            postgres.BindHeldComputationReader((binding, token) =>
+                gateways?.FindService(binding.Provider) is { ModelQualificationCurrent: true } route &&
+                route.EvidenceDigest == binding.Qualification &&
+                registry.ListEnabled().SingleOrDefault(provider => provider.Capabilities.ProviderId == binding.Provider)?.OutcomeAuthority is IPendingMeteredComputationAuthority reader
+                    ? reader.ReadPendingComputationAsync(binding, token)
+                    : Task.FromResult<PendingMeteredComputation?>(null));
         var bytes = ReadLocalPolicy(path, pin);
         using var root = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
         var executions = ImmutableDictionary.CreateBuilder<string, LocalExecution>(StringComparer.Ordinal);

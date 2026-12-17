@@ -11,7 +11,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         UseAsync<string?>(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var db = new Session(connection, transaction);
+            var db = AuthoritySession(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
             if (await ReadEngineeringPresentationWindowAsync(db, workspace, task, actor, run, ct) is not { } source) return null;
             var binding = await ReadPresentationBindingAsync(db, workspace, task, actor, run,

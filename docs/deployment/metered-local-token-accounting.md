@@ -56,10 +56,16 @@ retained output to the original dispatch. The imported Build graph exposes
 `PendingReconciliation` only after matching the stage's qualified dispatch
 and confirming the full USD hold. For an eligible imported author, the
 scheduler records a digest of the verified computation in a nonterminal
-event with no resource observations. The record survives restart and leaves
-all holds intact. The graph reports the provider request and token usage
-separately from settlement. Dependent review and export still require final
-debit.
+event with no resource observations. The record survives restart. Successful
+computation releases occupied execution slots while keeping the original
+USD and usage reservations held. The graph reports provider request and
+token usage separately from settlement.
+
+An enrolled personal profile can use the retained output for review and
+export while the debit remains pending. The scheduler and the response
+delivery gate check the stored proof against the current provider evidence
+and full holds. Unavailable, malformed or conflicting evidence blocks
+handoff. Independent debit reconciliation can still settle the same request.
 
 If a stage remains in reconciliation without the pending-billing fields,
 check the original stage and lease binding, intact scoped reserves,
