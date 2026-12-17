@@ -50,6 +50,7 @@ public sealed partial class EngineeringWorkflowService
         var graph = checkpoint.Inputs.StageGraph;
         var parallel = !policy.ParallelAuthorPaths.IsEmpty;
         if (parallel != (graph?.ParallelAuthors ?? false)) return Unavailable();
+        var structuredWorkspaceReview = intent?.Intent.Imported == true && policy.ProposalVersion == 3;
         var tree = policy.Baseline;
         var writable = new JsonArray();
         foreach (var path in policy.WritablePaths.Order(StringComparer.Ordinal))
@@ -115,9 +116,8 @@ public sealed partial class EngineeringWorkflowService
                 reviewerInput = SourceProposalReview.Request(policy, preview, edits, sourceVerifier.DescribeChecks());
             }
             else if (policy.ProposalVersion == 3)
-                reviewerInput = new JsonObject { ["stage"] = "review-v3", ["policy"] = policy.Digest(),
-                    ["baseRevision"] = tree.BaseRevisions.Single().Value, ["diff"] = candidateDigest,
-                    ["writable"] = writable.DeepClone(), ["edits"] = edits };
+                reviewerInput = SourceProposalReview.WorkspaceRequest(policy, candidateDigest, writable, edits,
+                    structuredWorkspaceReview);
             else reviewerInput = new JsonObject { ["stage"] = "review-v1", ["policy"] = policy.Digest(),
                 ["diff"] = candidateDigest, ["edits"] = edits };
 
@@ -125,14 +125,15 @@ public sealed partial class EngineeringWorkflowService
             if (reviewer.Response is null) return reviewer.Status;
             reviewDispatch = reviewer.Dispatch;
             if (authorDispatch == reviewDispatch) return await RejectParentAsync();
-            if (preview is null)
+            if (preview is null && !structuredWorkspaceReview)
             {
                 var accepts = ReviewAccepts(reviewer.Response, policy.Digest(), candidateDigest);
                 if (!await RecordReviewAsync(accepts ? "accept" : "invalid", [])) return Unavailable();
                 if (!accepts) return await RejectParentAsync();
                 break;
             }
-            var decision = SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview);
+            var decision = preview is not null ? SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview)
+                : SourceProposalReview.ParseWorkspace(reviewer.Response, policy.Digest(), candidateDigest, changed);
             if (!await RecordReviewAsync(decision?.Disposition ?? "invalid", decision?.Findings ?? [])) return Unavailable();
             if (decision?.Disposition == "accept") break;
             if (decision?.Disposition != "revise" || previousDiff is not null) return await RejectParentAsync();

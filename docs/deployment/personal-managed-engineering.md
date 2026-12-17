@@ -216,7 +216,10 @@ and pinned remote Git source. The Worker creates separate zero-dollar author
 and reviewer jobs, confirms each terminal settlement, then runs the pinned
 checks. The run graph identifies both dispatches and the verification step.
 If the first reviewer requests a change, the workflow allows one revised
-author and reviewer round under the same task and source pins.
+author and reviewer round under the same task and source pins. The version 3
+review response binds the exact policy and diff. It can accept, request a
+revision or reject. A revision or rejection names a changed path and includes
+a finding. An accepted proposal still runs the deployment's pinned checks.
 This setting is limited to the offline rehearsal recipient. Qualified live
 imported Builds still require a provider route with preventive funding and
 independent settlement for each stage.

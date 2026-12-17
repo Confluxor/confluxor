@@ -35,18 +35,45 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
         };
     }
 
-    public static SourceProposalReview? Parse(string response, string policy, ReviewedBuild evidence)
+    internal static JsonObject WorkspaceRequest(GeneratedBuildPolicy policy, string diff, JsonArray writable, JsonArray edits,
+        bool structured)
+    {
+        var request = new JsonObject { ["stage"] = "review-v3", ["policy"] = policy.Digest(),
+            ["baseRevision"] = policy.Baseline.BaseRevisions.Single().Value, ["diff"] = diff,
+            ["writable"] = writable.DeepClone(), ["edits"] = edits };
+        if (structured)
+        {
+            request["structuredReview"] = true;
+            request["responseContract"] = "Return only one JSON object with version (number 3), policy and diff copied " +
+                "from this request, disposition (accept, revise or reject), and findings. Each finding has severity " +
+                "(info, warning or error), a changed path, finding and requestedChange strings. " +
+                "A revise or reject decision requires a finding. An error requires revise or reject.";
+        }
+        return request;
+    }
+
+    public static SourceProposalReview? Parse(string response, string policy, ReviewedBuild evidence) =>
+        Parse(response, policy, evidence.Candidate.DiffDigest, evidence.Candidate.ChangedFiles, evidence.ReportDigest);
+
+    public static SourceProposalReview? ParseWorkspace(string response, string policy, string diff,
+        IReadOnlyCollection<string> changedPaths) => Parse(response, policy, diff, changedPaths, null);
+
+    private static SourceProposalReview? Parse(string response, string policy, string diff,
+        IReadOnlyCollection<string> changedPaths, string? report)
     {
         if (Encoding.UTF8.GetByteCount(response) > 16384) return null;
         try
         {
             using var doc = JsonDocument.Parse(response, new() { MaxDepth = 4, AllowDuplicateProperties = false });
             var root = doc.RootElement;
-            if (!GeneratedBuildPolicy.Exact(root, "version", "policy", "diff", "report", "disposition", "findings") ||
-                !root.GetProperty("version").TryGetInt32(out var version) || version != 2 ||
+            var expected = report is null
+                ? new[] { "version", "policy", "diff", "disposition", "findings" }
+                : new[] { "version", "policy", "diff", "report", "disposition", "findings" };
+            if (!GeneratedBuildPolicy.Exact(root, expected) ||
+                !root.GetProperty("version").TryGetInt32(out var version) || version != (report is null ? 3 : 2) ||
                 root.GetProperty("policy").GetString() != policy ||
-                root.GetProperty("diff").GetString() != evidence.Candidate.DiffDigest ||
-                root.GetProperty("report").GetString() != evidence.ReportDigest) return null;
+                root.GetProperty("diff").GetString() != diff ||
+                (report is not null && root.GetProperty("report").GetString() != report)) return null;
             var disposition = root.GetProperty("disposition").GetString();
             var entries = root.GetProperty("findings");
             if (disposition is not ("accept" or "revise" or "reject") || entries.GetArrayLength() > 8) return null;
@@ -55,7 +82,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
             {
                 if (!GeneratedBuildPolicy.Exact(entry, "severity", "path", "finding", "requestedChange") ||
                     entry.GetProperty("severity").GetString() is not ("info" or "warning" or "error") ||
-                    entry.GetProperty("path").GetString() is not { } path || !evidence.Candidate.ChangedFiles.Contains(path) ||
+                    entry.GetProperty("path").GetString() is not { } path || !changedPaths.Contains(path, StringComparer.Ordinal) ||
                     Text(entry, "finding") is not { } finding || Text(entry, "requestedChange") is not { } change)
                     return null;
                 findings.Add(new(entry.GetProperty("severity").GetString()!, path, finding, change));

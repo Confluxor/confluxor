@@ -24,7 +24,8 @@ dispatches. Pinned source excerpts reduce the input and replacement size for
 large authorized files. Imported export requires a durable acceptance of the
 exact diff by a separate reviewer and revalidates the contributing settlements.
 When the reviewer requests a revision, completion uses the revised dispatches
-and export checks the original round as well. Qualified provider review and
+and export checks the original round as well. The version 3 rehearsal now
+exercises revision requests for workspace edits. Qualified provider review and
 real issue delivery remain open under V12.1. Generated roles recheck earlier
 settlements at Worker boundaries. Whole-run funding and dedicated sender
 launch qualification remain outstanding for live imported Build.

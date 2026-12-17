@@ -231,8 +231,26 @@ internal static class GeneratedRehearsalResponses
         }
         return Decision(accepted && expected.Count == 0);
 
-        string Decision(bool verdict) => new JsonObject { ["policy"] = request.GetProperty("policy").GetString(),
-            ["diff"] = request.GetProperty("diff").GetString(), ["accepted"] = verdict }.ToJsonString();
+        string Decision(bool verdict)
+        {
+            var result = new JsonObject { ["policy"] = request.GetProperty("policy").GetString(),
+                ["diff"] = request.GetProperty("diff").GetString() };
+            if (!request.TryGetProperty("structuredReview", out var structured) || structured.ValueKind != JsonValueKind.True)
+            {
+                result["accepted"] = verdict;
+                return result.ToJsonString();
+            }
+
+            var findings = new JsonArray();
+            if (!verdict)
+                findings.Add(new JsonObject { ["severity"] = "error", ["path"] = proposed[0].GetProperty("path").GetString(),
+                    ["finding"] = "The proposed edits do not implement the complete fixture directive.",
+                    ["requestedChange"] = "Compare the changed files with the complete requested changes and correct the proposal." });
+            result["version"] = 3;
+            result["disposition"] = verdict ? "accept" : "revise";
+            result["findings"] = findings;
+            return result.ToJsonString();
+        }
     }
 
 }

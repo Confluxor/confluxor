@@ -27,6 +27,9 @@ revision, the completion mutation selects the revised dispatches and checks
 the original settlements. Export also checks the recorded revision request
 for a different diff and the final reviewer's exact acceptance. The later
 local verification checkpoint and candidate receipt still bind the final artifact.
+The imported workspace proposal format supports structured review with a
+policy digest, diff digest and bounded findings. Its revision response
+enters the same one-round workflow as the earlier source proposal format.
 
 Generated stages now revalidate the exact settlement of dependent effects
 at the scheduler writer and common Worker handoff. Final protected

@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Let the version 3 imported Build rehearsal request a bounded revision tied to the exact proposal, including CLI, docs and additive regression edits.
+
 - Complete a revised imported Build using the revised author and reviewer dispatches. Export verifies both rounds of settlements, the original revision request and final acceptance.
 
 - Revalidate the exact author and reviewer settlements when reading an accepted imported Build for export or scoped run presentation.
