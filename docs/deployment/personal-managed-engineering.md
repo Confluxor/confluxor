@@ -303,6 +303,14 @@ the corresponding before and after bytes. A length of −1 means absence.
 Remote delivery requires separate checks of Git preimages, file modes, the
 resulting tree, independent review and delivery authority.
 
+The standalone `tests/independent/engineering/test_cli_export_tls.py`
+regression takes a staged `confluxor.dll` and a private fixture directory.
+It serves a synthetic export over loopback HTTPS using an explicitly
+pinned self-issued fixture certificate. The real CLI checks membership,
+preserves the exported bytes, and refuses an unrelated anchor before
+sending an HTTP request. The fixture leaves trust stores untouched and
+preserves the CLI's offline revocation policy.
+
 For an imported issue, export requires the accepted staged artifact, distinct
 author and reviewer dispatches, and a durable reviewer accept record for the
 exact task, run and diff digest. The Worker reads those records and the exact
