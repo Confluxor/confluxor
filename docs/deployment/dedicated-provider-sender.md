@@ -66,6 +66,11 @@ Credit authority and live qualification require independent evidence.
 
 ## Permit custody and settlement
 
+For a personal provider-managed subscription dispatch, the durable checkpoint
+carries the policy beside the provider binding. The scoped PostgreSQL function
+checks the existing binding fields, and the receiver reconstructs and checks the
+full binding, including the policy. This uses the existing database schema.
+
 A signed configuration digest pins the separate original permit ledger's
 location and identity. Keep that ledger outside configuration restore, retain
 all claims, and deny activation after rollback until the authoritative

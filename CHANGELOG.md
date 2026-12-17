@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Persist the personal subscription policy beside the committed dispatch
+  binding so the native sender can read it through the existing scoped
+  PostgreSQL function. The receiver still compares the full binding.
+
 - Show the verified provider request, token usage, price revision and final
   debit after private delayed Bedrock reconciliation. Match the signed debit
   to the committed settlement and original reservation before showing it.

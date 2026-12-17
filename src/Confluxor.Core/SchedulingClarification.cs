@@ -50,8 +50,48 @@ public sealed record ClarificationEvent(Guid Id, Guid JobId, long Version, Clari
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AdmissionTraceParent { get; init; }
 
+    private ProviderDispatchBinding? dispatch;
+    private bool personalSubscription;
+
+    [JsonIgnore]
+    public ProviderDispatchBinding? ProviderDispatch
+    {
+        get => personalSubscription && dispatch is { } binding
+            ? binding with { PersonalProviderManagedSubscription = true }
+            : dispatch;
+        init
+        {
+            personalSubscription = value?.PersonalProviderManagedSubscription == true;
+            dispatch = WithoutPersonalPolicy(value);
+        }
+    }
+
+    // The scoped PostgreSQL reader compares ProviderDispatch against its exact
+    // legacy fields. The enclosing checkpoint carries the additional policy.
+    [JsonPropertyName("ProviderDispatch")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ProviderDispatchBinding? ProviderDispatch { get; init; }
+    public ProviderDispatchBinding? StoredProviderDispatch
+    {
+        get => dispatch;
+        init
+        {
+            dispatch = WithoutPersonalPolicy(value);
+            personalSubscription |= value?.PersonalProviderManagedSubscription == true;
+        }
+    }
+
+    [JsonPropertyName("PersonalProviderManagedSubscription")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StoredPersonalSubscription
+    {
+        get => personalSubscription;
+        init => personalSubscription |= value;
+    }
+
+    private static ProviderDispatchBinding? WithoutPersonalPolicy(ProviderDispatchBinding? binding) =>
+        binding is { PersonalProviderManagedSubscription: true }
+            ? binding with { PersonalProviderManagedSubscription = false }
+            : binding;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RetainsEngineeringOutput { get; init; }
