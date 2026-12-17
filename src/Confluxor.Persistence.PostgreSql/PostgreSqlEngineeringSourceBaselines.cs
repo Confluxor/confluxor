@@ -98,7 +98,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         }, token);
 
     private static async Task<bool> HasCompletedLocalBuildAsync(Session db, EngineeringRunIntent intent,
-        EngineeringSourceBaseline baseline, CancellationToken token, bool requireRemoteVerification = false)
+        EngineeringSourceBaseline baseline, CancellationToken token, bool requireRemoteVerification = false,
+        WorkspaceProjection.ImportedBuildReview? importedReview = null)
     {
         var result = await ReadEngineeringRunAsync(db, intent.Run, token);
         return result is { HasConflictingReceipt: false, Job: { State: ScheduledState.Completed, TerminalConfirmed: true } } &&
@@ -106,7 +107,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                 (!requireRemoteVerification || result.Job.DispatchId is { } dispatch &&
                     await ReadRemoteDraftReferenceAsync(db, intent.Run, dispatch, token) is not null)) &&
             result.Current?.Inputs.EngineeringIntent is { } binding && binding.Intent == intent && binding.Source == baseline &&
-            await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == baseline;
+            await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == baseline &&
+            (importedReview is null || await HasAcceptedImportedReviewAsync(db, result, binding,
+                importedReview.Reference, importedReview.Candidate, token));
     }
 
     public Task<string?> ReadEngineeringIntentPromptAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,

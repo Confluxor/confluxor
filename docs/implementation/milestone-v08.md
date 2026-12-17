@@ -22,7 +22,10 @@ snapshot. A missing, rejected or mismatched review withholds export.
 
 Imported candidate export revalidates the exact author and reviewer
 settlements bound to the original stage checkpoint in the same database
-snapshot as the independent reviewer decision. When the reviewer requests a
+snapshot as the independent reviewer decision. The locked PostgreSQL
+response handoff also rechecks the exact accepted artifact and contributing
+settlements before the Worker discloses the prepared response.
+When the reviewer requests a
 revision, the completion mutation selects the revised dispatches and checks
 the original settlements. Export also checks the recorded revision request
 for a different diff and the final reviewer's exact acceptance. The later

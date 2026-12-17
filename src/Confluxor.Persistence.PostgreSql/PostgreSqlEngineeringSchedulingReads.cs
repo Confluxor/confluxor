@@ -47,37 +47,40 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
 
     public Task<bool> HasAcceptedImportedReviewAsync(EngineeringIntentExecution binding, string reference,
         EngineeringCandidate candidate, CancellationToken token) =>
-        ReadEngineeringAsync(async (db, ct) =>
+        ReadEngineeringAsync(async (db, ct) => await HasAcceptedImportedReviewAsync(db,
+            await ReadEngineeringRunAsync(db, binding.Intent.Run, ct), binding, reference, candidate, ct), token);
+
+    private static async Task<bool> HasAcceptedImportedReviewAsync(Session db, EngineeringRunEvidence accepted,
+        EngineeringIntentExecution binding, string reference, EngineeringCandidate candidate, CancellationToken token)
+    {
+        var intent = binding.Intent;
+        if (candidate.ReviewDispatch is not { } dispatch || dispatch == Guid.Empty ||
+            accepted.AcceptedIntegratedCandidate != reference || accepted.Current?.Inputs.EngineeringIntent != binding ||
+            await ReadCheckpointEventAsync(db, intent.Run, false, token, previous: true) is not { } stageCheckpoint)
+            return false;
+        // The local verification dispatch appended the terminal checkpoint. The stages retain
+        // the preceding checkpoint in their identities.
+        var author = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
+            candidate.Revised ? "author-revision" : "author", token);
+        var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
+            candidate.Revised ? "review-revision" : "review", token);
+        var coauthor = candidate.CoauthorDispatch.HasValue
+            ? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "coauthor", token) : null;
+        EngineeringRunEvidence? initialAuthor = null, initialReviewer = null;
+        OperationalReviewEvidence? revisionRequest = null;
+        if (candidate.Revised)
         {
-            var intent = binding.Intent;
-            if (candidate.ReviewDispatch is not { } dispatch || dispatch == Guid.Empty) return false;
-            var accepted = await ReadEngineeringRunAsync(db, intent.Run, ct);
-            if (accepted.AcceptedIntegratedCandidate != reference || accepted.Current?.Inputs.EngineeringIntent != binding ||
-                await ReadCheckpointEventAsync(db, intent.Run, false, ct, previous: true) is not { } stageCheckpoint)
-                return false;
-            // The local verification dispatch appended the terminal checkpoint. The stages retain
-            // the preceding checkpoint in their identities. Read their live settlements in this snapshot.
-            var author = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
-                candidate.Revised ? "author-revision" : "author", ct);
-            var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
-                candidate.Revised ? "review-revision" : "review", ct);
-            var coauthor = candidate.CoauthorDispatch.HasValue
-                ? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "coauthor", ct) : null;
-            EngineeringRunEvidence? initialAuthor = null, initialReviewer = null;
-            OperationalReviewEvidence? revisionRequest = null;
-            if (candidate.Revised)
-            {
-                initialAuthor = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", ct);
-                initialReviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", ct);
-                if (initialReviewer?.Job?.DispatchId is { } initialDispatch)
-                    revisionRequest = await ReadReviewDecisionAsync(db, intent, initialDispatch, ct);
-            }
-            if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
-                initialAuthor, initialReviewer, revisionRequest))
-                return false;
-            var decision = await ReadReviewDecisionAsync(db, intent, dispatch, ct);
-            return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);
-        }, token);
+            initialAuthor = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", token);
+            initialReviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", token);
+            if (initialReviewer?.Job?.DispatchId is { } initialDispatch)
+                revisionRequest = await ReadReviewDecisionAsync(db, intent, initialDispatch, token);
+        }
+        if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
+            initialAuthor, initialReviewer, revisionRequest))
+            return false;
+        var decision = await ReadReviewDecisionAsync(db, intent, dispatch, token);
+        return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);
+    }
 
     private static async Task<OperationalReviewEvidence?> ReadReviewDecisionAsync(Session db, EngineeringRunIntent intent,
         Guid dispatch, CancellationToken token)

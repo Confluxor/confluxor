@@ -10,6 +10,9 @@ public sealed record ReviewedBuild(EngineeringCandidate Candidate, ReadOnlyMemor
     public const int MaximumDiffBytes = 34 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? CandidateReference { get; init; }
+
     /// <summary>Binds the displayed checks and risks to the existing version 1 publication report.</summary>
     public string ReportDigest => DraftReviewManifest.Report(Candidate);
 

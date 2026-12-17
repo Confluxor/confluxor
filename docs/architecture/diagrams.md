@@ -43,7 +43,8 @@ flowchart LR
     REVISED -->|"Accepted"| DECISION
     RECEIPT --> EXPORT_FENCE["Same-snapshot review and settlement check"]
     DECISION --> EXPORT_FENCE
-    EXPORT_FENCE --> EXPORT["Private imported export"]
+    EXPORT_FENCE --> DELIVERY_FENCE["Recheck exact artifact and receipts at response handoff"]
+    DELIVERY_FENCE --> EXPORT["Private imported export"]
     RECEIPT --> APPROVAL["Separate exact approval"]
     APPROVAL --> DELIVERY["Guarded local apply or draft publication"]
 ```

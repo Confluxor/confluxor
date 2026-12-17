@@ -420,8 +420,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 return sourceBaseline == sealedSource.Baseline ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.EngineeringLocalReview localReview:
                 var reviewDecision = await ValidateEngineeringIntentProjectionAsync(db, actor, localReview.Intent, ct);
+                var imported = localReview.ImportedReview;
                 return reviewDecision == SchedulingStatus.Applied && localReview.CandidateDigest is { Length: 64 } localDigest &&
-                    localDigest.All(char.IsAsciiHexDigitUpper) && await HasCompletedLocalBuildAsync(db, localReview.Intent, localReview.Baseline, ct)
+                    localDigest.All(char.IsAsciiHexDigitUpper) &&
+                    (localReview.Intent.Imported ? imported?.Candidate.DiffDigest == localDigest : imported is null) &&
+                    await HasCompletedLocalBuildAsync(db, localReview.Intent, localReview.Baseline, ct, importedReview: imported)
                         ? SchedulingStatus.Applied : SchedulingStatus.Denied;
             case WorkspaceProjection.TeamCreation team:
                 var teamMember = await CurrentMembershipAsync(db, team.Receipt.Workspace, actor, ct);

@@ -283,8 +283,9 @@ resulting tree, independent review and delivery authority.
 For an imported issue, export requires the accepted staged artifact, distinct
 author and reviewer dispatches, and a durable reviewer accept record for the
 exact task, run and diff digest. The Worker reads those records and the exact
-terminal settlements in one database snapshot. A missing or contradictory
-stage settlement withholds the export even after the local verification
+terminal settlements in one database snapshot. It repeats the checks under
+the response delivery lock before sending the prepared bytes. A missing or
+contradictory stage settlement withholds export even after local verification
 completes. For a revised candidate, the original settlements and the first
 reviewer's recorded revision request must also match. Inspection of a
 single-author result remains available through the review view.

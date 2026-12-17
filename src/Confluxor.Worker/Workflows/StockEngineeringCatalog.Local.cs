@@ -507,7 +507,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             !HasReviewDispatches(candidate, graph.ParallelAuthors) ||
             binding.Intent.Imported && !await selected.Runs.HasAcceptedImportedReviewAsync(binding, reference, candidate, token))
             return null;
-        return await selected.Artifacts.ReadReviewAsync(candidate, token);
+        var review = await selected.Artifacts.ReadReviewAsync(candidate, token);
+        return review is null ? null : review with { CandidateReference = reference };
     }
 
     private static bool MatchesVerifiedIntentBuild(LocalExecution selected, EngineeringIntentExecution binding, ReviewedBuild review) =>

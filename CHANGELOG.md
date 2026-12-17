@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Recheck the exact imported candidate and its review settlements under the PostgreSQL response delivery lock before disclosing candidate bytes.
+
 - Allow a pinned macOS managed profile with configured work sources to select the existing compatible platform TLS backend.
 
 - Keep GitHub source reconciliation pending when its first request finishes an in-progress incremental scan. The next reconcile request starts the full inventory.

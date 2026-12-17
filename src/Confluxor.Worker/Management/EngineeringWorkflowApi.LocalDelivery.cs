@@ -59,7 +59,11 @@ internal static partial class EngineeringWorkflowApi
                     currentBuildPolicy?.Invoke(intent) != false;
                 bool Scoped() => Current() && DisclosureScope();
                 var digest = build.Candidate.DiffDigest;
-                var projection = new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest);
+                var projection = new WorkspaceProjection.EngineeringLocalReview(intent, baseline, digest)
+                {
+                    ImportedReview = intent.Imported && build.CandidateReference is { } reference
+                        ? new(reference, build.Candidate) : null
+                };
                 if (export)
                 {
                     if (!remoteReview || build.Candidate.ChangedFiles.IsDefaultOrEmpty ||

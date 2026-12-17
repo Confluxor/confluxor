@@ -78,7 +78,11 @@ public abstract record WorkspaceProjection
     public sealed record EngineeringSourceSealed(Workflows.EngineeringRunIntent Intent,
         Workflows.EngineeringSourceBaseline Baseline) : WorkspaceProjection;
     public sealed record EngineeringLocalReview(Workflows.EngineeringRunIntent Intent,
-        Workflows.EngineeringSourceBaseline Baseline, string CandidateDigest) : WorkspaceProjection;
+        Workflows.EngineeringSourceBaseline Baseline, string CandidateDigest) : WorkspaceProjection
+    {
+        public ImportedBuildReview? ImportedReview { get; init; }
+    }
+    public sealed record ImportedBuildReview(string Reference, Workflows.EngineeringCandidate Candidate);
     public abstract record SchedulerResource(long SchedulerVersion, DateTimeOffset? SourceUntil) : WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => SourceUntil;
