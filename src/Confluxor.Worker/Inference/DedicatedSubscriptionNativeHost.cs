@@ -22,8 +22,8 @@ namespace Confluxor.Worker.Inference;
 [UnsupportedOSPlatform("windows")]
 internal static class DedicatedSubscriptionNativeHost
 {
-    internal sealed record Settings(int Version, int Port, Guid Deployment, string QualificationKeySha256,
-        string ReviewedRuntimeVersion, string ListenerCertificateSha256, DateTimeOffset MinimumVerifiedAt,
+    internal sealed record Settings(int Version, int Port, Guid Deployment, string? QualificationKeySha256,
+        string? ReviewedRuntimeVersion, string ListenerCertificateSha256, DateTimeOffset MinimumVerifiedAt,
         string DatabaseHost, int DatabasePort, string Database, string DatabaseUsername, string DatabaseRootSha256,
         Guid AuthorityEpoch, string? MacTlsIngressPath = null, string? MacTlsIngressSha256 = null,
         string? MacSocketDirectory = null)
@@ -33,6 +33,9 @@ internal static class DedicatedSubscriptionNativeHost
 
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public PersonalSenderInstallation? PersonalInstallation { get; init; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? QualificationMode { get; init; }
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -251,7 +254,7 @@ internal static class DedicatedSubscriptionNativeHost
 
         private readonly TimeProvider clock;
         private readonly string settingsDigest;
-        private readonly byte[] qualificationKey;
+        private readonly byte[]? qualificationKey;
         private readonly object gate = new();
         private DateTimeOffset latestVerified;
         private string? latestDigest;
@@ -275,8 +278,7 @@ internal static class DedicatedSubscriptionNativeHost
                     Configuration.AuthorityEpoch == Guid.Empty ||
                     Configuration.PersonalInstallation is { } personal &&
                         (personal.Deployment != Configuration.Deployment || Configuration.DatabaseHost is not ("localhost" or "127.0.0.1")) ||
-                    !QualifiedGateway.ValidDigest(Configuration.QualificationKeySha256) ||
-                    !QualifiedGateway.ValidDigest(Configuration.ReviewedRuntimeVersion) ||
+                    !ValidQualificationMode(metered) ||
                     !QualifiedGateway.ValidDigest(Configuration.ListenerCertificateSha256) ||
                     !QualifiedGateway.ValidDigest(Configuration.DatabaseRootSha256) ||
                     Configuration.DatabasePort is < 1 or > 65535 || Configuration.MinimumVerifiedAt == default ||
@@ -287,9 +289,12 @@ internal static class DedicatedSubscriptionNativeHost
                 latestVerified = Configuration.MinimumVerifiedAt;
                 var path = metered ? DedicatedMeteredHandoff.Path : DedicatedSubscriptionHandoff.Path;
                 Endpoint = new Uri($"https://localhost:{Configuration.Port}{path}");
-                qualificationKey = DedicatedProviderSender.Read(DirectoryHandle, "qualification.der", 4096);
-                if (DedicatedProviderSender.Digest(qualificationKey) != Configuration.QualificationKeySha256)
-                    throw Refused();
+                if (Configuration.QualificationMode is null)
+                {
+                    qualificationKey = DedicatedProviderSender.Read(DirectoryHandle, "qualification.der", 4096);
+                    if (DedicatedProviderSender.Digest(qualificationKey) != Configuration.QualificationKeySha256)
+                        throw Refused();
+                }
                 if (OperatingSystem.IsMacOS())
                 {
                     var socketRoot = Configuration.MacSocketDirectory ?? throw Refused();
@@ -311,16 +316,50 @@ internal static class DedicatedSubscriptionNativeHost
             catch { socketDirectory?.Dispose(); DirectoryHandle.Dispose(); throw; }
         }
 
+        private bool ValidQualificationMode(bool metered) => Configuration.QualificationMode switch
+        {
+            null => QualifiedGateway.ValidDigest(Configuration.QualificationKeySha256) &&
+                QualifiedGateway.ValidDigest(Configuration.ReviewedRuntimeVersion),
+            PersonalSubscriptionQualification.EvidenceKind => !metered && OperatingSystem.IsMacOS() &&
+                Configuration.PersonalInstallation is not null && Configuration.QualificationKeySha256 is null &&
+                Configuration.ReviewedRuntimeVersion is null,
+            _ => false
+        };
+
+        private QualifiedGateway ReadGateway()
+        {
+            if (Configuration.QualificationMode == PersonalSubscriptionQualification.EvidenceKind &&
+                Configuration.PersonalInstallation is { } installation)
+            {
+                var verified = PersonalSubscriptionQualification.Read(Directory, settingsDigest, installation, clock, clock.GetUtcNow());
+                return QualifiedGateway.FromPersonalCatalogue(verified, clock, CurrentPersonalEpoch);
+
+                bool CurrentPersonalEpoch()
+                {
+                    try
+                    {
+                        return CurrentDirectory() && Certificate.NotAfter.ToUniversalTime() > clock.GetUtcNow().UtcDateTime &&
+                            PersonalSubscriptionQualification.Read(Directory, settingsDigest, installation, clock,
+                                verified.Evidence.ExpiresUtc).EpochSha256 == verified.EpochSha256;
+                    }
+                    catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+                    { return false; }
+                }
+            }
+
+            byte[] encoded = DedicatedProviderSender.Read(DirectoryHandle, "qualification.json", 32768);
+            string digest = DedicatedProviderSender.Digest(encoded);
+            return QualifiedGateway.Load(encoded, qualificationKey ?? throw Refused(), clock, () => CurrentEpoch(digest),
+                personalReceiver: Configuration.PersonalInstallation is not null && Configuration.MeteredWorkspace is null);
+        }
+
         internal QualifiedGateway LoadQualification()
         {
             lock (gate)
             {
                 if (!CurrentDirectory())
                     throw Refused();
-                byte[] encoded = DedicatedProviderSender.Read(DirectoryHandle, "qualification.json", 32768);
-                string digest = DedicatedProviderSender.Digest(encoded);
-                var gateway = QualifiedGateway.Load(encoded, qualificationKey, clock, () => CurrentEpoch(digest),
-                    personalReceiver: Configuration.PersonalInstallation is not null && Configuration.MeteredWorkspace is null);
+                var gateway = ReadGateway();
                 var subscription = gateway.Evidence.DedicatedSubscription;
                 var metered = gateway.Evidence.DedicatedMetered;
                 var senderDigest = Configuration.MeteredWorkspace is null ? subscription?.ConfigurationSha256 : metered?.ConfigurationSha256;

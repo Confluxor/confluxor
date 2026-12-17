@@ -123,6 +123,7 @@ public sealed class QualifiedGateway
     internal bool NativeChat => Evidence.Version == 3;
     internal Uri Endpoint { get; }
     private Func<bool>? CredentialEpoch { get; init; }
+    internal bool InstallationCatalogueQualification { get; private init; }
     private Func<bool>? modelQualification;
 
     internal void RequireModelQualification(Func<bool> qualification)
@@ -164,6 +165,26 @@ public sealed class QualifiedGateway
             [.. evidence.Observations.Select(o => o.Fixture)],
             [.. evidence.Observations.Select(o => new ReviewedRouteObservation(Route, o.Fixture, o.ReviewVersion,
                 o.ReviewedAt, o.Passed, TimeSpan.FromMilliseconds(o.LatencyMs), o.TotalTokens))]);
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
+        TimeProvider clock, Func<bool> current)
+    {
+        var proof = local.Evidence;
+        var sender = local.Sender;
+        var document = new Document(0, PersonalSubscriptionQualification.EvidenceKind,
+            proof.Provider, proof.Model, "subscription", proof.Recipient, proof.ListenerCertificateSha256,
+            proof.Provider, "outside", PersonalSubscriptionPolicy, true, true, "", null, 1,
+            sender.PriceVersion, "USD", 0, null, sender.Route.InputBytes, sender.InputTokens,
+            sender.Route.OutputTokens, 32768, proof.ObservedUtc, proof.ExpiresUtc, proof.ExpiresUtc, [],
+            TransportPolicy: "tls13")
+        {
+            SubscriptionInputLimits = sender.Route.SubscriptionInputLimits,
+            DedicatedSubscription = new(proof.SenderConfigurationSha256, proof.PermitAuthoritySha256)
+        };
+        return new(document, local.EpochSha256, ExecutionFunding.Subscription, InferenceLocation.OutsideDeployment,
+            new Uri(proof.Recipient), clock) { CredentialEpoch = current, InstallationCatalogueQualification = true };
     }
 
     public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null) =>

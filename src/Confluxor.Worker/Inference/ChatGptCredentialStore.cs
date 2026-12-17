@@ -119,12 +119,12 @@ internal sealed class ChatGptCredentialStore
     {
         using var directory = PosixPrivateStorage.OpenDirectory(root);
         PosixPrivateStorage.RequireExclusiveAcl(directory);
-        var initial = ReadCurrent();
-        if (authorize is not null && !authorize(Describe(initial)))
+        var initial = ReadCurrent(directory);
+        if (authorize is not null && !authorize(Describe(initial, clock)))
             throw ChatGptRegistration.Invalid();
         var result = await ChatGptRegistration.CheckRegisteredModelAsync(initial, clock, transport, token);
         if (result != ChatGptRegistration.RegisteredModelResult.Visible) return result;
-        var current = ReadCurrent();
+        var current = ReadCurrent(directory);
         if (current.AccessToken != initial.AccessToken || current.IssuedClientId != initial.IssuedClientId ||
             current.Subject != initial.Subject || current.HostId != initial.HostId || current.ExpiresAt != initial.ExpiresAt ||
             !current.GrantedScopes.SequenceEqual(initial.GrantedScopes, StringComparer.Ordinal) ||
@@ -132,38 +132,49 @@ internal sealed class ChatGptCredentialStore
             throw ChatGptRegistration.Invalid();
         if (observe is not null || authorize is not null)
         {
-            var observation = Describe(current);
+            var observation = Describe(current, clock);
             if (authorize is not null && !authorize(observation))
                 throw ChatGptRegistration.Invalid();
             observe?.Invoke(observation);
         }
         return result;
 
-        CatalogueObservation Describe(ChatGptRegistration.Session session)
-        {
-            var projected = System.Text.Encoding.UTF8.GetBytes(ProjectCredential(route, session));
-            try
-            {
-                return new(SenderSubscriptionActivation.Binding(session), DedicatedProviderSender.Digest(projected),
-                    clock.GetUtcNow(), session.ExpiresAt);
-            }
-            finally { CryptographicOperations.ZeroMemory(projected); }
-        }
+    }
 
-        ChatGptRegistration.Session ReadCurrent()
+    [UnsupportedOSPlatform("windows")]
+    internal CatalogueObservation CurrentCatalogueGrant(TimeProvider clock)
+    {
+        using var directory = PosixPrivateStorage.OpenDirectory(root);
+        PosixPrivateStorage.RequireExclusiveAcl(directory);
+        return Describe(ReadCurrent(directory), clock);
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private CatalogueObservation Describe(ChatGptRegistration.Session session, TimeProvider clock)
+    {
+        var projected = System.Text.Encoding.UTF8.GetBytes(ProjectCredential(route, session));
+        try
         {
-            RequireSelectedRegistrationDirectory(directory);
-            using var refresh = PosixPrivateStorage.OpenReceipt(directory, Path.GetFileName(SessionPath) + ".refresh-pending");
-            if (refresh is not null) throw ChatGptRegistration.Invalid();
-            var saved = JsonSerializer.Deserialize<ChatGptRegistration.Session>(
-                DedicatedProviderSender.Read(directory, Path.GetFileName(SessionPath), 65536), QualifiedGateway.Json);
-            var host = JsonSerializer.Deserialize<string>(DedicatedProviderSender.Read(directory, "host.json", 128));
-            if (saved is null || saved.Provider != route.Id || saved.Model != route.Model ||
-                string.IsNullOrWhiteSpace(host) || saved.HostId != host || string.IsNullOrWhiteSpace(saved.Subject) ||
-                saved.GrantedScopes is null)
-                throw ChatGptRegistration.Invalid();
-            return saved;
+            return new(SenderSubscriptionActivation.Binding(session), DedicatedProviderSender.Digest(projected),
+                clock.GetUtcNow(), session.ExpiresAt);
         }
+        finally { CryptographicOperations.ZeroMemory(projected); }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private ChatGptRegistration.Session ReadCurrent(SafeFileHandle directory)
+    {
+        RequireSelectedRegistrationDirectory(directory);
+        using var refresh = PosixPrivateStorage.OpenReceipt(directory, Path.GetFileName(SessionPath) + ".refresh-pending");
+        if (refresh is not null) throw ChatGptRegistration.Invalid();
+        var saved = JsonSerializer.Deserialize<ChatGptRegistration.Session>(
+            DedicatedProviderSender.Read(directory, Path.GetFileName(SessionPath), 65536), QualifiedGateway.Json);
+        var host = JsonSerializer.Deserialize<string>(DedicatedProviderSender.Read(directory, "host.json", 128));
+        if (saved is null || saved.Provider != route.Id || saved.Model != route.Model ||
+            string.IsNullOrWhiteSpace(host) || saved.HostId != host || string.IsNullOrWhiteSpace(saved.Subject) ||
+            saved.GrantedScopes is null)
+            throw ChatGptRegistration.Invalid();
+        return saved;
     }
 
     internal static async Task<int> CheckModelAsync(string directory, string provider, string model)

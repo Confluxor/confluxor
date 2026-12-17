@@ -4,6 +4,9 @@
 
 - Record short-lived authenticated model catalogue evidence for an activated
   personal subscription sender, bound to its installation and credential epoch.
+- Let an explicitly selected personal native receiver verify that evidence on
+  startup and before upstream dispatch. Keep signed dispatch permits and
+  the managed receiver's catalogue and assessment requirements.
 
 - Use the scoped Contents grant for protected GitHub branch-ref reads and retain redacted status codes for verification. Bind registered model catalogue observations to the current protected app grant.
 

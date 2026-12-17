@@ -15,6 +15,14 @@ gateway registration still uses the signed assessment, and the observer itself
 does not enroll a sender or admit work. Both roles still require separate
 dispatches, and reviewed changes still require engine verification.
 
+The native subscription receiver can explicitly select
+`personal-installed-subscription-catalogue-v1` in its pinned personal
+configuration. This mode rechecks the protected grant and listener binding at
+startup and before provider contact. Renewing the catalogue observation within
+the same grant and configuration retains the qualification identifier. A
+changed credential epoch, withdrawal or expired observation closes the route.
+Admission through the Worker still requires its own qualifying configuration.
+
 The observer and native sender run under the same macOS account as the
 personal Worker. Private files and scoped application checks protect the
 normal execution path. Another process with that account's privileges can

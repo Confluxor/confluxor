@@ -40,16 +40,102 @@ internal static class PersonalSubscriptionQualification
     internal static async Task ObserveAsync(string directory, string receiverSettingsPin, TimeProvider clock,
         Func<Uri, HttpMessageHandler> transport, CancellationToken token)
     {
+        using var root = Open(directory, receiverSettingsPin);
+        var selection = ReadSelection(root, directory, receiverSettingsPin);
+        var store = GrantStore(directory, selection);
+        ChatGptCredentialStore.CatalogueObservation? catalogue = null;
+        var result = await store.ObserveRegisteredModelAsync(clock, transport, token, value => catalogue = value,
+            value => selection.Matches(value, clock.GetUtcNow().AddSeconds(selection.Sender.Route.TimeoutSeconds)));
+        if (result != ChatGptRegistration.RegisteredModelResult.Visible || catalogue is not { } active)
+            throw Refused();
+
+        using var current = Open(directory, receiverSettingsPin);
+        if (PosixPrivateStorage.Identity(current) != PosixPrivateStorage.Identity(root) ||
+            ReadSelection(current, directory, receiverSettingsPin).SenderHash != selection.SenderHash)
+            throw Refused();
+
+        var expires = active.ObservedUtc.AddSeconds(60);
+        if (active.GrantExpiresUtc < expires) expires = active.GrantExpiresUtc;
+        if (expires <= clock.GetUtcNow().AddSeconds(selection.Sender.Route.TimeoutSeconds)) throw Refused();
+        var receipt = selection.Bind(active.ObservedUtc, expires);
+        PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json));
+        PosixPrivateStorage.Sync(current);
+    }
+
+    internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender);
+
+    // Both consumers must supply installation identity and settings pin from their approved configuration.
+    // The short-lived read may be renewed without changing the selected qualification identity.
+    internal static Verified Read(string directory, string receiverSettingsPin, PersonalSenderInstallation installation,
+        TimeProvider clock, DateTimeOffset requiredThrough)
+    {
+        using var root = Open(directory, receiverSettingsPin);
+        var selection = ReadSelection(root, directory, receiverSettingsPin);
+        if (selection.Installation != installation) throw Refused();
+        var receipt = JsonSerializer.Deserialize<Observation>(
+            DedicatedProviderSender.Read(root, EvidenceFile, 8192), QualifiedGateway.Json) ?? throw Refused();
+        var now = clock.GetUtcNow();
+        if (selection.Settings.QualificationMode != EvidenceKind ||
+            receipt != selection.Bind(receipt.ObservedUtc, receipt.ExpiresUtc) ||
+            receipt.ObservedUtc < selection.Settings.MinimumVerifiedAt || receipt.ObservedUtc > now ||
+            receipt.ExpiresUtc <= now || receipt.ExpiresUtc <= receipt.ObservedUtc ||
+            receipt.ExpiresUtc - receipt.ObservedUtc > TimeSpan.FromSeconds(60) ||
+            receipt.ExpiresUtc < requiredThrough)
+            throw Refused();
+
+        var currentGrant = GrantStore(directory, selection).CurrentCatalogueGrant(clock);
+        if (!selection.Matches(currentGrant, receipt.ExpiresUtc)) throw Refused();
+        using var selected = Open(directory, receiverSettingsPin);
+        if (PosixPrivateStorage.Identity(selected) != PosixPrivateStorage.Identity(root) ||
+            ReadSelection(selected, directory, receiverSettingsPin).SenderHash != selection.SenderHash)
+            throw Refused();
+
+        var epoch = selection.Bind(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+        return new(receipt, DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(epoch, QualifiedGateway.Json)),
+            selection.Sender);
+    }
+
+    private static SafeFileHandle Open(string directory, string receiverSettingsPin)
+    {
         if (!OperatingSystem.IsMacOS() || PosixPrivateStorage.User == 0 ||
             !QualifiedGateway.ValidDigest(receiverSettingsPin))
             throw Refused();
+        var root = PosixPrivateStorage.OpenDirectory(directory);
+        try
+        {
+            PosixPrivateStorage.RequireExclusiveAcl(root);
+            return root;
+        }
+        catch
+        {
+            root.Dispose();
+            throw;
+        }
+    }
 
-        using var root = PosixPrivateStorage.OpenDirectory(directory);
-        PosixPrivateStorage.RequireExclusiveAcl(root);
+    private sealed record Selection(DedicatedSubscriptionNativeHost.Settings Settings,
+        PersonalSenderInstallation Installation, string SettingsHash, DedicatedProviderSender.Configuration Sender, string SenderHash)
+    {
+        internal bool Matches(ChatGptCredentialStore.CatalogueObservation grant, DateTimeOffset requiredThrough) =>
+            grant.GrantBindingSha256 == Sender.SubscriptionGrantBindingSha256 &&
+            grant.ActivatedCredentialSha256 == Sender.SubscriptionCredentialSha256 &&
+            grant.GrantExpiresUtc >= requiredThrough;
+
+        internal Observation Bind(DateTimeOffset observed, DateTimeOffset expires) =>
+            new(EvidenceKind, Installation, Settings.AuthorityEpoch, Sender.Route.Id, Sender.Route.Model,
+                $"https://localhost:{Settings.Port}{DedicatedSubscriptionHandoff.Path}", SenderHash, SettingsHash,
+                Settings.ListenerCertificateSha256, Sender.AuthorizationKeySha256,
+                Sender.SubscriptionGrantBindingSha256!, Sender.SubscriptionCredentialSha256!, observed, expires);
+    }
+
+    private static Selection ReadSelection(SafeFileHandle root, string directory, string receiverSettingsPin)
+    {
+        using var withdrawn = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
+        using var pending = PosixPrivateStorage.OpenReceipt(root, SenderSubscriptionActivation.PendingFile);
         var settingsBytes = DedicatedProviderSender.Read(root, "native-receiver.json", 8192);
         var settingsHash = DedicatedProviderSender.Digest(settingsBytes);
         var settings = JsonSerializer.Deserialize<DedicatedSubscriptionNativeHost.Settings>(settingsBytes, QualifiedGateway.Json);
-        if (!settingsHash.Equals(receiverSettingsPin, StringComparison.OrdinalIgnoreCase) ||
+        if (withdrawn is not null || pending is not null || settingsHash != receiverSettingsPin ||
             settings is not { Version: 1, PersonalInstallation: { } installation, MeteredWorkspace: null,
                 Port: >= 1024 and <= 65535 } ||
             settings.AuthorityEpoch == Guid.Empty || settings.Deployment != installation.Deployment ||
@@ -60,59 +146,34 @@ internal static class PersonalSubscriptionQualification
         var configurationBytes = DedicatedProviderSender.Read(root, "configuration.json", 16384);
         var configurationHash = DedicatedProviderSender.Digest(configurationBytes);
         var sender = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configurationBytes, QualifiedGateway.Json);
-        if (sender is not { Version: 1, TransportPolicy: "tls13", Route:
+        if (sender is not { Version: 1, TransportPolicy: "tls13", InputTokens: > 0 and <= 4096, Route:
                 { Protocol: NativeInferenceRoute.ChatGpt, Authentication: "registered-oauth", RegistrationDirectory: null,
-                  TimeoutSeconds: 30, SubscriptionInputLimits.Valid: true } } ||
+                  TimeoutSeconds: 30, OutputTokens: <= 1024, SubscriptionInputLimits.Valid: true } } ||
             !PersonalSenderInstallation.Allows(sender, installation, directory) ||
+            !QualifiedGateway.Identifier(sender.PriceVersion) ||
             !QualifiedGateway.ValidDigest(sender.SubscriptionGrantBindingSha256) ||
             !QualifiedGateway.ValidDigest(sender.SubscriptionCredentialSha256) ||
-            !QualifiedGateway.ValidDigest(sender.AuthorizationKeySha256))
+            !QualifiedGateway.ValidDigest(sender.AuthorizationKeySha256) ||
+            DedicatedProviderSender.Digest(DedicatedProviderSender.Read(root, "authorization.der", 4096)) != sender.AuthorizationKeySha256)
             throw Refused();
         sender.Route.Validate();
-
-        RequireCurrent(root);
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var installationRoot = installation.Profile is null ? Path.Combine(home, ".confluxor-local") :
-            Path.Combine(home, ".confluxor-local-profiles", installation.Profile);
-        var grantDirectory = Path.Combine(installationRoot, "profile", "chatgpt-registration");
-        if (PosixPrivateStorage.DirectoryTreesOverlap(directory, grantDirectory)) throw Refused();
-        var store = new ChatGptCredentialStore(grantDirectory, sender.Route);
-        ChatGptCredentialStore.CatalogueObservation? catalogue = null;
-        var result = await store.ObserveRegisteredModelAsync(clock, transport, token, value => catalogue = value,
-            value => value.GrantBindingSha256 == sender.SubscriptionGrantBindingSha256 &&
-                value.ActivatedCredentialSha256 == sender.SubscriptionCredentialSha256 &&
-                value.GrantExpiresUtc > clock.GetUtcNow().AddSeconds(sender.Route.TimeoutSeconds));
-        if (result != ChatGptRegistration.RegisteredModelResult.Visible || catalogue is not { } active)
-            throw Refused();
-
-        using var current = PosixPrivateStorage.OpenDirectory(directory);
-        PosixPrivateStorage.RequireExclusiveAcl(current);
-        if (PosixPrivateStorage.Identity(current) != PosixPrivateStorage.Identity(root) ||
-            !PersonalSenderInstallation.Allows(sender, installation, directory))
-            throw Refused();
-        RequireCurrent(current);
-
-        var expires = active.ObservedUtc.AddSeconds(60);
-        if (active.GrantExpiresUtc < expires) expires = active.GrantExpiresUtc;
-        if (expires <= clock.GetUtcNow().AddSeconds(sender.Route.TimeoutSeconds)) throw Refused();
-        var receipt = new Observation(EvidenceKind, installation, settings.AuthorityEpoch, sender.Route.Id, sender.Route.Model,
-            $"https://localhost:{settings.Port}{DedicatedSubscriptionHandoff.Path}", configurationHash, settingsHash,
-            settings.ListenerCertificateSha256, sender.AuthorizationKeySha256,
-            active.GrantBindingSha256, active.ActivatedCredentialSha256, active.ObservedUtc, expires);
-        PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json));
-        PosixPrivateStorage.Sync(current);
-
-        void RequireCurrent(SafeFileHandle selected)
+        var credential = DedicatedProviderSender.Read(root, "subscription.json", 16384);
+        try
         {
-            using var withdrawn = PosixPrivateStorage.OpenReceipt(selected, "withdrawn");
-            using var pending = PosixPrivateStorage.OpenReceipt(selected, SenderSubscriptionActivation.PendingFile);
-            if (withdrawn is not null || pending is not null ||
-                DedicatedProviderSender.Digest(DedicatedProviderSender.Read(selected, "native-receiver.json", 8192)) != settingsHash ||
-                DedicatedProviderSender.Digest(DedicatedProviderSender.Read(selected, "configuration.json", 16384)) != configurationHash ||
-                DedicatedProviderSender.Digest(DedicatedProviderSender.Read(selected, "subscription.json", 16384)) != sender.SubscriptionCredentialSha256 ||
-                DedicatedProviderSender.Digest(DedicatedProviderSender.Read(selected, "authorization.der", 4096)) != sender.AuthorizationKeySha256)
-                throw Refused();
+            if (DedicatedProviderSender.Digest(credential) != sender.SubscriptionCredentialSha256) throw Refused();
         }
+        finally { CryptographicOperations.ZeroMemory(credential); }
+        return new(settings, installation, settingsHash, sender, configurationHash);
+    }
+
+    private static ChatGptCredentialStore GrantStore(string directory, Selection selection)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var installationRoot = selection.Installation.Profile is null ? Path.Combine(home, ".confluxor-local") :
+            Path.Combine(home, ".confluxor-local-profiles", selection.Installation.Profile);
+        var grants = Path.Combine(installationRoot, "profile", "chatgpt-registration");
+        if (PosixPrivateStorage.DirectoryTreesOverlap(directory, grants)) throw Refused();
+        return new(grants, selection.Sender.Route);
     }
 
     private static InvalidDataException Refused() => new("Personal subscription catalogue observation was refused.");
