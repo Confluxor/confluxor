@@ -289,7 +289,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
                 return observed == null ? SchedulingStatus.Denied :
                     observed == published ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
             case WorkspaceProjection.EngineeringRead presentation:
-                return await ValidateEngineeringPresentationAsync(db,actor,presentation.Binding,ct);
+                return await ValidateEngineeringPresentationAsync(db,actor,presentation,ct);
             case WorkspaceProjection.EngineeringOutput e:
                 var authority = await ReadBacklogAuthorityAsync(db,e.Workspace,e.TaskId,actor,ct);
                 var grant = authority == null ? null : (await ReadEngineeringRunAsync(db,e.Run,ct)).AuthorizedOutput(authority);

@@ -268,6 +268,11 @@ at any separate sender launch boundary.
 
 ### Private candidate export
 
+Use `candidate show TASK RUN` to read accepted candidate metadata for an
+imported issue. The Worker rechecks the review and contributing settlements
+at response handoff. Native draft publication retains its separate
+eligibility and approval controls.
+
 On a direct private loopback listener,
 `confluxor local --profile confluxor-production --json run export-intent OPERATION`
 reads an accepted remote Build through the existing intent review authority.

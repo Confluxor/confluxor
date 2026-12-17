@@ -13,6 +13,7 @@ public abstract record WorkspaceProjection
     public sealed record EngineeringRead(Confluxor.Core.Workflows.EngineeringPresentationBinding Binding) : WorkspaceProjection
     {
         public override DateTimeOffset? ExpiresAt => Binding.ExpiresAt;
+        public Workflows.EngineeringCandidate? Candidate { get; init; }
     }
     public sealed record RegisteredRun(WorkspaceRunObservation View) : WorkspaceProjection
     {

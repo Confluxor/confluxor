@@ -72,9 +72,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         string? reference=null;
         if (kind != EngineeringPresentationKind.Graph && checkpoint?.Inputs.EngineeringIntent is not null)
         {
-            if (await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", ct) is not true)
-                return null;
-            reference = await ReadCurrentRemoteDraftEvidenceAsync(db, run, ct);
+            if (kind == EngineeringPresentationKind.Candidate && checkpoint.Inputs.EngineeringIntent.Intent.Imported)
+            {
+                // Imported review metadata uses the accepted staged candidate. The other views
+                // retain the existing remote draft evidence and publication eligibility checks.
+                reference = (await ReadEngineeringRunAsync(db, run, ct)).AcceptedIntegratedCandidate;
+            }
+            else
+            {
+                if (await db.ScalarAsync("SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", ct) is not true)
+                    return null;
+                reference = await ReadCurrentRemoteDraftEvidenceAsync(db, run, ct);
+            }
         }
         else if (kind!=EngineeringPresentationKind.Graph)
         {
@@ -94,11 +103,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
     }
 
     private static async Task<SchedulingStatus> ValidateEngineeringPresentationAsync(Session db,Guid actor,
-        EngineeringPresentationBinding expected,CancellationToken ct)
+        WorkspaceProjection.EngineeringRead presentation,CancellationToken ct)
     {
+        var expected = presentation.Binding;
         if (expected.Actor!=actor) return SchedulingStatus.Denied;
         if (await ReadEngineeringPresentationWindowAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,ct, allowLocalBuild: expected.Kind == EngineeringPresentationKind.Graph) is not { } window) return SchedulingStatus.Denied;
         var actual=await ReadPresentationBindingAsync(db,expected.Workspace,expected.TaskId,actor,expected.Run,expected.Kind,window.Authority,window.Until,ct);
-        return actual==null ? SchedulingStatus.Denied : actual==expected ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+        if (actual is null) return SchedulingStatus.Denied;
+        if (actual != expected) return SchedulingStatus.Conflict;
+        if (expected.Kind != EngineeringPresentationKind.Candidate) return SchedulingStatus.Applied;
+
+        var accepted = await ReadEngineeringRunAsync(db, expected.Run, ct);
+        if (accepted.Current?.Inputs.EngineeringIntent is not { Intent.Imported: true } binding)
+            return SchedulingStatus.Applied;
+        return presentation.Candidate is { } candidate && expected.CandidateReference is { } reference &&
+            await HasAcceptedImportedReviewAsync(db, accepted, binding, reference, candidate, ct)
+            ? SchedulingStatus.Applied : SchedulingStatus.Denied;
     }
 }

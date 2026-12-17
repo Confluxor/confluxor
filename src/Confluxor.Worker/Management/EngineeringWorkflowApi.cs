@@ -73,7 +73,7 @@ internal static partial class EngineeringWorkflowApi
             if (Actor(context) is not { } actor) return Results.Unauthorized();
             var candidate = await workflows.ReadCandidatePresentationAsync(workspace,task,actor.PrincipalId,run,context.RequestAborted);
             return candidate == null ? Results.NotFound() : await SendPresentation(context,candidate.Binding,() => Actor(context)==actor,
-                candidate.Value,EngineeringOutputJson.Default.EngineeringCandidate);
+                candidate.Value,EngineeringOutputJson.Default.EngineeringCandidate, candidate.Value);
         });
 
         app.MapGet(route + "/candidate/review", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
@@ -152,11 +152,12 @@ internal static partial class EngineeringWorkflowApi
         }
 
         Task<IResult> SendPresentation<T>(HttpContext context, EngineeringPresentationBinding binding, Func<bool> current, T payload,
-            System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> wire)
+            System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> wire, EngineeringCandidate? candidate = null)
         {
             context.Response.Headers.CacheControl="no-store";
             return workflows.ResponseDelivery is { } storage
-                ? WorkspaceResponse.Write(context,storage,binding.Actor,new WorkspaceProjection.EngineeringRead(binding),current,payload,wire)
+                ? WorkspaceResponse.Write(context,storage,binding.Actor,
+                    new WorkspaceProjection.EngineeringRead(binding) { Candidate = candidate },current,payload,wire)
                 : Task.FromResult(Results.StatusCode(503));
         }
 

@@ -25,6 +25,9 @@ settlements bound to the original stage checkpoint in the same database
 snapshot as the independent reviewer decision. The locked PostgreSQL
 response handoff also rechecks the exact accepted artifact and contributing
 settlements before the Worker discloses the prepared response.
+The read-only candidate metadata view uses the accepted imported artifact
+and the same locked receipt check. Publication evidence retains its
+separate eligibility requirements.
 When the reviewer requests a
 revision, the completion mutation selects the revised dispatches and checks
 the original settlements. Export also checks the recorded revision request
