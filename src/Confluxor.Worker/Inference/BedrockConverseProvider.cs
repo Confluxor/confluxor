@@ -68,12 +68,23 @@ public sealed class BedrockConverseProvider : IProviderCapabilitySource, IExecut
         client = new HttpClient(transport) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 256 * 1024 };
     }
 
+    internal static byte[] SerializeTextRequest(string prompt, int outputTokens) =>
+        JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } },
+            inferenceConfig = new { maxTokens = outputTokens }
+        });
+
     internal static HttpContent CreateContent(string prompt, int outputTokens, NativeOutputSchema? schema = null)
     {
+        if (schema is null)
+        {
+            var content = new ByteArrayContent(SerializeTextRequest(prompt, outputTokens));
+            content.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
+            return content;
+        }
         var messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } };
         var inferenceConfig = new { maxTokens = outputTokens };
-        if (schema is null)
-            return JsonContent.Create(new { messages, inferenceConfig });
         var jsonSchema = new { name = schema.Name, schema = schema.Schema.GetRawText() };
         var textFormat = new { type = "json_schema", structure = new { jsonSchema } };
         return JsonContent.Create(new { messages, inferenceConfig, outputConfig = new { textFormat } });

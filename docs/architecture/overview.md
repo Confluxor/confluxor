@@ -28,6 +28,14 @@ account trust boundary. Managed sender operation requires OS identity
 separation. Installed verification remains open.
 [Sender lifecycle](../deployment/dedicated-provider-sender.md#personal-macos-receivers)
 
+The private personal Qwen route meters the serialized tool-free Converse
+body plus independently qualified provider framing. The Worker seals the
+wire digest and conservative bound into the committed permit. The
+receiver and sender recompute the bound and enforce the original hold
+before contact. The sender's SQL authority keeps the same bounded
+dispatch deadline.
+[Qwen qualification](../deployment/metered-local-token-accounting.md#personal-qwen-request-envelope)
+
 A serial imported Build can seal distinct qualified author and reviewer
 routes in its persisted graph. Each child uses the exact role's provider,
 model, funding, recipient and qualification at dispatch and settlement

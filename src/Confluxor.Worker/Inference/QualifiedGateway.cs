@@ -285,7 +285,8 @@ public sealed class QualifiedGateway
                     native.Authentication is not ("api-key" or "scoped-aws") || native.InputBytes != e.InputBytes ||
                     native.OutputTokens != e.OutputTokens || native.TimeoutSeconds != 30 ||
                     native.OutputSchema is { } schema && e.InputTokens <= schema.BudgetBytes + 256 ||
-                    native.HasMeteredInputAccounting && (e.InputTokens > 4096 || e.MaximumUsd > 0.025m) ||
+                    native.HasMeteredInputAccounting &&
+                        (e.InputTokens > native.MaximumMeteredInputTokens || e.MaximumUsd > native.MaximumMeteredUsd) ||
                     native.LocalInputAccounting is { } local && (e.Version != 6 || !LocalTokenAccounting.Qualified(local,
                         e.Model, e.ModelRevision, native.Endpoint, e.InputTokens, e.StatusExpiresAt)) ||
                     location != InferenceLocation.OutsideDeployment || e.Endpoint == native.Endpoint.AbsoluteUri)

@@ -97,7 +97,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             return Refused();
         if (configuration.Version != 1 || !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory) ||
             configuration.RequireCommittedHandoff && committedLaunch is null ||
-            configuration.InputTokens is < 1 or > 4096 || route.OutputTokens is < 1 or > 1024 ||
+            route.UsesPrivateQwenEnvelope && (personalInstallation is null || !configuration.RequireCommittedHandoff) ||
+            configuration.InputTokens < 1 || configuration.InputTokens > route.MaximumMeteredInputTokens ||
+            route.OutputTokens < 1 || route.OutputTokens > route.MaximumMeteredOutputTokens ||
             route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
             route.Protocol is not (NativeInferenceRoute.ChatGpt or NativeInferenceRoute.Converse) || !Current())

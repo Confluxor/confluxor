@@ -19,6 +19,33 @@ The signed `native.localInputAccounting` object is additive. Set `requireInputTo
 | `exact-utf8-byte-partition-with-bounded-framing-v1` | `framingTokens` is the independently established positive maximum for framing, special tokens and provider-added input. Evidence must establish that the decoded text reaches a tokenizer that partitions its unchanged UTF-8 bytes into nonempty tokens. Cover normalization, added content, implicit system prompts, cache treatment and billing. An observed match against examples cannot establish this contract. |
 | `gpt-oss-20b-harmony-single-turn-v1` | Pin `openai.gpt-oss-20b-1:0` and model revision `6cee5e81ee83917806bbde320786a8fb61efebee`. Supply an absolute, normalized `vocabularyPath` available to both the Worker and sender, `vocabularySha256` `446A9538CB6C348E3516120D7C08B09F57C36495E2ACFFFE59A5BF8B0CFB1A2D` and `templateSha256` `141FD5216E0FC40D99362C7F929037453C4018D8EECE1321E3D5AB0E8B2789E1`. Stage the [OpenAI vocabulary](https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken) during installation and verify its digest. The tokenizer uses the model's native ranks and the pinned [Harmony single-turn template](https://github.com/openai/harmony/blob/ec7606df9e87e3d0a1fec9f50928c1e407f0c438/test-data/test_simple_convo.txt). It counts ASCII exactly and uses strict UTF-8 bytes as a conservative text bound for other Unicode, with the same native frame count. Literal Harmony control marker prefixes are refused. The deployment evidence must establish that Bedrock feeds the identical fixed system, role and completion frame to the tokenizer, preserves text bytes and adds no unaccounted input. The Worker and sender perform no runtime artifact downloads. |
 
+## Personal Qwen request envelope
+
+The signed `private-qwen-converse-wire-utf8-bound-v1` mechanism selects
+the bare `qwen.qwen3-coder-next` model through the regional Converse
+endpoint in `us-east-1`. Enable it through the personal dedicated
+receiver and a reviewed imported Build with a separate qualified
+reviewer. The sender uses the committed handoff and the signed local
+accounting evidence. The route takes no CountTokens credential.
+
+The Worker and receiver count bytes in the exact serialized tool-free
+Converse request, including JSON escaping and the fixed request
+structure. They add the independently qualified positive framing bound.
+The permit binds the wire digest, measured upper bound and output limit.
+The sender checks them again before contact and compares the returned
+usage to the qualified bounds. This private mode accepts at most 65,536
+input tokens, 8,192 output tokens and USD 0.50 per invocation, with the
+existing 30-second deadline. The effective limits are the selected
+qualification and the exact committed reservation, which may be lower.
+The sender requires separate authoritative settlement for the debit.
+
+The evidence must cover provider-side decoding, normalization, framing,
+added inputs, the upstream generation cap and all billable usage
+including any reasoning, fees or taxes. The body byte count is useful
+only with that signed contract. Synthetic measurements test request
+fit. Live entitlement, framing, pricing and session authority require
+their respective independent evidence.
+
 ## Initial targets and readiness
 
 - **Claude Haiku 5.5.** AWS documents the bare model ID for in-region Bedrock Runtime in London and states the higher tariff applies above 100,000 prompt tokens. The current route stays ineligible until independent evidence bounds byte transformation and all framing and other billable input for this exact Converse request. The published context window and sample requests do not establish that bound. The installed pilot still needs qualification. [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html)

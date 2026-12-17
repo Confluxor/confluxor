@@ -2,6 +2,11 @@
 
 ## V12.1 production qualification
 
+- Add an independently qualified personal Qwen request envelope for direct
+  regional Bedrock Converse. The Worker and committed sender measure the
+  exact request bytes before contact and enforce the signed framing, output
+  and all-in monetary limits. The existing 30-second cutoff remains.
+
 - Allow an explicitly pinned metered author and included-usage subscription
   reviewer on a serial imported Build. Bind each role and revision to its
   qualification and recipient. The parent commits both possible paid author

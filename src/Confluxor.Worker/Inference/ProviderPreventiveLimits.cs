@@ -66,11 +66,16 @@ internal static class ProviderPreventiveLimits
         int inputTokens, int outputTokens, decimal reservedUsd, DateTimeOffset deadline)
     {
         if (tariff is not { Contract: "standard-in-region-text-only-all-in-usd-v1", InputUsdPerMillion: > 0 and <= 1000000,
-                OutputUsdPerMillion: > 0 and <= 1000000, OtherMaximumUsd: >= 0 and <= 0.025m } ||
+                OutputUsdPerMillion: > 0 and <= 1000000, OtherMaximumUsd: >= 0 } ||
+            tariff.OtherMaximumUsd > route.MaximumMeteredUsd ||
+            route.UsesPrivateQwenEnvelope && (route.Model != LocalTokenAccounting.QwenModel || route.Region != "us-east-1" ||
+                route.Protocol != NativeInferenceRoute.Converse || route.RequireInputTokenCount) ||
             tariff.Account is not { Length: 12 } account || !account.All(char.IsAsciiDigit) ||
             tariff.Region != route.Region || tariff.Model != route.Model || tariff.Endpoint != route.Endpoint.AbsoluteUri ||
             tariff.PriceVersion != priceVersion || !SourceDigest(tariff.SourceSha256) || tariff.ExpiresAt < deadline ||
-            inputTokens is < 1 or > 4096 || outputTokens is < 1 or > 1024 || reservedUsd is <= 0 or > 0.025m)
+            inputTokens < 1 || inputTokens > route.MaximumMeteredInputTokens ||
+            outputTokens < 1 || outputTokens > route.MaximumMeteredOutputTokens ||
+            reservedUsd <= 0 || reservedUsd > route.MaximumMeteredUsd)
             return null;
         // Round the upper estimate up to the ledger's precision. Accessories,
         // surcharges and any rounding by the provider belong in OtherMaximumUsd.

@@ -41,6 +41,7 @@ public sealed partial class StockEngineeringCatalog
         gateway.Route.Model == config.Model && gateway.EvidenceDigest == config.QualifiedEvidence &&
         gateway.Funding is ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary &&
         gateway.Funding.ToString() == config.Funding && gateway.MaximumUsd == config.MaximumUsd &&
+        (gateway.Evidence.Native?.UsesPrivateQwenEnvelope != true || config is { ReviewImportedBuild: true, Reviewer: not null }) &&
         config.GrantExpiresAt is { Offset: var offset } expires && offset == TimeSpan.Zero &&
         expires > gateway.VerifiedAt && expires <= gateway.ExpiresAt &&
         (gateway.Funding != ExecutionFunding.MeteredMonetary || gateway.Evidence.Native is not null);

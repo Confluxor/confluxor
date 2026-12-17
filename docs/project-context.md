@@ -59,6 +59,13 @@ qualification now survives scheduler persistence, restart and reviewed
 export. The private Qwen request envelope and live provider funding
 contracts remain separate gates.
 
+The private Qwen envelope uses the complete serialized Converse body plus
+independently approved framing. The native receiver restricts it to
+personal installation custody and the committed sender path. The
+existing 30-second deadline remains at all execution boundaries. Live
+qualification still needs provider framing, billing and actual role
+session evidence.
+
 ## Historical implementation and verification notes
 
 ### Earlier status notes (historical checkpoint)

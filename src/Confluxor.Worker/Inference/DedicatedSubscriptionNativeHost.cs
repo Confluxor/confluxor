@@ -337,6 +337,7 @@ internal static class DedicatedSubscriptionNativeHost
                     configuration is not { RequireCommittedHandoff: true, PermitLedgerDirectory: { } ledgerPath } ||
                     (metered is null ? !QualifiedGateway.ValidDigest(configuration.SubscriptionGrantBindingSha256)
                         : configuration.SubscriptionGrantBindingSha256 is not null || configuration.Tariff != gateway.Evidence.BedrockPricing) ||
+                    configuration.Route.UsesPrivateQwenEnvelope && Configuration.PersonalInstallation is null ||
                     !PersonalSenderInstallation.Allows(configuration, Configuration.PersonalInstallation, Directory) ||
                     configuration.Route != (metered is null ? gateway.DedicatedSubscriptionRoute : gateway.Evidence.Native) ||
                     configuration.AuthorizationKeySha256 != authorityDigest ||

@@ -809,6 +809,18 @@ activation can resume. [Activation and recovery](deployment/dedicated-provider-s
 
 `governance/development.py readiness` returning 0 means inventory collection succeeded. Its permanent unverified blockers keep freeze and release unavailable. Missing or failed canonical selectors are errors, never empty successful inventories. Preserve the private receipt and repair the reported input. See [preparation scope](implementation/milestone-v11-preparation.md).
 
+## Personal Qwen request fit
+
+A refused Qwen request may exceed the wire-byte limit after JSON escaping
+even when the ticket or prompt alone fits. Check the complete serialized
+author or revision request and signed framing against the exact
+qualification. Review uses the subscription model's independently
+qualified limits. The original instruction and path excerpt bounds still
+apply. A cost or deadline refusal requires qualified tariff and exposure
+evidence covering the exact reservation and original dispatch. The
+personal route currently uses the committed sender's 30-second cutoff.
+[Request envelope](deployment/metered-local-token-accounting.md#personal-qwen-request-envelope)
+
 ## Funded imported Build admission and reconciliation
 
 A metered imported Build needs room for four qualified invocations under
