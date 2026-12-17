@@ -419,3 +419,24 @@ A provider configuration read does not qualify a sender, establish funding,
 or authorize inference. A failed authority or qualification check leaves the
 inference or publication boundary closed. Supply the missing approved input
 through its existing enrollment path before enabling effects.
+
+### Protected qualification reads
+
+Before creating an intent, an operator can verify the exact deployment-pinned
+remote source with the Worker command below. Use the enrolled workspace,
+repository and principal UUIDs, the SHA-256 of the deployed source policy,
+and an independently observed tree SHA for the approved branch tip.
+
+```text
+Confluxor.Worker verify-protected-remote-source POLICY_DIRECTORY PRIVATE_SCRATCH_DIRECTORY POLICY_SHA256 WORKSPACE_UUID REPOSITORY_UUID PRINCIPAL_UUID EXPECTED_TREE
+```
+
+The verifier authenticates both configured read credentials, checks the
+repository identity and branch tip, verifies the pinned Git HTTPS peer
+and compares the fetched tree. It discards scratch objects after the check.
+The check creates no intent or source artifact and cannot authorize dispatch.
+
+The signed provider-managed personal subscription route can supply both
+author and reviewer for an imported Build. Each role still receives its
+own dispatch and the engine still performs protected verification. Managed
+subscription routes continue to require the approved entitlement window.

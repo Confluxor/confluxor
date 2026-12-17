@@ -8,6 +8,34 @@ if (args is [var operation, var directory, var provider, var model] && operation
 if (args is ["provider-check-registered-model", var registrationDirectory, var registeredProvider, var registeredModel])
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.CheckModelAsync(registrationDirectory, registeredProvider, registeredModel);
 
+if (args is ["verify-protected-remote-source", var policyDirectory, var scratchDirectory, var policyPin,
+    var workspaceValue, var repositoryValue, var principalValue, var expectedTree])
+{
+    if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) ||
+        !Guid.TryParseExact(workspaceValue, "D", out var workspace) ||
+        !Guid.TryParseExact(repositoryValue, "D", out var repository) ||
+        !Guid.TryParseExact(principalValue, "D", out var principal))
+        return 2;
+
+    try
+    {
+        var capture = new Confluxor.Worker.Workflows.LocalDirectorySourceCapture(policyDirectory, scratchDirectory);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        if (await capture.VerifyProtectedRemoteSourceAsync(policyPin, workspace, repository, principal, expectedTree,
+                deadline.Token))
+        {
+            Console.WriteLine("Protected remote source matches the pinned commit and expected tree.");
+            return 0;
+        }
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or OperationCanceledException)
+    {
+        // Keep credentials, filesystem data and remote response text out of diagnostics.
+    }
+    Console.Error.WriteLine("Protected remote source verification was unavailable or did not match.");
+    return 1;
+}
+
 if (args is ["provider-activate-subscription-sender", var activationDirectory, var grantDirectory, var configurationDigest]
     && !OperatingSystem.IsWindows())
     return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(activationDirectory, grantDirectory, configurationDigest);

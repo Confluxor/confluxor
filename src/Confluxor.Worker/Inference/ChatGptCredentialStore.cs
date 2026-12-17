@@ -119,8 +119,18 @@ internal sealed class ChatGptCredentialStore
             var pending = Path.GetFileName(store.SessionPath) + ".refresh-pending";
             var session = ReadCurrent();
             var transport = ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
-            if (!await ChatGptRegistration.HasRegisteredModelAsync(session, TimeProvider.System, transport, CancellationToken.None))
-                throw ChatGptRegistration.Invalid();
+            var result = await ChatGptRegistration.CheckRegisteredModelAsync(session, TimeProvider.System,
+                transport, CancellationToken.None);
+            if (result != ChatGptRegistration.RegisteredModelResult.Visible)
+            {
+                Console.Error.WriteLine(result switch
+                {
+                    ChatGptRegistration.RegisteredModelResult.InvalidGrant => "The registered grant is invalid or expired.",
+                    ChatGptRegistration.RegisteredModelResult.UnrecognizedCatalog => "The registered model endpoint returned an unrecognized catalog.",
+                    _ => "The configured model is not uniquely listed in this registration's catalog."
+                });
+                return 1;
+            }
             var current = ReadCurrent();
             if (current.AccessToken != session.AccessToken ||
                 current.IssuedClientId != session.IssuedClientId || current.HostId != session.HostId ||
@@ -145,7 +155,16 @@ internal sealed class ChatGptCredentialStore
             HttpRequestException or OperationCanceledException or CryptographicException or JsonException or
             ArgumentException or InvalidOperationException or NotSupportedException)
         {
-            Console.Error.WriteLine("Registered model verification was unavailable.");
+            var reason = error switch
+            {
+                HttpRequestException { StatusCode: { } status } => $"endpoint HTTP {(int)status}",
+                HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => "verified TLS connection failed",
+                HttpRequestException => "HTTPS request failed",
+                JsonException => "invalid JSON catalog or grant",
+                OperationCanceledException => "timed out or canceled",
+                _ => "local custody, configuration, or response rejected"
+            };
+            Console.Error.WriteLine($"Registered model verification was unavailable: {reason}.");
             return 1;
         }
     }

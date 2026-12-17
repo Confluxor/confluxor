@@ -21,7 +21,7 @@ public sealed partial class StockEngineeringCatalog
         {
             ExecutionFunding.Subscription => QualifiedPolicyMatches(config, gateway) &&
                 gateway.Evidence.DedicatedSubscription is not null &&
-                gateway.Evidence.Entitlement is { UsedPercent: < 10 },
+                (gateway.UsesPersonalSubscription || gateway.Evidence.Entitlement is { UsedPercent: < 10 }),
             ExecutionFunding.MeteredMonetary => gateway.Evidence.DedicatedMetered is not null &&
                 ImportedRunMaximum(gateway) == config.MaximumUsd &&
                 QualifiedPolicyMatches(config with { MaximumUsd = gateway.MaximumUsd }, gateway),

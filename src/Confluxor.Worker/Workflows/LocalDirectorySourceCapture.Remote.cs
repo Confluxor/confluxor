@@ -88,6 +88,36 @@ internal sealed partial class LocalDirectorySourceCapture
         }
     }
 
+    // Operator-side readback of an exact deployment policy. Scratch objects
+    // are discarded by the protected fetch; no intent or source artifact is created.
+    [UnsupportedOSPlatform("windows")]
+    internal async Task<bool> VerifyProtectedRemoteSourceAsync(string pin, Guid workspace, Guid repository,
+        Guid principal, string expectedTree, CancellationToken token, bool allowLoopbackFixture = false)
+    {
+        if (!EngineeringGenerationInventory.Digest(pin) || workspace == Guid.Empty ||
+            repository == Guid.Empty || principal == Guid.Empty || !Oid(expectedTree)) return false;
+        try
+        {
+            if (!HasCaptureCapacity()) return false;
+            var policy = ReadRemotePolicy(pin, repository, principal, allowLoopbackFixture);
+            if (expectedTree.Length != policy.Commit.Length) return false;
+            var result = await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
+                Target(policy), new(workspace, Guid.NewGuid(), "verify-remote-source", pin),
+                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
+                async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
+                async (acquired, ct) => acquired.Commit == policy.Commit && acquired.Tree == expectedTree &&
+                    await VerifyRemoteAuthorityAsync(policy, Current, ct) ? expectedTree : null, token);
+            return result is not null;
+
+            Task<bool> Current(CancellationToken ct) => Task.FromResult(!ct.IsCancellationRequested &&
+                ReadRemotePolicy(pin, repository, principal, allowLoopbackFixture).Commit == policy.Commit);
+        }
+        catch (Exception error) when (RemoteUnavailable(error) || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     [UnsupportedOSPlatform("windows")]
     internal bool RemoteTriggerRepositoryMatches(EngineeringProfilePolicy profile, Guid principal, long repositoryId,
         string repositoryName, bool allowLoopbackFixture)

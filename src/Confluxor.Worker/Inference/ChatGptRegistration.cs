@@ -202,26 +202,29 @@ internal sealed class ChatGptRegistration
                 party.ValueKind == JsonValueKind.String && party.GetString() == client);
     }
 
-    internal static async Task<bool> HasRegisteredModelAsync(Session session, TimeProvider clock,
+    internal enum RegisteredModelResult { Visible, InvalidGrant, UnrecognizedCatalog, NotUniquelyListed }
+
+    internal static async Task<RegisteredModelResult> CheckRegisteredModelAsync(Session session, TimeProvider clock,
         Func<Uri, HttpMessageHandler> transport, CancellationToken token)
     {
         if (session.ExpiresAt <= clock.GetUtcNow() || !IsIssuedClient(session.IssuedClientId) ||
             !Opaque(session.AccessToken) || session.GrantedScopes is not { } scopes ||
             !scopes.Contains("resource.invoke") || !scopes.Contains("chatgpt.tokens.use.direct"))
-            return false;
+            return RegisteredModelResult.InvalidGrant;
 
         using var request = new HttpRequestMessage(HttpMethod.Get, ModelsEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         using var inventory = await Fetch(request, transport, 1024 * 1024, token);
         if (!inventory.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
-            return false;
+            return RegisteredModelResult.UnrecognizedCatalog;
 
         var matches = models.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object &&
             entry.TryGetProperty("slug", out var slug) && slug.ValueKind == JsonValueKind.String &&
             slug.GetString() == session.Model).ToArray();
-        return session.ExpiresAt > clock.GetUtcNow() && matches.Length == 1 &&
+        if (session.ExpiresAt <= clock.GetUtcNow()) return RegisteredModelResult.InvalidGrant;
+        return matches.Length == 1 &&
             matches[0].TryGetProperty("visibility", out var visibility) && visibility.ValueKind == JsonValueKind.String &&
-            visibility.GetString() == "list";
+            visibility.GetString() == "list" ? RegisteredModelResult.Visible : RegisteredModelResult.NotUniquelyListed;
     }
 
     private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, MaxDepth = 12 };

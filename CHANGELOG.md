@@ -2,6 +2,13 @@
 
 ## V12.1 production qualification
 
+- Report safe failure categories for registered-model verification. Retain
+  the exact-grant catalog visibility and custody checks.
+- Verify pinned remote source before submission with the protected Git
+  read path. Leave the worktree, issue state and dispatch unchanged.
+- Permit signed provider-managed personal subscription on both imported
+  Build roles. Retain managed entitlements and independent review.
+
 - Preserve verified personal installation authority when loading a pinned
   engineering generation. Managed installations retain the strict policy.
 
