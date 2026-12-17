@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Recognize an explicit signed provider-managed ChatGPT qualification at
+  the personal receiver boundary. Worker admission and workflow completion
+  for this policy remain pending.
+
 - Record the wire digest for authenticated private Qwen computation and show
   pending debit evidence on a matching imported Build stage with full holds.
   The projection reports billing separately from computation.

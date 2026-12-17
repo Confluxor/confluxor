@@ -13,6 +13,7 @@ namespace Confluxor.Worker.Inference;
 /// <summary>Independent deployment evidence for one gateway route. V1 uses ES256 over the exact UTF-8 payload.</summary>
 public sealed class QualifiedGateway
 {
+    internal const string PersonalSubscriptionPolicy = "provider-managed-personal";
     internal sealed record Envelope(int Version, string Algorithm, byte[] Payload, byte[] Signature);
     internal sealed record Observation(string Fixture, string ReviewVersion, DateTimeOffset ReviewedAt, int LatencyMs,
         int TotalTokens, bool Passed);
@@ -69,7 +70,9 @@ public sealed class QualifiedGateway
                 new[] { JsonSerializer.Serialize(Evidence.EffectiveInput, Json), JsonSerializer.Serialize(Evidence.BedrockPricing, Json) })
             .Concat(Evidence.SubscriptionInputLimits is null ? [] : new[] { JsonSerializer.Serialize(Evidence.SubscriptionInputLimits, Json) })
             .Concat(Evidence.DedicatedSubscription is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedSubscription, Json) })
-            .Concat(Evidence.DedicatedMetered is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedMetered, Json) }))));
+            .Concat(Evidence.DedicatedMetered is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedMetered, Json) })
+            .Concat(UsesPersonalSubscription ? [PersonalSubscriptionPolicy] : []))));
+    internal bool UsesPersonalSubscription => Evidence.Enforcement == PersonalSubscriptionPolicy;
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -180,7 +183,7 @@ public sealed class QualifiedGateway
     }
 
     internal static QualifiedGateway Load(byte[] evidence, byte[] spki, TimeProvider? clock, Func<bool>? credentialEpoch,
-        string? publicKeyDigest = null)
+        string? publicKeyDigest = null, bool personalReceiver = false)
     {
         try
         {
@@ -209,6 +212,10 @@ public sealed class QualifiedGateway
                 _ => throw Invalid()
             };
             var subscription = funding == ExecutionFunding.Subscription;
+            var personalSubscription = e.Enforcement == PersonalSubscriptionPolicy;
+            if (personalSubscription && (!personalReceiver || !subscription || e.Version != 5 ||
+                    e.Entitlement is not null || e.ModelRevision is null))
+                throw Invalid();
             if (e.SubscriptionInputLimits is { } subscriptionLimits && (!subscription || !subscriptionLimits.Valid))
                 throw Invalid();
             bool nativeChat = e.Version == 3;
@@ -220,7 +227,7 @@ public sealed class QualifiedGateway
                 (4, "bounded-native-inference-v1", ExecutionFunding.MeteredMonetary or ExecutionFunding.PrepaidMonetaryCredit) =>
                     e.Native != null && e.InstrumentPublicKey is { Length: > 0 and <= 4096 } && e.Entitlement == null,
                 (5, "dedicated-subscription-v1", ExecutionFunding.Subscription) =>
-                    e.Entitlement != null && e.DedicatedSubscription is { } sender &&
+                    (e.Entitlement != null || personalSubscription) && e.DedicatedSubscription is { } sender &&
                     ValidDigest(sender.ConfigurationSha256) && ValidDigest(sender.AuthorityKeySha256) &&
                     e.TransportPolicy is "tls13" or "hybrid-required" && e.SubscriptionInputLimits is { Valid: true } &&
                     e.EffectiveInput is null && e.InputBytes <= 65536 && e.InputTokens <= 4096 &&
@@ -249,6 +256,7 @@ public sealed class QualifiedGateway
                     e.Version == 5 ? "/v1/dedicated-subscription" :
                     e.Version == 6 ? "/v1/dedicated-metered" : "/v1/dispatch")
                 || e.Version == 6 && endpoint.IdnHost != "localhost"
+                || personalSubscription && (endpoint.IdnHost != "localhost" || e.TransportPolicy != "tls13")
                 || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
                 || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
                 || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
@@ -266,11 +274,13 @@ public sealed class QualifiedGateway
                 throw Invalid();
             if (subscription)
             {
-                if (e.Enforcement != "entitlement-only-v2" || e.MaximumUsd != 0 || e.LocalMemoryMiB != null ||
+                if (e.MaximumUsd != 0 || e.LocalMemoryMiB != null ||
+                    e.StatusExpiresAt - e.VerifiedAt > TimeSpan.FromSeconds(60) ||
+                    !personalSubscription && (e.Enforcement != "entitlement-only-v2" ||
                     e.Entitlement is not { } q || !Identifier(q.Id) || q.UsedPercent is < 0 or > 100 ||
                     q.DurationMinutes is < 1 or > 525600 || q.ResetsAt <= e.VerifiedAt ||
                     q.ResetsAt - e.VerifiedAt > TimeSpan.FromMinutes(q.DurationMinutes) ||
-                    e.StatusExpiresAt > q.ResetsAt || e.StatusExpiresAt - e.VerifiedAt > TimeSpan.FromSeconds(60))
+                    e.StatusExpiresAt > q.ResetsAt))
                     throw Invalid();
             }
             else if (funding == ExecutionFunding.Local
@@ -320,7 +330,7 @@ public sealed class QualifiedGateway
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
         Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
     {
-        if (!BaseCurrent) throw Invalid();
+        if (!BaseCurrent || UsesPersonalSubscription) throw Invalid();
         var yes = CapabilitySupport.Supported;
         var no = CapabilitySupport.Unsupported;
         var monetary = MonetaryExecutionPolicy.IsMonetary(Funding);

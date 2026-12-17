@@ -21,6 +21,13 @@ deployment predicates.
 
 ## Personal macOS receivers
 
+The personal ChatGPT receiver can validate a separately signed
+`provider-managed-personal` qualification. It binds the reviewed model
+revision and dedicated loopback transport to the enrolled personal installation.
+The qualification carries no entitlement window. The receiver uses the same
+scoped grant, expiry and configuration checks. Worker admission and imported
+Build completion for this policy remain pending.
+
 An account-backed macOS installation can select dedicated receiver jobs in
 its pinned `engineering/selection.json`. The optional `personalSenders`
 object maps `metered` and `subscription` to the SHA-256 of each enabled

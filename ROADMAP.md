@@ -17,6 +17,10 @@ after separate visibility authorization and before distribution.
 
 The notes below preserve revision-bound historical checkpoints.
 
+Personal provider-managed ChatGPT qualification can represent a scoped
+registered-app route with unavailable financial metadata. Policy enforcement
+at Worker admission and durable review and export acceptance remain open.
+
 The private Qwen pending-debit projection distinguishes a verified response
 from final settlement when the exact dispatch's USD holds remain intact.
 Durable continuation through review and export while billing is pending

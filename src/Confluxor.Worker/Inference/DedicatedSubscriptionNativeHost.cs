@@ -319,7 +319,8 @@ internal static class DedicatedSubscriptionNativeHost
                     throw Refused();
                 byte[] encoded = DedicatedProviderSender.Read(DirectoryHandle, "qualification.json", 32768);
                 string digest = DedicatedProviderSender.Digest(encoded);
-                var gateway = QualifiedGateway.Load(encoded, qualificationKey, clock, () => CurrentEpoch(digest));
+                var gateway = QualifiedGateway.Load(encoded, qualificationKey, clock, () => CurrentEpoch(digest),
+                    personalReceiver: Configuration.PersonalInstallation is not null && Configuration.MeteredWorkspace is null);
                 var subscription = gateway.Evidence.DedicatedSubscription;
                 var metered = gateway.Evidence.DedicatedMetered;
                 var senderDigest = Configuration.MeteredWorkspace is null ? subscription?.ConfigurationSha256 : metered?.ConfigurationSha256;
