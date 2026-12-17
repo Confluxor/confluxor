@@ -251,6 +251,15 @@ and exact candidate export use the reconstructed full files.
 A configured excerpt reduces disclosed source context, while the selected
 provider still checks the complete request and generated output.
 
+The standalone macOS `ImportedSourceJourneyChecks.cs` regression joins the
+guarded HTTPS issue adapter, disposable PostgreSQL runtime, exact imported
+Build intent and pinned HTTPS Git capture. It accepts the disposable database
+port, database TLS anchor, SCM fixture descriptor and absolute Git executable,
+in that order, with the disposable database password on standard input.
+It verifies that withdrawing the source assignment fences the sealed intent.
+The fixture uses the existing V08 SCM peer and starts no management listener,
+inference, executable Build checks or publication.
+
 ### Reconcile a stage before continuing
 
 The scheduler checks the exact terminal settlement of every earlier effect
