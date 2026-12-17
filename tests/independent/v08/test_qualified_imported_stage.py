@@ -97,6 +97,15 @@ switch (args.Single())
         Check(EngineeringStageGraph.RequiredSettlements("review-revision", false).SequenceEqual(
             new[] { "author", "review", "author-revision" }), "ordered predecessor settlements");
         break;
+    case "writable-paths":
+        foreach (var path in new[] { "tools/ConfluxorCli/Program.cs", "docs/getting-started/help.md",
+                     "tests/independent/cli/test_help.py" })
+            Check(GeneratedBuildPolicy.IsRemoteDeliveryPath(path), path);
+        foreach (var path in new[] { "src/Confluxor.Worker/Workflows/DockerBuildBackend.cs",
+                     "tools/ConfluxorCli/VerificationCheck.cs", "tests/Confluxor.Workflows.Tests/Program.cs",
+                     "scripts/verify-v02.py" })
+            Check(!GeneratedBuildPolicy.IsRemoteDeliveryPath(path), path);
+        break;
     default: throw new ArgumentException("Unknown test case.");
 }
 
@@ -135,6 +144,9 @@ class QualifiedImportedStage(unittest.TestCase):
 
     def test_zero_cost_graph_covers_both_review_rounds(self):
         self.run_case("whole-graph")
+
+    def test_qualified_delivery_paths_exclude_verifiers_and_protected_checks(self):
+        self.run_case("writable-paths")
 
 
 if __name__ == "__main__":

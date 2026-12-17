@@ -288,9 +288,12 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             name.EndsWith(".csproj", StringComparison.Ordinal);
     }
 
-    public static bool IsRemoteWorkspacePath(string? path)
+    public static bool IsRemoteWorkspacePath(string? path) =>
+        IsWorkspacePath(path) || IsRemoteDeliveryPath(path);
+
+    public static bool IsRemoteDeliveryPath(string? path)
     {
-        if (IsWorkspacePath(path) || IsIndependentTestPath(path)) return true;
+        if (IsIndependentTestPath(path)) return true;
         if (path is not { Length: > 0 and <= 240 }) return false;
         const string cli = "tools/ConfluxorCli/";
         if (path.StartsWith(cli, StringComparison.Ordinal))

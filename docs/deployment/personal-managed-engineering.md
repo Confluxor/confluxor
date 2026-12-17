@@ -236,6 +236,8 @@ inside the deployment. Pin its recipient, model, exact qualification digest
 and grant expiry. Bind the project profile to the managed GitHub work source
 and the pinned remote Git source. Provision global and provider output-token
 capacity and the existing local verification backend.
+Pin each writable CLI or onboarding document path individually. Independent
+regression additions also need an explicit absent-path grant.
 
 The author, reviewer, and optional revision pair each use an exact child
 grant and a separate scheduler reservation. Admission binds all four roles

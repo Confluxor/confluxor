@@ -47,7 +47,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         {
             1 => WritablePaths is null && ParallelAuthorPaths is null && GeneratedBuildPolicy.IsSourcePath(WritablePath),
             2 or 3 => WritablePath is null && WritablePaths is { Length: > 0 and <= 32 } paths &&
-                paths.All(GeneratedBuildPolicy.IsRemoteWorkspacePath) &&
+                paths.All(Version == 3 && ReviewImportedBuild ? GeneratedBuildPolicy.IsRemoteDeliveryPath :
+                    GeneratedBuildPolicy.IsRemoteWorkspacePath) &&
                 paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length &&
                 (ParallelAuthorPaths is null || ParallelAuthorPaths is { Length: > 0 } partition &&
                     partition.Length < paths.Length && partition.Distinct(StringComparer.Ordinal).Count() == partition.Length &&
