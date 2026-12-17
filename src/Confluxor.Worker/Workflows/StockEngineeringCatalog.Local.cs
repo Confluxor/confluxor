@@ -25,6 +25,16 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private (string File, string Pin)? localInventory;
     private bool allowLocalSources = true;
     private bool allowRemoteSources;
+    private bool qualifiedSourceFixture;
+    internal bool AllowsLoopbackSourceFixture => IsOfflineRehearsal || qualifiedSourceFixture;
+
+    internal void EnableQualifiedSourceFixture()
+    {
+        if (settings.Profile != QualifiedProfile || gateways?.HasOnlyZeroCostLoopbackTransports != true ||
+            settings.NativeRoutes is { Length: > 0 })
+            throw new InvalidOperationException("Qualified source fixtures require only zero-dollar loopback recipients.");
+        qualifiedSourceFixture = true;
+    }
     private ImmutableDictionary<string, LocalExecution> local = ImmutableDictionary<string, LocalExecution>.Empty;
 
     private sealed record LocalBuildPolicyFile(string File, string Sha256, Guid? Workspace = null);
@@ -176,7 +186,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         EngineeringIntentExecution admission, CancellationToken token) =>
         !OperatingSystem.IsWindows() &&
             await configured.Capture.ReadAsync(admission.Source, token) is { } snapshot &&
-            await configured.Capture.RemoteSourceCurrentAsync(admission.Intent, snapshot, IsOfflineRehearsal, token) &&
+            await configured.Capture.RemoteSourceCurrentAsync(admission.Intent, snapshot, AllowsLoopbackSourceFixture, token) &&
             SelectLocal(admission.Intent) == configured;
 
     private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
@@ -216,8 +226,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private bool SupportsEngineeringSource(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity) =>
         intent.Policy.SourceKind == "remote-git"
             ? allowRemoteSources && !OperatingSystem.IsWindows() && (historicalActivity
-                ? configured.Capture.MatchesRecordedRemotePolicy(intent, allowLoopbackFixture: IsOfflineRehearsal)
-                : configured.Capture.RemotePolicyCurrent(intent, allowLoopbackFixture: IsOfflineRehearsal))
+                ? configured.Capture.MatchesRecordedRemotePolicy(intent, allowLoopbackFixture: AllowsLoopbackSourceFixture)
+                : configured.Capture.RemotePolicyCurrent(intent, allowLoopbackFixture: AllowsLoopbackSourceFixture))
             : allowLocalSources && LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind);
 
     private bool LocalPolicyFilesCurrent(LocalExecution configured)
@@ -371,7 +381,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
             (snapshot.Remote is not null) != (intent.Policy.SourceKind == "remote-git") ||
             snapshot.Remote is not null && (OperatingSystem.IsWindows() ||
-                !await local.Capture.RemoteSourceCurrentAsync(intent, snapshot, IsOfflineRehearsal, token)) ||
+                !await local.Capture.RemoteSourceCurrentAsync(intent, snapshot, AllowsLoopbackSourceFixture, token)) ||
             snapshot.Files.Any(file => file.Executable || !AllowedPath(file.Path)))
             return null;
         var files = snapshot.Files.ToImmutableDictionary(file => file.Path, file => (ImmutableArray<byte>)[..file.Content],

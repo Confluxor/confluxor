@@ -209,8 +209,9 @@ The qualified local imported route uses the same topology with a separate
 grant per child. The admitted graph binds the full zero-dollar route and its
 expiry. The dispatch record binds the exact source, child policy and request
 digest to the active scheduler reservation. The loopback sender validates
-the hold and prerequisite settlements under the scheduler lock before
-launch. The configured verifier runs in a separate local lease.
+the output-token and local-compute holds and prerequisite settlements
+under the scheduler lock before launch. The configured verifier runs in a
+separate local lease.
 
 A pinned excerpt grant binds a UTF-8 byte range to the sealed remote
 snapshot. Author and reviewer receive bounded excerpts. Verification and

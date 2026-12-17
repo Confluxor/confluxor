@@ -124,7 +124,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             """, Uuid(lease.JobId), Big(lease.Epoch));
         await using var reader = await command.ExecuteReaderAsync(token);
         var rows = new List<(Guid, ResourceKey, decimal)>();
-        bool globalTokens = false, providerTokens = false;
+        bool globalTokens = false, providerTokens = false, providerSlot = false;
         while (await reader.ReadAsync(token))
         {
             var scope = (CapacityScope)reader.GetInt16(1);
@@ -137,9 +137,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
                 globalTokens |= scope == CapacityScope.Global && reader.IsDBNull(2);
                 providerTokens |= scope == CapacityScope.Provider && OptionalText(reader, 2) == job.Work.ProviderId;
             }
+            if (resource.Kind == ResourceKind.LocalComputeSlots)
+            {
+                if (reserved != 1) return false;
+                providerSlot |= scope == CapacityScope.Provider && OptionalText(reader, 2) == job.Work.ProviderId;
+            }
             rows.Add((reader.GetGuid(0), resource, reserved));
         }
-        return globalTokens && providerTokens && SchedulingTransaction.ComputeReservationDigest(rows) == dispatch.ReservationDigest;
+        return globalTokens && providerTokens && providerSlot &&
+            SchedulingTransaction.ComputeReservationDigest(rows) == dispatch.ReservationDigest;
     }
 
     private static async Task<ScheduledJob?> ReadAuthorityJobAsync(Session db, Guid id, CancellationToken token)

@@ -235,7 +235,9 @@ Select an independently reviewed, registered loopback gateway located
 inside the deployment. Pin its recipient, model, exact qualification digest
 and grant expiry. Bind the project profile to the managed GitHub work source
 and the pinned remote Git source. Provision global and provider output-token
-capacity and the existing local verification backend.
+capacity, a provider `LocalComputeSlots` account and the existing local
+verification backend. The author and review dispatches and the final
+verification lease each reserve one slot when they run.
 Pin each writable CLI or onboarding document path individually. Independent
 regression additions also need an explicit absent-path grant.
 
@@ -246,8 +248,12 @@ earlier roles. The loopback sender checks the recorded dispatch and its
 reservation at launch. Export still requires the accepted diff, the separate
 review and the configured checks.
 
-The local route is implemented and stage evidence has deterministic
-coverage. A joined qualified intake-to-export run remains pending.
+The disposable runtime exercises managed GitHub import, source pinning,
+four settled stage calls, and the protected Docker check. It restarts
+after the first author settles and reads back identical authorized
+export bytes after completion. It runs the Worker composition and the
+PostgreSQL disclosure fence in process. Installed management HTTPS has
+its own acceptance gate.
 Subscription and metered imported routes require preventive whole-run
 funding and independently verified sender handoff before activation.
 
@@ -334,10 +340,12 @@ preserves the CLI's offline revocation policy.
 The standalone macOS `ManagementLoopbackHostChecks.cs` regression takes an
 absolute fixture content directory. It checks that the Worker-style explicit
 host builder starts and serves a request on an ephemeral IPv4 loopback port.
-The joined imported Build fixture uses that builder to bind the real
-membership and export routes, with a separate pinned TLS ingress confined
-to the fixture. This arrangement supports disposable HTTP handoff testing
-without importing a server private key into the macOS Keychain.
+The qualified imported Build regression independently calls the same export
+projection and durable response delivery code with a synthetic actor. It
+requires Docker with the pinned images cached, PostgreSQL client tools, Git,
+OpenSSL and a verified owner-private directory for
+`CONFLUXOR_QUALIFIED_FIXTURE_CUSTODY`. Run
+`python3 -I -B tests/independent/v08/test_qualified_imported_runtime.py -v`.
 
 For an imported issue, export requires the accepted staged artifact, distinct
 author and reviewer dispatches, and a durable reviewer accept record for the

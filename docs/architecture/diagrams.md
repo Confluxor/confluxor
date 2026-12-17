@@ -35,7 +35,7 @@ flowchart LR
     VERIFY --> RECEIPT["Exact accepted candidate receipt"]
     RECEIPT --> OBS["Scoped trace and review"]
     EXEC -->|"Earlier effects settled"| FENCE["Exact prerequisite settlement check"]
-    FENCE -->|"Qualified loopback Build"| CHILD["Child grant, request digest and active reservation"]
+    FENCE -->|"Qualified loopback Build"| CHILD["Child grant, request digest, token hold and local compute slot"]
     CHILD --> REVIEW
     FENCE -->|"Imported reviewed Build"| REVIEW["Separate settled reviewer"]
     REVIEW --> VERIFY

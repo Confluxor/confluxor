@@ -66,12 +66,8 @@ internal static partial class EngineeringWorkflowApi
                 };
                 if (export)
                 {
-                    if (!remoteReview || build.Candidate.ChangedFiles.IsDefaultOrEmpty ||
-                        intent.Imported && !build.Candidate.HasSeparateReview() ||
-                        await readSource!(baseline, ct) is not { Remote: { } source })
+                    if (!remoteReview || await ReadExactRemoteExportAsync(intent, baseline, build, readSource!, ct) is not { } response)
                         return Results.NotFound();
-                    var response = new EngineeringExportResponse(1, build.Candidate, build.ReportDigest,
-                        source.Commit, source.Tree, "100644", build.Diff);
                     return await WorkspaceResponse.Write(context, store, actor.PrincipalId, projection, Scoped,
                         response, EngineeringOutputJson.Default.EngineeringExportResponse);
                 }
@@ -112,6 +108,18 @@ internal static partial class EngineeringWorkflowApi
             ApiActor? Actor() => identity.Authorize(context.Request.Headers.Authorization, "workflow:run",
                 ApiIdentityKind.User, transport(context));
         }
+    }
+
+    internal static async Task<EngineeringExportResponse?> ReadExactRemoteExportAsync(EngineeringRunIntent intent,
+        EngineeringSourceBaseline baseline, ReviewedBuild build,
+        Func<EngineeringSourceBaseline, CancellationToken, Task<LocalDirectorySourceCapture.Snapshot?>> readSource,
+        CancellationToken token)
+    {
+        if (intent.Policy.SourceKind != "remote-git" || !LocalEngineeringDelivery.MatchesBuild(intent, baseline, build) ||
+            build.Candidate.ChangedFiles.IsDefaultOrEmpty || intent.Imported && !build.Candidate.HasSeparateReview() ||
+            await readSource(baseline, token) is not { Remote: { } source })
+            return null;
+        return new(1, build.Candidate, build.ReportDigest, source.Commit, source.Tree, "100644", build.Diff);
     }
 
     private sealed record LocalApplyReceipt(LocalDeliveryOutcome Outcome);

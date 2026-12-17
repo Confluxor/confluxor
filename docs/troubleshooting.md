@@ -698,6 +698,11 @@ resume from an exact prefix. Preserve the checkout, hidden delivery
 stages and protected source-artifact receipts when a subsequent edit
 or missing receipt prevents safe replay.
 
+A qualified imported Build needs an explicit provider
+`LocalComputeSlots` account as well as its global and provider token
+accounts. Review the pinned provisioning plan if admission reports a
+capacity error or a reserved compute estimate is missing.
+
 If the managed macOS session fails before stock Worker readiness,
 check the recorded startup stage. The V08 native receipt verified
 that the same runtime could attach its disposable TLS key in the

@@ -98,9 +98,7 @@ public sealed partial class StockEngineeringCatalog
         IssuedIntentGrant grant, DateTimeOffset now)
     {
         var service = grant.Gateway.Service;
-        var resources = execution.Configuration.ReviewImportedBuild
-            ? [new ResourceQuantity(new(ResourceKind.OutputTokens), service.OutputTokens)]
-            : grant.Gateway.Resources(localVerifier: false);
+        var resources = grant.Gateway.Resources(localVerifier: false);
         var work = new ScheduledWork(grant.Gateway.Grant.Run, service.Route.ProviderId, authority.Scope.Task, intent.Project.ToString("D"),
             QualifiedIntentReference + execution.Pin, intent.TaskRevision, service.Funding, resources,
             new DateTimeOffset(build.CapturedAt.Ticks - build.CapturedAt.Ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero));

@@ -4,7 +4,9 @@
 
 - Add an opt-in qualified loopback route for staged imported Builds. Bind
   author and review children to their requests, and check reservations and
-  prior settlements at launch. Joined qualified-route verification is pending.
+  prior settlements at launch. Reserve a local compute slot for each child
+  and for the verification lease. The disposable runtime covers GitHub
+  intake, revision, recovery after the settled author, and exact export.
 
 - Require a trusted private loopback connection in the CLI before sending a candidate export request.
 

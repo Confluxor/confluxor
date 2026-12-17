@@ -11,6 +11,10 @@ namespace Confluxor.Worker.Workflows;
 
 public sealed partial class StockEngineeringCatalog
 {
+    internal bool RequiresImportedLocalComputeSlot(string provider) =>
+        local.Values.Any(execution => execution.Configuration is { Version: 3, ReviewImportedBuild: true } policy &&
+            policy.Recipient == provider);
+
     private static bool QualifiedImportedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
         gateway is { RequiresIndependentReview: true, Funding: ExecutionFunding.Local,
             Location: InferenceLocation.InsideDeployment, MaximumUsd: 0 } &&

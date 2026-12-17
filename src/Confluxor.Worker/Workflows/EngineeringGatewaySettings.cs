@@ -119,6 +119,9 @@ internal sealed class EngineeringGatewayRoutes
     internal bool HasOnlyLoopbackTransports => services.Values.All(service => service.Evidence.Native is null &&
         Uri.TryCreate(service.Evidence.Endpoint, UriKind.Absolute, out var endpoint) &&
         System.Net.IPAddress.TryParse(endpoint.Host, out var address) && System.Net.IPAddress.IsLoopback(address));
+    internal bool HasOnlyZeroCostLoopbackTransports => HasOnlyLoopbackTransports &&
+        services.Values.All(service => service is { Funding: ExecutionFunding.Local, MaximumUsd: 0,
+            Location: InferenceLocation.InsideDeployment });
 
     internal EngineeringConcurrency Capacity(string provider) => limits[provider];
     private readonly Dictionary<string, QualifiedGateway> services;

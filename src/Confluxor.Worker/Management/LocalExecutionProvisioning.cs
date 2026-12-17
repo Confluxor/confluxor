@@ -65,7 +65,9 @@ internal sealed partial class LocalExecutionProvisioning
             document.Providers.Any(provider =>
                 !Has(CapacityScope.Provider, provider.Id, ResourceKind.ConcurrentExecutions, catalog.PersonalBuildConcurrency) ||
                 !Has(CapacityScope.Provider, provider.Id, ResourceKind.OutputTokens, rehearsalTls ? catalog.RehearsalTokenCapacity :
-                    Math.Max(1, catalog.DirectOutputTokensRequired(provider.Id)))))
+                    Math.Max(1, catalog.DirectOutputTokensRequired(provider.Id))) ||
+                catalog.RequiresImportedLocalComputeSlot(provider.Id) &&
+                    !Has(CapacityScope.Provider, provider.Id, ResourceKind.LocalComputeSlots, 1)))
             throw InvalidPlan();
         return plan;
 
@@ -88,7 +90,10 @@ internal sealed partial class LocalExecutionProvisioning
             (rehearsalTls && (!catalog.IsDeterministicRehearsal || document.Providers.Length != 1 ||
                 document.Providers[0] != new PersonalProviderFunding(StockEngineeringCatalog.RehearsalProvider, ExecutionFunding.Local))) ||
             !Has(CapacityScope.Global, null) ||
-            document.Providers.Any(provider => !Has(CapacityScope.Provider, provider.Id)))
+            document.Providers.Any(provider => !Has(CapacityScope.Provider, provider.Id) ||
+                catalog.RequiresImportedLocalComputeSlot(provider.Id) && !plan.Capacity.Any(account =>
+                    account.Scope == CapacityScope.Provider && account.ScopeId == provider.Id &&
+                    account.Resource.Kind == ResourceKind.LocalComputeSlots)))
             throw InvalidManagedPlan();
         return plan;
 

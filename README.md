@@ -108,8 +108,9 @@ provider evidence. [Local token accounting](docs/deployment/metered-local-token-
 
 The [managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
 describes the qualified local imported Build route, offline rehearsal,
-separate review with one revision, and private candidate export. Qualified
-end-to-end acceptance is pending.
+separate review with one revision, and private candidate export. A disposable
+runtime verifies the full zero-dollar route. Installed and live acceptance
+remain pending.
 
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)
