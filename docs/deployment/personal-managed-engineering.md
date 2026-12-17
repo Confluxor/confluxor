@@ -260,6 +260,13 @@ It verifies that withdrawing the source assignment fences the sealed intent.
 The fixture uses the existing V08 SCM peer and starts no management listener,
 inference, executable Build checks or publication.
 
+The standalone macOS `DockerBuildImageVolumesChecks.cs` regression checks
+the stock verifier's preflight with the approved Docker executable and
+socket, private fixture configuration and ownership directories, engine
+identity, and two cached image digests. Pass the volume-free digest first.
+It verifies that the volume-free image is eligible, while an image declaring
+a volume and a missing digest are refused. It launches no Build container.
+
 ### Reconcile a stage before continuing
 
 The scheduler checks the exact terminal settlement of every earlier effect
