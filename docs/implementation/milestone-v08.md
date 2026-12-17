@@ -489,6 +489,11 @@ remains assigned to V09.2.
 
 ### Imported remote Build admission
 
+An explicit source reconcile preserves any in-progress incremental scan and
+reports more work when the incremental tail commits. The next reconcile
+starts the full inventory. The incremental tail cannot renew full-scan
+freshness or mark an unseen issue inaccessible.
+
 An authorized imported work item can use a remote code profile through
 the same run intent and scheduler as a direct Build. The stored issue
 revision binds the title and body. Inference receives the exact bounded

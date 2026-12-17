@@ -141,7 +141,11 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             var committed = await ReadCheckpoint();
             if (committed == null || !Authorized()) return new(SchedulingStatus.Denied);
             if (page.RetryAt is { } retryAt) return new(SchedulingStatus.Deferred, retryAt);
-            return new(status, More: committed.Cursor is not null, Unavailable: committed.Availability != IssueAvailability.Visible);
+            var unavailable = committed.Availability != IssueAvailability.Visible;
+            // Finish a pending incremental scan at its original watermark. Its last page does
+            // not satisfy an explicit full reconciliation. Keep the client on the reconcile loop.
+            var fullScanPending = reconcile && since.HasValue && !unavailable;
+            return new(status, More: committed.Cursor is not null || fullScanPending, Unavailable: unavailable);
 
             Task RecordAsync(GovernanceOutcome outcome, SchedulingStatus? result, CancellationToken? recording = null) =>
                 storage is IScopedGovernanceJournal journal

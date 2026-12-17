@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Keep GitHub source reconciliation pending when its first request finishes an in-progress incremental scan. The next reconcile request starts the full inventory.
+
 - Let the version 3 imported Build rehearsal request a bounded revision tied to the exact proposal, including CLI, docs and additive regression edits.
 
 - Complete a revised imported Build using the revised author and reviewer dispatches. Export verifies both rounds of settlements, the original revision request and final acceptance.

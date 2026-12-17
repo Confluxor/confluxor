@@ -188,8 +188,10 @@ selection="$engineering/selection.json"
    `source status CONNECTION CONTAINER` and synchronize one page with
    `source sync CONNECTION CONTAINER`. Use `source reconcile CONNECTION
    CONTAINER` for a full scan, continuing while the receipt reports
-   `more: true`. The Worker checks the same workspace administrator and
-   source registration authority as the portal.
+   `more: true`. If an incremental scan was already in progress, the
+   Worker finishes it at its original watermark before the next reconcile
+   request starts the full inventory. The Worker checks the same workspace
+   administrator and source registration authority as the portal.
 2. Select the enrolled project and profile. Request Build for this issue
    revision under an eligible route, exact source and available funding.
    Capture the source and submit the intent in the portal, or use
