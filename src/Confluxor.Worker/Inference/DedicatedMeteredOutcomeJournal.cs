@@ -13,6 +13,7 @@ namespace Confluxor.Worker.Inference;
 internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineeringOutputAuthority, IPendingMeteredComputationAuthority
 {
     internal const string FinalizationOperation = "finalize-dedicated-metered-debit";
+    public bool RetainsPendingComputation => policy.RetainPendingComputation;
     private const int MaximumEvidenceBytes = 65536;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -149,7 +150,10 @@ internal sealed class DedicatedMeteredOutcomeJournal : IProviderRetainedEngineer
             [new(new(ResourceKind.MonetarySpend, debit.Currency), debit.Amount),
              new(new(ResourceKind.OutputTokens), debit.OutputTokens)])
         {
-            RetainedEngineeringOutputVerified = await ReadVerifiedOutputAsync(observed, token) is not null
+            RetainedEngineeringOutputVerified = await ReadVerifiedOutputAsync(observed, token) is not null,
+            PrivateDebit = policy.RetainPendingComputation && debit.Outcome == ProviderTerminalOutcome.Succeeded
+                ? new(debit.InputTokens, debit.OutputTokens, observed.ReservedUsd, debit.Amount, debit.PriceVersion)
+                : null
         };
     }
 

@@ -37,6 +37,10 @@ public sealed record EngineeringStageStatus(string Role, string[] Prerequisites,
     public long? ObservedOutputTokens { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? NonterminalEvent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FinalDebit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PriceVersion { get; init; }
 }
 
 public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision, string State, ImmutableArray<EngineeringStageStatus> Stages);
@@ -99,8 +103,9 @@ public sealed partial class EngineeringWorkflowService
                     stages[index] = stage with { ObservedInputTokens = usage.InputTokens };
                 continue;
             }
-            if (stage is not { Job: { } job, Dispatch: { } dispatch, TerminalConfirmed: false } ||
-                stage.State != nameof(ScheduledState.ReconciliationRequired) ||
+            if (stage is not { Job: { } job, Dispatch: { } dispatch } ||
+                (stage.TerminalConfirmed ? stage.State != nameof(ScheduledState.Completed) || stage.Reason != nameof(SchedulingReason.None)
+                    : stage.State != nameof(ScheduledState.ReconciliationRequired)) ||
                 stage.Role is not ("author" or "author-revision") || job == run)
                 continue;
             var scheduled = snapshot.Jobs.Single(j => j.Work.Id == job);
@@ -116,12 +121,35 @@ public sealed partial class EngineeringWorkflowService
                 !SchedulingTransaction.QualifiedStageDispatchMatches(scheduled, dispatch, intent, grants, binding) ||
                 !SchedulingTransaction.GeneratedStageReceiptMatches(scheduled.Work, parentInputs, checkpoint.Inputs) ||
                 registry.FindRegistration(binding.Provider)?.OutcomeAuthority is not IPendingMeteredComputationAuthority reader ||
-                reader.Qualification != binding.Qualification ||
-                snapshot.Settlements.Any(s => s.Evidence.JobId == job && s.Evidence.TerminalConfirmed))
+                reader.Qualification != binding.Qualification)
                 continue;
 
             var reservations = snapshot.Reservations.Where(r => r.JobId == job && r.Epoch == binding.LeaseEpoch)
-                .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (Row: r, Account: a.Definition));
+                .Join(snapshot.Accounts, r => r.AccountId, a => a.Definition.Id, (r, a) => (Row: r, Account: a.Definition)).ToArray();
+            var terminal = snapshot.Settlements.Where(s => s.Evidence.JobId == job && s.Evidence.TerminalConfirmed).ToArray();
+            if (stage.TerminalConfirmed)
+            {
+                if (reader.RetainsPendingComputation && await reader.LookupAsync(binding, token) is
+                        { Outcome: ProviderTerminalOutcome.Succeeded, RetainedEngineeringOutputVerified: true, PrivateDebit: { } debit } finalized &&
+                    finalized.Dispatch == binding && finalized.Receipt != Guid.Empty &&
+                    terminal is [var settlement] && settlement.Evidence.Id == finalized.Receipt &&
+                    settlement.Evidence.EvidenceReference == $"execution:{dispatch:N}" &&
+                    MatchesPrivateDebit(binding, debit, settlement.Evidence, reservations))
+                    stages[index] = stage with
+                    {
+                        BillingState = "Settled", OutcomeVerified = true, BillingFinal = true,
+                        PrivatePolicy = PendingMeteredComputation.Policy, ProviderRequest = finalized.Receipt,
+                        ObservedInputTokens = debit.InputTokens, ObservedOutputTokens = debit.OutputTokens,
+                        Settlement = settlement.Evidence.Id, SettledAt = settlement.RecordedAt,
+                        FinalDebit = debit.AmountUsd, PriceVersion = debit.PriceVersion,
+                        NonterminalEvent = snapshot.Settlements.LastOrDefault(row => row.Evidence.JobId == job &&
+                            !row.Evidence.TerminalConfirmed &&
+                            row.Evidence.EvidenceReference.StartsWith("held-computation:", StringComparison.Ordinal))?.Evidence.Id
+                    };
+                continue;
+            }
+
+            if (terminal.Length != 0) continue;
             if (await reader.ReadPendingComputationAsync(binding, token) is not { } outcome ||
                 outcome.Dispatch != binding || !outcome.MatchesFullHold(reservations))
                 continue;
@@ -135,6 +163,28 @@ public sealed partial class EngineeringWorkflowService
             };
         }
         return graph with { Stages = stages.ToImmutable() };
+    }
+
+    private static bool MatchesPrivateDebit(ProviderDispatchBinding binding, PrivateMeteredDebit debit,
+        SettlementEvidence settlement, (ResourceReservation Row, CapacityDefinition Account)[] reservations)
+    {
+        var usd = new ResourceKey(ResourceKind.MonetarySpend, "USD");
+        var output = new ResourceKey(ResourceKind.OutputTokens);
+        var money = reservations.Where(row => row.Account.Resource == usd).ToArray();
+        var tokens = reservations.Where(row => row.Account.Resource == output).ToArray();
+        return debit is { InputTokens: > 0 and <= 65536, OutputTokens: > 0 and <= 8192,
+            ReservedUsd: > 0 and <= .50m, AmountUsd: >= 0, PriceVersion.Length: > 0 and <= 256 } &&
+            debit.AmountUsd <= debit.ReservedUsd &&
+            settlement.Observations.Any(row => row.Resource == usd && row.Amount == debit.AmountUsd) &&
+            settlement.Observations.Any(row => row.Resource == output && row.Amount == debit.OutputTokens) &&
+            SchedulingTransaction.ComputeReservationDigest(reservations.Select(row =>
+                (row.Row.AccountId, row.Account.Resource, row.Row.Reserved))) == binding.ReservationDigest &&
+            reservations.All(row => row.Row.Held == 0 && row.Row.Actual.HasValue) &&
+            money.Any(row => row.Account.Scope == CapacityScope.Global) &&
+            money.Any(row => row.Account.Scope == CapacityScope.Provider && row.Account.ScopeId == binding.Provider) &&
+            money.Any(row => row.Account.WorkspaceFundingOwner == binding.Workspace) &&
+            money.All(row => row.Row.Reserved == debit.ReservedUsd && row.Row.Actual == debit.AmountUsd) &&
+            tokens.Length > 0 && tokens.All(row => row.Row.Actual == debit.OutputTokens);
     }
 
     private EngineeringRunGraph? DescribeGraph(SchedulingSnapshot snapshot, StepInputAuthority? current, Guid principal, Guid run)

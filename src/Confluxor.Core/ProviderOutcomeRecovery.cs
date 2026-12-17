@@ -21,7 +21,12 @@ public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispat
     ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations)
 {
     public bool RetainedEngineeringOutputVerified { get; init; }
+    public PrivateMeteredDebit? PrivateDebit { get; init; }
 }
+
+/// <summary>Usage and price verified against the independently signed private metered debit.</summary>
+public sealed record PrivateMeteredDebit(long InputTokens, long OutputTokens, decimal ReservedUsd,
+    decimal AmountUsd, string PriceVersion);
 
 /// <summary>
 /// Implementations must authenticate the provider evidence and match it to the original dispatch,
@@ -77,6 +82,8 @@ public sealed record PendingMeteredComputation(ProviderDispatchBinding Dispatch,
 
 public interface IPendingMeteredComputationAuthority : IProviderOutcomeAuthority
 {
+    bool RetainsPendingComputation => false;
+
     Task<PendingMeteredComputation?> ReadPendingComputationAsync(ProviderDispatchBinding dispatch, CancellationToken token);
 
     Task<string?> ReadHeldOutputAsync(PendingMeteredComputation proof, CancellationToken token) =>

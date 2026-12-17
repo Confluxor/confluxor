@@ -237,7 +237,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             // The child pins the original parent checkpoint. It can differ from the current
             // parent projection after restart or completion of another stage.
             var parentCheckpoints = new HashSet<Guid>();
-            foreach (var job in jobs.Where(j => j.State == ScheduledState.ReconciliationRequired &&
+            foreach (var job in jobs.Where(j => j.State is ScheduledState.ReconciliationRequired or ScheduledState.Completed &&
                          j.Work.Funding == ExecutionFunding.MeteredMonetary))
                 if (SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var parent, out var checkpoint, out _) &&
                     selected!.Contains(parent) && !clarifications.Any(c => c.JobId == parent && c.Id == checkpoint))
@@ -253,6 +253,29 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
                         ?? throw new InvalidOperationException("Invalid clarification event."));
                 clarifications.Sort((left, right) => left.Version.CompareTo(right.Version));
+            }
+            var completedMetered = jobs.Where(j => j.State == ScheduledState.Completed &&
+                j.Work.Funding == ExecutionFunding.MeteredMonetary &&
+                SchedulingTransaction.TryGeneratedStage(j.Work.WorkReference, out _, out _, out _))
+                .Select(j => j.Work.Id).ToArray();
+            if (completedMetered.Length != 0)
+            {
+                // The latest event remains the scheduler settlement. Retain the
+                // original held-computation event separately for private readback.
+                using var command = db.Command($"""
+                    SELECT event.* FROM unnest($1::uuid[]) AS selected(id)
+                    CROSS JOIN LATERAL (
+                        {settlementQuery} WHERE job_id=selected.id AND NOT terminal_confirmed
+                            AND starts_with(evidence_reference,'held-computation:')
+                        ORDER BY recorded_at DESC,event_id DESC LIMIT 1
+                    ) event
+                    """, Ids(completedMetered));
+                await using var reader = await command.ExecuteReaderAsync(token);
+                while (await reader.ReadAsync(token))
+                    if (!settlements.Any(row => row.Evidence.Id == reader.GetGuid(0)))
+                        settlements.Insert(0, new(new(reader.GetGuid(0), reader.GetGuid(1), false,
+                            JsonSerializer.Deserialize(reader.GetString(4), SchedulingTypes.ImmutableArrayResourceObservation),
+                            reader.GetString(5), reader.GetInt16(2)), reader.GetFieldValue<DateTimeOffset>(6)));
             }
         }
         var workspaces = clarifications.Select(c => c.Inputs.Authority.Scope.Workspace)

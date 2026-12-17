@@ -204,6 +204,7 @@ public static class WorkspaceObservabilityApi
                     stage.Settlement, stage.SettledAt, stage.TerminalConfirmed, stage.InputDigest,
                     stage.BillingState, stage.OutcomeVerified, stage.BillingFinal, stage.PrivatePolicy,
                     stage.ProviderRequest, stage.ObservedInputTokens, stage.ObservedOutputTokens, stage.NonterminalEvent,
+                    stage.FinalDebit, stage.PriceVersion,
                     Context = stage.Context is {} contextReceipt ? new
                     {
                         contextReceipt.Version, contextReceipt.RepositoryRevision, contextReceipt.PromptSha256,

@@ -10,6 +10,13 @@ The existing ledger reserves the signed route ceiling atomically against applica
 
 The sender reports the provider's actual usage. Input below or equal to the local bound is valid. A missing, malformed or over-bound report, conflicting debit, or uncertain effect stays pending for reconciliation. When the independently authenticated debit matches the exact operation and its usage and fits the approved exposure, the existing settlement path debits the actual amount and releases the unused hold. An unknown reply never grants a replacement dispatch.
 
+For a completed private held-debit Build stage, the authenticated graph
+reports the provider request, observed input and output tokens, price revision,
+and final USD debit after the verified evidence matches the recorded
+settlement and the original reservation rows show zero held. If the signed
+debit cannot be reverified, the graph retains the scheduler settlement and
+withholds these additional provider billing fields.
+
 ## Signed route qualification
 
 The signed `native.localInputAccounting` object is additive. Set `requireInputTokenCount` to false or omit it for this selection. `model` and `modelRevision` must match the exact gateway and sender configuration. `endpoint` must be the exact provider endpoint, including the in-region model path. Include `evidenceSha256` as the uppercase SHA-256 of the independently approved provider evidence and `expiresAt` covering the signed status window and dispatch deadline. Signing that object is the qualification authority's attestation that the evidence establishes the mechanism for the deployed wire, tokenizer and billable dimensions. Use the existing separately signed pricing and credential qualification. Local sender configuration omits `counter` and requires the committed handoff.

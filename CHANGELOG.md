@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Show the verified provider request, token usage, price revision and final
+  debit after private delayed Bedrock reconciliation. Match the signed debit
+  to the committed settlement and original reservation before showing it.
 - Keep native macOS GitHub intake on Network.framework while the guarded
   encrypted write opens its PostgreSQL authority check outside the TLS
   callback. The request still reaches the socket only under that check.
