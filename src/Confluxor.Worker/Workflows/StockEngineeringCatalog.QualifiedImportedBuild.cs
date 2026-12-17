@@ -42,8 +42,8 @@ public sealed partial class StockEngineeringCatalog
         if (config.Reviewer is null) return QualifiedImportedPolicyMatches(config, author);
         var reviewer = gateways?.FindService(config.Reviewer.Recipient);
         return author is { Funding: ExecutionFunding.MeteredMonetary, Evidence.DedicatedMetered: not null } &&
-            reviewer is { Funding: ExecutionFunding.Subscription, Evidence.DedicatedSubscription: not null,
-                Evidence.Entitlement.UsedPercent: < 10 } &&
+            reviewer is { Funding: ExecutionFunding.Subscription, Evidence.DedicatedSubscription: not null } &&
+            (reviewer.UsesPersonalSubscription || reviewer.Evidence.Entitlement is { UsedPercent: < 10 }) &&
             author.Route.ProviderId != reviewer.Route.ProviderId && author.Recipient != reviewer.Recipient &&
             config.MaximumUsd == 2 * author.MaximumUsd &&
             QualifiedPolicyMatches(config with { MaximumUsd = author.MaximumUsd }, author) &&

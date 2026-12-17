@@ -30,8 +30,11 @@ profile the Worker can admit the exact route and still requires its committed
 dispatch and mounted receiver credentials before contact. The provider applies
 its app limits. The product keeps its compute limits and records measured
 usage separately from unknown credit consumption. The run graph uses the
-one-use dispatch ID as the product request identity. Installed and full
-workflow verification remain open.
+one-use dispatch ID as the product request identity. It reads input usage
+from the completed execution record for that exact request, and checks the
+returned output usage against the durable scheduler record. A rate-limited
+review provides no reviewed export. Installed receiver verification remains
+open.
 
 An account-backed macOS installation can select dedicated receiver jobs in
 its pinned `engineering/selection.json`. The optional `personalSenders`

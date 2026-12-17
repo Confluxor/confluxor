@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Admit the signed personal ChatGPT reviewer at imported Build configuration
+  and preserve both returned token counts in authenticated run reads across
+  process restart. Keep the strict reviewer entitlement threshold in managed
+  mode.
 - Bind provider-managed ChatGPT admission and committed dispatch to the
   signed local personal route. Keep unavailable app billing separate from
   verified computation in the run graph.

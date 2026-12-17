@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Context;
+using Confluxor.Core.Persistence;
 
 namespace Confluxor.Core.Workflows;
 
@@ -83,6 +84,21 @@ public sealed partial class EngineeringWorkflowService
         for (var index = 0; index < stages.Count; index++)
         {
             var stage = stages[index];
+            if (stage is { BillingState: "ProviderManaged", OutcomeVerified: true,
+                Job: { } personalJob, Dispatch: { } request })
+            {
+                var work = snapshot.Jobs.Single(j => j.Work.Id == personalJob).Work;
+                if (await persistence.GetExecutionAsync(request, token) is
+                    { State: PersistedExecutionState.Completed, Mode: ExecutionMode.PureInference,
+                      Attempt: { } attempt, Completion: { ProviderStatus: ExecutionStatus.Succeeded,
+                          FinalBudget.CreditProtection: SubscriptionCreditProtection.ProviderManaged,
+                          Consumption: { Attempts: 1, Tokens: { InputTokens: > 0, OutputTokens: > 0 } usage } } } execution &&
+                    attempt.ExecutionId == request && execution.ExecutionId == request &&
+                    execution.TaskId == work.TaskId && execution.ProjectId == work.ProjectId &&
+                    execution.ProviderId == work.ProviderId && stage.ObservedOutputTokens == usage.OutputTokens)
+                    stages[index] = stage with { ObservedInputTokens = usage.InputTokens };
+                continue;
+            }
             if (stage is not { Job: { } job, Dispatch: { } dispatch, TerminalConfirmed: false } ||
                 stage.State != nameof(ScheduledState.ReconciliationRequired) ||
                 stage.Role is not ("author" or "author-revision") || job == run)
