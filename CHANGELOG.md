@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Commit output-token capacity for both mixed Build rounds and local
+  verification at admission. Subsequent leases and observed use replace
+  portions of that commitment under the scheduler lock.
 - Allow the enrolled personal Build to verify and export reviewed work using
   an authenticated held Bedrock outcome. Recheck the journal and full
   reservations at the scheduler and export fences. Release completed compute

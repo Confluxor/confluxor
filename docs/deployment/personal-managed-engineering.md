@@ -248,6 +248,14 @@ lock, and its hold or actual debit offsets the run commitment. Unknown debit
 retains the child hold. A funded Build needs an authoritative settlement and
 retained output before a dependent stage uses that response.
 
+For a mixed qualified Build, admission also commits the output-token bounds
+for the original pair, the conditional revision pair, and local verification.
+Size the global account for all five bounds and each provider account for its
+own stages. The author account also covers verification. Applicable token
+periods must cover the grant expiry. The scheduler charges the original
+accounts as stages lease and settle, releases unused commitment at closure or
+grant expiry, and retains unresolved child holds.
+
 Pin each writable CLI or onboarding document path individually. Independent
 regression additions also need an explicit absent-path grant. Export requires
 current source authority, review of the exact diff and the configured local
