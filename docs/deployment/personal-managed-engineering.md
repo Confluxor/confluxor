@@ -422,6 +422,11 @@ through its existing enrollment path before enabling effects.
 
 ### Protected qualification reads
 
+The registered ChatGPT model catalog has a 1 MiB response limit at both
+transport and parser. The OAuth discovery, keys, and token endpoints retain
+their 128 KiB limit. An oversized response fails closed. The model check
+reports bounded failure categories without logging response content.
+
 Before creating an intent, an operator can verify the exact deployment-pinned
 remote source with the Worker command below. Use the enrolled workspace,
 repository and principal UUIDs, the SHA-256 of the deployed source policy,

@@ -159,6 +159,8 @@ internal sealed class ChatGptCredentialStore
             {
                 HttpRequestException { StatusCode: { } status } => $"endpoint HTTP {(int)status}",
                 HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => "verified TLS connection failed",
+                HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded } => "HTTPS response exceeded its limit",
+                Confluxor.Worker.Transport.HybridCurlTransport.HybridTransferException failure => $"strict HTTPS native code {failure.NativeCode}",
                 HttpRequestException => "HTTPS request failed",
                 JsonException => "invalid JSON catalog or grant",
                 OperationCanceledException => "timed out or canceled",

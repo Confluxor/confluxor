@@ -79,14 +79,14 @@ internal sealed class HybridCurlTransport
             throw new InvalidOperationException("The pinned HTTPS library lacks the required revocation profile.");
     }
 
-    internal HttpMessageHandler HandlerWithRevocation(Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls)
+    internal HttpMessageHandler HandlerWithRevocation(Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls, int maximumResponse)
     {
         RequireRevocationSupport();
         if (crls.Length is <= 0 or > 8 * 1024 * 1024)
             throw new InvalidOperationException("The revocation bundle is absent or exceeds its limit.");
         using var root = X509CertificateLoader.LoadCertificate(trustAnchorDer);
         byte[] rootPem = Encoding.ASCII.GetBytes(root.ExportCertificatePem());
-        return new HandlerImpl(TransferWithRevocation, permits, rootPem, null, 128 * 1024);
+        return new HandlerImpl(TransferWithRevocation, permits, rootPem, null, maximumResponse);
 
         int TransferWithRevocation(string url, string method, byte[] headers, byte[]? body, int bodyLength,
             byte[]? rootBytes, int rootLength, byte[]? pin, Receive receive, Cancel cancel, out int status)
@@ -118,6 +118,12 @@ internal sealed class HybridCurlTransport
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Cancel();
+
+    internal sealed class HybridTransferException(int nativeCode)
+        : HttpRequestException("Strict HTTPS did not complete an authenticated hybrid transfer.")
+    {
+        internal int NativeCode { get; } = nativeCode;
+    }
 
     private sealed class HandlerImpl(Transfer transfer, Func<Uri, bool> permits, byte[]? root, byte[]? pin, int maximumResponse) : HttpMessageHandler
     {
@@ -178,13 +184,17 @@ internal sealed class HybridCurlTransport
             using var payload = new MemoryStream();
             using var fields = new MemoryStream();
             var buffer = new byte[16384];
+            var responseTooLarge = false;
             int ReceiveBytes(IntPtr bytes, nuint length, int header)
             {
                 var target = header == 1 ? fields : payload;
                 var limit = header == 1 ? MaximumHeaders : maximumResponse;
-                if (token.IsCancellationRequested || length > (nuint)buffer.Length ||
-                    length > (nuint)(limit - target.Length))
+                if (token.IsCancellationRequested || length > (nuint)buffer.Length) return 0;
+                if (length > (nuint)(limit - target.Length))
+                {
+                    responseTooLarge = true;
                     return 0;
+                }
                 Marshal.Copy(bytes, buffer, 0, (int)length);
                 target.Write(buffer, 0, (int)length);
                 return 1;
@@ -196,8 +206,10 @@ internal sealed class HybridCurlTransport
                 var result = transfer(uri.AbsoluteUri, request.Method.Method, headers, body, body?.Length ?? -1,
                     root, root?.Length ?? 0, pin, ReceiveBytes, () => token.IsCancellationRequested ? 1 : 0, out var status);
                 token.ThrowIfCancellationRequested();
+                if (responseTooLarge)
+                    throw new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded, "Strict HTTPS response exceeds its limit.");
                 if (result != 0)
-                    throw new HttpRequestException("Strict HTTPS did not complete an authenticated hybrid transfer.");
+                    throw new HybridTransferException(result);
 
                 var response = new HttpResponseMessage((HttpStatusCode)status)
                 {

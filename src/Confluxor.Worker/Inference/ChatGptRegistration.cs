@@ -12,6 +12,8 @@ internal sealed class ChatGptRegistration
 {
     internal const string Issuer = "https://auth.openai.com";
     private const string Resource = "https://api.openai.com/v1";
+    internal const int ModelCatalogMaximumBytes = 1024 * 1024;
+    internal const int OAuthDocumentMaximumBytes = 128 * 1024;
     internal static readonly Uri ModelsEndpoint = new(Resource + "/models");
     internal static readonly Uri TokenEndpoint = new(Issuer + "/api/accounts/oauth/token");
     internal static readonly Uri KeysEndpoint = new(Issuer + "/.well-known/jwks.json");
@@ -214,7 +216,7 @@ internal sealed class ChatGptRegistration
 
         using var request = new HttpRequestMessage(HttpMethod.Get, ModelsEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
-        using var inventory = await Fetch(request, transport, 1024 * 1024, token);
+        using var inventory = await Fetch(request, transport, ModelCatalogMaximumBytes, token);
         if (!inventory.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
             return RegisteredModelResult.UnrecognizedCatalog;
 
@@ -229,7 +231,7 @@ internal sealed class ChatGptRegistration
 
     private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, MaxDepth = 12 };
     private Task<JsonDocument> Fetch(HttpRequestMessage message, CancellationToken token) =>
-        Fetch(message, transport, 131072, token);
+        Fetch(message, transport, OAuthDocumentMaximumBytes, token);
 
     private static async Task<JsonDocument> Fetch(HttpRequestMessage message, Func<Uri, HttpMessageHandler> transport,
         int maximumBytes, CancellationToken token)

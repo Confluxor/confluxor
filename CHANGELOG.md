@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+- Align the registered ChatGPT model catalog's strict HTTPS response limit with the catalog parser and report bounded transport failures.
+
 - Report safe failure categories for registered-model verification. Retain
   the exact-grant catalog visibility and custody checks.
 - Verify pinned remote source before submission with the protected Git
