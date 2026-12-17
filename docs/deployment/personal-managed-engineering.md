@@ -21,7 +21,16 @@ configuration. This mode rechecks the protected grant and listener binding at
 startup and before provider contact. Renewing the catalogue observation within
 the same grant and configuration retains the qualification identifier. A
 changed credential epoch, withdrawal or expired observation closes the route.
-Admission through the Worker still requires its own qualifying configuration.
+The catalogue observer reports the qualification epoch for the Worker to pin
+in `gateways.personalCatalogueEpoch`. Select the exact receiver settings pin
+through `personalSenders.subscription` in the Host selection. The Worker
+verifies the enrolled installation and the selected receiver separately from
+the Build policy. Use a direct imported Build catalog with no signed gateway
+files, alternate routing preferences or pre-issued run grants. Match the Build
+policy's qualification to the same epoch and keep its expiry within the active
+grant. The authenticated qualification readback labels this evidence as
+`personal-installed-subscription-catalogue-v1`. A fresh observation is needed
+through each dispatch deadline. Expiry closes the route until refreshed.
 
 The observer and native sender run under the same macOS account as the
 personal Worker. Private files and scoped application checks protect the

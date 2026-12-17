@@ -23,9 +23,10 @@ internal static class PersonalSubscriptionQualification
         if (!OperatingSystem.IsMacOS()) return 1;
         try
         {
-            await ObserveAsync(directory, receiverSettingsPin, TimeProvider.System,
+            var epoch = await ObserveAsync(directory, receiverSettingsPin, TimeProvider.System,
                 ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable), CancellationToken.None);
             Console.WriteLine("Personal subscription catalogue observation retained.");
+            Console.WriteLine($"Qualification epoch {epoch}");
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
@@ -37,7 +38,7 @@ internal static class PersonalSubscriptionQualification
         }
     }
 
-    internal static async Task ObserveAsync(string directory, string receiverSettingsPin, TimeProvider clock,
+    internal static async Task<string> ObserveAsync(string directory, string receiverSettingsPin, TimeProvider clock,
         Func<Uri, HttpMessageHandler> transport, CancellationToken token)
     {
         using var root = Open(directory, receiverSettingsPin);
@@ -60,9 +61,10 @@ internal static class PersonalSubscriptionQualification
         var receipt = selection.Bind(active.ObservedUtc, expires);
         PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json));
         PosixPrivateStorage.Sync(current);
+        return selection.EpochSha256;
     }
 
-    internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender);
+    internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender, DateTimeOffset GrantExpiresAt);
 
     // Both consumers must supply installation identity and settings pin from their approved configuration.
     // The short-lived read may be renewed without changing the selected qualification identity.
@@ -90,9 +92,7 @@ internal static class PersonalSubscriptionQualification
             ReadSelection(selected, directory, receiverSettingsPin).SenderHash != selection.SenderHash)
             throw Refused();
 
-        var epoch = selection.Bind(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
-        return new(receipt, DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(epoch, QualifiedGateway.Json)),
-            selection.Sender);
+        return new(receipt, selection.EpochSha256, selection.Sender, currentGrant.GrantExpiresUtc);
     }
 
     private static SafeFileHandle Open(string directory, string receiverSettingsPin)
@@ -120,6 +120,9 @@ internal static class PersonalSubscriptionQualification
             grant.GrantBindingSha256 == Sender.SubscriptionGrantBindingSha256 &&
             grant.ActivatedCredentialSha256 == Sender.SubscriptionCredentialSha256 &&
             grant.GrantExpiresUtc >= requiredThrough;
+
+        internal string EpochSha256 => DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(
+            Bind(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch), QualifiedGateway.Json));
 
         internal Observation Bind(DateTimeOffset observed, DateTimeOffset expires) =>
             new(EvidenceKind, Installation, Settings.AuthorityEpoch, Sender.Route.Id, Sender.Route.Model,

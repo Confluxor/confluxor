@@ -1,0 +1,190 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
+using Confluxor.Worker.Workflows;
+using Confluxor.Worker.Inference;
+using Confluxor.Worker.Management;
+
+if (!OperatingSystem.IsMacOS() || PosixPrivateStorage.User == 0)
+    return 2;
+
+const UnixFileMode privateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+var profileName = $"cx-test-{Guid.NewGuid():N}"[..24];
+var profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+    ".confluxor-local-profiles", profileName);
+var profile = Path.Combine(profileRoot, "profile");
+var grants = Path.Combine(profile, "chatgpt-registration");
+var engineering = Path.Combine(profile, "engineering");
+var senders = Path.Combine(engineering, "senders");
+var receiver = Path.Combine(senders, "subscription");
+var installation = new PersonalSenderInstallation(Guid.NewGuid(), profileName);
+var clock = new TestClock(DateTimeOffset.UtcNow);
+var socket = Path.Combine(profileRoot, "s");
+var ledger = Path.Combine(profileRoot, "l");
+Directory.CreateDirectory(profileRoot, privateDirectory);
+
+try
+{
+    foreach (var directory in new[] { profile, grants, engineering, senders, receiver, socket, ledger })
+        Directory.CreateDirectory(directory, privateDirectory);
+
+    Write(profileRoot, "installation", Encoding.ASCII.GetBytes($"named-v1:{profileName}:{installation.Deployment:D}\n"));
+    var route = new NativeInferenceRoute("fixture-provider", NativeInferenceRoute.ChatGpt, "fixture-model",
+        "registered-oauth", 32768, 1024, 30)
+        { SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768) };
+    var session = new ChatGptRegistration.Session(route.Id, route.Model, "fixture-host", "fixture-client",
+        "fixture-subject", "fixture-access", "fixture-refresh", DateTimeOffset.UtcNow.AddMinutes(10),
+        ["resource.invoke", "chatgpt.tokens.use.direct"]);
+    Write(grants, "host.json", JsonSerializer.SerializeToUtf8Bytes(session.HostId));
+    var store = new ChatGptCredentialStore(grants, route);
+    store.Replace(session);
+
+    using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    using var ledgerRoot = PosixPrivateStorage.OpenDirectory(ledger);
+    var tlsRequest = new CertificateRequest("CN=fixture", key, HashAlgorithmName.SHA256);
+    var names = new SubjectAlternativeNameBuilder();
+    names.AddDnsName("localhost");
+    tlsRequest.CertificateExtensions.Add(names.Build());
+    using var certificate = tlsRequest.CreateSelfSigned(clock.GetUtcNow().AddMinutes(-1), clock.GetUtcNow().AddMinutes(15));
+    Write(receiver, "listener.pem", Encoding.UTF8.GetBytes(certificate.ExportCertificatePem()));
+    var publicKey = key.ExportSubjectPublicKeyInfo();
+    var keyDigest = DedicatedProviderSender.Digest(publicKey);
+    var activated = Encoding.UTF8.GetBytes(ChatGptCredentialStore.ProjectCredential(route, session));
+    var activatedDigest = DedicatedProviderSender.Digest(activated);
+    Write(receiver, "authorization.der", publicKey);
+    Write(receiver, "subscription.json", activated);
+    var sender = new DedicatedProviderSender.Configuration(1, PosixPrivateStorage.User, PosixPrivateStorage.User,
+        route, keyDigest, 4096, null, "fixture-price", null, null, SubscriptionCredentialSha256: activatedDigest,
+        PermitLedgerDirectory: ledger, PermitLedgerIdentity: PosixPrivateStorage.Identity(ledgerRoot),
+        SubscriptionGrantBindingSha256: SenderSubscriptionActivation.Binding(session), RequireCommittedHandoff: true)
+        { PersonalInstallation = installation };
+    var senderSettings = JsonSerializer.SerializeToUtf8Bytes(sender, QualifiedGateway.Json);
+    Write(receiver, "configuration.json", senderSettings);
+    var settings = new DedicatedSubscriptionNativeHost.Settings(1, 41234, installation.Deployment, null,
+        null, DedicatedProviderSender.Digest(certificate.RawData), clock.GetUtcNow().AddSeconds(-1),
+        "127.0.0.1", 41235, "fixture", "fixture", keyDigest, Guid.NewGuid(),
+        MacTlsIngressPath: "/usr/bin/true", MacTlsIngressSha256: keyDigest, MacSocketDirectory: socket)
+        { PersonalInstallation = installation, QualificationMode = PersonalSubscriptionQualification.EvidenceKind };
+    var pin = Settings(settings);
+    await Observe(pin);
+    var launch = new Dictionary<string, string> {
+        ["CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_DIRECTORY"] = receiver,
+        ["CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] = pin,
+        ["CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY"] = profile
+    };
+    var workerSelection = PersonalCatalogueSelection.ReadLaunch(launch.GetValueOrDefault, installation.Deployment)
+        ?? throw new InvalidOperationException("Personal launch selection missing.");
+    using var native = new DedicatedSubscriptionNativeHost.Selection(receiver, clock, personalSettingsPin: pin);
+    var epoch = native.LoadQualification().EvidenceDigest;
+    var configuration = new EngineeringGatewaySettings([], []) { DirectIntents = true, PersonalCatalogueEpoch = epoch };
+    var selected = new EngineeringGatewayRoutes(configuration, null, clock, personalInstallation: true, personalCatalogue: workerSelection);
+    var gateway = selected.FindService(route.Id) ?? throw new InvalidOperationException("Worker route missing.");
+    Require(gateway.EvidenceDigest == epoch && gateway.ModelQualificationCurrent &&
+        !gateway.RequiresIndependentReview && selected.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true),
+        "Worker admission and native receiver use the same personal epoch");
+    Require(!selected.RegistrationCurrent(route.Id, clock.Now), "catalogue alone does not grant direct admission");
+    await using var registry = new ProviderRegistry();
+    gateway.Register(registry, null, personalInstallation: true);
+    var workspace = Guid.NewGuid();
+    var work = new ScheduledWork(Guid.NewGuid(), route.Id, "fixture-task", null, "fixture-work",
+        "fixture-revision", ExecutionFunding.Subscription, [], clock.Now);
+    var grant = new EngineeringRunGrant(work.Id, Guid.NewGuid(), Guid.NewGuid(), work.WorkVersion, "Build",
+        route.Id, route.Model, nameof(ExecutionFunding.Subscription), gateway.Recipient, epoch, 0, session.ExpiresAt);
+    var request = new GrantedEngineeringGateway(gateway, grant).RoutingFor(work, workspace, clock.Now);
+    var decision = EvidenceRouter.Evaluate(registry, request);
+    Require(decision.ProposedRoute == gateway.Route && decision.Rationale == RoutingRationale.PinnedPersonalSubscription &&
+        decision.Assessments.Single().Coverage == RouteEvidenceCoverage.Unavailable,
+        "explicit personal routing applies policy without manufacturing reviewed quality");
+    var wrongEpoch = request with { Spending = request.Spending with { PersonalSubscriptionQualification = new string('0', 64) } };
+    Require(EvidenceRouter.Evaluate(registry, wrongEpoch).ProposedRoute is null, "routing refuses a mismatched funding qualification");
+    try
+    {
+        EvidenceRouter.Evaluate(registry, request with { PinnedPersonalSubscription = false });
+        throw new InvalidOperationException("Ordinary route accepted absent review evidence.");
+    }
+    catch (ArgumentException)
+    {
+        Console.WriteLine("PASS ordinary routing still requires review fixtures");
+    }
+    Refuse(() => new EngineeringGatewayRoutes(configuration, null, clock, personalCatalogue: workerSelection),
+        "managed Worker cannot select the personal route");
+    Refuse(() => new EngineeringGatewayRoutes(configuration with { PersonalCatalogueEpoch = new string('0', 64) },
+        null, clock, personalInstallation: true, personalCatalogue: workerSelection), "Worker refuses mismatched epoch");
+    Refuse(() => PersonalCatalogueSelection.ReadLaunch(launch.GetValueOrDefault, Guid.NewGuid()),
+        "Worker refuses a different enrolled installation");
+    clock.Now = clock.Now.AddSeconds(12);
+    await Observe(pin);
+    Require(gateway.ModelQualificationCurrent && gateway.VerifiedAt == clock.Now &&
+        gateway.StatusExpiresAt == clock.Now.AddSeconds(60) && gateway.EvidenceDigest == epoch,
+        "Worker sees a renewed observation without changing the committed epoch");
+    clock.Now = clock.Now.AddSeconds(61);
+    Require(!selected.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true),
+        "Worker registration refuses an expired catalogue observation");
+    await Observe(pin);
+    store.Replace(session with { AccessToken = "rotated-fixture-access" });
+    Require(!gateway.ModelQualificationCurrent, "Worker effect-time qualification rejects rotated credentials");
+    return 0;
+
+    string Settings(DedicatedSubscriptionNativeHost.Settings value)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, QualifiedGateway.Json);
+        Write(receiver, "native-receiver.json", bytes);
+        return DedicatedProviderSender.Digest(bytes);
+    }
+
+    Task Observe(string settingsPin) => PersonalSubscriptionQualification.ObserveAsync(receiver, settingsPin,
+        clock, _ => new Catalogue(), default);
+
+    static void Refuse(Action action, string message)
+    {
+        try { action(); }
+        catch (InvalidDataException) { Console.WriteLine($"PASS {message}"); return; }
+        throw new InvalidOperationException(message);
+    }
+
+}
+finally
+{
+    Directory.Delete(profileRoot, recursive: true);
+}
+
+static void Write(string directory, string name, byte[] contents)
+{
+    using var output = new FileStream(Path.Combine(directory, name), new FileStreamOptions
+    {
+        Mode = FileMode.Create, Access = FileAccess.Write,
+        UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+    });
+    output.Write(contents);
+}
+
+static void Require(bool passed, string message)
+{
+    if (!passed) throw new InvalidOperationException(message);
+    Console.WriteLine($"PASS {message}");
+}
+
+sealed class Catalogue : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method != HttpMethod.Get || request.RequestUri != ChatGptRegistration.ModelsEndpoint ||
+            request.Headers.Authorization?.Parameter != "fixture-access")
+            throw new InvalidOperationException("Catalogue did not use the activated grant and fixed endpoint.");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"models":[{"slug":"fixture-model","visibility":"list"}]}""",
+                Encoding.UTF8, "application/json")
+        });
+    }
+}
+
+sealed class TestClock(DateTimeOffset now) : TimeProvider
+{
+    internal DateTimeOffset Now { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Now;
+}

@@ -477,7 +477,8 @@ internal sealed partial class InstallationManagementApi
                     selectedQualificationCurrent = qualificationRoute.ModelQualificationCurrent;
                     var qualification = new ProviderModelQualification(1, qualificationRoute.Route.ProviderId,
                         qualificationRoute.Route.Model, qualificationRoute.Evidence.ModelRevision,
-                        qualificationRoute.RequiresIndependentReview ? "independent-review" : "signed-route",
+                        qualificationRoute.InstallationCatalogueQualification ? "personal-installed-subscription-catalogue-v1" :
+                            qualificationRoute.RequiresIndependentReview ? "independent-review" : "signed-route",
                         selectedQualificationCurrent ? "current" : "unavailable", at, qualificationRoute.StatusExpiresAt);
                     lifecyclePayload = JsonSerializer.SerializeToUtf8Bytes(qualification, Wire.Default.ProviderModelQualification);
                 }

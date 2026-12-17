@@ -612,7 +612,17 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 if (declaration.Value.ValueKind != JsonValueKind.String || declaration.Value.GetString() is not { } senderPin)
                     throw new LocalSetupException("A personal sender requires a settings pin.");
                 var receiver = Path.Combine(directory, "senders", kind);
-                _ = ReadPinnedEngineeringFile(Path.Combine(receiver, "native-receiver.json"), senderPin, 8192);
+                using var receiverSettings = JsonDocument.Parse(
+                    ReadPinnedEngineeringFile(Path.Combine(receiver, "native-receiver.json"), senderPin, 8192),
+                    new JsonDocumentOptions { AllowDuplicateProperties = false });
+                if (receiverSettings.RootElement.TryGetProperty("qualificationMode", out var qualification) &&
+                    qualification.GetString() == "personal-installed-subscription-catalogue-v1")
+                {
+                    if (kind != "subscription" || !settings.ContainsKey("LOCAL_ENGINEERING_MANAGED"))
+                        throw new LocalSetupException("Personal catalogue qualification requires the selected personal subscription sender.");
+                    settings["LOCAL_PERSONAL_CATALOGUE_DIRECTORY"] = receiver;
+                    settings["LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] = senderPin.ToUpperInvariant();
+                }
                 selected.Add(new(label, kind, receiver, senderPin));
             }
             return selected.ToArray();

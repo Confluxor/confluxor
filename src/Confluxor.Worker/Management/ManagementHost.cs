@@ -194,6 +194,8 @@ public static class ManagementHost
             if ((localProviderEpochPath is null) != (localProviderEpochPin is null) ||
                 localProviderEpochPath is not null && (!managedPersonal || epoch is not null))
                 throw new InvalidOperationException("The personal receiver credential epoch requires the exact managed profile and pin.");
+            var personalCatalogue = Confluxor.Worker.Inference.PersonalCatalogueSelection.ReadLaunch(
+                Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal : null);
             var providerEpoch = localProviderEpochPath is null ? epoch :
                 CredentialEpochFence.LoadProviderOnly(localProviderEpochPath, localProviderEpochPin!);
             var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
@@ -223,12 +225,12 @@ public static class ManagementHost
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
                         providerEpoch is null ? null : providerEpoch.Current,deadline.Token,rehearsalPublisher != null,
-                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal);
+                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue);
                 }
-                catalog = generations?.Running ?? StockEngineeringCatalog.Load(engineeringFile, scheduling!, TimeProvider.System,
+                catalog = generations?.Running ?? StockEngineeringCatalog.LoadForInstallation(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: providerEpoch is null ? null : providerEpoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
-                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal);
+                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue);
                 if (managedPersonal && providerCredentials is null &&
                     (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");

@@ -50,6 +50,7 @@ public sealed record RoutingRequest(string TaskId, string TaskClass, DateTimeOff
     public int? AttemptsAlreadyUsed { get; init; } = 0;
     public bool AllowAuthorisedSubscriptionCredits { get; init; }
     public bool IsFallback { get; init; }
+    public bool PinnedPersonalSubscription { get; init; }
     public FundingTaskScope? FundingScope { get; init; }
 }
 
@@ -89,7 +90,7 @@ public sealed record RouteAssessment(RouteIdentity Route, string SnapshotVersion
 
 public enum RoutingRationale
 {
-    NoEligibleRoute, InsufficientComparableEvidence, SubscriptionPreference, OnlyComparableRoute, HigherScore, OrdinalTieBreak, ConfiguredPriority
+    NoEligibleRoute, InsufficientComparableEvidence, SubscriptionPreference, OnlyComparableRoute, HigherScore, OrdinalTieBreak, ConfiguredPriority, PinnedPersonalSubscription
 }
 
 public sealed record RoutingDecision(string TaskId, string AlgorithmVersion, string PreferencesVersion,
@@ -106,6 +107,18 @@ public static class EvidenceRouter
         Validate(request);
 
         var registrations = registry.ListRegistered().ToDictionary(x => x.Capabilities.ProviderId, StringComparer.Ordinal);
+        if (request.PinnedPersonalSubscription)
+        {
+            var candidate = request.Candidates.Single();
+            var registration = registrations.GetValueOrDefault(candidate.Route.ProviderId);
+            var assessment = Assess(candidate, registration, request);
+            if (registration is not { PersonalProviderManagedSubscription: true } && assessment.Gate == RouteGate.Eligible)
+                assessment = assessment with { Gate = RouteGate.UnsupportedFunding };
+            var eligible = assessment.Gate == RouteGate.Eligible;
+            return new(request.TaskId, "pinned-personal-subscription-v1", request.Preferences.Version, request.Comparison.Version,
+                request.EvaluationTime, eligible ? RoutingRationale.PinnedPersonalSubscription : RoutingRationale.NoEligibleRoute,
+                eligible ? candidate.Route : null, null, [assessment]);
+        }
         var observations = request.Comparison.Observations.ToLookup(x => x.Route);
         var assessments = request.Candidates
             .OrderBy(x => x.Route.ProviderId, StringComparer.Ordinal)
@@ -311,7 +324,10 @@ public static class EvidenceRouter
             p.MaximumSnapshotAge <= TimeSpan.Zero || p.LatencyTarget <= TimeSpan.Zero || p.TokenTarget <= 0 ||
             !Enum.IsDefined(p.Priority) || p.Priority == RoutePriority.Provider && string.IsNullOrWhiteSpace(p.PreferredProvider) ||
             p.QualityWeight < 0 || p.QualityWeight == 0 && p.LatencyWeight == 0 && p.TokenWeight == 0 || p.LatencyWeight < 0 || p.TokenWeight < 0 ||
-            request.Candidates.IsDefault || c.FixtureIds.IsDefaultOrEmpty || c.Observations.IsDefault)
+            request.Candidates.IsDefault || c.FixtureIds.IsDefault || c.Observations.IsDefault ||
+            (request.PinnedPersonalSubscription
+                ? request.Candidates.Length != 1 || request.IsFallback || !c.FixtureIds.IsEmpty || !c.Observations.IsEmpty
+                : c.FixtureIds.IsEmpty))
             throw new ArgumentException("Invalid routing configuration or comparison.", nameof(request));
 
         var fixtures = c.FixtureIds.ToHashSet(StringComparer.Ordinal);

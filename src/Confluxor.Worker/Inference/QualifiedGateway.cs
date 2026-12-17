@@ -93,9 +93,9 @@ public sealed class QualifiedGateway
     public int OutputTokens => Evidence.OutputTokens;
     public int OutputBytes => Evidence.OutputBytes;
     public string PriceVersion => Evidence.PriceVersion;
-    public DateTimeOffset VerifiedAt => Evidence.VerifiedAt;
+    public DateTimeOffset VerifiedAt => CurrentCatalogue()?.ObservedUtc ?? Evidence.VerifiedAt;
     public DateTimeOffset ExpiresAt => Evidence.ExpiresAt;
-    public DateTimeOffset StatusExpiresAt => Evidence.StatusExpiresAt;
+    public DateTimeOffset StatusExpiresAt => CurrentCatalogue()?.ExpiresUtc ?? Evidence.StatusExpiresAt;
     public RouteComparison Comparison { get; }
     internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
         (Route.Model == NativeInferenceRoute.DefaultLocalSubscriptionModel || Evidence.EffectiveInput is not null || Evidence.SubscriptionInputLimits is not null);
@@ -122,6 +122,8 @@ public sealed class QualifiedGateway
 
     internal bool NativeChat => Evidence.Version == 3;
     internal Uri Endpoint { get; }
+    private Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? CatalogueRefresh { get; init; }
+    private (DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)? CurrentCatalogue() => CatalogueRefresh?.Invoke();
     private Func<bool>? CredentialEpoch { get; init; }
     internal bool InstallationCatalogueQualification { get; private init; }
     private Func<bool>? modelQualification;
@@ -133,6 +135,7 @@ public sealed class QualifiedGateway
     }
 
     private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
+        (CatalogueRefresh is null || CurrentCatalogue() is not null) &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
     internal bool ReconciliationCurrent => BaseCurrent;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
@@ -169,7 +172,7 @@ public sealed class QualifiedGateway
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
-        TimeProvider clock, Func<bool> current)
+        TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null)
     {
         var proof = local.Evidence;
         var sender = local.Sender;
@@ -177,14 +180,14 @@ public sealed class QualifiedGateway
             proof.Provider, proof.Model, "subscription", proof.Recipient, proof.ListenerCertificateSha256,
             proof.Provider, "outside", PersonalSubscriptionPolicy, true, true, "", null, 1,
             sender.PriceVersion, "USD", 0, null, sender.Route.InputBytes, sender.InputTokens,
-            sender.Route.OutputTokens, 32768, proof.ObservedUtc, proof.ExpiresUtc, proof.ExpiresUtc, [],
+            sender.Route.OutputTokens, 32768, proof.ObservedUtc, proof.ExpiresUtc, local.GrantExpiresAt, [],
             TransportPolicy: "tls13")
         {
             SubscriptionInputLimits = sender.Route.SubscriptionInputLimits,
             DedicatedSubscription = new(proof.SenderConfigurationSha256, proof.PermitAuthoritySha256)
         };
         return new(document, local.EpochSha256, ExecutionFunding.Subscription, InferenceLocation.OutsideDeployment,
-            new Uri(proof.Recipient), clock) { CredentialEpoch = current, InstallationCatalogueQualification = true };
+            new Uri(proof.Recipient), clock) { CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh };
     }
 
     public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null) =>
@@ -392,7 +395,7 @@ public sealed class QualifiedGateway
         registry.Register(capabilities, Ready(), ct =>
         {
             ct.ThrowIfCancellationRequested();
-            if (!Current || !Ready() || UsesPersonalSubscription && (custody is null || deployment == Guid.Empty || !RequiresIndependentReview))
+            if (!Current || !Ready() || UsesPersonalSubscription && (custody is null || deployment == Guid.Empty || !(RequiresIndependentReview || InstallationCatalogueQualification)))
                 throw Invalid();
             return Task.FromResult<IProviderCapabilitySource>(new GatewayInferenceProvider(this, capabilities)
                 { EpochCredentials = custody, OutcomeJournal = outcomes, MeteredOutcomeJournal = meteredOutcomes,

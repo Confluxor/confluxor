@@ -12,6 +12,7 @@ public sealed record EngineeringGatewaySettings(string[] EvidenceFiles, Engineer
     public EngineeringOutcomeFixture[]? ReviewedAuthorFixtures { get; init; }
     public EngineeringRoutePreference? Routing { get; init; }
     public bool DirectIntents { get; init; }
+    public string? PersonalCatalogueEpoch { get; init; }
 }
 
 /// <summary>Versioned deployment settings. Optional constructor parameters retain defaults in generated JSON metadata.</summary>
@@ -96,7 +97,9 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             { LocalComputeSlotsAvailable = slots, PrepaidBalance = service.PrepaidBalance, SubscriptionQuota = service.Quota };
         return new RoutingRequest(work.TaskId, "engineering", now, requirements, authority, budget, spending,
             new("explicit-qualified-route-v1") { SubscriptionFirst = false, MaximumSnapshotAge = service.StatusExpiresAt - service.VerifiedAt },
-            [snapshot], service.Comparison) { IsFallback = Grant.FallbackFrom.HasValue, FundingScope = new(workspace, Grant.Member, work.Id, work.WorkVersion) };
+            [snapshot], service.Comparison) { IsFallback = Grant.FallbackFrom.HasValue,
+            PinnedPersonalSubscription = service.InstallationCatalogueQualification,
+            FundingScope = new(workspace, Grant.Member, work.Id, work.WorkVersion) };
     }
 
     internal EngineeringInferencePlan Plan(EngineeringSubmissionPlan plan, ScheduledWork work, string prompt,
@@ -128,15 +131,22 @@ internal sealed class EngineeringGatewayRoutes
     internal EngineeringConcurrency Capacity(string provider) => limits[provider];
     private readonly Dictionary<string, QualifiedGateway> services;
     private readonly Dictionary<string, string> evidenceFiles = new(StringComparer.Ordinal);
-    private readonly string trustKey;
+    private readonly string? trustKey;
     private readonly string? trustKeyDigest;
     private readonly bool personalInstallation;
     internal bool PersonalInstallation => personalInstallation;
-    internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string trustKey, TimeProvider clock, bool parallelAuthors = false,
-        Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false)
+    internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string? trustKey, TimeProvider clock, bool parallelAuthors = false,
+        Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false,
+        PersonalCatalogueSelection? personalCatalogue = null)
     {
-        if (settings.EvidenceFiles is not { Length: > 0 and <= 16 } || settings.Runs is not { Length: <= 128 } ||
-            settings.Runs.Length == 0 && !settings.DirectIntents)
+        var local = settings.PersonalCatalogueEpoch is not null;
+        if (settings.EvidenceFiles is not { Length: <= 16 } || settings.Runs is not { Length: <= 128 } ||
+            settings.Runs.Length == 0 && !settings.DirectIntents ||
+            (local
+                ? !personalInstallation || personalCatalogue is null || settings.EvidenceFiles.Length != 0 ||
+                    settings.Runs.Length != 0 || !settings.DirectIntents || settings.Routing is not null ||
+                    parallelAuthors || settings.ReviewedAuthorFixtures is not null || trustKey is not null
+                : settings.EvidenceFiles.Length == 0 || trustKey is null || personalCatalogue is not null))
             throw new InvalidDataException("Gateway qualifications and a bounded grant inventory are required.");
         this.trustKey = trustKey;
         this.trustKeyDigest = trustKeyDigest;
@@ -151,12 +161,22 @@ internal sealed class EngineeringGatewayRoutes
             throw new InvalidDataException("Invalid qualified route preference.");
         var roles = EngineeringStageGraph.Roles(parallelAuthors);
         services = new(StringComparer.Ordinal);
+        if (local)
+        {
+            var service = personalCatalogue!.Open(settings.PersonalCatalogueEpoch!, clock, credentialEpoch);
+            Register(service);
+        }
         foreach (var path in settings.EvidenceFiles)
         {
-            var service = QualifiedGateway.Load(path, trustKey, clock, credentialEpoch, trustKeyDigest, personalInstallation);
+            var service = QualifiedGateway.Load(path, trustKey!, clock, credentialEpoch, trustKeyDigest, personalInstallation);
+            Register(service);
+            evidenceFiles.Add(service.Route.ProviderId, path);
+        }
+
+        void Register(QualifiedGateway service)
+        {
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
-            evidenceFiles.Add(service.Route.ProviderId, path);
             service.Register(declarations, null, personalInstallation: personalInstallation);
             var configured = settings.Capacity?.GetValueOrDefault(service.Route.ProviderId) ??
                 new EngineeringConcurrency(service.Route.Model, service.Evidence.MaximumConcurrent);
@@ -224,7 +244,7 @@ internal sealed class EngineeringGatewayRoutes
 
     internal void RequireModelQualifications(Confluxor.Worker.Management.ProviderModelQualifications qualifications)
     {
-        foreach (var gateway in services.Values)
+        foreach (var gateway in services.Values.Where(gateway => !gateway.InstallationCatalogueQualification))
             gateway.RequireModelQualification(qualifications.Bind(gateway));
     }
 
@@ -233,9 +253,10 @@ internal sealed class EngineeringGatewayRoutes
     {
         if (!services.TryGetValue(provider, out var service) || !service.Current || now >= service.StatusExpiresAt ||
             !hasDirectPolicy && !grants.Values.SelectMany(choices => choices).Any(choice => choice.Service == service)) return false;
+        if (service.InstallationCatalogueQualification) return service.ModelQualificationCurrent;
         try
         {
-            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey, service.Clock, null, trustKeyDigest, personalInstallation);
+            var evidence = QualifiedGateway.Load(evidenceFiles[provider], trustKey!, service.Clock, null, trustKeyDigest, personalInstallation);
             return evidence.Current && evidence.EvidenceDigest == service.EvidenceDigest;
         }
         catch (InvalidDataException)

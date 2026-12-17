@@ -37,7 +37,9 @@ public sealed partial class StockEngineeringCatalog
                 account.ScopeId == config.Recipient && account.Limit >= config.MaximumUsd));
 
     private static bool QualifiedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
-        gateway is { RequiresIndependentReview: true } && gateway.Route.ProviderId == config.Recipient &&
+        gateway is not null && (gateway.RequiresIndependentReview ||
+            gateway.InstallationCatalogueQualification && config.ReviewImportedBuild && config.Reviewer is null) &&
+        gateway.Route.ProviderId == config.Recipient &&
         gateway.Route.Model == config.Model && gateway.EvidenceDigest == config.QualifiedEvidence &&
         gateway.Funding is ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary &&
         gateway.Funding.ToString() == config.Funding && gateway.MaximumUsd == config.MaximumUsd &&

@@ -7,6 +7,8 @@
 - Let an explicitly selected personal native receiver verify that evidence on
   startup and before upstream dispatch. Keep signed dispatch permits and
   the managed receiver's catalogue and assessment requirements.
+- Bind a personal imported Build to that same catalogue epoch in the Worker.
+  Existing routing, funding, dispatch, review and engine controls still apply.
 
 - Use the scoped Contents grant for protected GitHub branch-ref reads and retain redacted status codes for verification. Bind registered model catalogue observations to the current protected app grant.
 
