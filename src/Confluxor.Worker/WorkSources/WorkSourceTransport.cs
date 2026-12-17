@@ -19,6 +19,8 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
     private int writes;
     private int writtenBytes;
     private int writeStarted;
+    private readonly object writeGate = new();
+    private Task? pendingWrite;
 
     internal Exception? Denial => Volatile.Read(ref denial);
     internal bool WriteStarted => Volatile.Read(ref writeStarted) != 0;
@@ -97,11 +99,61 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
     internal async ValueTask WriteRecordAsync(ReadOnlyMemory<byte> record, Func<ReadOnlyMemory<byte>, int> send,
         Action close, CancellationToken token)
     {
+        ValidateRecord(record.Length, close);
+        await SendRecordAsync(record, send, close, token).ConfigureAwait(false);
+    }
+
+    private void ValidateRecord(int length, Action close)
+    {
+        if (Armed && authority != null && Denial == null && length <= 128 * 1024 && Interlocked.Increment(ref writes) <= 16 &&
+            Interlocked.Add(ref writtenBytes, length) <= 128 * 1024)
+            return;
+        var failure = new WorkSourceInvocationDenied();
+        Interlocked.CompareExchange(ref denial, failure, null);
+        close();
+        throw failure;
+    }
+
+    private Task QueueMacRecord(ReadOnlySpan<byte> record, Func<ReadOnlyMemory<byte>, int> send, Action close,
+        CancellationToken token)
+    {
+        lock (writeGate)
+        {
+            ValidateRecord(record.Length, close);
+            var copy = record.ToArray();
+            var previous = pendingWrite;
+            // Network.framework can call synchronous Stream.Write from its TLS
+            // callback. Opening PostgreSQL TLS on that callback stalls both
+            // connections. Return after copying the bounded encrypted record
+            // and transmit it only inside the existing database write fence.
+            return pendingWrite = Task.Run(async () =>
+            {
+                try
+                {
+                    if (previous != null) await previous.ConfigureAwait(false);
+                    await SendRecordAsync(copy, send, close, token).ConfigureAwait(false);
+                }
+                finally { CryptographicOperations.ZeroMemory(copy); }
+            });
+        }
+    }
+
+    internal async Task ConfirmRequestWriteAsync(CancellationToken token)
+    {
+        Task? pending;
+        lock (writeGate) { pending = pendingWrite; }
+        if (pending != null) await pending.WaitAsync(token).ConfigureAwait(false);
+        if (Denial is { } failure) throw failure;
+        if (!WriteStarted) throw new WorkSourceInvocationDenied();
+    }
+
+    private async ValueTask SendRecordAsync(ReadOnlyMemory<byte> record, Func<ReadOnlyMemory<byte>, int> send,
+        Action close, CancellationToken token)
+    {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, requestLifetime);
         try
         {
-            if (!Armed || authority == null || Denial != null || Interlocked.Increment(ref writes) > 16 ||
-                Interlocked.Add(ref writtenBytes, record.Length) > 128 * 1024)
+            if (authority == null || Denial != null)
                 throw new WorkSourceInvocationDenied();
             await authority.WriteAsync(() =>
             {
@@ -119,16 +171,20 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
 
     private sealed class GuardedSocketStream(Socket socket, WorkSourceTransport transport) : NetworkStream(socket, ownsSocket: true)
     {
+        private readonly bool nativeMacTls = PendingTlsRecordsStream.UsesMacNetworkFramework();
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             var count = await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (count == 0 && !buffer.IsEmpty && PendingTlsRecordsStream.UsesMacNetworkFramework())
+            if (count == 0 && !buffer.IsEmpty && nativeMacTls)
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
             return count;
         }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
-            transport.Armed ? transport.WriteRecordAsync(buffer, Send, Dispose, cancellationToken) :
+            transport.Armed ? nativeMacTls
+                ? new(transport.QueueMacRecord(buffer.Span, Send, Dispose, cancellationToken))
+                : transport.WriteRecordAsync(buffer, Send, Dispose, cancellationToken) :
                 base.WriteAsync(buffer, cancellationToken);
 
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
@@ -148,6 +204,11 @@ internal sealed class WorkSourceTransport(WorkSourceInvocation? invocation, Canc
             {
                 // NetworkStream's span overload delegates to the array overload for derived streams.
                 base.Write(buffer);
+                return;
+            }
+            if (nativeMacTls)
+            {
+                _ = transport.QueueMacRecord(buffer, Send, Dispose, default);
                 return;
             }
             var copy = buffer.ToArray();

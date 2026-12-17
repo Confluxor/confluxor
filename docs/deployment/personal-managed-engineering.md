@@ -148,6 +148,13 @@ nonempty `WORK_SOURCES` array. The Worker applies that selector at startup.
 Omitting it preserves the default backend. Source peer and hostname checks,
 credential pins and the PostgreSQL authorization fence still apply.
 
+On the default macOS backend, the TLS callback queues a bounded copy of the
+encrypted source request and returns before the PostgreSQL authority check.
+The source socket sends the record only under the existing database writer
+fence. Response processing waits for the queued write to complete. This lets
+the source and PostgreSQL connections use Network.framework in the same
+Worker process without blocking its TLS callback.
+
 For governed draft publication, add `GITHUB_PUBLICATION_FILE` and
 `GITHUB_PUBLICATION_SHA256` for the existing reviewed publisher selection,
 then set `PUBLICATION` to `enabled` after its separate credentials, exact

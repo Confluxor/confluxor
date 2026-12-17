@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Keep native macOS GitHub intake on Network.framework while the guarded
+  encrypted write opens its PostgreSQL authority check outside the TLS
+  callback. The request still reaches the socket only under that check.
 - Commit output-token capacity for both mixed Build rounds and local
   verification at admission. Subsequent leases and observed use replace
   portions of that commitment under the scheduler lock.

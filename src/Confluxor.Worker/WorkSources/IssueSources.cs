@@ -142,6 +142,8 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
         Task<HttpResponseMessage> Send(CancellationToken authorized) =>
             http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, authorized);
         using var response = await SendRequestAsync();
+        if (http is WorkSourceTransport.CompatibleClient)
+            await transport.ConfirmRequestWriteAsync(deadline.Token);
         async Task<HttpResponseMessage> SendRequestAsync()
         {
             if (!ownsPhysicalWrite)
@@ -149,7 +151,12 @@ public abstract class HttpIssueSource(HttpClient http, AuthenticationHeaderValue
             if (invocation == null) throw new WorkSourceInvocationDenied();
             invocation.PrepareRequest();
             try { return await Send(deadline.Token); }
-            catch when (transport.Denial is { } denial) { throw denial; }
+            catch
+            {
+                await deadline.CancelAsync();
+                if (transport.Denial is { } denial) throw denial;
+                throw;
+            }
         }
         if (!response.IsSuccessStatusCode)
         {
