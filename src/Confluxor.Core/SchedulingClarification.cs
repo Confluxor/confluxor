@@ -80,9 +80,22 @@ public sealed partial class SchedulingTransaction
             existing.Lease == lease && existing.DispatchId == dispatchId)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
         if (CheckLease(lease, out _) is { } failure) return failure;
-        if (GeneratedStageIntent(leased.Work.WorkReference) is { } parentIntent &&
-            !parentIntent.MatchesReceipt(inputs.ContextReceipt))
-            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (TryGeneratedStage(leased.Work.WorkReference, out var parent, out _, out _) &&
+            clarifications.LastOrDefault(item => item.JobId == parent) is { } stageParent)
+        {
+            if (!GeneratedStageReceiptMatches(leased.Work, stageParent.Inputs, inputs))
+                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            if (stageParent.Inputs.StageGraph?.QualifiedIntentGrant is not null &&
+                stageParent.Inputs.EngineeringIntent is { } qualified)
+            {
+                var imported = qualified.Intent;
+                provider ??= new(imported.Workspace, imported.Principal, lease.JobId, dispatchId, lease.Epoch,
+                    qualified.Route.ProviderId, qualified.Route.Model, leased.Work.Funding, qualified.RouteVersion,
+                    null, imported.TaskRevision, "");
+                if (!QualifiedStageDispatchMatches(leased, dispatchId, qualified, provider))
+                    return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            }
+        }
         if (!GeneratedParentAllows(leased) || !GeneratedStagePrerequisitesSettled(leased.Work.WorkReference))
             return Defer(lease, null) with { Status = SchedulingStatus.Denied, Reason = SchedulingReason.PolicyDenied };
         if (leased.Claims > 1)

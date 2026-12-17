@@ -56,6 +56,16 @@ public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
         Func<Task<bool>> currentAuthority, CancellationToken token);
 }
 
+/// <summary>Resolves individual child authority for a qualified imported Build.</summary>
+public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
+{
+    Task<EngineeringSubmissionPlan?> PrepareImportedStageAsync(EngineeringIntentExecution binding,
+        StepInputAuthority authority, Guid child, string role, CancellationToken token);
+
+    Task<EngineeringInferencePlan?> ResolveImportedStageAsync(EngineeringIntentExecution binding, ScheduledWork child,
+        ScheduledStepInputs inputs, string role, System.Text.Json.Nodes.JsonObject payload, CancellationToken token);
+}
+
 public sealed partial class EngineeringWorkflowService
 {
     public async Task<SchedulingResult> SubmitIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
@@ -94,6 +104,9 @@ public sealed partial class EngineeringWorkflowService
             plan.Step.StageGraph is { } graph && (intent.Mode != WorkflowMode.Build ||
                 (!graph.ParallelAuthors && intent is not { Imported: true, Policy.SourceKind: "remote-git" }) ||
                 plan.Work.Funding != ExecutionFunding.Local || authorized.MaximumAllowanceUsd != 0 || !graph.Within(0) ||
+                graph.QualifiedIntentGrant is { } grantRevision &&
+                    (scoped is not IQualifiedImportedBuildStages || !intent.Imported || graph.ParallelAuthors ||
+                        grantRevision != authorized.GrantRevision) ||
                 graph.Grants.Any(grant => grant.Funding != ExecutionFunding.Local ||
                     grant.Provider != plan.Work.ProviderId || grant.Model != plan.Step.RoutingEvidence?.ProposedRoute?.Model)) ||
             plan.Step.RoutingEvidence is not { ProposedRoute: { } route } decision ||

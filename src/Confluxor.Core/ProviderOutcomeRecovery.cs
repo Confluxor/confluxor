@@ -89,16 +89,18 @@ public sealed partial class DurableScheduling
 
 public sealed partial class SchedulingTransaction
 {
-    private string ReservationDigest(LeaseIdentity lease)
+    private string ReservationDigest(LeaseIdentity lease) => ComputeReservationDigest(
+        reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch)
+            .Select(row => (row.AccountId, accounts[row.AccountId].Definition.Resource, row.Reserved)));
+
+    public static string ComputeReservationDigest(IEnumerable<(Guid Account, ResourceKey Resource, decimal Reserved)> rows)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("orchestrix-provider-reservations-v1\n"u8);
-        foreach (var row in reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch)
-                     .OrderBy(row => row.AccountId))
+        foreach (var (account, resource, reserved) in rows.OrderBy(row => row.Account))
         {
-            var resource = accounts[row.AccountId].Definition.Resource;
             var value = FormattableString.Invariant(
-                $"{row.AccountId:N}:{(int)resource.Kind}:{resource.Currency}:{resource.QuotaWindow}:{row.Reserved.ToString("G29", CultureInfo.InvariantCulture)}\n");
+                $"{account:N}:{(int)resource.Kind}:{resource.Currency}:{resource.QuotaWindow}:{reserved.ToString("G29", CultureInfo.InvariantCulture)}\n");
             hash.AppendData(Encoding.UTF8.GetBytes(value));
         }
         return Convert.ToHexString(hash.GetHashAndReset());

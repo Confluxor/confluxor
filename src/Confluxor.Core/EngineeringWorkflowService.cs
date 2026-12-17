@@ -671,13 +671,16 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         public Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, CancellationToken cancellationToken) =>
             Task.FromResult<CoordinatedExecutionRequest?>(null);
 
+        public Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
+            CancellationToken cancellationToken) => ResolveAsync(work, inputs, cancellationToken, null);
+
         public async Task<CoordinatedExecutionRequest?> ResolveAsync(ScheduledWork work, ScheduledStepInputs inputs,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, Func<CancellationToken, Task<EngineeringInferencePlan?>>? resolveStage)
         {
             using var routingSpan = EngineTrace.Start(EngineOperation.Routing, work.Id);
             var intent = registered.EngineeringIntent;
             if (inputs.EngineeringIntent != intent) return null;
-            var proposal = intent is not null
+            var proposal = resolveStage is not null ? await resolveStage(cancellationToken) : intent is not null
                 ? plans is IEngineeringIntentWorkflowPlans scoped && scoped.IsIntentCurrent(intent)
                     ? await scoped.ResolveIntentAsync(intent, work, inputs, cancellationToken) : null
                 : parentRun is { } parent && plans is IEngineeringStagePlans stages

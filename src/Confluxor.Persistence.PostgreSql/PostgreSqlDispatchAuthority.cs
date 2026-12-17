@@ -103,9 +103,43 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             return null;
         var principal = registration.Inputs.Authority.Requester;
         var authority = await ReadJobAuthorityAsync(db, job, latest, ct);
+        if (authority.ParentCheckpoint?.Inputs.StageGraph?.QualifiedIntentGrant is not null &&
+            !await QualifiedStageReservationsCurrentAsync(db, job, lease, latest, ct))
+            return null;
         var (usesCredit, enrollment, account, hold) = await ReadAuthorityCreditAsync(db, lease, workspace, principal, ct);
         return new(job, registration, latest, authority.Parent, authority.ParentCheckpoint, authority.Members,
             authority.TaskSource, usesCredit, enrollment, account, hold) { ProviderPolicy = authority.ProviderPolicy };
+    }
+
+    private static async Task<bool> QualifiedStageReservationsCurrentAsync(Session db, ScheduledJob job,
+        LeaseIdentity lease, ClarificationEvent latest, CancellationToken token)
+    {
+        if (latest.ProviderDispatch is not { } dispatch || latest.Inputs.ContextReceipt is not { } context)
+            return false;
+        using var command = db.Command("""
+            SELECT r.account_id,a.scope,a.scope_id,a.resource_kind,a.currency,a.quota_window,
+                r.reserved_amount,r.held_amount,r.actual_amount
+            FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING (account_id)
+            WHERE r.job_id=$1 AND r.lease_epoch=$2
+            """, Uuid(lease.JobId), Big(lease.Epoch));
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var rows = new List<(Guid, ResourceKey, decimal)>();
+        bool globalTokens = false, providerTokens = false;
+        while (await reader.ReadAsync(token))
+        {
+            var scope = (CapacityScope)reader.GetInt16(1);
+            var resource = new ResourceKey((ResourceKind)reader.GetInt16(3), OptionalText(reader, 4), OptionalText(reader, 5));
+            var reserved = reader.GetDecimal(6);
+            if (reserved != reader.GetDecimal(7) || !reader.IsDBNull(8)) return false;
+            if (resource.Kind == ResourceKind.OutputTokens)
+            {
+                if (reserved != context.Budget.ReservedOutputTokens) return false;
+                globalTokens |= scope == CapacityScope.Global && reader.IsDBNull(2);
+                providerTokens |= scope == CapacityScope.Provider && OptionalText(reader, 2) == job.Work.ProviderId;
+            }
+            rows.Add((reader.GetGuid(0), resource, reserved));
+        }
+        return globalTokens && providerTokens && SchedulingTransaction.ComputeReservationDigest(rows) == dispatch.ReservationDigest;
     }
 
     private static async Task<ScheduledJob?> ReadAuthorityJobAsync(Session db, Guid id, CancellationToken token)

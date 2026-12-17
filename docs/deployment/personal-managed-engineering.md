@@ -227,9 +227,27 @@ author and reviewer round under the same task and source pins. The version 3
 review response binds the exact policy and diff. It can accept, request a
 revision or reject. A revision or rejection names a changed path and includes
 a finding. An accepted proposal still runs the deployment's pinned checks.
-This setting is limited to the offline rehearsal recipient. Qualified live
-imported Builds still require a provider route with preventive funding and
-independent settlement for each stage.
+### Configure a qualified local imported Build
+
+Use a pinned version 3 Build policy with `reviewImportedBuild: true`,
+`funding: "Local"` and `maximumUsd: 0`. Leave `parallelAuthorPaths` unset.
+Select an independently reviewed, registered loopback gateway located
+inside the deployment. Pin its recipient, model, exact qualification digest
+and grant expiry. Bind the project profile to the managed GitHub work source
+and the pinned remote Git source. Provision global and provider output-token
+capacity and the existing local verification backend.
+
+The author, reviewer, and optional revision pair each use an exact child
+grant and a separate scheduler reservation. Admission binds all four roles
+to a zero-dollar ceiling. Later stages require confirmed settlements for
+earlier roles. The loopback sender checks the recorded dispatch and its
+reservation at launch. Export still requires the accepted diff, the separate
+review and the configured checks.
+
+The local route is implemented and stage evidence has deterministic
+coverage. A joined qualified intake-to-export run remains pending.
+Subscription and metered imported routes require preventive whole-run
+funding and independently verified sender handoff before activation.
 
 ### Bound the writable source context
 

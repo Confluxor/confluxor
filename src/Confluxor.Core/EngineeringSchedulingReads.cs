@@ -45,6 +45,8 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             inputs.Authority.Requester != checkpoint.Inputs.Authority.Requester ||
             inputs.EngineeringPolicyDigest != checkpoint.Inputs.EngineeringPolicyDigest ||
             !graph.Within(binding.MaximumAllowanceUsd) || !original.Within(binding.MaximumAllowanceUsd) ||
+            graph.QualifiedIntentGrant != original.QualifiedIntentGrant ||
+            graph.QualifiedGrantExpiresAt != original.QualifiedGrantExpiresAt ||
             graph.ParallelAuthors != original.ParallelAuthors || !graph.Grants.SequenceEqual(original.Grants) ||
             !candidate.HasSeparateReview() || graph.ParallelAuthors != candidate.CoauthorDispatch.HasValue ||
             author?.ConfirmsGeneratedStage(parent, stageCheckpoint,
@@ -90,6 +92,12 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         // Older checkpoints may omit model metadata. Any recorded model must match the stage grant.
         return graph.Find(role) is { } grant && grant.Provider == stage.Work.ProviderId &&
             grant.Funding == stage.Work.Funding &&
+            (graph.QualifiedIntentGrant is not { } revision ||
+                current.Inputs.Definition.DefinitionRevision == EngineeringStageGraph.QualifiedStageRevision(revision, stage.Work.Id, role) &&
+                graph.QualifiedGrantExpiresAt > current.RecordedAt &&
+                parentCheckpoint.Inputs.EngineeringIntent is { } qualified &&
+                SchedulingTransaction.QualifiedStageDispatchMatches(stage, dispatch, qualified, current.ProviderDispatch) &&
+                SchedulingTransaction.GeneratedStageReceiptMatches(stage.Work, parentCheckpoint.Inputs, current.Inputs)) &&
             (current.Inputs.ContextReceipt is not { } context || context.Model == grant.Model) &&
             (current.ProviderDispatch is not { } binding || binding.Model == grant.Model);
     }

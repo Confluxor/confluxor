@@ -109,7 +109,7 @@ public sealed partial class SchedulingTransaction
             !MembershipAllows(bound.Inputs) || !bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
-        if (!StageAuthorized(parent, bound.Inputs, role, work, inputs))
+        if (!StageAuthorized(parent, bound.Inputs, role, work, inputs, now))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
         if (!GeneratedStagePrerequisitesSettled(parent, bound, role))
@@ -143,16 +143,43 @@ public sealed partial class SchedulingTransaction
             childBound?.Inputs.Authority.Scope == bound.Inputs.Authority.Scope &&
             childBound.Inputs.Authority.Requester == bound.Inputs.Authority.Requester &&
             childBound.Inputs.Definition is { Mode: WorkflowMode.Analyze } definition && definition.Step == role &&
-            StageAuthorized(parent, bound.Inputs, role, child.Work, childBound.Inputs) &&
+            StageAuthorized(parent, bound.Inputs, role, child.Work, childBound.Inputs, now) &&
             bound.Inputs.EngineeringPolicyDigest is not null && childBound.Inputs.EngineeringPolicyDigest is not null &&
             membershipAllows(bound.Inputs) && bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
     }
 
-    private static bool StageAuthorized(ScheduledJob parent, ScheduledStepInputs bound, string role, ScheduledWork work, ScheduledStepInputs inputs)
+    private static bool StageAuthorized(ScheduledJob parent, ScheduledStepInputs bound, string role, ScheduledWork work,
+        ScheduledStepInputs inputs, DateTimeOffset now)
     {
         if (bound.StageGraph is not { } graph) return role != "coauthor" && parent.Work.ProviderId == work.ProviderId;
         return graph.Find(role) is { } grant && grant.Provider == work.ProviderId && grant.Funding == work.Funding &&
             work.Resources.Any(r => r.Resource.Kind == ResourceKind.OutputTokens && r.Amount > 0 && r.Amount <= grant.MaximumOutputTokens) &&
-            inputs.UsageQuote is { Enforceable: true } quote && quote.MaximumUsd <= grant.MaximumUsd;
+            inputs.UsageQuote is { Enforceable: true } quote && quote.MaximumUsd <= grant.MaximumUsd &&
+            (graph.QualifiedIntentGrant is not { } revision ||
+                graph.QualifiedGrantExpiresAt is { } expiry && expiry > now && bound.EngineeringIntent?.GrantRevision == revision &&
+                inputs.Definition?.DefinitionRevision == EngineeringStageGraph.QualifiedStageRevision(revision, work.Id, role));
     }
+
+    internal static bool GeneratedStageReceiptMatches(ScheduledWork work, ScheduledStepInputs parent, ScheduledStepInputs child)
+    {
+        if (parent.EngineeringIntent is not { } binding) return true;
+        var receipt = child.ContextReceipt;
+        if (!binding.MatchesReceipt(receipt)) return false;
+        if (parent.StageGraph?.QualifiedIntentGrant is null) return true;
+        return TryGeneratedStage(work.WorkReference, out _, out _, out var role) &&
+            parent.StageGraph.Find(role) is { } grant && receipt!.Stage == role &&
+            receipt.Version == 1 && receipt.PromptSha256 is { Length: 64 } prompt && prompt.All(char.IsAsciiHexDigit) &&
+            receipt.PolicyDigest == child.EngineeringPolicyDigest &&
+            receipt.Budget.ReservedOutputTokens == grant.MaximumOutputTokens &&
+            work.WorkReference.EndsWith(":" + prompt, StringComparison.Ordinal);
+    }
+
+    internal static bool QualifiedStageDispatchMatches(ScheduledJob stage, Guid dispatch,
+        EngineeringIntentExecution parent, ProviderDispatchBinding? binding) =>
+        binding is not null && stage.Lease is { } lease && binding.Job == stage.Work.Id && binding.Dispatch == dispatch &&
+        binding.LeaseEpoch == lease.Epoch && binding.Principal == parent.Intent.Principal &&
+        binding.Workspace == parent.Intent.Workspace && binding.Provider == parent.Route.ProviderId &&
+        binding.Model == parent.Route.Model && binding.Qualification == parent.RouteVersion &&
+        binding.WorkRevision == parent.Intent.TaskRevision && binding.Funding == ExecutionFunding.Local &&
+        binding.FundingAuthority is null;
 }

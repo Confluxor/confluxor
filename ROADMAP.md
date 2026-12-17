@@ -27,12 +27,13 @@ large authorized files. Imported export requires a durable acceptance of the
 exact diff by a separate reviewer and revalidates the contributing settlements.
 When the reviewer requests a revision, completion uses the revised dispatches
 and export checks the original round as well. The version 3 rehearsal now
-exercises revision requests for workspace edits. Qualified provider review and
-real issue delivery remain open under V12.1. Generated roles recheck earlier
-settlements at Worker boundaries and compare recorded models with the stage
-grant. Whole-run funding and dedicated sender
-launch qualification remain outstanding for live imported Build.
-[Managed engineering guide](docs/deployment/personal-managed-engineering.md#rehearse-an-imported-build-with-separate-review)
+exercises revision requests for workspace edits. The qualified loopback
+route now has separate local child grants and a launch-time reservation
+check. Joined route verification, activation with an independently qualified
+local model, and real issue delivery remain open under V12.1. Subscription
+and metered paths still require preventive whole-run funding and qualified
+sender launch evidence.
+[Managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
 
 [Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token
 accounting for metered inference as a V1 release blocker. The initial Haiku 5.5

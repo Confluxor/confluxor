@@ -146,11 +146,15 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
         // Generated backlog builds keep the pure-source verifier and local parent funding.
         bool sourceBoundDirect = intent is { Intent.Imported: false } && step.StageGraph is null &&
             action.Mode == WorkflowMode.Build && action.InferenceFunding == work.Funding;
+        bool qualifiedLocalImport = intent is { Intent.Imported: true, Intent.Policy.SourceKind: "remote-git",
+                MaximumAllowanceUsd: 0 } && step.StageGraph?.QualifiedIntentGrant == intent.GrantRevision &&
+            work.Funding == ExecutionFunding.Local && action.InferenceFunding == ExecutionFunding.Local;
         if (work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
             !DisclosureAllows(registration.Capabilities, action) ||
             (action.Mode == WorkflowMode.Build && action.InferenceFunding is not null
-                ? !sourceBoundDirect && (work.Funding != ExecutionFunding.Local || build is not IPureSourceBuildVerifier)
+                ? !sourceBoundDirect && !qualifiedLocalImport &&
+                    (work.Funding != ExecutionFunding.Local || build is not IPureSourceBuildVerifier)
                 : registration.Capabilities.Funding != work.Funding) ||
             !step.Allows(action, registration.Capabilities) ||
             work.Resources.IsDefault ||

@@ -74,8 +74,9 @@ public sealed partial class StockEngineeringCatalog
         EngineeringSourceBaseline source, QualifiedGateway gateway)
     {
         // All variable-width untrusted text is already sealed in the stored intent request digest.
+        var domain = execution.Configuration.ReviewImportedBuild ? "qualified-imported-intent-v1" : "qualified-direct-intent-v1";
         var binding = FormattableString.Invariant(
-            $"qualified-direct-intent-v1|{execution.Pin}|{intent.Workspace:D}|{intent.Principal:D}|{intent.Operation:D}|{intent.Run:D}|{intent.Project:D}|{intent.Profile:D}|{intent.ProfileRevision}|{intent.Task:D}|{intent.RequestDigest}|{intent.Policy.Binding.Policy:D}|{intent.Policy.Binding.Revision}|{source.Repository:D}|{source.SourcePolicy}|{source.Digest}|{gateway.EvidenceDigest}");
+            $"{domain}|{execution.Pin}|{intent.Workspace:D}|{intent.Principal:D}|{intent.Operation:D}|{intent.Run:D}|{intent.Project:D}|{intent.Profile:D}|{intent.ProfileRevision}|{intent.Task:D}|{intent.RequestDigest}|{intent.Policy.Binding.Policy:D}|{intent.Policy.Binding.Revision}|{source.Repository:D}|{source.SourcePolicy}|{source.Digest}|{gateway.EvidenceDigest}");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(binding)));
     }
 
@@ -89,9 +90,19 @@ public sealed partial class StockEngineeringCatalog
             QualifiedPrompt(grant.Gateway.Service, build.Policy, source, instruction, now) is null)
             return null;
 
+        return PrepareQualifiedPlan(execution, intent, source, authority, build, grant, now);
+    }
+
+    private EngineeringIntentPlan? PrepareQualifiedPlan(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, StepInputAuthority authority, (GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt) build,
+        IssuedIntentGrant grant, DateTimeOffset now)
+    {
         var service = grant.Gateway.Service;
-        var work = new ScheduledWork(intent.Run, service.Route.ProviderId, authority.Scope.Task, intent.Project.ToString("D"),
-            QualifiedIntentReference + execution.Pin, intent.TaskRevision, service.Funding, grant.Gateway.Resources(localVerifier: false),
+        var resources = execution.Configuration.ReviewImportedBuild
+            ? [new ResourceQuantity(new(ResourceKind.OutputTokens), service.OutputTokens)]
+            : grant.Gateway.Resources(localVerifier: false);
+        var work = new ScheduledWork(grant.Gateway.Grant.Run, service.Route.ProviderId, authority.Scope.Task, intent.Project.ToString("D"),
+            QualifiedIntentReference + execution.Pin, intent.TaskRevision, service.Funding, resources,
             new DateTimeOffset(build.CapturedAt.Ticks - build.CapturedAt.Ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero));
         var decision = EvidenceRouter.Evaluate(execution.Registry, grant.Gateway.RoutingFor(work, intent.Workspace, now));
         if (decision.ProposedRoute != service.Route) return null;

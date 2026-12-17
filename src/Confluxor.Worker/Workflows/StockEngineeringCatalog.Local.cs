@@ -12,7 +12,7 @@ using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Workflows;
 
-public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPlans, IEngineeringExecutionRecovery
+public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildStages, IEngineeringExecutionRecovery
 {
     private const string LocalBuildReference = "v08-local:";
     private const string QualifiedIntentReference = "v09.1-qualified-intent:";
@@ -118,13 +118,14 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
                 config.WritableExcerpts is { } excerpts && (!allowRemote ||
                     config is not { Version: 2 or 3, ParallelAuthorPaths: null, WritablePaths: { } paths } ||
                     excerpts.Count is < 1 or > 32 || excerpts.Keys.Any(path => !paths.Contains(path, StringComparer.Ordinal))) ||
-                config.ReviewImportedBuild && (!IsOfflineRehearsal || !allowRemote ||
-                    config is not { Version: 2, ParallelAuthorPaths: null }) ||
+                config.ReviewImportedBuild && (!allowRemote || config.ParallelAuthorPaths is not null ||
+                    (IsOfflineRehearsal ? config.Version != 2 : config.Version != 3)) ||
                 (IsOfflineRehearsal ? config is not { Version: 1 or 2, Recipient: RehearsalProvider,
                     Model: OfflineEngineeringProvider.Model, Funding: "local", MaximumUsd: 0, QualifiedEvidence: null, GrantExpiresAt: null } :
                     settings.Gateways?.DirectIntents != true ||
                     config is not { Version: 3, ParallelAuthorPaths: null, QualifiedEvidence: not null } ||
-                    !QualifiedPolicyMatches(config, gateways?.FindService(config.Recipient))) ||
+                    !(config.ReviewImportedBuild ? QualifiedImportedPolicyMatches(config, gateways?.FindService(config.Recipient)) :
+                        QualifiedPolicyMatches(config, gateways?.FindService(config.Recipient)))) ||
                 !config.ValidPaths() || !config.ValidVerification() ||
                 config.Verification.CreateBackend() is not IEngineeringBuildBackend
                     { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery)
@@ -179,7 +180,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
 
     private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
         MatchesRecordedIntentGrant(configured, admission) && (configured.Configuration.Version != 3 ||
-            IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow()) is not null);
+            (configured.Configuration.ReviewImportedBuild
+                ? IssueQualifiedImportedStage(configured, admission.Intent, admission.Source, admission.Intent.Run, "author", clock.GetUtcNow())
+                : IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow())) is not null);
 
     private bool MatchesRecordedIntentGrant(LocalExecution configured, EngineeringIntentExecution admission)
     {
@@ -189,7 +192,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
                 admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
                 admission.RouteVersion == configured.Pin;
         return gateways?.FindService(configured.Configuration.Recipient) is { } gateway &&
-            QualifiedPolicyMatches(configured.Configuration, gateway) && admission.GrantRevision ==
+            (configured.Configuration.ReviewImportedBuild ? QualifiedImportedPolicyMatches(configured.Configuration, gateway) :
+                QualifiedPolicyMatches(configured.Configuration, gateway)) && admission.GrantRevision ==
                 QualifiedGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
             gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&
             gateway.MaximumUsd == admission.MaximumAllowanceUsd;
@@ -200,7 +204,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
     private bool Current(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity)
     {
         if (intent.Mode != WorkflowMode.Build || configured.Configuration.ReviewImportedBuild && !intent.Imported || intent.Imported &&
-            (intent.Policy.SourceKind != "remote-git" || configured.Configuration.Version == 3) ||
+            (intent.Policy.SourceKind != "remote-git" || configured.Configuration is { Version: 3, ReviewImportedBuild: false }) ||
             !SupportsEngineeringSource(configured, intent, historicalActivity) ||
             intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||
             configured.Policies.ResolvePolicy(intent.Workspace, intent.Project, intent.Principal, intent.Policy.Binding.Policy) != intent.Policy)
@@ -235,7 +239,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringIntentBuildPla
             intent.Imported && await ReadIntentInstructionAsync(selected, intent, source, token) is null ||
             await PlanLocalAsync(selected, intent, source, token) is not { } build) return null;
         if (selected.Configuration.Version == 3)
-            return await PrepareQualifiedIntentAsync(selected, intent, source, authority, build, token);
+            return selected.Configuration.ReviewImportedBuild
+                ? await PrepareQualifiedImportedIntentAsync(selected, intent, source, authority, build, token)
+                : await PrepareQualifiedIntentAsync(selected, intent, source, authority, build, token);
         var work = new ScheduledWork(intent.Run, RehearsalProvider, authority.Scope.Task, intent.Project.ToString("D"),
             LocalBuildReference + selected.Pin, intent.TaskRevision, ExecutionFunding.Local,
             [new(new(ResourceKind.OutputTokens), LocalOutputLimit)],

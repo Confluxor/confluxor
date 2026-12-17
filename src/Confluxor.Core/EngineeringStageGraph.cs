@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
+using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Core.Workflows;
 
@@ -9,6 +10,16 @@ public sealed record EngineeringStageGrant(string Role, string Provider, string 
 /// <summary>A versioned, server-selected graph. Its closed topology bounds both cycles and the number of chargeable effects.</summary>
 public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, ImmutableArray<EngineeringStageGrant> Grants)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? QualifiedIntentGrant { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? QualifiedGrantExpiresAt { get; init; }
+
+    public static string QualifiedStageRevision(string grant, Guid child, string role) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            FormattableString.Invariant($"qualified-imported-stage-v1|{grant}|{child:D}|{role}"))));
+
     public static string[] Roles(bool parallel) => parallel
         ? ["author", "coauthor", "review", "author-revision", "review-revision"]
         : ["author", "review", "author-revision", "review-revision"];
@@ -34,6 +45,8 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         Grants.Select(g => g.Role).SequenceEqual(Roles(ParallelAuthors)) &&
         Grants.All(g => !string.IsNullOrWhiteSpace(g.Provider) && !string.IsNullOrWhiteSpace(g.Model) &&
             g.MaximumOutputTokens > 0 && Enum.IsDefined(g.Funding) && g.Funding != ExecutionFunding.Unknown && g.MaximumUsd >= 0 && g.MaximumUsd <= maximum) &&
+        (QualifiedIntentGrant is null ? QualifiedGrantExpiresAt is null :
+            WorkspaceProviderPolicy.ValidRevision(QualifiedIntentGrant) && QualifiedGrantExpiresAt is { Offset.Ticks: 0 }) &&
         FitsTotal(maximum);
 
     private bool FitsTotal(decimal remaining)
@@ -63,6 +76,12 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
                 w.Write((int)g.Funding);
                 w.Write(g.MaximumOutputTokens);
                 w.Write(g.MaximumUsd.ToString("G29", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            if (QualifiedIntentGrant is { } grant)
+            {
+                w.Write("qualified-imported-intent");
+                w.Write(grant);
+                w.Write(QualifiedGrantExpiresAt!.Value.UtcTicks);
             }
         }
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray()));

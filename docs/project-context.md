@@ -1,5 +1,13 @@
 # Confluxor project context
 
+The private Mac integration branch adds the qualified zero-dollar loopback
+route for imported Build. Its author and reviewer bind separate dispatches
+to the sealed source, model, request and scheduler reservation. The focused
+stage contract runs offline with
+`python3 -I -B tests/independent/v08/test_qualified_imported_stage.py -v`.
+Joined qualified intake, protected verification and export acceptance
+remain open under V12.1.
+
 > **Current V1 sequencing.** V09 stays closed. V09.1 provider engineering, V09.2 hosted deployment engineering and V09.3 servicing and integrated local verification are accepted and integrated. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
 
 ## Current status · 15 December 2026

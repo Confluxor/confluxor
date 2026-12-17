@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Add an opt-in qualified loopback route for staged imported Builds. Bind
+  author and review children to their requests, and check reservations and
+  prior settlements at launch. Joined qualified-route verification is pending.
+
 - Require a trusted private loopback connection in the CLI before sending a candidate export request.
 
 - Reject remote creation grants that collide with an uncaptured Git path or put a new file below a tracked non-directory.

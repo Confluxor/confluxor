@@ -40,7 +40,7 @@ public sealed partial class EngineeringWorkflowService
             : (await intentPlans!.PrepareIntentAsync(intent.Intent, intent.Source, authority, token))?.Plan;
         if (policy?.Valid != true || admitted is null || policy.Baseline.Run != work.Id ||
             policy.Baseline.TaskRevision != work.WorkVersion ||
-            policy.VerificationPolicyDigest != (intent?.GrantRevision ?? (verifier as IGeneratedBuildVerifier)?.PolicyDigest) ||
+            policy.VerificationPolicyDigest != (intent?.Intent.Policy.ExecutionPolicy ?? (verifier as IGeneratedBuildVerifier)?.PolicyDigest) ||
             policy.ExecutableCheckPolicyDigest != supplemental?.PolicyDigest ||
             !policy.Baseline.Checks.SetEquals(admitted.Step.RequiredChecks) || !verifier.SupportsChecks(policy.Baseline.Checks) ||
             admitted.Action.BuildInputDigest != policy.Digest() || admitted.Step.Bind(admitted.Action) != checkpoint.Inputs.EngineeringPolicyDigest)
@@ -48,6 +48,9 @@ public sealed partial class EngineeringWorkflowService
         if (supplemental is not null && (!await supplemental.ReadyAsync(token) || !await SourceCurrentAsync(token)))
             return Unavailable();
         var graph = checkpoint.Inputs.StageGraph;
+        var qualifiedStages = graph?.QualifiedIntentGrant is not null ? plans as IQualifiedImportedBuildStages : null;
+        if (graph?.QualifiedIntentGrant is { } qualifiedGrant &&
+            (intent?.GrantRevision != qualifiedGrant || qualifiedStages is null)) return Unavailable();
         var parallel = !policy.ParallelAuthorPaths.IsEmpty;
         if (parallel != (graph?.ParallelAuthors ?? false)) return Unavailable();
         var structuredWorkspaceReview = intent?.Intent.Imported == true && policy.ProposalVersion == 3;
@@ -233,7 +236,9 @@ public sealed partial class EngineeringWorkflowService
             var stageId = prior?.Job ?? Guid.NewGuid();
             using var stageSpan = EngineTrace.Start(role.StartsWith("review", StringComparison.Ordinal)
                 ? EngineOperation.IndependentReview : EngineOperation.Stage, stageId, workspace, task);
-            var original = intent is not null
+            var original = qualifiedStages is not null
+                ? await qualifiedStages.PrepareImportedStageAsync(intent!, authority, stageId, role, ct)
+                : intent is not null
                 ? admitted with
                 {
                     Work = admitted.Work with { Id = stageId },
@@ -261,7 +266,8 @@ public sealed partial class EngineeringWorkflowService
                 !MayDispatch(original.Work.ProviderId)) return (Unavailable(), default, null);
 
             var inputs = checkpoint.Inputs with { Definition = original.Step.Inputs, EngineeringPolicyDigest = original.Step.Bind(original.Action) };
-            var baseResolver = new InferenceResolver(plans, registry, intent is null ? inputs : checkpoint.Inputs, clock, work.Id, role);
+            var baseResolver = new InferenceResolver(plans, registry,
+                intent is null || qualifiedStages is not null ? inputs : checkpoint.Inputs, clock, work.Id, role);
             var requiresBoundRequest = intent is not null || policy.ProposalVersion == 2;
             var sourceRequest = requiresBoundRequest ? await ResolveRequestAsync(ct) : null;
             if (requiresBoundRequest && sourceRequest is null) return (Unavailable(), default, null);
@@ -282,6 +288,8 @@ public sealed partial class EngineeringWorkflowService
             if (intent is not null && received is { Status: SchedulingStatus.Conflict, Job: { } existing } &&
                 existing.Work.WorkReference == reference)
             {
+                if (qualifiedStages is not null)
+                    return (new(SchedulingStatus.Deferred, SchedulingReason.Replay, parent), default, null);
                 // Only the already registered, identical stage is eligible for reuse.
                 stageId = existing.Work.Id;
                 received = new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, existing);
@@ -313,7 +321,8 @@ public sealed partial class EngineeringWorkflowService
                     return sourceRequest is null || current?.Execution.Prompt == sourceRequest.Execution.Prompt ? current : null;
                 });
                 var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
-                    (id, result, cancel) => result.FinalResponse is { Length: > 0 and <= 32768 } response
+                    (id, result, cancel) => result.FinalResponse is { Length: > 0 and <= 32768 } response &&
+                        Encoding.UTF8.GetByteCount(response) <= 32768
                         ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask, hasCurrentIdentity: hasCurrentIdentity)
                 {
                     CheckSourceAuthority = intent is null ? null : SourceCurrentAsync
@@ -332,6 +341,10 @@ public sealed partial class EngineeringWorkflowService
 
             async Task<CoordinatedExecutionRequest?> ResolveRequestAsync(CancellationToken cancel)
             {
+                if (qualifiedStages is not null)
+                    return await baseResolver.ResolveAsync(original.Work, inputs, cancel,
+                        ct => qualifiedStages.ResolveImportedStageAsync(intent!, original.Work, inputs, role, payload, ct));
+
                 var request = intent is null ? await baseResolver.ResolveAsync(original.Work, inputs, cancel)
                     : await baseResolver.ResolveAsync(work, checkpoint.Inputs, cancel);
                 if (request is null || grant is not null && request.Execution.Model != grant.Model) return null;

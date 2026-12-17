@@ -106,8 +106,10 @@ provider evidence. [Local token accounting](docs/deployment/metered-local-token-
 
 ## Documentation
 
-The [managed engineering guide](docs/deployment/personal-managed-engineering.md#private-candidate-export)
-describes offline imported Build rehearsal, separate review with one revision, and private candidate export.
+The [managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
+describes the qualified local imported Build route, offline rehearsal,
+separate review with one revision, and private candidate export. Qualified
+end-to-end acceptance is pending.
 
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)
