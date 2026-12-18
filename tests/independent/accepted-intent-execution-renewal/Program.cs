@@ -14,7 +14,7 @@ var executionPolicy = new string('a', 64);
 var sourcePolicy = new string('b', 64);
 var sourceDigest = new string('c', 64);
 var requestDigest = new string('d', 64);
-var qualification = new string('e', 64);
+var qualification = new string('E', 64);
 const string revision = "10:0";
 var policy = new EngineeringProfilePolicy(new(Guid.NewGuid(), "1"), repository, "remote-git", sourcePolicy,
     executionPolicy, null, new(task, revision));

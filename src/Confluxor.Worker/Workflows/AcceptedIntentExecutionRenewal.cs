@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Confluxor.Core.Workflows;
+using Confluxor.Worker.Inference;
 
 namespace Confluxor.Worker.Workflows;
 
@@ -15,7 +16,7 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         Project != Guid.Empty && Profile != Guid.Empty && ProfileRevision > 0 && Task != Guid.Empty &&
         TaskRevision is { Length: > 0 and <= 256 } && !TaskRevision.Any(char.IsControl) &&
         EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
-        EngineeringGenerationInventory.Digest(SourceDigest) && EngineeringGenerationInventory.Digest(Qualification) &&
+        EngineeringGenerationInventory.Digest(SourceDigest) && QualifiedGateway.ValidDigest(Qualification) &&
         StartsAt.Offset == TimeSpan.Zero && ExpiresAt.Offset == TimeSpan.Zero && StartsAt > DateTimeOffset.UnixEpoch &&
         ExpiresAt > StartsAt && ExpiresAt - StartsAt <= TimeSpan.FromMinutes(12);
 
