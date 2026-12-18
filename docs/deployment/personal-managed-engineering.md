@@ -31,6 +31,9 @@ policy's qualification to the same epoch and keep its expiry within the active
 grant. The authenticated qualification readback labels this evidence as
 `personal-installed-subscription-catalogue-v1`. A fresh observation is needed
 through each dispatch deadline. Expiry closes the route until refreshed.
+Refreshing the same epoch updates eligibility without changing the persisted
+stage quote, so the Worker can recover an already completed author dispatch and
+continue to independent review. Credential changes still require a new pin.
 Supply the personal receiver's self-signed `localhost` certificate as its
 protected `listener.pem` and pin the DER SHA-256 in the receiver settings.
 The Worker trusts that exact certificate for this loopback route only.

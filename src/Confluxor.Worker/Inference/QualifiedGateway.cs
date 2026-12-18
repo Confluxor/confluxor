@@ -94,6 +94,7 @@ public sealed class QualifiedGateway
     public int OutputBytes => Evidence.OutputBytes;
     public string PriceVersion => Evidence.PriceVersion;
     public DateTimeOffset VerifiedAt => CurrentCatalogue()?.ObservedUtc ?? Evidence.VerifiedAt;
+    internal DateTimeOffset QuoteValidFrom => Evidence.VerifiedAt;
     public DateTimeOffset ExpiresAt => Evidence.ExpiresAt;
     public DateTimeOffset StatusExpiresAt => CurrentCatalogue()?.ExpiresUtc ?? Evidence.StatusExpiresAt;
     public RouteComparison Comparison { get; }
@@ -180,7 +181,7 @@ public sealed class QualifiedGateway
             proof.Provider, proof.Model, "subscription", proof.Recipient, proof.ListenerCertificateSha256,
             proof.Provider, "outside", PersonalSubscriptionPolicy, true, true, "", null, 1,
             sender.PriceVersion, "USD", 0, null, sender.Route.InputBytes, sender.InputTokens,
-            sender.Route.OutputTokens, 32768, proof.ObservedUtc, proof.ExpiresUtc, local.GrantExpiresAt, [],
+            sender.Route.OutputTokens, 32768, local.QualificationStartsAt, proof.ExpiresUtc, local.GrantExpiresAt, [],
             TlsRootDer: local.ListenerTrustDer, TransportPolicy: "tls13")
         {
             SubscriptionInputLimits = sender.Route.SubscriptionInputLimits,

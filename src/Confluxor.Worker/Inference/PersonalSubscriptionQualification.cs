@@ -67,7 +67,7 @@ internal static class PersonalSubscriptionQualification
     }
 
     internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender,
-        DateTimeOffset GrantExpiresAt, byte[] ListenerTrustDer);
+        DateTimeOffset GrantExpiresAt, byte[] ListenerTrustDer, DateTimeOffset QualificationStartsAt);
 
     // Both consumers must supply installation identity and settings pin from their approved configuration.
     // The short-lived read may be renewed without changing the selected qualification identity.
@@ -80,7 +80,7 @@ internal static class PersonalSubscriptionQualification
         var receipt = JsonSerializer.Deserialize<Observation>(
             DedicatedProviderSender.Read(root, EvidenceFile, 8192), QualifiedGateway.Json) ?? throw Refused();
         var now = clock.GetUtcNow();
-        if (selection.Settings.QualificationMode != EvidenceKind ||
+        if (selection.Settings.QualificationMode != EvidenceKind || selection.Settings.MinimumVerifiedAt == default ||
             receipt != selection.Bind(receipt.ObservedUtc, receipt.ExpiresUtc) ||
             receipt.ObservedUtc < selection.Settings.MinimumVerifiedAt || receipt.ObservedUtc > now ||
             receipt.ExpiresUtc <= now || receipt.ExpiresUtc <= receipt.ObservedUtc ||
@@ -103,7 +103,8 @@ internal static class PersonalSubscriptionQualification
             listener.NotBefore.ToUniversalTime() > now.UtcDateTime ||
             listener.NotAfter.ToUniversalTime() < receipt.ExpiresUtc.UtcDateTime)
             throw Refused();
-        return new(receipt, selection.EpochSha256, selection.Sender, currentGrant.GrantExpiresUtc, listener.RawData);
+        return new(receipt, selection.EpochSha256, selection.Sender, currentGrant.GrantExpiresUtc,
+            listener.RawData, selection.Settings.MinimumVerifiedAt);
     }
 
     private static SafeFileHandle Open(string directory, string receiverSettingsPin)

@@ -11,6 +11,8 @@
   Existing routing, funding, dispatch, review and engine controls still apply.
 - Use the pinned personal listener certificate as the trust anchor for its
   loopback route, retaining TLS 1.3 and hostname verification.
+- Keep the stage quote stable when the personal model catalogue is refreshed
+  during a Build. Each dispatch still requires fresh catalogue evidence.
 
 - Use the scoped Contents grant for protected GitHub branch-ref reads and retain redacted status codes for verification. Bind registered model catalogue observations to the current protected app grant.
 

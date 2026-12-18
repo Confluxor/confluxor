@@ -330,9 +330,12 @@ internal sealed class EngineeringGatewayRoutes
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)
     {
-        if (!services.TryGetValue(work.ProviderId, out var service) || now < service.VerifiedAt || now >= service.ExpiresAt) return null;
+        if (!services.TryGetValue(work.ProviderId, out var service) || now < service.VerifiedAt || now >= service.ExpiresAt ||
+            service.InstallationCatalogueQualification && !service.ModelQualificationCurrent) return null;
         bool parent = work.WorkReference.EndsWith(":Build", StringComparison.Ordinal);
         if (work.Funding != (parent ? ExecutionFunding.Local : service.Funding)) return null;
-        return new(service.PriceVersion, service.VerifiedAt, service.ExpiresAt, parent ? 0 : service.MaximumUsd, true);
+        // A renewed catalogue read proves current eligibility for the same pinned
+        // epoch. It must not change the quote on an already registered stage.
+        return new(service.PriceVersion, service.QuoteValidFrom, service.ExpiresAt, parent ? 0 : service.MaximumUsd, true);
     }
 }
