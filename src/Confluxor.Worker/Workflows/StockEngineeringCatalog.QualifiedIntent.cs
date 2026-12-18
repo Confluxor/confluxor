@@ -26,10 +26,16 @@ public sealed partial class StockEngineeringCatalog
 
     internal bool HasDirectMeteredRoute => DirectMeteredRoutes.Any();
 
-    internal int DirectOutputTokensRequired(string provider) =>
-        local.Values.Any(entry => entry.Configuration.Version == 3 &&
-            (entry.Configuration.Recipient == provider || entry.Configuration.Reviewer?.Recipient == provider))
-            ? gateways?.FindService(provider)?.OutputTokens ?? int.MaxValue : 0;
+    internal int DirectOutputTokensRequired(string provider)
+    {
+        var policies = local.Values.Select(entry => entry.Configuration).Where(policy => policy.Version == 3 &&
+            (policy.Recipient == provider || policy.Reviewer?.Recipient == provider)).ToArray();
+        if (policies.Length == 0) return 0;
+        if (gateways?.FindService(provider) is not { } service) return int.MaxValue;
+        return service.UsesPersonalSubscription && policies.Any(policy => policy is { ReviewImportedBuild: true, Reviewer: null })
+            ? checked(service.OutputTokens * (EngineeringStageGraph.Roles(false).Length + 1))
+            : service.OutputTokens;
+    }
 
     internal bool DirectMeteredFundingFits(PersonalExecutionProvisioning plan) =>
         DirectMeteredRoutes.All(config => plan.WorkspaceMeteredCapacity?.Limit >= config.MaximumUsd &&

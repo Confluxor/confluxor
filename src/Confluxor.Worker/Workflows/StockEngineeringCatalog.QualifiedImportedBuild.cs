@@ -118,7 +118,8 @@ public sealed partial class StockEngineeringCatalog
         })])
         {
             QualifiedIntentGrant = grant.Revision,
-            QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt
+            QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt,
+            ProviderManagedSubscriptionCompute = !mixed && service.UsesPersonalSubscription
         };
         var plan = prepared.Plan;
         var definition = plan.Step.Inputs;

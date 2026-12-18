@@ -22,6 +22,9 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? QualifiedGrantExpiresAt { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ProviderManagedSubscriptionCompute { get; init; }
+
     public static string QualifiedStageRevision(string grant, Guid child, string role) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             FormattableString.Invariant($"qualified-imported-stage-v1|{grant}|{child:D}|{role}"))));
@@ -54,7 +57,15 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         (QualifiedIntentGrant is null ? QualifiedGrantExpiresAt is null :
             WorkspaceProviderPolicy.ValidRevision(QualifiedIntentGrant) && QualifiedGrantExpiresAt is { Offset.Ticks: 0 }) &&
         (Grants.All(g => g.Qualification is null && g.Recipient is null) || HasQualifiedPair()) &&
+        (!ProviderManagedSubscriptionCompute || maximum == 0 && HasProviderManagedSubscriptionCompute()) &&
         FitsTotal(maximum);
+
+    internal bool HasProviderManagedSubscriptionCompute() =>
+        ProviderManagedSubscriptionCompute && QualifiedIntentGrant is not null && !ParallelAuthors &&
+        Grants is { Length: 4 } && Grants.Select(grant => grant.Role).SequenceEqual(Roles(false)) &&
+        Grants[0] is { Funding: ExecutionFunding.Subscription, MaximumUsd: 0, MaximumOutputTokens: > 0,
+            Qualification: null, Recipient: null } author &&
+        Grants.All(grant => grant == (author with { Role = grant.Role }));
 
     internal bool HasQualifiedPair() =>
         QualifiedIntentGrant is not null && !ParallelAuthors && Grants is { Length: 4 } &&
@@ -111,6 +122,8 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
                 w.Write(grant);
                 w.Write(QualifiedGrantExpiresAt!.Value.UtcTicks);
             }
+            if (ProviderManagedSubscriptionCompute)
+                w.Write("provider-managed-subscription-compute");
         }
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray()));
     }

@@ -13,8 +13,12 @@ public sealed partial class SchedulingTransaction
     internal SchedulingResult? CheckImportedRunFunding(ScheduledWork work, ScheduledStepInputs inputs)
     {
         if (inputs.StageGraph is not { QualifiedIntentGrant: not null } graph ||
-            inputs.EngineeringIntent is not { MaximumAllowanceUsd: > 0 } binding || jobs.ContainsKey(work.Id))
+            inputs.EngineeringIntent is not { } binding || jobs.ContainsKey(work.Id))
             return null;
+
+        if (graph.HasProviderManagedSubscriptionCompute())
+            return CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace);
+        if (binding.MaximumAllowanceUsd <= 0) return null;
 
         var metered = ApplicableAccounts(work with { Funding = ExecutionFunding.MeteredMonetary }, binding.Intent.Workspace)
             .Where(account => account.Definition.Resource.Kind == ResourceKind.MonetarySpend).ToArray();
@@ -91,7 +95,7 @@ public sealed partial class SchedulingTransaction
         {
             if (registration.Inputs.StageGraph is not { QualifiedIntentGrant: not null } graph ||
                 graph.QualifiedGrantExpiresAt <= now ||
-                registration.Inputs.EngineeringIntent is not { MaximumAllowanceUsd: > 0 } binding ||
+                registration.Inputs.EngineeringIntent is not { } binding ||
                 jobs[registration.JobId] is { State: ScheduledState.Completed or ScheduledState.Cancelled or ScheduledState.Rejected })
                 continue;
 
@@ -99,7 +103,8 @@ public sealed partial class SchedulingTransaction
             var parent = jobs[registration.JobId].Work;
             if (output)
             {
-                if (!graph.HasQualifiedPair()) continue;
+                if (!graph.HasProviderManagedSubscriptionCompute() &&
+                    (binding.MaximumAllowanceUsd <= 0 || !graph.HasQualifiedPair())) continue;
                 // The parent runs local verification. Its own reservation and each child's
                 // reservation or actual replace corresponding portions of the commitment.
                 var remainingOutput = ImportedOutputDemand(account, parent, graph, intent.Workspace) -
@@ -114,6 +119,7 @@ public sealed partial class SchedulingTransaction
                 committed += Math.Max(0, remainingOutput);
                 continue;
             }
+            if (binding.MaximumAllowanceUsd <= 0) continue;
             var applies = account.Resource == MemberAllowanceUsd
                 ? account.ScopeId == MemberScope(intent.Workspace, intent.Principal)
                 : MatchesScope(account, parent, intent.Workspace);

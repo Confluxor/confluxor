@@ -369,6 +369,11 @@ periods must cover the grant expiry. The scheduler charges the original
 accounts as stages lease and settle, releases unused commitment at closure or
 grant expiry, and retains unresolved child holds.
 
+For the provider-managed personal route, provision global and provider token
+capacity for four inference stages and one local verification lease.
+Admission commits this capacity independently of subscription billing.
+Each lease converts its part of the commitment into a reservation.
+
 Pin each writable CLI or onboarding document path individually. Independent
 regression additions also need an explicit absent-path grant. Export requires
 current source authority, review of the exact diff and the configured local
