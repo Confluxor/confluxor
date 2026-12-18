@@ -265,7 +265,22 @@ accounting. An exact claim reserves output tokens and execution capacity,
 and ordinary workflow polling skips qualification work. The qualification
 runner checks the fixed prompt and pinned provider, model and qualification
 before using the normal signed receiver path. The installed management
-entry point and live receiver acceptance are tracked separately.
+entry point is available only when an account-backed named pre-submit
+profile explicitly pins `engineering/qualification.json` with
+`qualificationSha256` in its selection. The file declares version 1,
+the installation ID, and `scope` with the operation UUID, workspace,
+owner, route (provider ID and model), qualification digest, issue and
+expiry timestamps, and the receiver's output-token ceiling. Its lifetime
+is at most five minutes. The qualification digest comes from the installed
+personal catalogue tied to the sender's credential epoch.
+
+During authorized qualification, use the installed
+`platform qualification start OPERATION` command once. Reconcile the same
+operation with `platform qualification status OPERATION`. Status reports
+durable execution identity, terminal state and available token usage. A
+partially completed operation never authorizes another provider request.
+Keep the pin absent during bootstrap and ordinary pre-submit operation.
+Live receiver acceptance remains separate from offline verification.
 
 A named personal profile can use `preSubmit: true` in its pinned native
 selection to validate enrolled receiver custody, protected remote source

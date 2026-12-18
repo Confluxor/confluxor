@@ -13,6 +13,12 @@ internal sealed record LocalPersonalEngineering(string CatalogDigest, bool Allow
         var localApply = Setting("LOCAL_ENGINEERING_APPLY");
         var managed = Setting("LOCAL_ENGINEERING_MANAGED");
         var preSubmit = Setting("LOCAL_ENGINEERING_PRE_SUBMIT");
+        var qualification = Setting("LOCAL_QUALIFICATION_FILE");
+        var qualificationPin = Setting("LOCAL_QUALIFICATION_SHA256");
+        if ((qualification is null) != (qualificationPin is null) ||
+            qualification is not null && (preSubmit != "enabled" || !native ||
+                !Path.IsPathFullyQualified(qualification) || !EngineeringGenerationInventory.Digest(qualificationPin)))
+            throw new InvalidOperationException("Personal qualification requires a closed native profile and a pinned operation.");
         var managedSettings = Setting("ENGINEERING_GENERATIONS_FILE") is not null ||
             Setting("GITHUB_PUBLICATION_FILE") is not null || Setting("REMOTE_SOURCE_POLICY_DIR") is not null ||
             Setting("WORK_SOURCES") is not null || Setting("WORK_SOURCE_CREDENTIAL_DIRECTORY") is not null;

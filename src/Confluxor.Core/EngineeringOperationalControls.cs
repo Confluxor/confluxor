@@ -17,7 +17,7 @@ public sealed class EngineeringOperationalControls
     public bool DispatchEnabled => (Volatile.Read(ref stopped) & Dispatch) == 0;
     public bool PublicationEnabled => (Volatile.Read(ref stopped) & Publication) == 0;
     public bool MayDispatch(string provider) => DispatchEnabled && !ProviderDisabled(provider);
-    internal bool ProviderDisabled(string provider) => disabledProviders.ContainsKey(provider);
+    public bool ProviderDisabled(string provider) => disabledProviders.ContainsKey(provider);
     public void StopAdmission() => Interlocked.Or(ref stopped, Admission);
     public void StopDispatch() => Interlocked.Or(ref stopped, Dispatch);
     public void StopPublication() => Interlocked.Or(ref stopped, Publication);

@@ -661,7 +661,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (configuration.ValueKind != JsonValueKind.Object ||
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
-                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or "managedSha256" or "personalSenders")) ||
+                "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
+                "qualificationSha256" or "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -708,7 +709,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (String("managedSha256") is { } managedPin)
             AddManagedEngineeringSettings(directory, managedPin, settings);
         personalSenders = ReadPersonalSenders();
-        if (Flag("preSubmit"))
+        var preSubmit = Flag("preSubmit");
+        if (preSubmit)
         {
             if (profileName is null || personalSenders is not [{ Kind: "subscription" }] ||
                 !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") ||
@@ -719,6 +721,15 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 throw new LocalSetupException("Personal pre-submit requires a closed named subscription profile without a Build policy.");
             settings["LOCAL_ENGINEERING_PRE_SUBMIT"] = "enabled";
             settings["LOCAL_SOURCE_ARTIFACT_DIR"] = Path.Combine(directory, "artifacts");
+        }
+        if (configuration.TryGetProperty("qualificationSha256", out _))
+        {
+            if (!preSubmit) throw new LocalSetupException("Qualification requires closed personal pre-submit.");
+            var qualification = Path.Combine(directory, "qualification.json");
+            var qualificationPin = RequiredPin("qualificationSha256");
+            _ = ReadPinnedEngineeringFile(qualification, qualificationPin, 4096);
+            settings["LOCAL_QUALIFICATION_FILE"] = qualification;
+            settings["LOCAL_QUALIFICATION_SHA256"] = qualificationPin;
         }
         return settings;
 

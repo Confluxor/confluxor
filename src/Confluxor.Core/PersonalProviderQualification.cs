@@ -17,7 +17,7 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
         Operation != Guid.Empty && Workspace != Guid.Empty && Owner != Guid.Empty &&
         Route is not null && WorkspaceProviderPolicy.ValidProvider(Route.ProviderId) && Route.Model is { Length: > 0 and <= 256 } &&
         !Route.Model.Any(char.IsControl) && Route.ReasoningEffort is null &&
-        WorkspaceProviderPolicy.ValidRevision(Qualification) && OutputTokens is > 0 and <= 1024 &&
+        Qualification is { Length: 64 } && Qualification.All(char.IsAsciiHexDigit) && OutputTokens is > 0 and <= 1024 &&
         IssuedAt <= now && now < ExpiresAt && ExpiresAt - IssuedAt <= TimeSpan.FromMinutes(5);
 
     internal (ScheduledWork Work, ScheduledStepInputs Inputs) Registration()
@@ -55,6 +55,14 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
 
 public sealed partial class DurableScheduling
 {
+    public async Task<JobCheckpoint?> ReadPersonalQualificationAsync(PersonalProviderQualification qualification,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(qualification);
+        var state = await ReadCheckpointAsync(qualification.Operation, 0, token).ConfigureAwait(false);
+        return state.Job is { } job && qualification.Matches(job.Work, state.Registration?.Inputs) ? state : null;
+    }
+
     public Task<SchedulingResult> EnqueuePersonalQualificationAsync(PersonalProviderQualification qualification,
         Func<bool> hasCurrentAuthority, CancellationToken token = default)
     {

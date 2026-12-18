@@ -701,6 +701,23 @@ public static class ManagementHost
                 var reconciliation = workspaceEnabled && scheduling is IOrchestrationPersistence executionReceipts
                     ? new WorkspaceReconciliation(scheduling, executionReceipts.GetExecutionAsync, clock) { Providers = engineeringProviders } : null;
                 var infrastructure = new InstallationInfrastructure(catalog, engineeringFile, generations, workerCount);
+                if (Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_FILE") is { } qualificationFile)
+                {
+                    if (!OperatingSystem.IsMacOS() || !personalPreSubmit || personalIdentity is not { AccountBacked: true } ||
+                        catalog is null || engineeringProviders is null || scheduling is not IOrchestrationPersistence qualificationPersistence)
+                        throw new InvalidOperationException("Personal qualification requires the installed closed subscription workflow.");
+                    var qualificationPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_SHA256")!;
+                    var qualification = PersonalQualificationApi.Load(qualificationFile, qualificationPin, personalIdentity.Principal);
+                    var provider = qualification.Scope.Route.ProviderId;
+                    var grants = AbsolutePath("INSTALLATION_GRANTS_FILE");
+                    PersonalQualificationApi.Map(app, qualificationFile, qualificationPin, qualification, identity, Transport,
+                        scheduling, qualificationPersistence, engineeringProviders, () => catalog.CredentialRoute(provider),
+                        () => infrastructure.Current() && epoch?.Current() != false && !catalog.Controls.ProviderDisabled(provider) &&
+                            InstallationGrantActivation.Read(grants, personalIdentity.Principal).Grants.Any(grant =>
+                                grant.Principal == personalIdentity.Principal && grant.Operation == InstallationManagementApi.Providers &&
+                                grant.Workspace is null && (grant.ExpiresAtUtc is null || grant.ExpiresAtUtc > DateTimeOffset.UtcNow)),
+                        TimeProvider.System);
+                }
                 InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
                     infrastructure, queue, epoch is null ? null : epoch.Current,

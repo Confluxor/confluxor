@@ -166,6 +166,11 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     break;
                 case ["platform", "routing" or "execution"]:
                     path = $"api/v1/configuration/installation/{args[1]}/engineering"; break;
+                case ["platform", "qualification", "start" or "status", var qualificationOperation]
+                    when Id(qualificationOperation, out var qualificationId):
+                    path = $"api/v1/platform/personal-qualification/{qualificationId:D}";
+                    if (args[2] == "start") method = HttpMethod.Post;
+                    break;
                 case ["platform", "routing" or "execution", "declare", var change, var ledger, var approval, var baseline, var destination]:
                     body = EngineeringRoutingCommand.Encode(change, ledger, approval, baseline, destination);
                     method = HttpMethod.Post;
