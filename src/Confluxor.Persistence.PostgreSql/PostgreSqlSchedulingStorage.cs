@@ -77,7 +77,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     JOIN orchestration.clarification_events e USING (job_id)
                     WHERE j.state NOT IN (5,6,7) AND e.event_kind=5
                       AND e.payload #>> '{Inputs,StageGraph,QualifiedIntentGrant}' IS NOT NULL
-                      AND (e.payload #>> '{Inputs,EngineeringIntent,MaximumAllowanceUsd}')::numeric > 0)
+                      AND ((e.payload #>> '{Inputs,EngineeringIntent,MaximumAllowanceUsd}')::numeric > 0
+                           OR e.payload #>> '{Inputs,StageGraph,ProviderManagedSubscriptionCompute}' = 'true'))
                 """, token) is true)
                 selected = null;
             var before = await LoadSchedulingAsync(db, token, selected, dependencies, new DateTimeOffset(now));

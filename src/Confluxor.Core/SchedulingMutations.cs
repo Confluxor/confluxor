@@ -80,6 +80,8 @@ public abstract record SchedulingMutation
 
         internal RegisterEngineering Engineering { get; }
         public EngineeringIntentExecution Binding { get; }
+        public bool RequiresWholeRunCapacity => Binding.Intent.Imported &&
+            (Binding.MaximumAllowanceUsd > 0 || Engineering.StageGraph?.HasProviderManagedSubscriptionCompute() == true);
         private readonly Func<EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy;
 
         public bool AuthorityIsCurrent() => Engineering.HasCurrentIdentity?.Invoke() == true &&

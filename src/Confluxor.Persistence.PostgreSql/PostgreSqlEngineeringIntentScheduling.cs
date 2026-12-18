@@ -16,7 +16,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
         try
         {
             return await TransactAsync(mutation.ApplyVerified,
-                intent.Imported && binding.MaximumAllowanceUsd > 0 ? null : MutationDependencies.For(mutation), token, mutation,
+                mutation.RequiresWholeRunCapacity ? null : MutationDependencies.For(mutation), token, mutation,
                 acknowledged: (result, now) => IntentAdmissionDecision(intent, result, now),
                 checkBeforeCommit: async (db, result, ct) =>
                 {
