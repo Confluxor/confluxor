@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Let a stopped named personal installation lower its registered subscription
+  route's output limit. The changed route requires a fresh catalogue pin and
+  disabled sender rebind while retaining original quarantined reservations.
+
 - Allow a closed personal sender to bind its renewed qualification when the
   two selected expired qualification dispatches and all holds match durable
   history.

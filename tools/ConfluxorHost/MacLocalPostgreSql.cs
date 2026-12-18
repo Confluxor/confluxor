@@ -42,7 +42,8 @@ internal static class MacLocalPostgreSql
         if (quarantines is not [var first, var second] ||
             first.Operation == second.Operation || first.Dispatch == second.Dispatch ||
             quarantines.Any(p => p.Version != 1 || p.Owner != deployment || p.Workspace != workspace ||
-                p.Provider != provider || p.Qualification != previousQualification || p.Operation == Guid.Empty ||
+                p.Provider != provider || p.Qualification is not { Length: 64 } || !p.Qualification.All(char.IsAsciiHexDigitUpper) ||
+                p.Operation == Guid.Empty ||
                 p.Dispatch == Guid.Empty || p.Dispatch == p.Operation ||
                 p.EvidenceSha256 is not { Length: 64 } || !p.EvidenceSha256.All(char.IsAsciiHexDigitLower)))
             throw new LocalSetupException("Exact distinct qualification quarantines are required.");
@@ -107,14 +108,14 @@ internal static class MacLocalPostgreSql
         }
     }
 
-    private static string QuarantinedSubscriptionHistory(string provider, string previous, Guid owner,
+    private static string QuarantinedSubscriptionHistory(string provider, Guid owner,
         Guid workspace, PersonalQualificationQuarantine[] quarantines)
     {
-        var pairs = string.Join(", ", quarantines.Select(p => $"('{p.Operation:D}'::uuid, '{p.Dispatch:D}'::uuid)"));
+        var pairs = string.Join(", ", quarantines.Select(p => $"('{p.Operation:D}'::uuid, '{p.Dispatch:D}'::uuid, '{p.Qualification}')"));
         return $"""
             IF (SELECT count(*) FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') <> 2 OR
                (SELECT count(*)
-                FROM (VALUES {pairs}) AS expected(job, dispatch)
+                FROM (VALUES {pairs}) AS expected(job, dispatch, qualification)
                 JOIN orchestration.scheduled_jobs j ON j.job_id=expected.job AND j.dispatch_id=expected.dispatch
                 CROSS JOIN LATERAL (
                     SELECT payload->'ProviderDispatch' AS binding, payload->'PersonalProviderManagedSubscription' AS personal
@@ -136,7 +137,7 @@ internal static class MacLocalPostgreSql
                     AND j.claims=1 AND NOT j.terminal_confirmed AND j.lease_expires_at <= clock_timestamp()
                     AND sent.binding @> jsonb_build_object('Workspace','{workspace:D}','Principal','{owner:D}',
                         'Job',j.job_id,'Dispatch',j.dispatch_id,'LeaseEpoch',j.lease_epoch,
-                        'Provider',j.provider_id,'WorkRevision',j.work_version,'Qualification','{previous}',
+                        'Provider',j.provider_id,'WorkRevision',j.work_version,'Qualification',expected.qualification,
                         'Funding',1)
                     AND sent.personal='true'::jsonb
                     AND held.rows > 0 AND held.intact AND held.digest=sent.binding->>'ReservationDigest') <> 2 THEN
@@ -231,7 +232,7 @@ internal static class MacLocalPostgreSql
                 IF EXISTS (SELECT FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') THEN
                     RAISE EXCEPTION 'Subscription sender has scheduler history';
                 END IF;
-                """ : QuarantinedSubscriptionHistory(provider, previousQualification, deployment, workspace, quarantines);
+                """ : QuarantinedSubscriptionHistory(provider, deployment, workspace, quarantines);
             change = $"""
                 {historyGuard}
                 UPDATE orchestration.subscription_sender_authority

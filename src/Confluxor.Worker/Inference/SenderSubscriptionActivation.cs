@@ -11,13 +11,13 @@ internal static class SenderSubscriptionActivation
 {
     internal const string PendingFile = "subscription-activation-pending.json";
 
-    internal sealed record Activation(string PriorConfiguration, string NextConfiguration, string? FencedConfiguration = null);
+    internal sealed record Activation(string PriorConfiguration, string NextConfiguration, string? FencedConfiguration = null, int? OutputTokenLimit = null);
 
-    internal static int Run(string directory, string grantDirectory, string expectedConfiguration)
+    internal static int Run(string directory, string grantDirectory, string expectedConfiguration, int? outputTokenLimit = null)
     {
         try
         {
-            var activated = Activate(directory, grantDirectory, expectedConfiguration, TimeProvider.System);
+            var activated = Activate(directory, grantDirectory, expectedConfiguration, TimeProvider.System, outputTokenLimit);
             Console.WriteLine(activated);
             return 0;
         }
@@ -29,7 +29,7 @@ internal static class SenderSubscriptionActivation
         }
     }
 
-    internal static string Activate(string directory, string grantDirectory, string expectedConfiguration, TimeProvider clock)
+    internal static string Activate(string directory, string grantDirectory, string expectedConfiguration, TimeProvider clock, int? outputTokenLimit = null)
     {
         using var root = PosixPrivateStorage.OpenDirectory(directory);
         using var grant = PosixPrivateStorage.OpenDirectory(grantDirectory);
@@ -83,12 +83,26 @@ internal static class SenderSubscriptionActivation
             configuration.SubscriptionGrantBindingSha256 != Binding(session))
             throw Refused();
 
+        if (outputTokenLimit is { } limit)
+        {
+            if (configuration.PersonalInstallation is not { Profile: { } profile } ||
+                limit < 1 || limit > route.OutputTokens)
+                throw Refused();
+            var personalProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".confluxor-local-profiles", profile, "profile");
+            if (directory != Path.Combine(personalProfile, "engineering", "senders", "subscription") ||
+                grantDirectory != Path.Combine(personalProfile, "chatgpt-registration"))
+                throw Refused();
+            route = route with { OutputTokens = limit };
+            route.Validate();
+        }
         PosixPrivateStorage.Sync(grant);
         byte[] snapshot = Encoding.UTF8.GetBytes(ChatGptCredentialStore.ProjectCredential(route, session));
         if (snapshot.Length > 16384)
             throw Refused();
         var nextBytes = JsonSerializer.SerializeToUtf8Bytes(configuration with
         {
+            Route = route,
             SubscriptionCredentialSha256 = DedicatedProviderSender.Digest(snapshot)
         }, QualifiedGateway.Json);
         string current = DedicatedProviderSender.Digest(configurationBytes);
@@ -97,22 +111,22 @@ internal static class SenderSubscriptionActivation
         using var pending = PosixPrivateStorage.OpenReceipt(root, PendingFile);
         if (pending is null)
         {
-            if (current != expectedConfiguration)
+            if (current != expectedConfiguration || outputTokenLimit == configuration.Route.OutputTokens)
                 throw Refused();
         }
         else
         {
             var attempt = JsonSerializer.Deserialize<Activation>(DedicatedProviderSender.Read(root, PendingFile, 1024),
                 QualifiedGateway.Json) ?? throw Refused();
-            if (attempt.PriorConfiguration != expectedConfiguration ||
+            if (attempt.PriorConfiguration != expectedConfiguration || attempt.OutputTokenLimit != outputTokenLimit ||
                 current != (attempt.FencedConfiguration ?? attempt.PriorConfiguration) && current != attempt.NextConfiguration)
                 throw Refused();
         }
 
         // Re-anchor the pending fence to the exact configuration still on disk.
-        // A newer grant may advance only the bearer digest of that configuration.
+        // A newer grant may advance the bearer digest. A pending limit change retains its exact requested value.
         PosixPrivateStorage.PublishReceipt(root, PendingFile,
-            JsonSerializer.SerializeToUtf8Bytes(new Activation(expectedConfiguration, next, current), QualifiedGateway.Json));
+            JsonSerializer.SerializeToUtf8Bytes(new Activation(expectedConfiguration, next, current, outputTokenLimit), QualifiedGateway.Json));
         PosixPrivateStorage.Sync(root);
         PosixPrivateStorage.PublishReceipt(root, "subscription.json", snapshot);
         PosixPrivateStorage.PublishReceipt(root, "configuration.json", nextBytes);

@@ -45,6 +45,11 @@ if (args is ["verify-protected-remote-source", var policyDirectory, var scratchD
     return 1;
 }
 
+if (args is ["provider-narrow-personal-subscription-output", var narrowedSender, var narrowedGrant, var narrowedPin, var outputLimit]
+    && OperatingSystem.IsMacOS() && int.TryParse(outputLimit, System.Globalization.NumberStyles.None,
+        System.Globalization.CultureInfo.InvariantCulture, out var tokens))
+    return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(narrowedSender, narrowedGrant, narrowedPin, tokens);
+
 if (args is ["provider-activate-subscription-sender", var activationDirectory, var grantDirectory, var configurationDigest]
     && !OperatingSystem.IsWindows())
     return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(activationDirectory, grantDirectory, configurationDigest);

@@ -20,7 +20,9 @@ The notes below preserve revision-bound historical checkpoints.
 The personal pilot separates expired local occupancy from durable reservations.
 Two selected unresolved qualification dispatches still count against the original
 token ceilings. The closed renewal path checks both original histories before rebinding. Live
-acceptance and exact Build capacity require current evidence.
+acceptance and exact Build capacity require current evidence. A stopped named
+personal installation can narrow its route output limit without changing the
+capacity accounts or their reservations.
 
 V12.1 adds closed first enrollment for a named personal subscription
 receiver. Live enrollment, provider dispatch and draft publication remain

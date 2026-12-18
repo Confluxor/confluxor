@@ -125,6 +125,23 @@ workspace, principal, qualification and reservation digest for both records.
 Any other provider history, changed reservation or unexpired lease denies
 this transition. The command updates the disabled sender binding only.
 
+### Narrowing the personal route output limit
+
+With the named installation stopped and a pinned closed subscription selection,
+use the installed host:
+
+```sh
+ConfluxorHost local --profile NAME narrow-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SELECTION_SHA256
+```
+
+The new limit must be smaller than the configured limit. The command keeps
+the account, model and permit ledger, and fences the new configuration under
+the existing activation protocol. Repeat an interrupted change with the
+original digest and the same limit. Obtain a new catalogue observation and
+rebind the disabled sender to it before starting the updated closed selection.
+Original reservations retain their original limits and dispatch qualifications.
+The provider-managed subscription adapter still validates returned usage locally.
+
 ## Subscription credential activation
 
 Enroll the stable account binding in the sender configuration as
