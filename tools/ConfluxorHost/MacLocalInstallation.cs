@@ -43,6 +43,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local start --engineering-setup");
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME prepare-subscription-login ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local start  (uses the current macOS account)");
             Console.WriteLine("       ConfluxorHost local start --identity-file ABSOLUTE_FILE [--cli-template ABSOLUTE_FILE]");
             Console.WriteLine("       ConfluxorHost local start --diagnostics  (nonbillable queue check only)");
@@ -118,7 +119,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["start", "--engineering-setup"] or ["start", "--engineering-profile", _, "--sha256", _] or ["start", "--identity-file", _]
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
-            or ["enroll-subscription-sender", _, _, _, _, _, "--closed-sha256", _]))
+            or ["enroll-subscription-sender" or "prepare-subscription-login", _, _, _, _, _, "--closed-sha256", _]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
 
         var rehearsalRequested = arguments[0] == "prepare" && arguments[^1] == "--rehearsal";
@@ -159,7 +160,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
 
         var (bin, postgresPort, workerPort, rehearsal) = configuration.Value;
-        if (arguments is ["enroll-subscription-sender", var backup, var workspace, var provider, var qualification,
+        if (arguments is ["enroll-subscription-sender" or "prepare-subscription-login", var backup, var workspace, var provider, var qualification,
             var epoch, "--closed-sha256", var closedPin])
         {
             if (profileName is null || !Guid.TryParseExact(workspace, "D", out var workspaceId) ||
@@ -172,9 +173,29 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (closedSenders.Length != 0 || closedSettings.Any(pair => pair.Value == "enabled" &&
                     pair.Key is "ADMISSION" or "DISPATCH" or "LOCAL_ENGINEERING_APPLY" or "PUBLICATION"))
                 throw new LocalSetupException("Subscription enrollment requires a closed selection without sender jobs.");
-            await MacLocalPostgreSql.EnrollDisabledSubscriptionSender(bin, Database, backup, deployment,
-                workspaceId, provider, qualification, authorityEpoch, rehearsal, token);
-            Console.WriteLine("Verified disabled subscription enrollment. Login and ingress remain closed.");
+            if (arguments[0] == "prepare-subscription-login")
+            {
+                var path = Profile;
+                foreach (var component in new[] { "engineering", "senders", "subscription" })
+                {
+                    path = Path.Combine(path, component);
+                    if (!Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null)
+                        Directory.CreateDirectory(path, PrivateDirectory);
+                    RequirePrivateParent(new DirectoryInfo(path));
+                    var ownership = await Process("/usr/bin/stat", ["-f", "%u:%Lp", path], token);
+                    if (ownership.Code != 0 || ownership.Output.TrimEnd() != FormattableString.Invariant($"{user}:700"))
+                        throw new LocalSetupException("The sender directory must be private to the local owner.");
+                }
+                await MacLocalPostgreSql.PrepareSubscriptionLogin(bin, Database, backup, deployment, workspaceId,
+                    provider, qualification, authorityEpoch, rehearsal, path, token);
+                Console.WriteLine("Verified scoped subscription TLS login. Dispatch authority remains disabled.");
+            }
+            else
+            {
+                await MacLocalPostgreSql.EnrollDisabledSubscriptionSender(bin, Database, backup, deployment,
+                    workspaceId, provider, qualification, authorityEpoch, rehearsal, token);
+                Console.WriteLine("Verified disabled subscription enrollment. Login and ingress remain closed.");
+            }
             return;
         }
         if (arguments[0] == "status")

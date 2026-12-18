@@ -123,6 +123,20 @@ disabled, the authority remains disabled and the PostgreSQL ingress rules
 remain unchanged. A subsequent exact retry requires a fresh cold copy of the
 current database. Preserve the original cold copy for recovery.
 
+With a fresh, exact cold copy of the enrolled cluster, the same stopped
+profile can prepare the receiver login:
+
+```sh
+"$host" local --profile "$profile" prepare-subscription-login "$enrolled_cold_database_copy" \
+  "$workspace" "$provider" "$qualification_digest" "$authority_epoch" --closed-sha256 "$selection_digest"
+```
+
+The Host keeps the password in the private subscription receiver directory
+and adds one loopback-only `hostssl` entry for the dedicated sender role.
+The existing catch-all rejects remain in place. The authority row remains
+disabled, and the closed management selection remains pinned. A matching
+retry uses the same password and verifier.
+
 Use an owner-only `engineering` directory (mode 0700), with configuration
 and credentials readable only by their intended owners. Keep configurations
 and credentials out of the repository and all agent-visible source folders.

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Text;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
 using Npgsql;
@@ -14,17 +15,75 @@ internal static class MacLocalPostgreSql
 {
     private const string Loopback = "127.0.0.1";
     private const string Admin = "confluxor_cluster_admin";
+    private const string SubscriptionSender = "confluxor_personal_subscription_sender";
     private const UnixFileMode DirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private static readonly PostgreSqlDeploymentIdentity Identity = PostgreSqlDeploymentIdentity.Orchestrix;
     private static string RuntimeCredential(bool rehearsal) => rehearsal ? "test-runtime" : "production-runtime";
     private static string MigrationCredential(bool rehearsal) => rehearsal ? "test-migration" : "production-migration";
 
     [SupportedOSPlatform("macos")]
-    internal static async Task EnrollDisabledSubscriptionSender(string bin, string databaseDirectory, string backup,
+    internal static Task EnrollDisabledSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
-        CancellationToken token)
+        CancellationToken token) => ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace,
+            provider, qualification, epoch, rehearsal, null, token);
+
+    [SupportedOSPlatform("macos")]
+    internal static async Task PrepareSubscriptionLogin(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
+        string receiverDirectory, CancellationToken token)
     {
-        const string login = "confluxor_personal_subscription_sender";
+        var roles = rehearsal ? Identity.Test : Identity.Production;
+        var hba = Path.Combine(databaseDirectory, "pg_hba.conf");
+        var closed = $"hostssl {roles.Database} {roles.Migrator},{roles.Runtime} {Loopback}/32 scram-sha-256\n" +
+            "local all all reject\nhost all all 0.0.0.0/0 reject\nhost all all ::/0 reject\n";
+        var scoped = $"hostssl {roles.Database} {SubscriptionSender} {Loopback}/32 scram-sha-256\n" + closed;
+        var current = File.ReadAllText(hba);
+        if (current != closed && current != scoped)
+            throw new LocalSetupException("Subscription login requires the exact local PostgreSQL ingress policy.");
+        await ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace, provider,
+            qualification, epoch, rehearsal, CreateVerifier, token);
+        if (current != scoped)
+        {
+            var staged = hba + "." + Guid.NewGuid().ToString("N");
+            WritePrivate(staged, scoped);
+            if (File.ReadAllText(hba) != current)
+                throw new LocalSetupException("PostgreSQL ingress changed during subscription login preparation.");
+            File.Move(staged, hba, overwrite: true);
+        }
+
+        string CreateVerifier()
+        {
+            var password = ReadOrCreate("database-password", RandomSecret);
+            var salt = Convert.FromHexString(ReadOrCreate("database-scram-salt",
+                () => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))));
+            var salted = Rfc2898DeriveBytes.Pbkdf2(password, salt, 4096, HashAlgorithmName.SHA256, 32);
+            try
+            {
+                var storedKey = SHA256.HashData(HMACSHA256.HashData(salted, "Client Key"u8));
+                var serverKey = HMACSHA256.HashData(salted, "Server Key"u8);
+                return $"SCRAM-SHA-256$4096:{Convert.ToBase64String(salt)}${Convert.ToBase64String(storedKey)}:{Convert.ToBase64String(serverKey)}";
+            }
+            finally { CryptographicOperations.ZeroMemory(salted); }
+        }
+
+        string ReadOrCreate(string name, Func<string> create)
+        {
+            var path = Path.Combine(receiverDirectory, name);
+            if (!File.Exists(path) && new FileInfo(path).LinkTarget is null)
+                WritePrivate(path, create());
+            var value = PostgreSqlMountedCredential.Read(receiverDirectory, name, token);
+            if (value.Length != (name == "database-password" ? 64 : 32) || !value.All(char.IsAsciiHexDigitLower))
+                throw new LocalSetupException("The protected subscription login material has unexpected contents.");
+            return value;
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static async Task ConfigureSubscriptionSender(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
+        Func<string>? prepareVerifier, CancellationToken token)
+    {
+        const string login = SubscriptionSender;
         if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
             !qualification.All(char.IsAsciiHexDigit) || provider.Length is < 1 or > 128 ||
             !char.IsAsciiLetterOrDigit(provider[0]) ||
@@ -56,8 +115,9 @@ internal static class MacLocalPostgreSql
             deployment_id='{deployment:D}' AND workspace_id='{workspace:D}' AND provider_ref='{provider}'
             AND qualification_sha256='{qualification}' AND authority_epoch='{epoch:D}' AND NOT enabled
             """;
+        var loginVerifier = prepareVerifier?.Invoke();
         var narrow = $"""
-            NOT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication
+            NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication
             AND NOT rolbypassrls AND NOT rolinherit AND rolconnlimit=2
             AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid OR roleid=pg_roles.oid)
             AND NOT has_table_privilege(rolname,'orchestration.subscription_sender_authority','SELECT,INSERT,UPDATE,DELETE')
@@ -66,6 +126,25 @@ internal static class MacLocalPostgreSql
             AND has_schema_privilege(rolname,'orchestration','USAGE')
             AND has_function_privilege(rolname,'{dispatch}','EXECUTE')
             """;
+        var loginReady = loginVerifier is null ? "NOT rolcanlogin" :
+            $"rolcanlogin AND EXISTS (SELECT FROM pg_authid WHERE oid=pg_roles.oid AND rolpassword='{loginVerifier}')";
+        var change = loginVerifier is null ? $"""
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}')
+                AND NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}') THEN
+                CREATE ROLE {login} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
+                GRANT CONNECT ON DATABASE {database} TO {login};
+                GRANT USAGE ON SCHEMA orchestration TO {login};
+                GRANT EXECUTE ON FUNCTION {dispatch} TO {login};
+                INSERT INTO orchestration.subscription_sender_authority
+                    (login_role,deployment_id,workspace_id,provider_ref,qualification_sha256,authority_epoch,enabled)
+                    VALUES ('{login}','{deployment:D}','{workspace:D}','{provider}','{qualification}','{epoch:D}',false);
+            END IF;
+            """ : $"""
+            IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact})
+                AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND NOT rolcanlogin AND {narrow}) THEN
+                ALTER ROLE {login} LOGIN PASSWORD '{loginVerifier}';
+            END IF;
+            """;
         var transaction = $"""
             DO $enroll$ BEGIN
                 PERFORM singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE;
@@ -73,17 +152,8 @@ internal static class MacLocalPostgreSql
                     WHERE singleton AND workspace_id='{workspace:D}' AND owner_id='{deployment:D}') THEN
                     RAISE EXCEPTION 'Personal owner and workspace required';
                 END IF;
-                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}')
-                    AND NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}') THEN
-                    CREATE ROLE {login} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
-                    GRANT CONNECT ON DATABASE {database} TO {login};
-                    GRANT USAGE ON SCHEMA orchestration TO {login};
-                    GRANT EXECUTE ON FUNCTION {dispatch} TO {login};
-                    INSERT INTO orchestration.subscription_sender_authority
-                        (login_role,deployment_id,workspace_id,provider_ref,qualification_sha256,authority_epoch,enabled)
-                        VALUES ('{login}','{deployment:D}','{workspace:D}','{provider}','{qualification}','{epoch:D}',false);
-                END IF;
-                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow})
+                {change}
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady})
                     OR NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact}) THEN
                     RAISE EXCEPTION 'Conflicting subscription sender enrollment';
                 END IF;
@@ -92,7 +162,7 @@ internal static class MacLocalPostgreSql
         var readback = $"""
             SELECT CASE WHEN EXISTS (SELECT FROM orchestration.personal_workspace WHERE singleton
                     AND workspace_id='{workspace:D}' AND owner_id='{deployment:D}')
-                AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow})
+                AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady})
                 AND EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact})
                 THEN 'disabled_exact' ELSE 'refused' END AS enrollment_result;
             """;
