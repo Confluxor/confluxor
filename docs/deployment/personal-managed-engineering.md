@@ -830,3 +830,14 @@ inputs to the independent verifier and native draft manifest.
 The offline check is
 `dotnet run --project tests/independent/accepted-task-projection`.
 It exercises proof persistence and refusal on scope or content drift.
+
+If an author dispatch became uncertain after an earlier lease renewal, its
+qualification can differ from the one in the frozen Build. Keep the Build's
+original catalogue and credential digest in `continuity`. Set
+`authorRecovery.previousQualification` to the durable author dispatch's
+qualification. When the two differ, also supply
+`continuity.previousAuthorCredentialSha256`. The Worker verifies both
+historical qualification digests against the current registered sender
+configuration. The scheduler and sender check the durable dispatch and the
+consumed permit before permitting a distinct author attempt. The original
+attempt and its reservations remain open for reconciliation.
