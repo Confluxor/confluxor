@@ -720,7 +720,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
-                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "fifthQualificationQuarantineSha256" or "subscriptionTransportSha256" or
+                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "fifthQualificationQuarantineSha256" or "personalOutputSha256" or "subscriptionTransportSha256" or
                 "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
@@ -820,6 +820,17 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             _ = ReadPinnedEngineeringFile(file, fifthPin, 4096);
             settings["LOCAL_FIFTH_QUALIFICATION_QUARANTINE_FILE"] = file;
             settings["LOCAL_FIFTH_QUALIFICATION_QUARANTINE_SHA256"] = fifthPin;
+        }
+        if (configuration.TryGetProperty("personalOutputSha256", out _))
+        {
+            if (!settings.ContainsKey("LOCAL_QUALIFICATION_QUARANTINE_FILE") ||
+                !settings.ContainsKey("LOCAL_ENGINEERING_MANAGED"))
+                throw new LocalSetupException("Personal output admission requires a pinned local quarantine.");
+            var policyPath = Path.Combine(directory, "personal-output.json");
+            var policyPin = RequiredPin("personalOutputSha256");
+            _ = ReadPinnedEngineeringFile(policyPath, policyPin, 4096);
+            settings["LOCAL_PERSONAL_OUTPUT_FILE"] = policyPath;
+            settings["LOCAL_PERSONAL_OUTPUT_SHA256"] = policyPin;
         }
         var preSubmit = Flag("preSubmit");
         if (preSubmit)

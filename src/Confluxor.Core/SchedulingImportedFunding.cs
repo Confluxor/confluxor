@@ -17,7 +17,7 @@ public sealed partial class SchedulingTransaction
             return null;
 
         if (graph.HasProviderManagedSubscriptionCompute())
-            return CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace);
+            return CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace, binding.Intent.Principal);
         if (binding.MaximumAllowanceUsd <= 0) return null;
 
         var metered = ApplicableAccounts(work with { Funding = ExecutionFunding.MeteredMonetary }, binding.Intent.Workspace)
@@ -42,7 +42,7 @@ public sealed partial class SchedulingTransaction
         return graph.HasQualifiedPair() ? CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace) : null;
     }
 
-    private SchedulingResult? CheckImportedOutputCapacity(ScheduledWork work, EngineeringStageGraph graph, Guid workspace)
+    private SchedulingResult? CheckImportedOutputCapacity(ScheduledWork work, EngineeringStageGraph graph, Guid workspace, Guid? personalOwner = null)
     {
         var providers = graph.Grants.Select(stage => stage.Provider).Append(work.ProviderId).Distinct(StringComparer.Ordinal);
         var output = accounts.Values.Where(account => account.Definition.Resource == ImportedOutputTokens &&
@@ -58,7 +58,8 @@ public sealed partial class SchedulingTransaction
             if (account.Definition.EndsAt is { } ends && ends < graph.QualifiedGrantExpiresAt)
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity)
                     { RefusedResource = ImportedOutputTokens, RefusalScope = account.Definition.Scope };
-            if (ImportedOutputDemand(account.Definition, work, graph, workspace) > ImportedFundingAvailable(account, work))
+            if (ImportedOutputDemand(account.Definition, work, graph, workspace) > ImportedFundingAvailable(account, work) +
+                PersonalOutputIncrement(account, work, workspace, personalOwner, personalOwner.HasValue))
                 return new(SchedulingStatus.Denied, SchedulingReason.CapacityExhausted)
                     { RefusedResource = ImportedOutputTokens, RefusalScope = account.Definition.Scope };
         }

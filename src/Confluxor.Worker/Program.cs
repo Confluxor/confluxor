@@ -45,6 +45,13 @@ if (args is ["verify-protected-remote-source", var policyDirectory, var scratchD
     return 1;
 }
 
+if (args is ["provider-restore-personal-subscription-output", var restoredSender, var restoredGrant, var restoredPin,
+    var historicPath, var historicPin, var restoredLimit] && OperatingSystem.IsMacOS() &&
+    int.TryParse(restoredLimit, System.Globalization.NumberStyles.None,
+        System.Globalization.CultureInfo.InvariantCulture, out var historicTokens))
+    return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(restoredSender, restoredGrant, restoredPin,
+        historicTokens, historicPath, historicPin);
+
 if (args is ["provider-narrow-personal-subscription-output", var narrowedSender, var narrowedGrant, var narrowedPin, var outputLimit]
     && OperatingSystem.IsMacOS() && int.TryParse(outputLimit, System.Globalization.NumberStyles.None,
         System.Globalization.CultureInfo.InvariantCulture, out var tokens))

@@ -294,6 +294,26 @@ public static class ManagementHost
                             earlier?.Operation == fifthPlan.Operation || earlier?.Dispatch == fifthPlan.Dispatch)))
                         throw new InvalidOperationException("The fifth quarantine must bind a distinct operation on the same installed route.");
                     var personalScheduling = (PostgreSqlOrchestrationPersistence)scheduling!;
+                    var outputPolicyFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_OUTPUT_FILE");
+                    var outputPolicyPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_OUTPUT_SHA256");
+                    if (outputPolicyFile is not null || outputPolicyPin is not null)
+                    {
+                        if (outputPolicyFile is null || outputPolicyPin is null ||
+                            !EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin, 4096))
+                            throw new InvalidOperationException("The personal output admission policy must be pinned.");
+                        var policy = System.Text.Json.JsonSerializer.Deserialize<PersonalOutputAdmission>(
+                            Inference.ChatGptOAuthTransport.ReadPinned(outputPolicyFile, outputPolicyPin, 4096),
+                            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+                            {
+                                UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+                                AllowDuplicateProperties = false
+                            });
+                        if (policy is not { Valid: true } || policy.Owner != plan.Owner || policy.Workspace != plan.Workspace ||
+                            policy.Provider != plan.Provider)
+                            throw new InvalidOperationException("The personal output policy does not match the selected qualification.");
+                        personalScheduling.ReadPersonalOutputPolicy = () =>
+                            personalIdentity.Current() && EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin, 4096) ? policy : null;
+                    }
                     personalScheduling.QualificationQuarantine = plan;
                     personalScheduling.AdditionalQualificationQuarantine = additionalPlan;
                     personalScheduling.ThirdQualificationQuarantine = thirdPlan;

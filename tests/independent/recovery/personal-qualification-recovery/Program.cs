@@ -101,6 +101,32 @@ static async Task CheckQuarantines()
     Require((await Acquire(original)).Status == SchedulingStatus.Denied && (await Acquire(successor)).Status == SchedulingStatus.Denied,
         "never replays either quarantined operation");
 
+    var beforeSupplement = baseline;
+    store.Snapshot = beforeSupplement;
+    var global = store.Snapshot.Accounts.Single(item => item.Definition is { Scope: CapacityScope.Global, Resource.Kind: ResourceKind.OutputTokens });
+    var provider = store.Snapshot.Accounts.Single(item => item.Definition is { Scope: CapacityScope.Provider, Resource.Kind: ResourceKind.OutputTokens });
+    var extra = Probe(65);
+    await Enqueue(extra);
+    var pending = store.Snapshot;
+    var policy = new PersonalOutputAdmission(1, owner, workspace, route.ProviderId,
+        global.Definition.Id, provider.Definition.Id, 192, 320);
+    store.OutputPolicy = policy with { Workspace = Guid.NewGuid() };
+    Require((await Acquire(extra)).RefusedResource == output, "wrong workspace cannot consume the supplemental output allowance");
+    store.Snapshot = pending;
+    store.OutputPolicy = policy with { GlobalAccount = Guid.NewGuid() };
+    Require((await Acquire(extra)).RefusedResource == output, "wrong original account cannot consume the supplemental output allowance");
+    store.Snapshot = pending;
+    store.OutputPolicy = policy;
+    var excess = Probe(193);
+    await Enqueue(excess);
+    Require((await Acquire(excess)).RefusedResource == output, "supplement still counts all original reservations");
+    var restarted = new DurableScheduling(store);
+    Require((await restarted.AcquirePersonalQualificationAsync(extra, "worker", Guid.NewGuid(), duration, Current)).Status ==
+        SchedulingStatus.Applied, "exact pinned personal output allowance works after restart");
+    Require(store.Snapshot.Accounts.Single(item => item.Definition.Id == global.Definition.Id).Definition == global.Definition &&
+        store.Snapshot.Reservations.Where(r => r.JobId == first.Operation || r.JobId == second.Operation).SequenceEqual(historic),
+        "supplement leaves the original definitions, historical identities and reservation amounts unchanged");
+
     async Task Enqueue(PersonalProviderQualification probe)
     {
         if ((await scheduler.EnqueuePersonalQualificationAsync(probe, Current)).Status != SchedulingStatus.Applied)
@@ -152,11 +178,12 @@ sealed class Store : IAtomicSchedulingStorage
     public PersonalQualificationQuarantine? First { get; set; }
     public PersonalQualificationQuarantine? Second { get; set; }
     public bool PinsMatch { get; set; } = true;
+    public PersonalOutputAdmission? OutputPolicy { get; set; }
     public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => Task.FromResult(Snapshot);
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> action, CancellationToken token = default)
     {
         var tx = new SchedulingTransaction(Snapshot, Now)
-            { QualificationQuarantine = First, AdditionalQualificationQuarantine = Second, QualificationQuarantineCurrent = () => PinsMatch };
+            { QualificationQuarantine = First, AdditionalQualificationQuarantine = Second, QualificationQuarantineCurrent = () => PinsMatch, PersonalOutputPolicy = OutputPolicy };
         var result = action(tx);
         Snapshot = tx.Snapshot;
         return Task.FromResult(result);

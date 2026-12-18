@@ -58,6 +58,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         }
     }
 
+    public Func<PersonalOutputAdmission?>? ReadPersonalOutputPolicy { private get; set; }
+
     private sealed class WorkspaceMutationAuthorityWithdrawn : Exception;
 
     private Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, MutationDependencies? dependencies,
@@ -75,7 +77,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
-            if (QualificationQuarantine is not null && operation is SchedulingMutation.Acquire)
+            var personalOutput = ReadPersonalOutputPolicy?.Invoke();
+            if (QualificationQuarantine is not null && operation is SchedulingMutation.Acquire ||
+                personalOutput is not null && operation is SchedulingMutation.RegisterEngineeringIntent)
                 selected = null;
             // A competing lease must see active imported commitments and the child debits
             // that offset them. Pick the scope under the scheduler writer lock.
@@ -109,7 +113,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                         held.Add(job.Work.Id, proof);
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside)
                 {
-                    VerifiedHeldComputations = held, QualificationQuarantine = QualificationQuarantine,
+                    VerifiedHeldComputations = held, QualificationQuarantine = QualificationQuarantine, PersonalOutputPolicy = personalOutput,
                     AdditionalQualificationQuarantine = AdditionalQualificationQuarantine,
                     ThirdQualificationQuarantine = ThirdQualificationQuarantine,
                     FourthQualificationQuarantine = FourthQualificationQuarantine,
