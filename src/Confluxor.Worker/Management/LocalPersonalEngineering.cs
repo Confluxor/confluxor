@@ -2,7 +2,7 @@ using Confluxor.Core.Workflows;
 
 namespace Confluxor.Worker.Management;
 
-internal sealed record LocalPersonalEngineering(string CatalogDigest, bool AllowLocalApply, string? GatewayTrustKeyDigest, bool Managed)
+internal sealed record LocalPersonalEngineering(string CatalogDigest, bool AllowLocalApply, string? GatewayTrustKeyDigest, bool Managed, bool PreSubmit)
 {
     internal static LocalPersonalEngineering? Read(bool native, string? diagnostics, Func<string, string?> environment,
         ManagementOperationalConfiguration controls, string? projectsMode, bool profilePolicies, string? catalog)
@@ -12,6 +12,7 @@ internal sealed record LocalPersonalEngineering(string CatalogDigest, bool Allow
         var catalogDigest = Setting("LOCAL_ENGINEERING_CATALOG_SHA256");
         var localApply = Setting("LOCAL_ENGINEERING_APPLY");
         var managed = Setting("LOCAL_ENGINEERING_MANAGED");
+        var preSubmit = Setting("LOCAL_ENGINEERING_PRE_SUBMIT");
         var managedSettings = Setting("ENGINEERING_GENERATIONS_FILE") is not null ||
             Setting("GITHUB_PUBLICATION_FILE") is not null || Setting("REMOTE_SOURCE_POLICY_DIR") is not null ||
             Setting("WORK_SOURCES") is not null || Setting("WORK_SOURCE_CREDENTIAL_DIRECTORY") is not null;
@@ -23,7 +24,7 @@ internal sealed record LocalPersonalEngineering(string CatalogDigest, bool Allow
 
         if (mode is null)
         {
-            if (catalogDigest is not null || localApply is not null || gatewayKeyDigest is not null || managed is not null ||
+            if (catalogDigest is not null || localApply is not null || gatewayKeyDigest is not null || managed is not null || preSubmit is not null ||
                 native && (controls.PublicationEnabled || diagnostics is null && (controls.AdmissionEnabled || controls.DispatchEnabled) ||
                     diagnostics is not null && (catalog is not null || Setting("WORK_SOURCES") is not null)))
                 throw new InvalidOperationException("Native personal setup requires explicit engineering or diagnostic configuration for effects.");
@@ -42,6 +43,14 @@ internal sealed record LocalPersonalEngineering(string CatalogDigest, bool Allow
             Setting("GITHUB_TRIGGER_FILE") is not null)
             throw new InvalidOperationException("Native engineering requires an explicit pinned personal catalog and local effect policy.");
 
-        return new(catalogDigest, localApply == "enabled", gatewayKeyDigest, managed is not null);
+        if (preSubmit is not null && (preSubmit != "enabled" || !OperatingSystem.IsMacOS() || managed != "enabled" ||
+            controls.AdmissionEnabled || controls.DispatchEnabled || controls.PublicationEnabled || localApply is not null ||
+            Setting("LOCAL_BUILD_FILE") is not null || Setting("LOCAL_BUILD_SHA256") is not null ||
+            Setting("LOCAL_SOURCE_POLICY_DIR") is not null || Setting("LOCAL_SOURCE_ARTIFACT_DIR") is null ||
+            Setting("REMOTE_SOURCE_POLICY_DIR") is null || Setting("GITHUB_PUBLICATION_FILE") is null ||
+            Setting("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") is null || Setting("LOCAL_PROVISIONING_FILE") is null))
+            throw new InvalidOperationException("Personal pre-submit requires closed effects and pinned source, receiver, publisher and provisioning.");
+
+        return new(catalogDigest, localApply == "enabled", gatewayKeyDigest, managed is not null, preSubmit is not null);
     }
 }

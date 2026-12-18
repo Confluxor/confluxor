@@ -168,6 +168,7 @@ public static class ManagementHost
             var nativeEngineering = LocalPersonalEngineering.Read(personalIdentity is not null, localDiagnostics,
                 Environment.GetEnvironmentVariable, operationConfiguration, projectsMode, profilePolicies is not null, engineeringFile);
             var managedPersonal = nativeEngineering is { Managed: true };
+            var personalPreSubmit = nativeEngineering is { PreSubmit: true };
             if (managedPersonal && (personalIdentity is not { AccountBacked: true } || rehearsalDatabase ||
                 operationConfiguration.Deployment != personalIdentity.Principal))
                 throw new InvalidOperationException("Managed personal engineering requires the production database and its enrolled local owner.");
@@ -203,6 +204,9 @@ public static class ManagementHost
             if ((providerManifest != null || providerCustody != null || providerEpoch?.Selects("provider") == true) &&
                 (providerManifest == null || providerCustody == null || providerEpoch?.Selects("provider") != true || engineeringFile == null))
                 throw new InvalidOperationException("Provider credential versions require a selected provider epoch, private custody and engineering catalog.");
+            if (personalPreSubmit && (personalCatalogue is null || providerEpoch?.PersonalEnrollment is null ||
+                publicationFile is null || publicationPin is null))
+                throw new InvalidOperationException("Personal pre-submit requires the enrolled catalogue receiver and pinned publisher.");
             var providerCredentials = providerManifest is null ? null :
                 new Confluxor.Worker.Inference.ProviderEpochCredentials(providerEpoch!,providerManifest,providerCustody!);
             engineeringProviders = engineeringFile is null ? null : new ProviderRegistry();
@@ -260,7 +264,7 @@ public static class ManagementHost
                 publisherLifetime = publisher as IDisposable;
                 workflow = new EngineeringWorkflowService(scheduling!, (IOrchestrationPersistence)scheduling!,
                     engineeringProviders!, catalog, catalog, TimeProvider.System,
-                    backend: catalog.Verifier, publisher: publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts,
+                    backend: catalog.Verifier, publisher: personalPreSubmit ? null : publisher, controls: catalog.Controls, gitReviews: draftArtifacts, outputs: artifacts,
                     generatedCandidates: draftArtifacts, executableCheck: catalog.ExecutableCheck);
             }
             if (workflow is not null && profilePolicies is not null)
@@ -297,7 +301,9 @@ public static class ManagementHost
             var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
             if (nativeEngineering is { AllowLocalApply: true } && (localBuildFile is null || localSourcePolicies is null))
                 throw new InvalidOperationException("Native guarded apply requires approved local source and Build policies.");
-            if (catalog?.RemoteDraftsEnabled == true && (localBuildFile is null || remoteSourcePolicies is null))
+            if (personalPreSubmit && (catalog?.RemoteDraftsEnabled != true || localSource is null))
+                throw new InvalidOperationException("Personal pre-submit requires the remote source and remote-only publisher policies.");
+            if (!personalPreSubmit && catalog?.RemoteDraftsEnabled == true && (localBuildFile is null || remoteSourcePolicies is null))
                 throw new InvalidOperationException("Remote Build draft publication requires an approved remote Build configuration.");
             IEngineeringExecutionRecovery? localBuildRecovery = null;
             if (localBuildFile is not null || localBuildPin is not null)

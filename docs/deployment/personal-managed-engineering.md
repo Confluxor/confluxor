@@ -251,6 +251,22 @@ grants="$engineering/installation-grants.json"
 "$worker" installation-grants status "$grants" "$owner"
 ```
 
+### Closed pre-submit selection
+
+A named personal profile can use `preSubmit: true` in its pinned native
+selection to validate enrolled receiver custody, protected remote source
+configuration, provisioning and the remote-only publisher target before task
+selection. Keep admission, dispatch, guarded apply and publication disabled.
+The Worker holds no active publisher for this selection and loads no Build
+policy. Personal execution provisioning can still record the pinned capacity
+during startup.
+
+For a real Build, replace the pre-submit selection through the supported
+stopped-pilot lifecycle. Pin the task's exact writable scope and protected
+verifier in the Build policy and keep the existing source, provider and native
+publication controls. The closed pre-submit configuration grants no task write
+authority.
+
 ### Native selection
 
 Set `managedSha256` in the existing `selection.json` to the digest of

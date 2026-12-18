@@ -660,7 +660,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         var configuration = document.RootElement;
         if (configuration.ValueKind != JsonValueKind.Object ||
             configuration.EnumerateObject().Any(property => property.Name is not
-                ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or
+                ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
@@ -708,6 +708,18 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (String("managedSha256") is { } managedPin)
             AddManagedEngineeringSettings(directory, managedPin, settings);
         personalSenders = ReadPersonalSenders();
+        if (Flag("preSubmit"))
+        {
+            if (profileName is null || personalSenders is not [{ Kind: "subscription" }] ||
+                !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") ||
+                !settings.ContainsKey("REMOTE_SOURCE_POLICY_DIR") || !settings.ContainsKey("GITHUB_PUBLICATION_FILE") ||
+                !settings.ContainsKey("LOCAL_PROVISIONING_FILE") || settings.ContainsKey("LOCAL_BUILD_FILE") ||
+                settings["ADMISSION"] != "disabled" || settings["DISPATCH"] != "disabled" ||
+                settings.GetValueOrDefault("PUBLICATION") != "disabled" || settings.ContainsKey("LOCAL_ENGINEERING_APPLY"))
+                throw new LocalSetupException("Personal pre-submit requires a closed named subscription profile without a Build policy.");
+            settings["LOCAL_ENGINEERING_PRE_SUBMIT"] = "enabled";
+            settings["LOCAL_SOURCE_ARTIFACT_DIR"] = Path.Combine(directory, "artifacts");
+        }
         return settings;
 
         PersonalSender[] ReadPersonalSenders()
