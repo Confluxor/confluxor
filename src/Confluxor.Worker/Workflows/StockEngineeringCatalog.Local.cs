@@ -84,7 +84,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     internal IEngineeringExecutionRecovery ConfigureLocalBuild(string path, string pin, LocalDirectorySourceCapture capture,
         IEngineeringRunSourceStore sources, IEngineeringSchedulingReads runs, EngineeringProfilePolicies policies,
-        ProviderRegistry registry, bool allowLocal = true, bool allowRemote = false)
+        ProviderRegistry registry, bool allowLocal = true, bool allowRemote = false, string? personalProfileDirectory = null)
     {
         if ((!IsOfflineRehearsal && gateways is null) || !Path.IsPathFullyQualified(path) ||
             !EngineeringGenerationInventory.Digest(pin) || OperatingSystem.IsWindows())
@@ -136,6 +136,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         void Add(string file, string digest, Guid workspace, byte[] content)
         {
             var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
+            if (personalProfileDirectory is not null && config?.Verification is { Backend: null or "docker" } docker)
+                VerifyPersonalBuildStorage(personalProfileDirectory, docker);
             if (config is null || config.Catalog != RunningFileDigest ||
                 config.Reviewer is not null && config is not { Version: 3, ReviewImportedBuild: true } ||
                 config.WritableExcerpts is { } excerpts && (!allowRemote ||
@@ -163,6 +165,27 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 throw new InvalidDataException("Funded imported Builds on macOS require the default Network.framework TLS backend.");
             executions.Add(digest, new(file, digest, workspace, config, backend, capture, sources, runs, policies, registry,
                 new FileEngineeringCandidateStore(OutputDirectory, workspace)));
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void VerifyPersonalBuildStorage(string profile, BuildBackendConfiguration verifier)
+    {
+        // A launchd Worker cannot depend on the invoking client's access to guarded user folders.
+        // Reject out-of-profile paths before opening them or starting the verifier.
+        var prefix = Path.TrimEndingDirectorySeparator(profile) + Path.DirectorySeparatorChar;
+        var directories = new[] { verifier.DockerConfigDirectory, verifier.OwnershipDirectory };
+        if (directories.Any(directory => directory is null || !Path.IsPathFullyQualified(directory) ||
+            !directory.StartsWith(prefix, StringComparison.Ordinal) ||
+            Path.GetFullPath(directory) != Path.TrimEndingDirectorySeparator(directory)))
+        {
+            Console.Error.WriteLine("Personal Build verifier configuration and ownership directories must be inside the enrolled profile.");
+            throw new InvalidDataException("Invalid personal Build verifier storage.");
+        }
+        foreach (var directory in directories)
+        {
+            using var handle = PosixPrivateStorage.OpenDirectory(directory!);
+            PosixPrivateStorage.RequireExclusiveAcl(handle);
         }
     }
 

@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+Personal Build startup validates Docker configuration and recovery custody
+inside the enrolled profile before opening verifier directories or running the
+helper. Private startup logs identify the verifier recovery phase.
+
 The personal Build switch waits for authenticated HTTPS readiness within its existing bounded transition. This gives durable provisioning and verifier recovery time to finish before the Worker binds its listener.
 
 The personal Build transition retains the existing read-only profile alongside its task-bound Build profile. A retained read-only profile has no execution policy. Worker startup logs identify profile inventory and Build policy failures without including policy values.

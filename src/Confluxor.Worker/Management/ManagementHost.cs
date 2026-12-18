@@ -65,7 +65,8 @@ public static class ManagementHost
             }
             else identity ??= identityPath is null ? null : ManagementIdentity.LoadDeployed(identityPath, recoveryRevocations);
             LocalPersonalIdentity? personalIdentity = null;
-            if (Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY") is { } localIdentity)
+            var localIdentityDirectory = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY");
+            if (localIdentityDirectory is { } localIdentity)
             {
                 if (!OperatingSystem.IsMacOS() || identity is not null || epoch is not null ||
                     operationConfiguration.Deployment is not { } principal || workflowComposition is not null ||
@@ -409,7 +410,8 @@ public static class ManagementHost
                 }
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
-                    engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null);
+                    engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
+                    personalProfileDirectory: nativeEngineering is null ? null : localIdentityDirectory);
             }
             var provisioningFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_FILE");
             var provisioningPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_SHA256");
@@ -555,6 +557,8 @@ public static class ManagementHost
                 throw new InvalidOperationException("Local source capture requires private direct loopback management without forwarding.");
             if (localBuildRecovery is not null)
             {
+                startupStage = "engineering-build-recovery";
+                Console.Error.WriteLine("Reconciling the configured Build verifier before HTTPS startup.");
                 using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 if (!await localBuildRecovery.ReconcileExecutionAsync(probe.Token))
                     throw new InvalidOperationException("The isolated local Build backend could not reconcile.");

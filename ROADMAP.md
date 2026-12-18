@@ -40,6 +40,8 @@ The named personal subscription installation can adopt that policy by
 replacing the management process while retaining the qualified sender.
 The local personal Build can use a digest-pinned private CLI verifier
 prepared from the exact reviewed baseline and cached toolchain images.
+The native Worker checks that the verifier's configuration and durable
+ownership directories are private and inside the enrolled personal profile.
 Personal pre-submit also supports reading workspace provider eligibility
 under the existing installation provider-read grant and workspace membership.
 The qualification scheduler can reserve a single source-free subscription

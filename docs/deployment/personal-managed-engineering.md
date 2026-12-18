@@ -327,8 +327,15 @@ policy. Personal execution provisioning can still record the pinned capacity
 during startup.
 
 For a real Build, pin the task's exact writable scope and protected verifier
-in the Build policy and keep the existing source, provider and native
-publication controls. When receiver qualification has finished and its
+in the Build policy. Put `verification.dockerConfigDirectory` and
+`verification.ownershipDirectory` in private directories inside the named
+installation's `profile` directory. Keep the same ownership directory with
+the same engine across restarts so recovery can read its receipts. The
+configuration and ownership paths must be physical directories with no
+shares or symlinks. A launchd Worker can stall on access to a verifier
+directory under Documents even when the invoking CLI can read it. The
+Worker rejects an out-of-profile selection before verifier recovery starts.
+Keep the existing source, provider and native publication controls. When receiver qualification has finished and its
 outcome has been reconciled, a running named personal profile with one pinned
 subscription sender can load the Build selection using
 `ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_SELECTION --sha256 SHA256`.
