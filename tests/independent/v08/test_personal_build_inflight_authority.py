@@ -42,6 +42,8 @@ LAUNCH_LEAD_MS = int(os.environ.get("INFLIGHT_LAUNCH_LEAD_MS", "2600"))
 STATES = ["Queued", "Deferred", "Leased", "Dispatching", "ReconciliationRequired", "Completed", "Cancelled",
           "Rejected", "AwaitingClarification"]
 POLICY_DENIED = 12  # Governance "after" = SchedulingReason.PolicyDenied marks a revocation during invocation.
+DENIED = 2  # GovernanceOutcome.Denied
+CONTINUATION = 2  # GovernanceRule.EngineeringContinuation
 SEED_PROJECT = installed.ROOT / "tests/independent/engineering/Seed.csproj"
 SEED_DLL = installed.ROOT / "tests/independent/engineering/bin/Debug/net10.0/Seed.dll"
 MIGRATIONS = installed.ROOT / "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
@@ -302,7 +304,7 @@ class InflightScenario(funded.FundedImportedBuild):
         job, = (job for job in trace["jobs"] if job["dispatch"] == dispatch)
         return job
 
-    def scenario(self, name, launch, reply_at, trigger=None, trigger_after=3.0):
+    def scenario(self, name, launch, reply_at, trigger=None, trigger_after=3.0, lead_ms=LAUNCH_LEAD_MS):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
 
@@ -384,7 +386,7 @@ class InflightScenario(funded.FundedImportedBuild):
         env.update(FIXTURE_FUNDING="Subscription", FIXTURE_PROJECT=project, FIXTURE_POLICY=policy["id"],
                    FIXTURE_OPERATION=str(uuid.uuid4()), FIXTURE_DEPLOYMENT=str(uuid.uuid4()),
                    FIXTURE_RECEIVER_PIN=selection["settingsPin"], FIXTURE_T0_FILE=str(t0_file),
-                   FIXTURE_LAUNCH_SECONDS=str(launch), FIXTURE_LAUNCH_LEAD_MS=str(LAUNCH_LEAD_MS))
+                   FIXTURE_LAUNCH_SECONDS=str(launch), FIXTURE_LAUNCH_LEAD_MS=str(lead_ms))
         if trigger == "expire":
             env["FIXTURE_CLOCK_SIGNAL"] = str(clock_signal)
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
@@ -397,7 +399,7 @@ class InflightScenario(funded.FundedImportedBuild):
         t0 = int(t0_file.read_text()) / 1000
         run = observation["run"]
         trace = dict(scenario=name, expect=EXPECT, revision=self.revision(), launchSeconds=launch, replySeconds=reply_at,
-                     trigger=trigger, launchLeadMs=LAUNCH_LEAD_MS, exit=result.returncode,
+                     trigger=trigger, launchLeadMs=lead_ms, exit=result.returncode,
                      observationExpires=funded.datetime.fromisoformat(observation["expiresUtc"]).timestamp() - t0,
                      calls=state["calls"], driver=[self.relative(row, t0) for row in driver_trace],
                      jobs=self.jobs(run, t0), events=self.events(run, t0))
@@ -519,10 +521,12 @@ class InflightScenario(funded.FundedImportedBuild):
         return jobs
 
     def events(self, run, t0):
-        return [dict(kind=kind, reason=int(reason) if reason else None, outcome=int(outcome) if outcome else None,
-                     after=int(after) if after else None, dispatch=dispatch, at=round(float(at) - t0, 3))
-                for kind, reason, outcome, after, dispatch, at in self.query(
-                    "SELECT kind, coalesce(reason::text, ''), coalesce(governance->>'outcome', ''), "
+        return [dict(kind=kind, reason=int(reason) if reason else None, rule=int(rule) if rule else None,
+                     outcome=int(outcome) if outcome else None, after=int(after) if after else None,
+                     dispatch=dispatch, at=round(float(at) - t0, 3))
+                for kind, reason, rule, outcome, after, dispatch, at in self.query(
+                    "SELECT kind, coalesce(reason::text, ''), coalesce(governance->>'rule', ''), "
+                    "coalesce(governance->>'outcome', ''), "
                     "coalesce(governance->>'after', ''), coalesce(dispatch_id::text, ''), extract(epoch FROM observed_at) "
                     f"FROM observability.operational_events WHERE run_id = '{run}' ORDER BY observed_at, sequence")]
 
@@ -584,15 +588,20 @@ class AuthorAnsweredAt40(InflightScenario):
 
 class NewLaunchAt31(InflightScenario):
     def test_new_launch_at_31_is_refused(self):
-        trace = self.scenario("launch-31", launch=31, reply_at=40)
+        # The whole launch starts at t=31, with 29 s of catalogue left, so no check can precede it.
+        trace = self.scenario("launch-31", launch=31, reply_at=40, lead_ms=0)
         self.assertEqual(75, trace["exit"], trace["driver"])
         self.assertEqual([], trace["calls"])
+        started = next(row for row in trace["driver"] if row["event"] == "continue")
+        self.assertGreaterEqual(started["at"], 31.0, started)
         returned = next(row for row in trace["driver"] if row["event"] == "returned")
-        # Only an authority refusal counts; capacity or eligibility deferral would prove nothing.
-        self.assertIn(returned["reason"], ("PolicyDenied", "PolicyDeferred"), returned)
-        self.assertIsNone(returned["refused"], returned)
-        self.assertTrue(all(job["dispatch"] == "" for job in trace["jobs"]), trace["jobs"])
-        self.assertFalse(any(row["terminal"] for job in trace["jobs"] for row in job["settlements"]))
+        self.assertEqual("NotFound", returned["status"], returned)
+        # Only the intent authority refusal counts; a capacity or eligibility deferral would prove nothing.
+        late = [row for row in trace["events"] if row["at"] >= 31.0]
+        refused, = [row for row in late if row["outcome"] == DENIED]
+        self.assertEqual((CONTINUATION, POLICY_DENIED), (refused["rule"], refused["after"]), late)
+        self.assertFalse([row for row in trace["events"] if row["kind"] == "dispatch-input"], trace["events"])
+        self.assertEqual(["run"], [job["stage"] for job in trace["jobs"]], trace["jobs"])
 
 
 class RouteWithdrawnInFlight(InflightScenario):
