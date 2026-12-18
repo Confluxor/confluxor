@@ -100,6 +100,24 @@ reconciler has authoritative financial evidence. Do not retry from a new
 dispatch after an ambiguous effect. No production setup or live call is
 authorized by this guide. [Preventive authority](../adr/0050-provider-control-boundary-for-bounded-live-inference.md)
 
+## Personal qualification recovery
+
+The named personal installation can pin the original qualification quarantine
+and a second incident record in its engineering selection. Both records bind
+the same installed provider and owner to distinct durable dispatches. The
+scheduler checks both records against their original leases and reservations.
+Only expired local concurrency occupancy is isolated. Original claims, token
+reservations, financial records and usage uncertainty remain available for
+reconciliation. A changed pin, mismatched dispatch or unexpired lease refuses
+isolation.
+
+For subscription response failures, use the dispatch identifier and bounded
+classification from the sender log. It distinguishes HTTP rejection, media,
+stream framing or completion, response identity, usage and output validation.
+The log does not contain response bodies or credential material. Attribute usage
+only after validating the completed response and model. Retain unresolved
+reservations while the provider outcome or usage remains unknown.
+
 ## Subscription credential activation
 
 Enroll the stable account binding in the sender configuration as

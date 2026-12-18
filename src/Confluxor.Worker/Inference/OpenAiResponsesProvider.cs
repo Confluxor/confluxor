@@ -52,6 +52,14 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 (request.Prompt.Length > route.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > route.InputBytes - (route.OutputSchema?.BudgetBytes ?? 0)))
             return Result(ExecutionStatus.PolicyUnavailable);
         bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
+        string phase = "transport";
+        TokenUsage? observedUsage = null;
+        ExecutionResult Invalid(string reason, TokenUsage? usage = null)
+        {
+            if (subscription && request.ScheduledScope is { } scope)
+                Console.Error.WriteLine($"Subscription response rejected: dispatch={scope.Dispatch} reason={reason}");
+            return Result(ExecutionStatus.InvalidOutput, usage: usage);
+        }
         byte[]? subscriptionPayload = null;
         if (subscription)
         {
@@ -81,6 +89,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     text = new { format = new { type = "json_schema", name = schema.Name, strict = true, schema = schema.Schema } } });
             using var message = new HttpRequestMessage(HttpMethod.Post, route.Endpoint) { Content = new ByteArrayContent(payload) };
             message.Content.Headers.ContentType = new("application/json");
+            if (subscription) message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
             using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
             using var response = await StartAsync(ct => client.SendAsync(message, ct));
@@ -104,42 +113,50 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     }
                     catch (JsonException) { /* Keep the sanitized HTTP classification. */ }
                 }
+                if (subscription && request.ScheduledScope is { } scope)
+                    Console.Error.WriteLine($"Subscription response rejected: dispatch={scope.Dispatch} http={(int)response.StatusCode}");
                 return Result(status);
             }
-            if (response.Content.Headers.ContentType?.MediaType != (subscription ? "text/event-stream" : "application/json") ||
-                response.Content.Headers.ContentEncoding.Count != 0) return Result(ExecutionStatus.InvalidOutput);
+            if (!string.Equals(response.Content.Headers.ContentType?.MediaType, subscription ? "text/event-stream" : "application/json",
+                    StringComparison.OrdinalIgnoreCase) || response.Content.Headers.ContentEncoding.Count != 0)
+                return Invalid("media");
+            phase = subscription ? "stream" : "json";
             var body = await response.Content.ReadAsByteArrayAsync(deadline.Token);
             var options = new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false };
             using var doc = subscription ? FinalEvent(body, options) : JsonDocument.Parse(body, options);
+            phase = "envelope";
             var root = subscription ? doc.RootElement.GetProperty("response") : doc.RootElement;
             if (root.GetProperty("object").GetString() != "response" || root.GetProperty("model").GetString() != route.Model)
-                return Result(ExecutionStatus.InvalidOutput);
-            var usage = Usage(root.GetProperty("usage"));
+                return Invalid("model-or-envelope");
+            phase = "usage";
+            var usage = observedUsage = Usage(root.GetProperty("usage"));
+            phase = "output";
             if (root.GetProperty("status").GetString() == "incomplete") return Result(ExecutionStatus.PartialOutput, usage: usage);
             if (usage.OutputTokens > route.OutputTokens || root.GetProperty("status").GetString() != "completed" ||
                 root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null ||
                 root.TryGetProperty("incomplete_details", out var partial) && partial.ValueKind != JsonValueKind.Null)
-                return Result(ExecutionStatus.InvalidOutput, usage: usage);
+                return Invalid("output", usage);
             string? text = null;
             foreach (var item in root.GetProperty("output").EnumerateArray())
             {
                 var type = item.GetProperty("type").GetString();
                 if (type == "reasoning") continue;
                 if (type != "message" || text != null || item.GetProperty("role").GetString() != "assistant" ||
-                    item.GetProperty("status").GetString() != "completed") return Result(ExecutionStatus.InvalidOutput, usage: usage);
+                    item.GetProperty("status").GetString() != "completed") return Invalid("output", usage);
                 var content = item.GetProperty("content");
                 if (content.GetArrayLength() != 1 || content[0].GetProperty("type").GetString() != "output_text")
-                    return Result(ExecutionStatus.InvalidOutput, usage: usage);
+                    return Invalid("output", usage);
                 text = content[0].GetProperty("text").GetString();
             }
-            return string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false ? Result(ExecutionStatus.InvalidOutput, usage: usage) :
+            return string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false ? Invalid("output", usage) :
                 Result(ExecutionStatus.Succeeded, text, usage);
         }
         catch (OperationCanceledException) { return Result(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut); }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { Confluxor.Core.Observability.EngineTrace.TransportFailed(); return Result(ExecutionStatus.UnknownProviderOutcome) with
                 { UnavailableAdapter = Confluxor.Core.Observability.GovernanceAdapter.Network }; }
+        catch (RejectedStream ex) { return Invalid(ex.Reason); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or DecoderFallbackException)
-        { return Result(ExecutionStatus.InvalidOutput); }
+        { return Invalid(phase, observedUsage); }
     }
 
     private Credential? ReadCredential(TimeSpan duration)
@@ -160,22 +177,57 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         return auth.IssuedClientId == null && auth.GrantedScopes == null ? auth : null;
     }
 
+    private sealed class RejectedStream(string reason) : Exception
+    {
+        internal string Reason => reason;
+    }
+
     private static JsonDocument FinalEvent(byte[] body, JsonDocumentOptions options)
     {
-        // The response byte limit applies to the complete SSE transcript. Only the final response can be accepted.
-        string wire = new UTF8Encoding(false, true).GetString(body).Replace("\r\n", "\n", StringComparison.Ordinal);
+        // Read only dispatched SSE events. An unterminated final block cannot establish a received outcome.
+        string wire = new UTF8Encoding(false, true).GetString(body).TrimStart('\uFEFF')
+            .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         string? final = null;
-        foreach (var block in wire.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+        var endMarker = false;
+        for (var start = 0; start < wire.Length;)
         {
-            var data = string.Join('\n', block.Split('\n').Where(s => s.StartsWith("data:", StringComparison.Ordinal)).Select(s => s[5..].TrimStart(' ')));
-            if (data.Length == 0 || data == "[DONE]") continue;
-            if (final != null) throw new JsonException();
-            using var item = JsonDocument.Parse(data, options);
-            string? kind = item.RootElement.GetProperty("type").GetString();
-            if (kind is "error" or "response.failed" or "response.incomplete") throw new JsonException();
-            if (kind == "response.completed") final = data;
+            var end = wire.IndexOf("\n\n", start, StringComparison.Ordinal);
+            if (end < 0)
+            {
+                if (final is not null && wire[start..].Split('\n').Any(line => line.Length != 0 && !line.StartsWith(':')))
+                    throw new RejectedStream("stream-after-completion");
+                break;
+            }
+            var block = wire[start..end];
+            start = end + 2;
+            var data = new List<string>();
+            string? eventType = null;
+            foreach (var line in block.Split('\n'))
+            {
+                var colon = line.IndexOf(':');
+                var field = colon < 0 ? line : line[..colon];
+                var value = colon < 0 ? "" : line[(colon + 1)..];
+                if (value.StartsWith(' ')) value = value[1..];
+                if (field == "data") data.Add(value);
+                if (field == "event") eventType = value;
+            }
+            if (data.Count == 0) continue;
+            var payload = string.Join('\n', data);
+            if (payload == "[DONE]" && final is not null && !endMarker && eventType is null or "" or "message")
+            {
+                endMarker = true;
+                continue;
+            }
+            if (final is not null) throw new RejectedStream("stream-after-completion");
+            using var item = JsonDocument.Parse(payload, options);
+            var kind = item.RootElement.GetProperty("type").GetString();
+            if (eventType is not (null or "" or "message") && eventType != kind)
+                throw new RejectedStream("stream-event-mismatch");
+            if (kind is "error" or "response.failed" or "response.incomplete")
+                throw new RejectedStream("stream-unsuccessful");
+            if (kind == "response.completed") final = payload;
         }
-        return JsonDocument.Parse(final ?? throw new JsonException(), options);
+        return JsonDocument.Parse(final ?? throw new RejectedStream("stream-missing-completion"), options);
     }
 
     private static TokenUsage Usage(JsonElement usage)

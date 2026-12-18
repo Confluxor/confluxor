@@ -5,21 +5,38 @@ public sealed partial class SchedulingTransaction
     public PersonalQualificationQuarantine? QualificationQuarantine { private get; init; }
     public Func<bool>? QualificationQuarantineCurrent { private get; init; }
 
-    private LeaseIdentity? QuarantinedLeaseFor(ScheduledJob claimant,
+    public PersonalQualificationQuarantine? AdditionalQualificationQuarantine { private get; init; }
+
+    private IReadOnlyList<LeaseIdentity> QuarantinedLeasesFor(ScheduledJob claimant,
         ScheduledStepInputs? inputs, PersonalProviderQualification? qualification)
     {
-        if (QualificationQuarantine is null) return null;
+        if (QualificationQuarantine is null) return [];
         var intent = inputs?.EngineeringIntent ?? GeneratedStageIntent(claimant.Work.WorkReference);
         if (qualification is null && intent is not { Intent.Imported: true } ||
-            !claimant.Governed || claimant.Work.Id == QualificationQuarantine?.Operation)
-            return null;
-        return QuarantinedLease(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
+            !claimant.Governed || claimant.Work.Id == QualificationQuarantine.Operation ||
+            claimant.Work.Id == AdditionalQualificationQuarantine?.Operation)
+            return [];
+        return QuarantinedLeases(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
     }
 
-    private LeaseIdentity? QuarantinedLease(string provider, Guid? workspace, Guid? owner)
+    private IReadOnlyList<LeaseIdentity> QuarantinedLeases(string provider, Guid? workspace, Guid? owner)
     {
-        if (QualificationQuarantine is not { } plan || plan.Provider != provider ||
-            plan.Workspace != workspace || plan.Owner != owner || QualificationQuarantineCurrent?.Invoke() != true ||
+        if (QualificationQuarantine is not { } primary || QualificationQuarantineCurrent?.Invoke() != true)
+            return [];
+        var additional = AdditionalQualificationQuarantine;
+        if (additional is not null && (additional.Provider != primary.Provider || additional.Workspace != primary.Workspace ||
+            additional.Owner != primary.Owner || additional.Operation == primary.Operation || additional.Dispatch == primary.Dispatch))
+            return [];
+        var first = QuarantinedLease(primary, provider, workspace, owner);
+        var second = additional is null ? null : QuarantinedLease(additional, provider, workspace, owner);
+        if (additional is not null)
+            return first is not null && second is not null ? [first, second] : [];
+        return first is not null ? [first] : [];
+    }
+
+    private LeaseIdentity? QuarantinedLease(PersonalQualificationQuarantine plan, string provider, Guid? workspace, Guid? owner)
+    {
+        if (plan.Provider != provider || plan.Workspace != workspace || plan.Owner != owner ||
             !jobs.TryGetValue(plan.Operation, out var original) ||
             original is not { Governed: true, State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false,
                 Claims: 1, Lease: { } lease, LeaseExpiresAt: { } expiry } ||
@@ -35,12 +52,13 @@ public sealed partial class SchedulingTransaction
         return lease;
     }
 
-    private decimal QuarantinedOccupancy(CapacityAccount account, LeaseIdentity? lease)
+    private decimal QuarantinedOccupancy(CapacityAccount account, IReadOnlyList<LeaseIdentity> leases)
     {
         // Treat the expired local occupancy as isolated for this acquisition only.
         // The original capacity account and reservation rows retain their full amounts.
-        return lease is not null && account.Definition.Resource.Kind == ResourceKind.ConcurrentExecutions &&
-            reservations.TryGetValue((lease.JobId, lease.Epoch, account.Definition.Id), out var row) &&
-            row is { Reserved: 1, Held: 1, Actual: null } ? row.Held : 0;
+        return account.Definition.Resource.Kind == ResourceKind.ConcurrentExecutions
+            ? leases.Count(lease => reservations.TryGetValue((lease.JobId, lease.Epoch, account.Definition.Id), out var row) &&
+                row is { Reserved: 1, Held: 1, Actual: null })
+            : 0;
     }
 }

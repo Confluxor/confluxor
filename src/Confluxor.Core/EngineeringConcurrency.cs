@@ -18,7 +18,7 @@ public sealed partial class SchedulingTransaction
         var limits = accounts.Values.Where(a => a.Definition.Resource.Kind == ResourceKind.ConcurrentExecutions &&
             a.Definition.Scope == CapacityScope.Provider && a.Definition.ScopeId == providerId && Active(a.Definition)).ToArray();
         var isolated = Guid.TryParseExact(actor.Scope.Workspace, "D", out var workspace)
-            ? QuarantinedLease(providerId, workspace, actor.Requester) : null;
+            ? QuarantinedLeases(providerId, workspace, actor.Requester) : [];
         return limits.Length > 0 && limits.All(a => a.Consumed + a.Reserved - QuarantinedOccupancy(a, isolated) < a.Definition.Limit) &&
             EngineeringCapacityAvailable(providerId, actor, policy, isolated) && RateReconsideration(providerId, policy) is null;
     }
@@ -38,18 +38,19 @@ public sealed partial class SchedulingTransaction
     }
 
     // Consult the occupancy already held by Acquire. No second slot ledger or non-atomic counters.
-    private bool EngineeringCapacityAvailable(ScheduledJob candidate, LeaseIdentity? isolated)
+    private bool EngineeringCapacityAvailable(ScheduledJob candidate, IReadOnlyList<LeaseIdentity> isolated)
     {
         var inputs = clarifications.FirstOrDefault(e => e.JobId == candidate.Work.Id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
         return EngineeringCapacityAvailable(candidate.Work.ProviderId, inputs?.Authority, inputs?.Capacity, isolated);
     }
 
     private bool EngineeringCapacityAvailable(string providerId, Workflows.StepInputAuthority? actor, EngineeringConcurrency? policy,
-        LeaseIdentity? isolated)
+        IReadOnlyList<LeaseIdentity> isolated)
     {
         var checkpoints = clarifications.Where(e => e.Kind == ClarificationEventKind.Registered)
             .ToLookup(e => e.JobId, e => e.Inputs);
-        var occupied = reservations.Values.Where(r => r.Held > QuarantinedOccupancy(accounts[r.AccountId], isolated) &&
+        var occupied = reservations.Values.Where(r => r.Held > 0 &&
+                !(r is { Reserved: 1, Held: 1, Actual: null } && isolated.Any(lease => lease.JobId == r.JobId && lease.Epoch == r.Epoch)) &&
                 accounts[r.AccountId].Definition is { Scope: CapacityScope.Global, Resource.Kind: ResourceKind.ConcurrentExecutions })
             .Select(r => r.JobId).Distinct()
             .Select(id => (Provider: jobs[id].Work.ProviderId, Inputs: checkpoints[id].FirstOrDefault())).ToArray();

@@ -2,6 +2,11 @@
 
 ## V12.1 production qualification
 
+- Preserve both unresolved personal qualification reservations while isolating
+  their exact expired local occupancy. Classify subscription response failures
+  without logging provider payloads, and retain attributable usage if output
+  validation fails.
+
 - Add a pinned native HTTPS transport for the dedicated personal subscription
   receiver and isolate expired local occupancy from one exact unresolved
   qualification while preserving its durable reservations.

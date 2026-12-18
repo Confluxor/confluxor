@@ -25,6 +25,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
     private static readonly SchedulingJsonContext SchedulingTypes = new(SchedulingJson);
     public PersonalQualificationQuarantine? QualificationQuarantine { private get; set; }
+    public PersonalQualificationQuarantine? AdditionalQualificationQuarantine { private get; set; }
     public Func<bool>? QualificationQuarantineCurrent { private get; set; }
 
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default) =>
@@ -106,6 +107,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside)
                 {
                     VerifiedHeldComputations = held, QualificationQuarantine = QualificationQuarantine,
+                    AdditionalQualificationQuarantine = AdditionalQualificationQuarantine,
                     QualificationQuarantineCurrent = QualificationQuarantineCurrent
                 };
             var result = mayApply is null || await mayApply(db, token)

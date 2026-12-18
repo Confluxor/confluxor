@@ -667,7 +667,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
-                "qualificationSha256" or "qualificationQuarantineSha256" or "subscriptionTransportSha256" or
+                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "subscriptionTransportSha256" or
                 "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
@@ -727,6 +727,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             _ = ReadPinnedEngineeringFile(quarantine, quarantinePin, 4096);
             settings["LOCAL_QUALIFICATION_QUARANTINE_FILE"] = quarantine;
             settings["LOCAL_QUALIFICATION_QUARANTINE_SHA256"] = quarantinePin;
+        }
+        if (configuration.TryGetProperty("additionalQualificationQuarantineSha256", out _))
+        {
+            if (!settings.ContainsKey("LOCAL_QUALIFICATION_QUARANTINE_FILE"))
+                throw new LocalSetupException("Additional qualification quarantine requires the original selected quarantine.");
+            var additionalQuarantine = Path.Combine(directory, "qualification-quarantine-081.json");
+            var additionalPin = RequiredPin("additionalQualificationQuarantineSha256");
+            _ = ReadPinnedEngineeringFile(additionalQuarantine, additionalPin, 4096);
+            settings["LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE_FILE"] = additionalQuarantine;
+            settings["LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE_SHA256"] = additionalPin;
         }
         var preSubmit = Flag("preSubmit");
         if (preSubmit)

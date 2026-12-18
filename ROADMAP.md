@@ -17,6 +17,10 @@ after separate visibility authorization and before distribution.
 
 The notes below preserve revision-bound historical checkpoints.
 
+The personal pilot separates expired local occupancy from durable reservations.
+Two selected unresolved qualification dispatches still count against the original
+token ceilings. Live acceptance and exact Build capacity require current evidence.
+
 V12.1 adds closed first enrollment for a named personal subscription
 receiver. Live enrollment, provider dispatch and draft publication remain
 separate installed acceptance checks.

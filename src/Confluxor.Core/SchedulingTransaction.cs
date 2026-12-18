@@ -182,7 +182,7 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = retryAt,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
                 with { RefusalScope = CapacityScope.Provider };
-        var isolated = QuarantinedLeaseFor(job, registered, qualification);
+        var isolated = QuarantinedLeasesFor(job, registered, qualification);
         if (!EngineeringCapacityAvailable(job, isolated))
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
