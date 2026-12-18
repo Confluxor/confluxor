@@ -73,6 +73,7 @@ public sealed class QualifiedGateway
             .Concat(Evidence.DedicatedMetered is null ? [] : new[] { JsonSerializer.Serialize(Evidence.DedicatedMetered, Json) })
             .Concat(UsesPersonalSubscription ? [PersonalSubscriptionPolicy] : []))));
     internal bool UsesPersonalSubscription => Evidence.Enforcement == PersonalSubscriptionPolicy;
+    internal Func<string, string, bool>? MatchesPersonalCredentialPredecessor { get; private init; }
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
@@ -188,7 +189,11 @@ public sealed class QualifiedGateway
             DedicatedSubscription = new(proof.SenderConfigurationSha256, proof.PermitAuthoritySha256)
         };
         return new(document, local.EpochSha256, ExecutionFunding.Subscription, InferenceLocation.OutsideDeployment,
-            new Uri(proof.Recipient), clock) { CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh };
+            new Uri(proof.Recipient), clock)
+        {
+            CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh,
+            MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor
+        };
     }
 
     public static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock = null) =>

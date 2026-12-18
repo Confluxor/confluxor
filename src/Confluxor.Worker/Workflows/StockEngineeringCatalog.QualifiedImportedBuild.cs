@@ -86,7 +86,8 @@ public sealed partial class StockEngineeringCatalog
             ? reviewer.Recipient : policy.Recipient;
         var gateway = gateways?.FindService(provider);
         var renewal = RenewalFor(execution, intent, source);
-        if (policy is not { Version: 3, ReviewImportedBuild: true } ||
+        if (execution.Renewal?.Continuity is not null && renewal is null ||
+            policy is not { Version: 3, ReviewImportedBuild: true } ||
             intent is not { Imported: true, Policy.SourceKind: "remote-git" } ||
             !WorkspaceProviderPolicy.ValidRevision(intent.RequestDigest) || !ExactIntentSource(intent, source) ||
             !EngineeringStageGraph.Roles(false).Contains(role, StringComparer.Ordinal) || child == Guid.Empty ||

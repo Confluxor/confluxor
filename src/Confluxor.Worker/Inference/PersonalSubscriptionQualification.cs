@@ -67,7 +67,25 @@ internal static class PersonalSubscriptionQualification
     }
 
     internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender,
-        DateTimeOffset GrantExpiresAt, byte[] ListenerTrustDer, DateTimeOffset QualificationStartsAt);
+        DateTimeOffset GrantExpiresAt, byte[] ListenerTrustDer, DateTimeOffset QualificationStartsAt)
+    {
+        // Recover the exact predecessor digest from the currently authenticated
+        // sender. Only the activated credential bytes may differ.
+        internal bool MatchesCredentialPredecessor(string qualification, string credential)
+        {
+            if (!QualifiedGateway.ValidDigest(qualification) || !QualifiedGateway.ValidDigest(credential) ||
+                credential == Evidence.ActivatedCredentialSha256 || qualification == EpochSha256) return false;
+            var sender = Sender with { SubscriptionCredentialSha256 = credential };
+            var predecessor = Evidence with
+            {
+                SenderConfigurationSha256 = DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(sender, QualifiedGateway.Json)),
+                ActivatedCredentialSha256 = credential,
+                ObservedUtc = DateTimeOffset.UnixEpoch,
+                ExpiresUtc = DateTimeOffset.UnixEpoch
+            };
+            return DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(predecessor, QualifiedGateway.Json)) == qualification;
+        }
+    }
 
     // Both consumers must supply installation identity and settings pin from their approved configuration.
     // The short-lived read may be renewed without changing the selected qualification identity.

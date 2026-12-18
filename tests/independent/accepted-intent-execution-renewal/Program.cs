@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Workflows;
+using Confluxor.Worker.Inference;
 
 var workspace = Guid.NewGuid();
 var principal = Guid.NewGuid();
@@ -60,6 +61,41 @@ Require(renewal.Bind(requestDigest) != requestDigest && renewal.Bind(executionPo
     (renewal with { ExpiresAt = renewal.ExpiresAt.AddSeconds(-1) }).Bind(requestDigest) != renewal.Bind(requestDigest),
     "Original authority and distinct renewal windows have separate revisions");
 Console.WriteLine("Accepted intent renewal checks passed.");
+
+if (OperatingSystem.IsWindows()) return;
+
+var previousCredential = new string('A', 64);
+var currentCredential = new string('B', 64);
+var installation = new PersonalSenderInstallation(principal, "fixture");
+var route = new NativeInferenceRoute("fixture", NativeInferenceRoute.ChatGpt, "model", "registered-oauth", 4096, 1024, 30);
+var sender = new DedicatedProviderSender.Configuration(1, 501, 501, route, new string('C', 64), 4096,
+    null, "fixture", null, null, previousCredential) { PersonalInstallation = installation };
+var previousObservation = new PersonalSubscriptionQualification.Observation(PersonalSubscriptionQualification.EvidenceKind,
+    installation, Guid.NewGuid(), route.Id, route.Model, "https://localhost:4321/fixture",
+    Digest(sender), new string('D', 64), new string('E', 64), sender.AuthorizationKeySha256,
+    new string('F', 64), previousCredential, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+var previousEpoch = Digest(previousObservation);
+var currentSender = sender with { SubscriptionCredentialSha256 = currentCredential };
+var currentObservation = previousObservation with
+{
+    SenderConfigurationSha256 = Digest(currentSender), ActivatedCredentialSha256 = currentCredential,
+    ObservedUtc = starts, ExpiresUtc = starts.AddSeconds(60)
+};
+var verified = new PersonalSubscriptionQualification.Verified(currentObservation,
+    Digest(currentObservation with { ObservedUtc = DateTimeOffset.UnixEpoch, ExpiresUtc = DateTimeOffset.UnixEpoch }),
+    currentSender, starts.AddHours(1), [], starts);
+Require(verified.MatchesCredentialPredecessor(previousEpoch, previousCredential), "Credential-only continuity");
+Require(!verified.MatchesCredentialPredecessor(previousEpoch, currentCredential), "Unchanged credential");
+Require(!verified.MatchesCredentialPredecessor(previousEpoch, new string('1', 64)), "Wrong predecessor credential");
+Require(!(verified with { Evidence = currentObservation with { GrantBindingSha256 = new string('2', 64) } })
+    .MatchesCredentialPredecessor(previousEpoch, previousCredential), "Different registered account binding");
+Require(!(verified with { Evidence = currentObservation with { AuthorityEpoch = Guid.NewGuid() } })
+    .MatchesCredentialPredecessor(previousEpoch, previousCredential), "Different receiver authority");
+Require(!(verified with { Sender = currentSender with { Route = route with { OutputTokens = 512 } } })
+    .MatchesCredentialPredecessor(previousEpoch, previousCredential), "Changed sender limits");
+Console.WriteLine("Personal credential continuity checks passed.");
+
+static string Digest<T>(T value) => DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(value, QualifiedGateway.Json));
 
 static void Require(bool condition, string purpose)
 {

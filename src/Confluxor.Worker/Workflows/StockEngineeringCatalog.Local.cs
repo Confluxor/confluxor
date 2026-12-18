@@ -113,7 +113,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     entry.Workspace == Guid.Empty || executions.ContainsKey(entry.Sha256))
                     throw new InvalidDataException("Invalid or duplicate local Build policy pin.");
                 Add(entry.File, entry.Sha256, entry.Workspace ?? Workspace, ReadLocalPolicy(entry.File, entry.Sha256),
-                    inventory.ExecutionRenewal?.ExecutionPolicy == entry.Sha256);
+                    inventory.ExecutionRenewal is { } selected && selected.ExecutionPolicy == entry.Sha256 ? selected : null);
             }
             if (inventory.ExecutionRenewal is { } renewal)
             {
@@ -148,9 +148,23 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         static string Custody(BuildBackendConfiguration backend) =>
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(backend.OwnershipDirectory!));
 
-        void Add(string file, string digest, Guid workspace, byte[] content, bool renewingPersonalWindow = false)
+        void Add(string file, string digest, Guid workspace, byte[] content, AcceptedIntentExecutionRenewal? renewal = null)
         {
             var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
+            if (renewal?.Continuity is { } continuity)
+            {
+                if (!renewal.Valid || personalProfileDirectory is null || OperatingSystem.IsWindows() || !allowRemote ||
+                    gateways is not { PersonalInstallation: true } || config is not
+                        { Version: 3, ReviewImportedBuild: true, Reviewer: null, MaximumUsd: 0, QualifiedEvidence: { } predecessor } ||
+                    gateways.FindService(config.Recipient) is not { InstallationCatalogueQualification: true,
+                        UsesPersonalSubscription: true, MatchesPersonalCredentialPredecessor: { } matches } service ||
+                    service.EvidenceDigest != renewal.Qualification ||
+                    !matches(predecessor, continuity.PreviousCredentialSha256) ||
+                    !EquivalentPersonalCatalogue(ReadLocalPolicy(continuity.PreviousCatalogueFile, config.Catalog),
+                        predecessor, renewal.Qualification))
+                    throw new InvalidDataException("The accepted intent's personal credential continuity could not be verified.");
+                config = config with { Catalog = RunningFileDigest, QualifiedEvidence = renewal.Qualification };
+            }
             if (personalProfileDirectory is not null && config?.Verification is { Backend: null or "docker" } docker)
                 VerifyPersonalBuildStorage(personalProfileDirectory, docker);
             if (config is null || config.Catalog != RunningFileDigest ||
@@ -164,7 +178,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     Model: OfflineEngineeringProvider.Model, Funding: "local", MaximumUsd: 0, QualifiedEvidence: null, GrantExpiresAt: null } :
                     settings.Gateways?.DirectIntents != true ||
                     config is not { Version: 3, ParallelAuthorPaths: null, QualifiedEvidence: not null } ||
-                    !(config.ReviewImportedBuild ? ImportedPolicyMatches(config, renewingPersonalWindow) :
+                    !(config.ReviewImportedBuild ? ImportedPolicyMatches(config, renewal is not null) :
                         QualifiedPolicyMatches(config, gateways?.FindService(config.Recipient)))) ||
                 !config.ValidPaths() || !config.ValidVerification() ||
                 config.Verification.CreateBackend(allowLocalImageId: OperatingSystem.IsMacOS() && allowRemote &&
@@ -181,6 +195,16 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             executions.Add(digest, new(file, digest, workspace, config, backend, capture, sources, runs, policies, registry,
                 new FileEngineeringCandidateStore(OutputDirectory, workspace)));
         }
+    }
+
+    private bool EquivalentPersonalCatalogue(byte[] bytes, string previousEpoch, string currentEpoch)
+    {
+        var previous = JsonSerializer.Deserialize(bytes, StockEngineeringJson.Default.StockEngineeringSettings);
+        return previous?.Gateways is { PersonalCatalogueEpoch: { } epoch } gateways && epoch == previousEpoch &&
+            settings.Gateways?.PersonalCatalogueEpoch == currentEpoch &&
+            JsonSerializer.SerializeToUtf8Bytes(previous with { Gateways = gateways with { PersonalCatalogueEpoch = currentEpoch } },
+                StockEngineeringJson.Default.StockEngineeringSettings).AsSpan().SequenceEqual(
+                JsonSerializer.SerializeToUtf8Bytes(settings, StockEngineeringJson.Default.StockEngineeringSettings));
     }
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
@@ -273,7 +297,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity)
     {
-        if (intent.Mode != WorkflowMode.Build || !intent.MatchesProfileTask() ||
+        if (configured.Renewal is { Continuity: not null } renewal && !renewal.MatchesIntent(intent) ||
+            intent.Mode != WorkflowMode.Build || !intent.MatchesProfileTask() ||
             configured.Configuration.ReviewImportedBuild && !intent.Imported || intent.Imported &&
             (intent.Policy.SourceKind != "remote-git" || configured.Configuration is { Version: 3, ReviewImportedBuild: false }) ||
             !SupportsEngineeringSource(configured, intent, historicalActivity) ||

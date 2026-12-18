@@ -9,14 +9,21 @@ namespace Confluxor.Worker.Workflows;
 // window. Intake, the sealed source and the original Build policy stay intact.
 internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Principal, Guid Operation, Guid Run,
     Guid Project, Guid Profile, long ProfileRevision, Guid Task, string TaskRevision, string RequestDigest,
-    string ExecutionPolicy, string SourceDigest, string Qualification, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt)
+    string ExecutionPolicy, string SourceDigest, string Qualification, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt,
+    AcceptedIntentExecutionRenewal.CredentialContinuity? Continuity = null)
 {
+    internal sealed record CredentialContinuity(string PreviousCatalogueFile, string PreviousCredentialSha256)
+    {
+        internal bool Valid => !string.IsNullOrEmpty(PreviousCatalogueFile) &&
+            Path.IsPathFullyQualified(PreviousCatalogueFile) && QualifiedGateway.ValidDigest(PreviousCredentialSha256);
+    }
     internal bool Valid =>
         Workspace != Guid.Empty && Principal != Guid.Empty && Operation != Guid.Empty && Run != Guid.Empty &&
         Project != Guid.Empty && Profile != Guid.Empty && ProfileRevision > 0 && Task != Guid.Empty &&
         TaskRevision is { Length: > 0 and <= 256 } && !TaskRevision.Any(char.IsControl) &&
         EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
         EngineeringGenerationInventory.Digest(SourceDigest) && QualifiedGateway.ValidDigest(Qualification) &&
+        (Continuity is null || Continuity.Valid) &&
         StartsAt.Offset == TimeSpan.Zero && ExpiresAt.Offset == TimeSpan.Zero && StartsAt > DateTimeOffset.UnixEpoch &&
         ExpiresAt > StartsAt && ExpiresAt - StartsAt <= TimeSpan.FromMinutes(12);
 
@@ -25,13 +32,16 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
     internal bool Current(DateTimeOffset now, DateTimeOffset providerExpiresAt) =>
         now >= StartsAt && now < ExpiresAt && ExpiresAt <= providerExpiresAt;
 
-    internal bool Matches(EngineeringRunIntent intent, EngineeringSourceBaseline source) =>
+    internal bool MatchesIntent(EngineeringRunIntent intent) =>
         intent is { Imported: true, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
         intent.Policy.ImportedTask == new EngineeringImportedTaskPin(Task, TaskRevision) &&
         intent.Workspace == Workspace && intent.Principal == Principal && intent.Operation == Operation && intent.Run == Run &&
         intent.Project == Project && intent.Profile == Profile && intent.ProfileRevision == ProfileRevision &&
         intent.Task == Task && intent.TaskRevision == TaskRevision && intent.RequestDigest == RequestDigest &&
-        intent.Policy.ExecutionPolicy == ExecutionPolicy && source.Valid && source.Workspace == Workspace &&
+        intent.Policy.ExecutionPolicy == ExecutionPolicy;
+
+    internal bool Matches(EngineeringRunIntent intent, EngineeringSourceBaseline source) =>
+        MatchesIntent(intent) && source.Valid && source.Workspace == Workspace &&
         source.Run == Run && source.Repository == intent.Policy.Repository && source.SourcePolicy == intent.Policy.SourcePolicy &&
         source.Digest == SourceDigest;
 

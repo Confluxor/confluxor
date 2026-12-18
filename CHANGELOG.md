@@ -5,6 +5,8 @@
 The pinned personal Build inventory can supply a bounded execution window
 for one accepted, sealed imported run. First admission records the renewed
 grant revision with the original intent and source seal.
+The personal execution renewal can verify credential-only rotation of the
+same registered grant while preserving the original Build and source pins.
 
 Personal Build startup validates Docker configuration and recovery custody
 inside the enrolled profile before opening verifier directories or running the

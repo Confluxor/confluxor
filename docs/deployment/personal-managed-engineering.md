@@ -583,6 +583,19 @@ same transaction as the original run's scheduling record. A different
 window produces a different grant revision and conflicts with an existing
 admission. Keep the exact inventory pinned while the admitted run proceeds.
 
+If the same registered grant has rotated its active credential, the renewal
+may also include `continuity` with `previousCatalogueFile` and
+`previousCredentialSha256`. Use the protected original catalogue file and
+the previous activated credential digest from its verified receiver
+observation. Set `qualification` to the current verified receiver epoch.
+The Worker reconstructs the old qualification digest from current
+installation, receiver and sender evidence, changing only the activated
+credential digest. It checks the original Build's catalogue pin and compares
+the two catalogues with only the qualification selection changed. Use the
+product's sender activation and database rebind procedures for the current
+epoch. The inventory supplies execution eligibility only for that sealed
+intent and does not activate a sender.
+
 ### Bound the writable source context
 
 In a pinned local Build policy version 2 or 3 for a remote Git source,
