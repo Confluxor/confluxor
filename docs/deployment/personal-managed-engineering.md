@@ -137,6 +137,22 @@ The existing catch-all rejects remain in place. The authority row remains
 disabled, and the closed management selection remains pinned. A matching
 retry uses the same password and verifier.
 
+Before the first dispatch, a changed catalogue qualification can rebind the
+existing disabled sender with the stopped Host and a fresh verified cold copy.
+
+```sh
+"$host" local --profile "$profile" rebind-disabled-subscription-sender "$cold_database_copy" \
+  "$workspace" "$provider" "$previous_qualification" "$qualification_digest" \
+  "$authority_epoch" "$receiver_settings_sha256" --closed-sha256 "$selection_digest"
+```
+
+Refresh the pinned receiver's catalogue observation before rebinding. The Host
+requires the same deployment, workspace, provider and authority epoch, the
+exact prior qualification, a disabled authority row and no scheduler history
+for that provider. The scoped login remains unchanged and dispatch stays closed.
+After an interrupted command, reconcile the row against the cold copy before
+taking another action.
+
 For an authorized qualification, first select the exact personal receiver in
 the closed profile and refresh its catalogue observation. Stop the profile,
 retain a fresh exact cold copy, and use `enable-subscription-authority` with

@@ -28,6 +28,12 @@ internal static class MacLocalPostgreSql
             provider, qualification, epoch, rehearsal, null, null, token);
 
     [SupportedOSPlatform("macos")]
+    internal static Task RebindDisabledSubscriptionSender(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string previousQualification, string qualification, Guid epoch,
+        CancellationToken token) => ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace,
+            provider, qualification, epoch, false, null, null, token, previousQualification);
+
+    [SupportedOSPlatform("macos")]
     internal static Task SetSubscriptionAuthority(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
         bool enabled, CancellationToken token) => ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment,
@@ -87,11 +93,16 @@ internal static class MacLocalPostgreSql
     [SupportedOSPlatform("macos")]
     private static async Task ConfigureSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
-        Func<string>? prepareVerifier, bool? authorityEnabled, CancellationToken token)
+        Func<string>? prepareVerifier, bool? authorityEnabled, CancellationToken token,
+        string? previousQualification = null)
     {
         const string login = SubscriptionSender;
         if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
-            !qualification.All(char.IsAsciiHexDigit) || provider.Length is < 1 or > 128 ||
+            !qualification.All(char.IsAsciiHexDigit) ||
+            previousQualification is not null && (previousQualification.Length != 64 ||
+                !previousQualification.All(char.IsAsciiHexDigit) ||
+                previousQualification.Equals(qualification, StringComparison.OrdinalIgnoreCase)) ||
+            provider.Length is < 1 or > 128 ||
             !char.IsAsciiLetterOrDigit(provider[0]) ||
             provider.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or ':' or '/' or '-')))
             throw new LocalSetupException("Invalid subscription sender scope.");
@@ -134,7 +145,7 @@ internal static class MacLocalPostgreSql
             AND has_schema_privilege(rolname,'orchestration','USAGE')
             AND has_function_privilege(rolname,'{dispatch}','EXECUTE')
             """;
-        var loginReady = authorityEnabled is not null ? "rolcanlogin" : loginVerifier is null ? "NOT rolcanlogin" :
+        var loginReady = authorityEnabled is not null || previousQualification is not null ? "rolcanlogin" : loginVerifier is null ? "NOT rolcanlogin" :
             $"rolcanlogin AND EXISTS (SELECT FROM pg_authid WHERE oid=pg_roles.oid AND rolpassword='{loginVerifier}')";
         var change = loginVerifier is null ? $"""
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}')
@@ -159,6 +170,25 @@ internal static class MacLocalPostgreSql
                 WHERE login_role='{login}' AND {exact} AND NOT ({requiredState})
                     AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady});
                 """;
+        if (previousQualification is not null)
+        {
+            // This transition is limited to a never-used sender enrolled while work was closed.
+            // An existing dispatch or any other provider history needs its own retirement procedure.
+            change = $"""
+                IF EXISTS (SELECT FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') THEN
+                    RAISE EXCEPTION 'Subscription sender has scheduler history';
+                END IF;
+                UPDATE orchestration.subscription_sender_authority
+                SET qualification_sha256='{qualification}'
+                WHERE login_role='{login}' AND deployment_id='{deployment:D}' AND workspace_id='{workspace:D}'
+                    AND provider_ref='{provider}' AND authority_epoch='{epoch:D}' AND NOT enabled
+                    AND qualification_sha256='{previousQualification}'
+                    AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady});
+                IF NOT FOUND THEN
+                    RAISE EXCEPTION 'Previous disabled subscription qualification does not match';
+                END IF;
+                """;
+        }
         var transaction = $"""
             DO $enroll$ BEGIN
                 PERFORM singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE;
@@ -180,8 +210,11 @@ internal static class MacLocalPostgreSql
                 AND EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {selectedScope})
                 THEN 'scope_exact' ELSE 'refused' END AS enrollment_result;
             """;
+        var mutation = transaction.ReplaceLineEndings(" ") + "\n" + readback.ReplaceLineEndings(" ") + "\n";
+        if (previousQualification is not null)
+            mutation = "BEGIN;\n" + mutation + "COMMIT;\n";
         var operation = await Process(Path.Combine(bin, "postgres"), ["--single", "-D", databaseDirectory, database],
-            token, transaction.ReplaceLineEndings(" ") + "\n" + readback.ReplaceLineEndings(" ") + "\n");
+            token, mutation);
         if (operation.Code != 0 || !operation.Output.Contains("enrollment_result = \"scope_exact\"", StringComparison.Ordinal) ||
             HasPostmasterFile(databaseDirectory) ||
             (await Process(Path.Combine(bin, "pg_checksums"), ["--check", "-D", databaseDirectory], token)).Code != 0)

@@ -43,6 +43,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local start --engineering-setup");
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME rebind-disabled-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER PREVIOUS_QUALIFICATION QUALIFICATION EPOCH RECEIVER_SHA256 --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME prepare-subscription-login ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enable-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME withdraw-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
@@ -123,6 +124,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
             or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
+            or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _]
             or ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
                 "withdraw-subscription-authority", _, _, _, _, _, "--closed-sha256", _]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
@@ -182,6 +184,33 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (enrolled.Code != 0 || digest.Length != 64 || !digest.All(char.IsAsciiHexDigitLower))
                 throw new LocalSetupException("Personal receiver enrollment was refused. The profile remains stopped.");
             Console.WriteLine($"Personal receiver epoch SHA-256: {digest}");
+            return;
+        }
+
+        if (arguments is ["rebind-disabled-subscription-sender", var rebindBackup, var rebindWorkspace, var rebindProvider,
+            var previousQualification, var nextQualification, var rebindEpoch, var rebindReceiverPin, "--closed-sha256", var rebindClosedPin])
+        {
+            if (profileName is null || rehearsal || !Guid.TryParseExact(rebindWorkspace, "D", out var rebindWorkspaceId) ||
+                !Guid.TryParseExact(rebindEpoch, "D", out var authority) ||
+                WorkerOwnsState() || MacLocalPostgreSql.HasPostmasterFile(Database) ||
+                await JobLoaded(WorkerLabel, token) || await JobLoaded(DatabaseLabel, token) ||
+                await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
+                throw new LocalSetupException("Subscription rebinding requires a stopped named personal installation.");
+            var closed = ReadEngineeringSettings(FilePath("engineering/selection.json"), rebindClosedPin, deployment, out var rebindSenders);
+            if (rebindSenders.Length != 0 || closed.Any(pair => pair.Value == "enabled" &&
+                pair.Key is "ADMISSION" or "DISPATCH" or "LOCAL_ENGINEERING_APPLY" or "PUBLICATION"))
+                throw new LocalSetupException("Subscription rebinding requires an unselected and closed profile.");
+            if (rebindReceiverPin.Length != 64 || !rebindReceiverPin.All(char.IsAsciiHexDigitLower))
+                throw new LocalSetupException("Subscription rebinding requires an exact lowercase receiver pin.");
+
+            var receiver = FilePath("engineering/senders/subscription");
+            var expected = $"Personal subscription authority {rebindProvider} {nextQualification} {authority:D}";
+            var check = await Process(Worker, ["provider-check-personal-subscription", receiver, rebindReceiverPin.ToUpperInvariant()], token);
+            if (check.Code != 0 || !check.Output.Split('\n', StringSplitOptions.TrimEntries).Contains(expected, StringComparer.Ordinal))
+                throw new LocalSetupException("The current receiver evidence does not match the replacement qualification.");
+            await MacLocalPostgreSql.RebindDisabledSubscriptionSender(bin, Database, rebindBackup, deployment, rebindWorkspaceId,
+                rebindProvider, previousQualification, nextQualification, authority, token);
+            Console.WriteLine("Verified replacement subscription qualification. Dispatch authority remains disabled.");
             return;
         }
 
