@@ -123,7 +123,8 @@ The [managed engineering guide](docs/deployment/personal-managed-engineering.md#
 describes imported Build with qualified local, subscription and metered
 routes, one optional revision round, and private candidate export. Personal
 subscription Build reserves provider tokens for inference and local compute
-for verification. Live provider acceptance remains pending.
+for verification. The guide includes the offline verifier for personal CLI
+Builds. Live provider acceptance remains pending.
 
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)

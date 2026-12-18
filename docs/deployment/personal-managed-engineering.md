@@ -529,6 +529,26 @@ a funded route using the standard TLS 1.3 transport requires the default
 Network.framework backend. The process-wide `WORK_SOURCE_TLS_BACKEND=platform`
 compatibility selection cannot meet that transport floor.
 
+For personal imported CLI Builds, prepare a private verification image with
+`sh scripts/distribution/prepare-cli-verifier.sh ABSOLUTE_NEW_PRIVATE_DIRECTORY SDK_IMAGE_AT_SHA256 PYTHON_IMAGE_AT_SHA256`.
+Select cached Linux ARM64 Ubuntu Noble images for the official .NET SDK and
+Playwright. Use the repository's supported .NET SDK and verify the Python
+runner before staging. Run the command from the exact integration revision.
+It packages the committed CLI build inputs and the SDK in the image and
+records the revision and the full local image ID. Preserve the image by
+exporting it to private storage if it must survive engine replacement.
+
+Use that `sha256:…` ID in the personal imported Build's existing Docker
+verification policy, with its exact engine identity and private ownership
+directory. The pinned verification command can run `/opt/verify-cli` to
+compile the candidate overlay with offline restore, then run the independently
+specified checks against the compiled CLI in
+`/workspace/.verification/tools/ConfluxorCli/bin/Release/net10.0/`.
+The image supplies compilation dependencies. It grants no writable paths.
+Managed Builds still require a registry digest. The stock verifier continues
+to require an image without declared volumes and launches without networking
+or host mounts. A compile pass establishes compilation only.
+
 ### Bound the writable source context
 
 In a pinned local Build policy version 2 or 3 for a remote Git source,

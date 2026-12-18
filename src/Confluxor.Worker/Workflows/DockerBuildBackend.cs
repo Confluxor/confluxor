@@ -30,16 +30,19 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
 
     public DockerBuildBackend(string executable, string socket, string configDirectory, string image,
         ImmutableDictionary<string, ImmutableArray<string>> commands, bool containmentApproved,
-        string? ownershipDirectory = null, string? engineId = null)
+        string? ownershipDirectory = null, string? engineId = null, bool allowLocalImageId = false)
     {
         var digest = image.Split("@sha256:", StringSplitOptions.None);
+        var localImageId = allowLocalImageId && image.StartsWith("sha256:", StringComparison.Ordinal) &&
+            ValidDigest(image[7..]);
+        var registryImage = digest is [var repository, var hash] && repository.Length != 0 &&
+            char.IsAsciiLetterOrDigit(repository[0]) &&
+            repository.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '/' or ':') &&
+            ValidDigest(hash);
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) ||
             !Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(socket) ||
             !Path.IsPathFullyQualified(configDirectory) ||
-            digest is not [var repository, var hash] || repository.Length == 0 ||
-            !char.IsAsciiLetterOrDigit(repository[0]) ||
-            !repository.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '/' or ':') ||
-            hash.Length != 64 || !hash.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f') ||
+            !(registryImage || localImageId) ||
             commands.Count is < 1 or > 64 || commands.Values.Any(command => command.IsDefaultOrEmpty ||
                 command.Length > 64 || !ImageExecutable(command[0]) ||
                 command.Any(arg => arg is null || arg.Length > 1024 || arg.Contains('\0'))))
@@ -56,6 +59,9 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             throw new ArgumentException("Invalid Docker ownership configuration.");
         ContainmentApproved = containmentApproved && File.Exists(executable) && Directory.Exists(configDirectory);
     }
+
+    private static bool ValidDigest(string value) =>
+        value.Length == 64 && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 
     private static bool ImageExecutable(string? path)
     {
@@ -244,7 +250,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
     }
 
     private async Task<bool> ImageHasNoVolumesAsync(CancellationToken token) =>
-        await QueryAsync(["image", "inspect", "--format", "{{len .Config.Volumes}}", image], token) == "0";
+        await QueryAsync(["image", "inspect", "--format",
+            "{{if .Config}}{{with index .Config \"Volumes\"}}{{len .}}{{else}}0{{end}}{{end}}", image], token) == "0";
 
     private async Task<string?> QueryAsync(ImmutableArray<string> arguments, CancellationToken token)
     {

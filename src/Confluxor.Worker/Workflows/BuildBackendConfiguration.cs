@@ -11,10 +11,12 @@ public sealed record BuildBackendConfiguration(string? Backend, string DockerExe
     public string? OwnershipDirectory { get; init; }
     public string? EngineId { get; init; }
 
-    public IEngineeringBuildBackend? CreateBackend() => Backend switch
+    public IEngineeringBuildBackend? CreateBackend() => CreateBackend(allowLocalImageId: false);
+
+    internal IEngineeringBuildBackend? CreateBackend(bool allowLocalImageId) => Backend switch
     {
         null or "docker" when OwnershipDirectory is not null && EngineId is not null => new DockerBuildBackend(DockerExecutable, DockerSocket, DockerConfigDirectory,
-            Image, Checks, ContainmentApproved, OwnershipDirectory, EngineId),
+            Image, Checks, ContainmentApproved, OwnershipDirectory, EngineId, allowLocalImageId),
         null or "docker" => throw new InvalidOperationException("Docker Build requires a durable private state directory and an approved engine identity."),
         "disabled" => null,
         _ => throw new InvalidOperationException("Unsupported Build backend.")

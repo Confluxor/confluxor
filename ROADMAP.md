@@ -38,6 +38,8 @@ task revision. Closed pre-submit enrolment still establishes read access.
 An installed Build needs its separate task-bound execution policy.
 The named personal subscription installation can adopt that policy by
 replacing the management process while retaining the qualified sender.
+The local personal Build can use a digest-pinned private CLI verifier
+prepared from the exact reviewed baseline and cached toolchain images.
 Personal pre-submit also supports reading workspace provider eligibility
 under the existing installation provider-read grant and workspace membership.
 The qualification scheduler can reserve a single source-free subscription

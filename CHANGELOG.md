@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Support a private, immutable local verifier image for registered personal
+  imported Builds. Add an offline CLI compile fixture with pinned .NET and Python.
+
 - Switch a closed named personal subscription profile to a pinned Build
   selection while retaining its verified sender and PostgreSQL processes.
 

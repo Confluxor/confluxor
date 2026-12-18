@@ -150,7 +150,10 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     !(config.ReviewImportedBuild ? ImportedPolicyMatches(config) :
                         QualifiedPolicyMatches(config, gateways?.FindService(config.Recipient)))) ||
                 !config.ValidPaths() || !config.ValidVerification() ||
-                config.Verification.CreateBackend() is not IEngineeringBuildBackend
+                config.Verification.CreateBackend(allowLocalImageId: OperatingSystem.IsMacOS() && allowRemote &&
+                    config.ReviewImportedBuild && gateways?.PersonalInstallation == true &&
+                    gateways.FindService(config.Recipient) is { InstallationCatalogueQualification: true,
+                        UsesPersonalSubscription: true }) is not IEngineeringBuildBackend
                     { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery)
                 throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
             if (OperatingSystem.IsMacOS() && config is { Version: 3, ReviewImportedBuild: true } &&
