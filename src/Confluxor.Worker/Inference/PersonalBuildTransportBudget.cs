@@ -1,21 +1,22 @@
-using Confluxor.Core.Workflows;
-using Confluxor.Core.Scheduling;
+using System.Text.Json.Serialization;
+using Confluxor.Core;
 
 namespace Confluxor.Worker.Inference;
 
-/// <summary>Installation limits for the qualified personal Build route.</summary>
+/// <summary>Installation defaults plus an optional explicit administrator ceiling for personal Build.</summary>
 public sealed record PersonalBuildTransportBudget(int FinalUtf8Bytes, int WritableExcerptBytes,
     int RawStreamBytes, int CoordinationSeconds, int CatalogueValiditySeconds)
 {
-    internal const int MaximumOutputTokens = PersonalProviderQualification.MaximumAcceptedOutputTokens;
-    internal const int DefaultRawStreamBytes = 256 * 1024;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PersonalBuildLimits? Ceilings { get; init; }
 
-    internal bool ValidFor(int executionSeconds) =>
-        executionSeconds is >= 1 and <= 120 &&
-        CoordinationSeconds > executionSeconds && CoordinationSeconds <= 150 &&
-        CatalogueValiditySeconds > executionSeconds && CatalogueValiditySeconds <= 180 &&
-        FinalUtf8Bytes is >= 1 and <= GeneratedBuildPolicy.MaximumSupportedResponseBytes &&
-        WritableExcerptBytes is >= 1 and <= GeneratedBuildPolicy.MaximumSupportedExcerptBytes &&
-        WritableExcerptBytes <= FinalUtf8Bytes &&
-        RawStreamBytes >= 6 * FinalUtf8Bytes + 4096 && RawStreamBytes <= 4 * 1024 * 1024;
+    internal PersonalBuildLimits AuthorizedCeilings => Ceilings ?? PersonalBuildLimits.PilotCeilings;
+
+    internal PersonalBuildLimits Resolve(NativeInferenceRoute route) =>
+        new(route.SubscriptionInputLimits ?? PersonalBuildLimits.Compatibility.Input,
+            route.OutputTokens, route.TimeoutSeconds, CoordinationSeconds, CatalogueValiditySeconds,
+            FinalUtf8Bytes, WritableExcerptBytes, RawStreamBytes);
+
+    internal bool ValidFor(NativeInferenceRoute route) =>
+        route.SubscriptionInputLimits is not null && Resolve(route).Within(AuthorizedCeilings);
 }

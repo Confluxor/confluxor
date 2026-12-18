@@ -9,7 +9,7 @@ namespace Confluxor.Worker.Transport;
 /// <summary>Operator-provisioned libcurl/OpenSSL transport. The native transfer checks the live TLS session.</summary>
 internal sealed class HybridCurlTransport
 {
-    private const int MaximumRequest = 256 * 1024;
+    private const int MaximumRequest = Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes;
     private const int MaximumHeaders = 16 * 1024;
     private static readonly Lazy<HybridCurlTransport> Configured = new(() => Load(
         Environment.GetEnvironmentVariable("CONFLUXOR_HYBRID_CURL_LIBRARY"),

@@ -234,8 +234,10 @@ public sealed partial class StockEngineeringCatalog
             service.Evidence.DedicatedSubscription is { } qualification)
         {
             budgetReceipt = new(qualification.ConfigurationSha256, installedInput, effectiveInput,
-                "installation-and-deployment-workspace-policy", service.OutputTokens, installedBudget.FinalUtf8Bytes,
-                installedBudget.WritableExcerptBytes, installedBudget.RawStreamBytes,
+                execution.Configuration.PersonalBudget is null ? "installation-and-deployment-workspace-policy"
+                    : "installation-and-deployment-workspace-and-workflow-policy",
+                service.OutputTokens, build.Policy.MaximumResponseBytes,
+                build.Policy.MaximumExcerptBytes, installedBudget.RawStreamBytes,
                 service.DedicatedSubscriptionRoute.TimeoutSeconds, installedBudget.CoordinationSeconds,
                 installedBudget.CatalogueValiditySeconds);
         }

@@ -82,6 +82,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
         ArgumentNullException.ThrowIfNull(begin);
         if (check.Deployment == Guid.Empty || check.CommittedDispatch != binding || check.Provider != binding.Provider ||
             binding.Funding != Confluxor.Core.ExecutionFunding.Subscription || binding.FundingAuthority is not null ||
+            check.PersonalBuild && !binding.PersonalProviderManagedSubscription ||
             check.PromptSha256 is not { Length: 64 } || !check.PromptSha256.All(char.IsAsciiHexDigit) ||
             !check.AllowedBy(check.Baseline) || string.IsNullOrWhiteSpace(task))
             return null;
@@ -128,7 +129,16 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             }
 
             var latestPossible = databaseNow + Stopwatch.GetElapsedTime(sampledAt);
-            if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(30) ||
+            var sealedBudget = wire?.Authority?.Latest.Inputs.ContextReceipt?.SubscriptionBudget;
+            var executionSeconds = Confluxor.Core.PersonalBuildLimits.Compatibility.ExecutionSeconds;
+            if (check.PersonalBuild && sealedBudget is not null)
+            {
+                if (!binding.PersonalProviderManagedSubscription ||
+                    sealedBudget is not { ExecutionSeconds: > 0 and <= Confluxor.Core.PersonalBuildTechnicalBounds.TransportSeconds })
+                    return null;
+                executionSeconds = sealedBudget.ExecutionSeconds;
+            }
+            if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(executionSeconds) ||
                 wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding ||
                 wire.VerifiedAuthorRecovery != evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery ||
                 evidence.Latest.Inputs.ContextReceipt?.PromptSha256 != check.PromptSha256 ||

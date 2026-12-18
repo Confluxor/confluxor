@@ -28,8 +28,9 @@ public sealed record SubscriptionInputDispatchCheck(string Provider, Subscriptio
     public ProviderDispatchBinding? CommittedDispatch { get; init; }
 
     public string? PromptSha256 { get; init; }
+    public bool PersonalBuild { get; init; }
 
-    public bool AllowedBy(SubscriptionInputLimits limits) => limits.Valid &&
+    public bool AllowedBy(SubscriptionInputLimits limits) => (PersonalBuild ? limits.ValidPersonalWire : limits.Valid) &&
         Words >= 0 && Words <= limits.MaximumWords && Bytes > 0 && Bytes <= limits.MaximumSerializedBytes;
 }
 

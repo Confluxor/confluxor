@@ -73,7 +73,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         {
             var limits = route.SubscriptionInputLimits ?? SubscriptionInputLimits.Default;
             if (request.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
-            subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, request.Prompt, limits);
+            subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, request.Prompt, limits, personalBuild: route.PersonalBuildBudget is not null);
             if (subscriptionPayload is null) return Result(ExecutionStatus.PolicyUnavailable);
         }
         var duration = TimeSpan.FromSeconds(route.TimeoutSeconds);

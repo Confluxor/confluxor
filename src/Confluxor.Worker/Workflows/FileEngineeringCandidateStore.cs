@@ -184,7 +184,7 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         if (reference is null) return null;
         var digest = System.Text.Encoding.ASCII.GetString(reference);
         if (!digest.All(char.IsAsciiHexDigit)) return null;
-        var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".response"), 1, 131072, token);
+        var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".response"), 1, GeneratedBuildPolicy.MaximumSupportedResponseBytes, token);
         return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest
             ? System.Text.Encoding.UTF8.GetString(bytes) : null;
     }

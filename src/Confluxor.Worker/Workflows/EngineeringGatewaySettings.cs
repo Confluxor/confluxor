@@ -39,7 +39,7 @@ public sealed record EngineeringRunGrant(Guid Run, Guid Member, Guid Task, strin
 
 internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, EngineeringRunGrant Grant)
 {
-    internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(PersonalBuildLimits.Compatibility.ExecutionSeconds);
     private static readonly TimeSpan PersonalBuildCoordinationTimeout = TimeSpan.FromSeconds(60);
 
     private bool PersonalBuild => Service.InstallationCatalogueQualification && Service.UsesPersonalSubscription &&
@@ -48,7 +48,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
 
     private TimeSpan ExecutionTimeout => PersonalBuild ? Service.ProviderDuration : ProviderTimeout;
     internal TimeSpan CoordinationTimeout => PersonalBuild
-        ? TimeSpan.FromSeconds(Service.PersonalBuildBudget?.CoordinationSeconds ?? 60) : ProviderTimeout;
+        ? TimeSpan.FromSeconds(Service.PersonalBuildBudget?.CoordinationSeconds ?? PersonalBuildLimits.Compatibility.CoordinationSeconds) : ProviderTimeout;
 
     internal RoutingDecision? Decision { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);

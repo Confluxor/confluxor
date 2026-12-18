@@ -13,8 +13,8 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
     RouteIdentity Route, string Qualification, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int OutputTokens)
 {
     public const string WorkReference = "personal-provider-qualification:v1";
-    public const int MaximumLegacyOutputTokens = 1024;
-    public const int MaximumAcceptedOutputTokens = 8192;
+    public static int MaximumLegacyOutputTokens => PersonalBuildLimits.Compatibility.OutputTokens;
+    public static int MaximumAcceptedOutputTokens => PersonalBuildTechnicalBounds.OutputTokens;
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool UseInstalledBuildBudget { get; init; }

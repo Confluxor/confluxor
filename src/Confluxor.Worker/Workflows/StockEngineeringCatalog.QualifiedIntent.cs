@@ -193,7 +193,7 @@ public sealed partial class StockEngineeringCatalog
         if (route.Evidence.DedicatedSubscription is not null)
             return route.LocalSubscriptionLimits is { } limits &&
                 ProviderPreventiveLimits.LocalSubscriptionPayload(route.Route.Model, prompt,
-                    effectiveInput is null ? limits : limits.Tighten(effectiveInput)) is not null;
+                    effectiveInput is null ? limits : limits.Tighten(effectiveInput), personalBuild: route.PersonalBuildBudget is not null) is not null;
         if (route.Evidence.Native is not { LocalInputAccounting: not null } native) return true;
         var deadline = now.AddSeconds(native.TimeoutSeconds);
         return deadline <= route.StatusExpiresAt &&

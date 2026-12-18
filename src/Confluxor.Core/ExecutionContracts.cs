@@ -54,7 +54,7 @@ public sealed record ExecutionRequest(
     public ExecutionRequest WithSubscriptionInputCeiling(SubscriptionInputLimits? ceiling)
     {
         if (ceiling is null) return this;
-        if (!ceiling.Valid) throw new ArgumentException("Invalid subscription input ceiling.", nameof(ceiling));
+        if (!ceiling.ValidPersonalWire) throw new ArgumentException("Invalid subscription input ceiling.", nameof(ceiling));
         return this with { WorkspaceSubscriptionInputLimits = WorkspaceSubscriptionInputLimits?.Tighten(ceiling) ?? ceiling };
     }
     /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>

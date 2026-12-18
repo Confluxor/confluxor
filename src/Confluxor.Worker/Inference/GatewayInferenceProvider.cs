@@ -147,14 +147,15 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (request.WorkspaceSubscriptionInputLimits is { } workspace)
             {
                 // The Build plan has sealed the effective installation and workspace intersection.
-                if (gateway.PersonalBuildBudget is not null && limits != workspace)
+                if (gateway.PersonalBuildBudget is not null && limits.Tighten(workspace) != workspace)
                     return Failure(ExecutionStatus.PolicyUnavailable);
                 limits = limits.Tighten(workspace);
             }
             if (gateway.Evidence.SubscriptionInputLimits is not null) localLimits = limits;
-            subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, request.Prompt, limits, out var words);
+            subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, request.Prompt, limits, out var words, personalBuild: gateway.PersonalBuildBudget is not null);
             if (subscriptionPayload is not null)
-                subscriptionCheck = new(gateway.Route.ProviderId, baseline, words, subscriptionPayload.Length, Deployment);
+                subscriptionCheck = new(gateway.Route.ProviderId, baseline, words, subscriptionPayload.Length, Deployment)
+                    { PersonalBuild = gateway.PersonalBuildBudget is not null };
             if (gateway.LegacySubscriptionBound is { } legacy)
                 effectiveInput = ProviderPreventiveLimits.SubscriptionInput(legacy,
                     gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);

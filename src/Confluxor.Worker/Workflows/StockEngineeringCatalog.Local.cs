@@ -46,7 +46,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
         string[]? WritablePaths = null, string[]? ParallelAuthorPaths = null,
         string? QualifiedEvidence = null, DateTimeOffset? GrantExpiresAt = null, bool ReviewImportedBuild = false,
-        ImmutableDictionary<string, BuildTextExcerpt>? WritableExcerpts = null, ImportedReviewer? Reviewer = null)
+        ImmutableDictionary<string, BuildTextExcerpt>? WritableExcerpts = null, ImportedReviewer? Reviewer = null,
+        PersonalBuildScopeLimits? PersonalBudget = null)
     {
         internal int ProposalVersion => Version == 1 ? 2 : 3;
 
@@ -500,6 +501,16 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             return null;
         var personalRoute = configuration.ReviewImportedBuild ? gateways?.FindService(configuration.Recipient) : null;
         var personalBudget = personalRoute?.PersonalBuildBudget;
+        var scopeBudget = configuration.PersonalBudget;
+        if (scopeBudget is not null && (personalBudget is null ||
+            scopeBudget.Input is { ValidPersonalWire: false } ||
+            scopeBudget.FinalUtf8Bytes is <= 0 || scopeBudget.FinalUtf8Bytes > personalBudget.FinalUtf8Bytes ||
+            scopeBudget.WritableExcerptBytes is <= 0 || scopeBudget.WritableExcerptBytes > personalBudget.WritableExcerptBytes))
+            return null;
+        int finalBytes = scopeBudget?.FinalUtf8Bytes ?? personalBudget?.FinalUtf8Bytes ?? GeneratedBuildPolicy.DefaultResponseBytes;
+        if (scopeBudget?.WritableExcerptBytes > finalBytes) return null;
+        int excerptBytes = Math.Min(finalBytes, scopeBudget?.WritableExcerptBytes ??
+            personalBudget?.WritableExcerptBytes ?? GeneratedBuildPolicy.DefaultExcerptBytes);
         SubscriptionInputLimits? effectiveInput = null;
         if (personalBudget is not null)
         {
@@ -510,6 +521,11 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             {
                 effectiveInput = baselineLimits.Tighten(await inputConfiguration.ResolveSubscriptionInputLimitsAsync(
                     personalRoute.PersonalCatalogueDeployment, intent.Workspace, configuration.Recipient, baselineLimits, token));
+                if (scopeBudget?.Input is { } scopedInput)
+                {
+                    if (baselineLimits.Tighten(scopedInput) != scopedInput) return null;
+                    effectiveInput = effectiveInput.Tighten(scopedInput);
+                }
             }
             catch (Confluxor.Persistence.PostgreSql.PostgreSqlPersistenceException) { return null; }
         }
@@ -517,8 +533,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             {
                 ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin,
                 EffectiveSubscriptionInputLimits = effectiveInput,
-                MaximumExcerptBytes = personalBudget?.WritableExcerptBytes ?? GeneratedBuildPolicy.DefaultExcerptBytes,
-                MaximumResponseBytes = personalBudget?.FinalUtf8Bytes ?? GeneratedBuildPolicy.DefaultResponseBytes,
+                MaximumExcerptBytes = excerptBytes,
+                MaximumResponseBytes = finalBytes,
                 RemoteWorkspacePaths = remotePaths,
                 WritableExcerpts = configuration.WritableExcerpts ?? ImmutableDictionary<string, BuildTextExcerpt>.Empty,
                 ParallelAuthorPaths = (configuration.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal)

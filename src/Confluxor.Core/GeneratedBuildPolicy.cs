@@ -13,10 +13,10 @@ public readonly record struct BuildTextExcerpt(
 /// <summary>All policy fields come from the service and its exact captured tree.</summary>
 public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, ImmutableHashSet<string> WritablePaths)
 {
-    public const int DefaultExcerptBytes = 8192;
-    public const int DefaultResponseBytes = 32768;
-    public const int MaximumSupportedExcerptBytes = 16384;
-    public const int MaximumSupportedResponseBytes = 65536;
+    public static int DefaultExcerptBytes => PersonalBuildLimits.Compatibility.WritableExcerptBytes;
+    public static int DefaultResponseBytes => PersonalBuildLimits.Compatibility.FinalUtf8Bytes;
+    public const int MaximumSupportedExcerptBytes = PersonalBuildTechnicalBounds.ArtifactBytes;
+    public const int MaximumSupportedResponseBytes = PersonalBuildTechnicalBounds.ArtifactBytes;
 
     public int MaximumExcerptBytes { get; init; } = DefaultExcerptBytes;
     public int MaximumResponseBytes { get; init; } = DefaultResponseBytes;
@@ -37,7 +37,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
 
     public bool Valid => MaximumExcerptBytes is > 0 and <= MaximumSupportedExcerptBytes &&
         MaximumResponseBytes is > 0 and <= MaximumSupportedResponseBytes &&
-        EffectiveSubscriptionInputLimits is null or { Valid: true } && ProposalVersion is 1 or 2 or 3 &&
+        EffectiveSubscriptionInputLimits is null or { ValidPersonalWire: true } && ProposalVersion is 1 or 2 or 3 &&
         (!RemoteWorkspacePaths || ProposalVersion == 3) &&
         (ExecutableCheckPolicyDigest is null || ExecutableCheckPolicyDigest is { Length: 64 } digest &&
             digest.All(char.IsAsciiHexDigit)) &&

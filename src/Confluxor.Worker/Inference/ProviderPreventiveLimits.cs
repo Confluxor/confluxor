@@ -15,13 +15,13 @@ internal static class ProviderPreventiveLimits
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits) =>
-        LocalSubscriptionPayload(model, input, limits, out _);
+    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, bool personalBuild = false) =>
+        LocalSubscriptionPayload(model, input, limits, out _, personalBuild);
 
-    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, out int words)
+    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, out int words, bool personalBuild = false)
     {
         words = 0;
-        if (!limits.Valid || string.IsNullOrWhiteSpace(input) || input.Length > limits.MaximumSerializedBytes)
+        if (!(personalBuild ? limits.ValidPersonalWire : limits.Valid) || string.IsNullOrWhiteSpace(input) || input.Length > limits.MaximumSerializedBytes)
             return null;
         // Count each run of Unicode letters or numbers as one word. Combining marks extend
         // an existing word. All other characters delimit words, regardless of locale.

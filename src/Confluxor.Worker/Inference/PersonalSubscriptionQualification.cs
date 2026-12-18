@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Confluxor.Worker.Management;
+using Confluxor.Core;
 using Microsoft.Win32.SafeHandles;
 
 namespace Confluxor.Worker.Inference;
@@ -181,8 +182,9 @@ internal static class PersonalSubscriptionQualification
         var sender = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configurationBytes, QualifiedGateway.Json);
         if (sender is not { Version: 1, TransportPolicy: "tls13", InputTokens: > 0 and <= 4096, Route:
                 { Protocol: NativeInferenceRoute.ChatGpt, Authentication: "registered-oauth", RegistrationDirectory: null,
-                  SubscriptionInputLimits.Valid: true } } ||
-            (sender.Route.PersonalBuildBudget is null && sender.Route.TimeoutSeconds != 30) ||
+                  SubscriptionInputLimits: not null } } ||
+            (sender.Route.PersonalBuildBudget is null && (sender.Route.TimeoutSeconds != PersonalBuildLimits.Compatibility.ExecutionSeconds ||
+                sender.Route.SubscriptionInputLimits is not { Valid: true })) ||
             sender.Route.OutputTokens > sender.Route.MaximumDedicatedOutputTokens ||
             !PersonalSenderInstallation.Allows(sender, installation, directory) ||
             !QualifiedGateway.Identifier(sender.PriceVersion) ||

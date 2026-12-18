@@ -10,6 +10,9 @@ namespace Confluxor.Worker.Inference;
 internal static class DedicatedSubscriptionHandoff
 {
     internal const string Path = "/v1/dedicated-subscription";
+    internal static int PermitLimit(QualifiedGateway gateway) =>
+        gateway.PersonalBuildBudget is not null && gateway.LocalSubscriptionLimits is { } limits
+            ? PersonalBuildTechnicalBounds.PermitBytes(limits.MaximumSerializedBytes) : MaximumPermitBytes;
     internal const int MaximumPermitBytes = 2 * SubscriptionInputLimits.MaximumSupportedSerializedBytes + 8192;
 
     internal sealed record Receipt(Guid Dispatch, string PermitSha256, ExecutionStatus Status, string? Text, TokenUsage? Usage);
@@ -33,7 +36,7 @@ internal static class DedicatedSubscriptionHandoff
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, TimeSpan.Zero, null);
-        if (body.Length > MaximumPermitBytes)
+        if (body.Length > PermitLimit(gateway))
             return Failure(ExecutionStatus.PolicyUnavailable);
 
         using var client = new HttpClient(transport()) { Timeout = Timeout.InfiniteTimeSpan };
@@ -51,7 +54,7 @@ internal static class DedicatedSubscriptionHandoff
             response.Content.Headers.ContentEncoding.Count != 0)
             return Failure(ExecutionStatus.UnknownProviderOutcome);
 
-        int maximum = 6 * gateway.OutputBytes + 4096;
+        int maximum = PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes);
         if (response.Content.Headers.ContentLength > maximum)
             return Failure(ExecutionStatus.UnknownProviderOutcome);
         await using var stream = await response.Content.ReadAsStreamAsync(token);

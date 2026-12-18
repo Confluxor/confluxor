@@ -39,9 +39,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PersonalBuildTransportBudget? PersonalBuildBudget { get; init; }
 
-    internal int MaximumResponseStreamBytes => PersonalBuildBudget?.RawStreamBytes ?? PersonalBuildTransportBudget.DefaultRawStreamBytes;
-    internal int CatalogueValiditySeconds => PersonalBuildBudget?.CatalogueValiditySeconds ?? 60;
-    internal int MaximumDedicatedOutputTokens => PersonalBuildBudget is null ? MaximumMeteredOutputTokens : PersonalBuildTransportBudget.MaximumOutputTokens;
+    internal int MaximumResponseStreamBytes => PersonalBuildBudget?.RawStreamBytes ?? PersonalBuildLimits.Compatibility.RawStreamBytes;
+    internal int CatalogueValiditySeconds => PersonalBuildBudget?.CatalogueValiditySeconds ?? PersonalBuildLimits.Compatibility.CatalogueValiditySeconds;
+    internal int MaximumDedicatedOutputTokens => PersonalBuildBudget?.AuthorizedCeilings.OutputTokens ?? MaximumMeteredOutputTokens;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LocalTokenQualification? LocalInputAccounting { get; init; }
@@ -75,12 +75,13 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     internal void Validate()
     {
         if (!Identifier(Id) || !Identifier(Model) || InputBytes is < 1 or > 65536 ||
-            OutputTokens is < 1 or > 8192 || TimeoutSeconds is < 1 or > 300 || FundingBasis == ExecutionFunding.Unknown)
+            OutputTokens < 1 || (PersonalBuildBudget is null && OutputTokens > 8192) ||
+            TimeoutSeconds is < 1 or > PersonalBuildTechnicalBounds.TransportSeconds || FundingBasis == ExecutionFunding.Unknown)
             throw new InvalidDataException("Invalid native inference limits or identity.");
-        if (SubscriptionInputLimits is { } subscriptionLimits && (Protocol != ChatGpt || !subscriptionLimits.Valid))
+        if (SubscriptionInputLimits is { } subscriptionLimits && (Protocol != ChatGpt || !(PersonalBuildBudget is null ? subscriptionLimits.Valid : subscriptionLimits.ValidPersonalWire)))
             throw new InvalidDataException("Invalid local subscription input limits.");
         if (PersonalBuildBudget is { } budget &&
-            (Protocol != ChatGpt || SubscriptionInputLimits is not { Valid: true } || !budget.ValidFor(TimeoutSeconds)))
+            (Protocol != ChatGpt || !budget.ValidFor(this)))
             throw new InvalidDataException("Invalid personal Build budget.");
         if (RegistrationDirectory != null && (Protocol != ChatGpt || !Path.IsPathFullyQualified(RegistrationDirectory) ||
             Path.GetFullPath(RegistrationDirectory) != RegistrationDirectory))

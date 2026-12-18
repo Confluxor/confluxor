@@ -717,7 +717,7 @@ public sealed partial class SchedulingTransaction
     }
     private static void LeaseDuration(TimeSpan duration)
     {
-        if (duration < TimeSpan.FromSeconds(1) || duration > TimeSpan.FromHours(1)) throw new ArgumentOutOfRangeException(nameof(duration));
+        if (duration < TimeSpan.FromSeconds(1) || duration > TimeSpan.FromSeconds(PersonalBuildTechnicalBounds.MaximumLeaseSeconds)) throw new ArgumentOutOfRangeException(nameof(duration));
     }
     private static DateTimeOffset Instant(DateTimeOffset value)
     {

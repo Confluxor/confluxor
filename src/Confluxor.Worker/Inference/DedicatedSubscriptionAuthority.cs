@@ -27,7 +27,7 @@ internal sealed class DedicatedSubscriptionAuthority(
     {
         try
         {
-            if (!context.Request.IsHttps || context.Request.ContentLength > DedicatedSubscriptionHandoff.MaximumPermitBytes ||
+            if (!context.Request.IsHttps || context.Request.ContentLength > DedicatedSubscriptionHandoff.PermitLimit(gateway) ||
                 !MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var content) || content.MediaType != "application/json" ||
                 context.Request.Headers.ContentEncoding.Count != 0 ||
                 !AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(), out var authorization) ||
@@ -39,7 +39,7 @@ internal sealed class DedicatedSubscriptionAuthority(
             if (!CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(authorization.Parameter!))))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
-                size.MaxRequestBodySize = DedicatedSubscriptionHandoff.MaximumPermitBytes;
+                size.MaxRequestBodySize = DedicatedSubscriptionHandoff.PermitLimit(gateway);
             var receipt = await ExecuteAsync(context.Request.Body, context.RequestAborted);
             return receipt is null ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.Json(receipt, QualifiedGateway.Json);
         }
@@ -55,7 +55,7 @@ internal sealed class DedicatedSubscriptionAuthority(
         if (gateway.Evidence.DedicatedSubscription is not { } qualification || deployment == Guid.Empty ||
             gateway.Evidence.SubscriptionInputLimits is not { } baseline || !gateway.ModelQualificationCurrent)
             return null;
-        byte[] body = new byte[DedicatedSubscriptionHandoff.MaximumPermitBytes + 1];
+        byte[] body = new byte[DedicatedSubscriptionHandoff.PermitLimit(gateway) + 1];
         int count = await input.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, token);
         if (count == body.Length)
             return null;
@@ -64,16 +64,17 @@ internal sealed class DedicatedSubscriptionAuthority(
         if (intent is not { Version: 1, Operation: "exclusive-provider-send-v1", Scope: { } scope, DispatchBinding: { } binding } ||
             scope.Workspace == Guid.Empty || scope.Dispatch == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty ||
             !DedicatedSubscriptionHandoff.MatchesBinding(binding, scope, gateway) ||
-            !Qualified(scope, intent) || intent.WorkspaceSubscriptionInputLimits is not { Valid: true } proposed)
+            !Qualified(scope, intent) || intent.WorkspaceSubscriptionInputLimits is not { } proposed ||
+            !(gateway.PersonalBuildBudget is null ? proposed.Valid : proposed.ValidPersonalWire))
             return null;
 
         var payload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, intent.Prompt,
-            baseline.Tighten(proposed), out var words);
+            baseline.Tighten(proposed), out var words, personalBuild: gateway.PersonalBuildBudget is not null);
         if (payload is null || DedicatedProviderSender.Digest(payload) != intent.RequestSha256)
             return null;
 
         var check = new SubscriptionInputDispatchCheck(gateway.Route.ProviderId, baseline, words, payload.Length, deployment)
-        { CommittedDispatch = binding, PromptSha256 = DedicatedProviderSender.PromptDigest(intent.Prompt) };
+        { PersonalBuild = gateway.PersonalBuildBudget is not null, CommittedDispatch = binding, PromptSha256 = DedicatedProviderSender.PromptDigest(intent.Prompt) };
 
         using var root = PosixPrivateStorage.OpenDirectory(directory);
         PosixPrivateStorage.RequireExclusiveAcl(root);

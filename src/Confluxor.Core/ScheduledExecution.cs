@@ -117,7 +117,7 @@ public sealed class ScheduledExecution(
             return await RefusePreparationAsync(request is null ? SchedulingReason.WorkUnavailable : SchedulingReason.PolicyDenied,
                 request is null ? CoordinationReason.ProviderAcquisitionFailed : CoordinationReason.InvalidRequest, inputs).ConfigureAwait(false);
         // Keep a settlement margin inside the lease.
-        if (request.CoordinationTimeout <= TimeSpan.Zero || request.CoordinationTimeout + TimeSpan.FromSeconds(10) > leaseDuration)
+        if (request.CoordinationTimeout <= TimeSpan.Zero || request.CoordinationTimeout + TimeSpan.FromSeconds(PersonalBuildTechnicalBounds.SettlementMarginSeconds) > leaseDuration)
             return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.ExecutionDurationExhausted, inputs)
                 .ConfigureAwait(false);
         if (controls?.MayDispatch(job.Work.ProviderId) == false)

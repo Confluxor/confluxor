@@ -121,9 +121,10 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         if (consumed != key.Length || verifier.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7")
             return Refused();
         var permitPayloadLimit = route.PersonalBuildBudget is null
-            ? NativeInstrumentExecution.MaximumAttestationPayloadBytes : DedicatedSubscriptionHandoff.MaximumPermitBytes;
+            ? NativeInstrumentExecution.MaximumAttestationPayloadBytes :
+                PersonalBuildTechnicalBounds.PermitBytes(route.SubscriptionInputLimits!.MaximumSerializedBytes);
         // The signed envelope carries the exact permit as base64 plus fixed signature and JSON framing.
-        byte[] frame = new byte[4 * ((permitPayloadLimit + 2) / 3) + 257];
+        byte[] frame = new byte[PersonalBuildTechnicalBounds.EnvelopeBytes(permitPayloadLimit) + 1];
         var length = await input.ReadAtLeastAsync(frame, frame.Length, throwOnEndOfStream: false, token);
         if (length == frame.Length) return Refused();
         var signed = JsonSerializer.Deserialize<QualifiedGateway.Envelope>(frame.AsSpan(0, length), QualifiedGateway.Json);
@@ -156,7 +157,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             long handoffStarted = Stopwatch.GetTimestamp();
             var limits = route.SubscriptionInputLimits ?? SubscriptionInputLimits.Default;
             if (permit.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
-            var payload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, permit.Prompt, limits);
+            var payload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, permit.Prompt, limits, personalBuild: route.PersonalBuildBudget is not null);
             // Evidence enrolled with the previous contract may still elect to enforce its stricter bound.
             var legacyProof = route.SubscriptionInputLimits is null ? configuration.EffectiveInput : null;
             int? inputBound = legacyProof is null ? null : ProviderPreventiveLimits.SubscriptionInput(legacyProof,

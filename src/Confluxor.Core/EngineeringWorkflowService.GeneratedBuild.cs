@@ -337,7 +337,11 @@ public sealed partial class EngineeringWorkflowService
                     CheckSourceAuthority = intent is null ? null : SourceCurrentAsync,
                     InvocationCurrent = invocationCurrent
                 };
-                var done = await execution.RunAsync(stageId, Worker, TimeSpan.FromMinutes(6), ct);
+                var lease = TimeSpan.FromMinutes(6);
+                if (sourceRequest?.Execution.ContextReceipt?.SubscriptionBudget is { } personal)
+                    lease = TimeSpan.FromSeconds(Math.Max(lease.TotalSeconds,
+                        personal.CoordinationSeconds + PersonalBuildTechnicalBounds.SettlementMarginSeconds));
+                var done = await execution.RunAsync(stageId, Worker, lease, ct);
                 if (done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
                     role is "author" or "author-revision" && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
                     await scheduler.RecordHeldComputationAsync(await scheduler.ReadEngineeringRunAsync(stageId, ct), registry, ct);

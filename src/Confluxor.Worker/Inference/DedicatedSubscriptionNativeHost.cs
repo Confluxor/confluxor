@@ -1,3 +1,4 @@
+using Confluxor.Core;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
@@ -132,7 +133,9 @@ internal static class DedicatedSubscriptionNativeHost
         {
             options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
             options.AddServerHeader = false;
-            options.Limits.MaxRequestBodySize = DedicatedSubscriptionHandoff.MaximumPermitBytes;
+            options.Limits.MaxRequestBodySize = state.Configuration.MeteredWorkspace is null
+                ? PersonalBuildTechnicalBounds.PermitBytes(PersonalBuildTechnicalBounds.RequestBytes)
+                : DedicatedSubscriptionHandoff.MaximumPermitBytes;
             options.Limits.MaxRequestHeadersTotalSize = 8192;
             options.Limits.MaxRequestLineSize = 2048;
             options.Limits.MaxConcurrentConnections = 16;

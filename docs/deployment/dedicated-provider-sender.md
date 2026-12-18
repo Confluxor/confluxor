@@ -475,3 +475,70 @@ The input-policy APIs apply to existing input limits. The remaining opt-in
 settings currently use the protected installation file. Portal, CLI and API editing for those settings remains an interface gap. The
 existing run-graph API exposes the receipt. Dedicated portal and CLI budget
 editors are outside this candidate.
+
+#### Administrator ceilings
+
+The existing route fields select operational defaults for that provider. The
+optional `route.personalBuildBudget.ceilings` object authorizes the upper
+bounds for those settings. The entire sender configuration is pinned to the
+catalogue qualification. Raising a ceiling alone leaves the selected defaults
+unchanged. Apply the new pinned configuration and qualify its new identity to
+use a different budget. Existing sealed runs require their recorded identity.
+Route files without `ceilings` retain the earlier pilot validation profile.
+
+This example authorizes values above the pilot defaults. It does not select them.
+
+```json
+{
+  "input": {"maximumWords": 15000, "maximumSerializedBytes": 192000},
+  "outputTokens": 16000,
+  "executionSeconds": 190,
+  "coordinationSeconds": 240,
+  "catalogueValiditySeconds": 290,
+  "finalUtf8Bytes": 120000,
+  "writableExcerptBytes": 32000,
+  "rawStreamBytes": 8388608
+}
+```
+
+Workspace input policy intersects the provider defaults. A pinned Build
+configuration selected for a project workflow can also set
+`personalBudget.input`, `personalBudget.finalUtf8Bytes`, and
+`personalBudget.writableExcerptBytes` to restrict the source and proposal
+limits. The execution, catalogue, stream and output-token settings currently
+apply to the qualified provider route. The existing stage receipt reports the
+effective values for inspection through the run graph. The installation ceiling
+type is a serializable contract for future management clients. Existing
+deployment and workspace input-policy write interfaces retain their earlier
+65,536 representation. Larger installation input budgets can be selected and
+used without a stored input override.
+
+#### Fixed implementation bounds
+
+- The pinned TLS bridge defines a 256 KiB request buffer and a 300-second
+  transfer deadline. Serialized personal subscription input remains within
+  that request buffer. A bounded metadata allowance and exact base64 framing
+  determine the separate signed permit and envelope bounds.
+- The staged output store and reader share a 256 KiB per-response allocation
+  boundary. Excerpts fit the response boundary. The larger Build tree and
+  source-capture bounds remain independent.
+- The SSE reader buffers and parses complete events with an absolute 16 MiB
+  allocation limit. The administrator may choose a smaller wire budget.
+  Receipt framing reserves six encoded bytes per final UTF-8 byte plus fixed
+  metadata space.
+- Coordination includes a settlement margin within the scheduler's one-hour
+  lease bound. Catalogue lifetime stays within the scheduler horizon and the
+  current grant expiry. Each request keeps its original signed deadline.
+- The native result counters are integers. Whole-run output-token provisioning
+  must sum four bookings without overflow. Account capacity and independently
+  qualified provider capabilities also constrain execution.
+- Separate bounds for credentials, certificates, metered contracts and generic
+  attestations continue to apply. The legacy sender deadline remains the
+  compatibility fallback for dispatches without a sealed personal Build budget.
+
+The next additive migration reads the personal Build execution limit from the
+durable dispatch receipt. The database continues to require the same restricted
+sender identity, current membership, source, reservation and lease. It retains
+the older deadline behavior for bookings without this receipt. Apply the
+migration only through the normal installation procedure after independent
+qualification.
