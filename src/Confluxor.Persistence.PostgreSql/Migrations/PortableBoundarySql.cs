@@ -16,6 +16,8 @@ internal static class PortableBoundarySql
 
     internal const string SenderAuthorityStoredInputBody = "61ab22336f8d5e776b6f81266bf740727ff4d7cbac573aed6515882bc3da53d2";
 
+    internal const string SenderAuthorityCheckpointFlagBody = "05e73c6f51ce3824780b4bd8d232a38b92ce2bab08dbf3fa30cb7e93f1efc6ba";
+
     internal const string SenderAuthorityRecoveryBody = "f0470399c69297d95fed10d465fbfefb2422a6090e409253d5ca2d7e82da1a4d";
 
     internal const string SenderAuthorityScalarBody = "e20c1fd28ee908bd6e58f5b372acc3de71215bcc17910bb68c306d32a293e6e7";
@@ -420,7 +422,7 @@ internal static class PortableBoundarySql
                     CROSS JOIN (SELECT CASE WHEN EXISTS (
                         SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                         WHERE n.nspname='orchestration' AND p.proname='read_subscription_sender_dispatch'
-                            AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='{{SenderAuthorityStoredInputBody}}'
+                            AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') IN ('{{SenderAuthorityStoredInputBody}}','{{SenderAuthorityCheckpointFlagBody}}')
                     ) THEN {{Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes}} ELSE 65536 END AS maximum) input_storage
                     WHERE c.conrelid=to_regclass('orchestration.subscription_input_ceiling_events'))
            ))
@@ -802,7 +804,7 @@ internal static class PortableBoundarySql
                   OR CASE WHEN p.oid=to_regprocedure('{{MeteredSenderAuthoritySignature}}')
                         THEN encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') <> '{{MeteredSenderAuthorityBody}}'
                         ELSE encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') NOT IN
-                            ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}','{{SenderAuthorityScalarBody}}','{{SenderAuthorityRecoveryBody}}','{{SenderAuthorityRecoveryContinuityBody}}','{{SenderAuthorityExecutionBudgetBody}}','{{SenderAuthorityStoredInputBody}}')
+                            ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}','{{SenderAuthorityScalarBody}}','{{SenderAuthorityRecoveryBody}}','{{SenderAuthorityRecoveryContinuityBody}}','{{SenderAuthorityExecutionBudgetBody}}','{{SenderAuthorityStoredInputBody}}','{{SenderAuthorityCheckpointFlagBody}}')
                      END
                   OR p.proacl IS NULL
            )
