@@ -14,6 +14,12 @@ public sealed record EngineeringReference(string Origin, string SourceId, string
 public sealed record ContextSourceReceipt(string Origin, string SourceId, string Version,
     string? VerificationReference = null, string? ReviewReference = null);
 
+/// <summary>Effective subscription limits and their authority references at dispatch.</summary>
+public sealed record SubscriptionExecutionBudgetReceipt(string InstallationConfigurationSha256,
+    SubscriptionInputLimits InstallationInputLimits, SubscriptionInputLimits EffectiveInputLimits,
+    string InputPolicyOrigin, int AcceptedOutputTokens, int FinalUtf8Bytes, int WritableExcerptBytes,
+    int RawStreamBytes, int ExecutionSeconds, int CoordinationSeconds, int CatalogueValiditySeconds);
+
 /// <summary>Recorded with the durable dispatch. The digest covers the final serialized stage prompt.</summary>
 public sealed record ExecutionContextReceipt(int Version, string RepositoryRevision, string PolicyDigest,
     string Model, string Recipient, string Stage, ExecutionContextBudget Budget,
@@ -24,6 +30,9 @@ public sealed record ExecutionContextReceipt(int Version, string RepositoryRevis
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelRevisionReference { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SubscriptionExecutionBudgetReceipt? SubscriptionBudget { get; init; }
 
     public string? QualifiedRuntimeVersion { get; init; }
     public string? ComparableAuthorInputSha256 { get; init; }

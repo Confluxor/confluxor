@@ -226,6 +226,19 @@ public sealed partial class StockEngineeringCatalog
         var prompt = request.ToJsonString();
         if (!bound.Budget.Fits(prompt) || ContextDisclosure.ContainsCredential(prompt) ||
             !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now, build.Policy.EffectiveSubscriptionInputLimits)) return null;
+        var service = grant.Gateway.Service;
+        SubscriptionExecutionBudgetReceipt? budgetReceipt = null;
+        if (service.PersonalBuildBudget is { } installedBudget &&
+            service.LocalSubscriptionLimits is { } installedInput &&
+            build.Policy.EffectiveSubscriptionInputLimits is { } effectiveInput &&
+            service.Evidence.DedicatedSubscription is { } qualification)
+        {
+            budgetReceipt = new(qualification.ConfigurationSha256, installedInput, effectiveInput,
+                "installation-and-deployment-workspace-policy", service.OutputTokens, installedBudget.FinalUtf8Bytes,
+                installedBudget.WritableExcerptBytes, installedBudget.RawStreamBytes,
+                service.DedicatedSubscriptionRoute.TimeoutSeconds, installedBudget.CoordinationSeconds,
+                installedBudget.CatalogueValiditySeconds);
+        }
         var resolved = grant.Gateway.Plan(plan, child, prompt, binding.Intent.Workspace, now);
         return resolved with
         {
@@ -238,7 +251,8 @@ public sealed partial class StockEngineeringCatalog
                     ContextBudget = bound.Budget,
                     ContextReceipt = IntentReceipt(binding, plan, prompt, bound.Budget) with
                     {
-                        Model = grant.Gateway.Service.Route.Model,
+                        SubscriptionBudget = budgetReceipt,
+                        Model = service.Route.Model,
                         Recipient = execution.Configuration.Reviewer is null ? binding.Route.ProviderId : grant.Gateway.Service.Recipient,
                         ModelRevision = grant.Gateway.Service.Evidence.ModelRevision,
                         ModelRevisionReference = grant.Gateway.Service.Evidence.ModelRevision is null ? null : grant.Gateway.Service.EvidenceDigest

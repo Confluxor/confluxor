@@ -449,8 +449,9 @@ The protected route sets the installation ceilings. The existing deployment and
 workspace input policy can tighten the input limits for the opted-in Build. The
 Build policy digest includes the effective input limits and configured proposal
 byte limits. The signed permit carries the effective input limits, accepted
-output tokens, configuration fingerprint and fixed deadline. The qualification
-and dispatch usage records identify the route and budget used. The separate
+output tokens, configuration fingerprint and fixed deadline. The existing run graph's stage context receipt exposes the installation
+configuration fingerprint, installation and effective input limits, input
+policy origin, accepted output tokens, byte limits and timer settings. The separate
 sender `inputTokens` field remains bounded at 4,096 and identifies the route's
 qualification contract. The opted-in path checks words and serialized request
 bytes before sending.
@@ -468,5 +469,6 @@ before existing usage, holds and other commitments. The qualification uses its
 own exact route budget and reservation.
 
 The input-policy APIs apply to existing input limits. The remaining opt-in
-settings currently use the protected installation file. Portal, CLI and API
-editing and consolidated effective-budget presentation remain interface gaps.
+settings currently use the protected installation file. Portal, CLI and API editing for those settings remains an interface gap. The
+existing run-graph API exposes the receipt. Dedicated portal and CLI budget
+editors are outside this candidate.
