@@ -31,7 +31,9 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
         EngineeringGenerationInventory.Digest(SourceDigest) && QualifiedGateway.ValidDigest(Qualification) &&
         (Continuity is null || Continuity.Valid) &&
-        (AuthorRecovery is null || AuthorRecovery.Valid && Continuity is null) &&
+        (AuthorRecovery is null || AuthorRecovery.Valid &&
+            (Continuity is null ? AuthorRecovery.PreviousQualification is null :
+                AuthorRecovery.PreviousQualification is { } previous && previous != Qualification)) &&
         StartsAt.Offset == TimeSpan.Zero && ExpiresAt.Offset == TimeSpan.Zero && StartsAt > DateTimeOffset.UnixEpoch &&
         ExpiresAt > StartsAt && ExpiresAt - StartsAt <= TimeSpan.FromMinutes(12);
 
@@ -62,5 +64,6 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
             $"personal-accepted-intent-execution-v1|{originalGrantRevision}|{StartsAt.UtcTicks}|{ExpiresAt.UtcTicks}{ProjectionBinding}{AuthorRecoveryBinding}"))));
 
     private string AuthorRecoveryBinding => AuthorRecovery is { } proof
-        ? $"|author-recovery-v1|{proof.Job:D}|{proof.Dispatch:D}|{proof.PermitSha256}" : "";
+        ? $"|author-recovery-v1|{proof.Job:D}|{proof.Dispatch:D}|{proof.PermitSha256}" +
+            (proof.PreviousQualification is { } previous ? $"|previous-qualification-v1|{previous}" : "") : "";
 }

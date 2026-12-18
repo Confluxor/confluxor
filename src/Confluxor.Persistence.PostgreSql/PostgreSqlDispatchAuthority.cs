@@ -64,6 +64,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         )
         """, token, Uuid(recovery.Job), Uuid(recovery.Dispatch)) is true;
 
+    private static async Task<bool> OriginalAuthorQualificationMatchesAsync(Session db, Guid job, string qualification,
+        CancellationToken token) => await db.ScalarAsync("""
+        SELECT (SELECT e.payload#>>'{ProviderDispatch,Qualification}'
+          FROM orchestration.clarification_events e
+          WHERE e.job_id=$1 ORDER BY e.job_version DESC LIMIT 1)=$2
+        """, token, Uuid(job), Text(qualification)) is true;
+
     private async Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
         SubscriptionInputDispatchCheck? check, Func<CancellationToken, Task<T>> begin, CancellationToken token)
     {
@@ -84,7 +91,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             await CheckSchedulingFormatAsync(db, true, ct);
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
             if (evidence?.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery is { } recovery &&
-                !await OriginalAuthorStillUnresolvedAsync(db, recovery, ct))
+                (!await OriginalAuthorStillUnresolvedAsync(db, recovery, ct) ||
+                 recovery.PreviousQualification is { } previous &&
+                    !await OriginalAuthorQualificationMatchesAsync(db, recovery.Job, previous, ct)))
                 return null;
             if (check is not null)
             {

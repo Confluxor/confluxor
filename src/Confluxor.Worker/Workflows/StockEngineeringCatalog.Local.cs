@@ -167,6 +167,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     gateways.FindService(config.Recipient) is not { InstallationCatalogueQualification: true,
                         UsesPersonalSubscription: true, MatchesPersonalCredentialPredecessor: { } matches } service ||
                     service.EvidenceDigest != renewal.Qualification ||
+                    renewal.AuthorRecovery is { } recovery && recovery.PreviousQualification != predecessor ||
                     !matches(predecessor, continuity.PreviousCredentialSha256) ||
                     !EquivalentPersonalCatalogue(ReadLocalPolicy(continuity.PreviousCatalogueFile, config.Catalog),
                         predecessor, renewal.Qualification))

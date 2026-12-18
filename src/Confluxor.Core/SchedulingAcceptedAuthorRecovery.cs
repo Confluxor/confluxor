@@ -5,8 +5,12 @@ namespace Confluxor.Core.Scheduling;
 /// <summary>Deployment-pinned identity of the consumed author permit for one accepted personal Build.</summary>
 public sealed record AcceptedAuthorRecovery(Guid Job, Guid Dispatch, string PermitSha256)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreviousQualification { get; init; }
+
     public bool Valid => Job != Guid.Empty && Dispatch != Guid.Empty && Job != Dispatch &&
-        WorkspaceProviderPolicy.ValidRevision(PermitSha256);
+        WorkspaceProviderPolicy.ValidRevision(PermitSha256) &&
+        (PreviousQualification is null || WorkspaceProviderPolicy.ValidRevision(PreviousQualification));
 }
 
 public sealed partial class SchedulingTransaction
@@ -34,7 +38,8 @@ public sealed partial class SchedulingTransaction
                 Claims: 0, DispatchId: null, Lease: null, TerminalConfirmed: false } ||
             draftIntents.Values.Any(item => item.Manifest.Run == work.Id) ||
             original.Source != binding.Source || original.Route != binding.Route ||
-            original.RouteVersion != binding.RouteVersion ||
+            original.RouteVersion != (recovery.PreviousQualification ?? binding.RouteVersion) ||
+            recovery.PreviousQualification == binding.RouteVersion ||
             original.MaximumAllowanceUsd != 0 || binding.MaximumAllowanceUsd != 0 ||
             (original.Intent with { AcceptedProjection = null }) != (binding.Intent with { AcceptedProjection = null }) ||
             !SameDefinition(checkpoint.Inputs.Definition, proposed.Definition) ||
@@ -50,7 +55,7 @@ public sealed partial class SchedulingTransaction
             proposed.StageGraph is not { ProviderManagedSubscriptionCompute: true, LocalVerificationWithoutInference: true,
                 QualifiedGrantExpiresAt: { } expires } graph ||
             priorExpiry > now || expires <= now || previous.ParallelAuthors || graph.ParallelAuthors ||
-            !previous.Grants.SequenceEqual(graph.Grants) ||
+            !RecoveryGrantsMatch(previous, graph, binding.RouteVersion, recovery.PreviousQualification) ||
             jobs.Values.Where(child => DispatchAuthorityEvidence.ReferencedParent(child.Work) == parent.Work.Id)
                 .Take(2).Select(child => child.Work.Id).ToArray() is not [var childId] || childId != recovery.Job ||
             UnresolvedAuthorLease(parent, recovery, binding, checkpoint.Id) is not { } originalLease)
@@ -90,7 +95,7 @@ public sealed partial class SchedulingTransaction
             dispatch.Job != recovery.Job || dispatch.Dispatch != recovery.Dispatch || dispatch.LeaseEpoch != lease.Epoch ||
             dispatch.Workspace != binding.Intent.Workspace || dispatch.Principal != binding.Intent.Principal ||
             dispatch.Provider != binding.Route.ProviderId || dispatch.Model != binding.Route.Model ||
-            dispatch.Qualification != binding.RouteVersion || dispatch.FundingAuthority is not null ||
+            dispatch.Qualification != (recovery.PreviousQualification ?? binding.RouteVersion) || dispatch.FundingAuthority is not null ||
             ReservationDigest(lease) != dispatch.ReservationDigest)
             return null;
         var held = reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch).ToArray();
@@ -99,6 +104,16 @@ public sealed partial class SchedulingTransaction
                 held.Any(row => row.Held == 1 && accounts[row.AccountId].Definition is { Resource.Kind: ResourceKind.ConcurrentExecutions } account && account.Scope == scope) &&
                 held.Any(row => row.Held > 0 && accounts[row.AccountId].Definition is { Resource.Kind: ResourceKind.OutputTokens } account && account.Scope == scope))
             ? lease : null;
+    }
+
+    private static bool RecoveryGrantsMatch(EngineeringStageGraph previous, EngineeringStageGraph current,
+        string currentQualification, string? previousQualification)
+    {
+        if (previousQualification is null) return previous.Grants.SequenceEqual(current.Grants);
+        return previous.Grants.All(grant => grant.Qualification == previousQualification) &&
+            current.Grants.All(grant => grant.Qualification == currentQualification) &&
+            previous.Grants.Select(grant => grant with { Qualification = currentQualification })
+                .SequenceEqual(current.Grants);
     }
 
     private static bool IsAuthorRecoveryCheckpoint(ClarificationEvent entry) =>

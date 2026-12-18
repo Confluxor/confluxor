@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+A sealed personal Build can bind its unresolved original author to the old
+qualification while a verified refresh of the same registration authorizes a
+new child. The original dispatch, permit and reservations remain in custody.
+
 The Worker now rechecks original author evidence immediately before issuing a
 replacement handoff. Late observed usage, retained output, or changed holds
 stop the replacement while its prior outcome remains recorded.

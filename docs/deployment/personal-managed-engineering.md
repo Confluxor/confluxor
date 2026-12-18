@@ -611,6 +611,15 @@ product's sender activation and database rebind procedures for the current
 epoch. The inventory supplies execution eligibility only for that sealed
 intent and does not activate a sender.
 
+For author recovery after a refresh of the same personal registration, the
+renewal carries both the credential continuity evidence and
+`authorRecovery.previousQualification`. Pin the latter to the qualification
+of the original consumed dispatch. The deployment verifies the previous
+catalogue and credential binding, and the current catalogue separately.
+The scoped sender also checks the previous qualification against the old
+parent checkpoint and unresolved dispatch. This path requires migration 1047.
+A still-unknown original request remains fully reserved.
+
 ### Bound the writable source context
 
 In a pinned local Build policy version 2 or 3 for a remote Git source,
