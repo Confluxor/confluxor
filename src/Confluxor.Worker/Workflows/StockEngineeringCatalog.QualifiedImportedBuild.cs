@@ -121,6 +121,9 @@ public sealed partial class StockEngineeringCatalog
             QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt
         };
         var plan = prepared.Plan;
+        var definition = plan.Step.Inputs;
+        if (RemoteDraftsEnabled && DraftTarget!.Reviewers.Contains(intent.Principal))
+            definition = definition with { Boundaries = definition.Boundaries.Add(WorkflowBoundary.PreparePublication) };
         var maximum = execution.Configuration.MaximumUsd;
         return prepared with
         {
@@ -136,6 +139,7 @@ public sealed partial class StockEngineeringCatalog
                 },
                 Step = plan.Step with
                 {
+                    Inputs = definition,
                     StageGraph = graph, Capacity = null, MaximumAllowanceUsd = maximum,
                     MaximumOutputTokens = graph.Grants.Max(stage => stage.MaximumOutputTokens),
                     InferenceRecipients = graph.Grants.Select(stage => stage.Provider).ToImmutableHashSet(StringComparer.Ordinal),

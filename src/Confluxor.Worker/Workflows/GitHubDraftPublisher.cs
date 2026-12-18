@@ -113,7 +113,10 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         if (branch == git.TargetBranch) return new(DraftPublishState.Conflict);
         var root = "repos/" + git.Repository;
         var owner = git.Repository.Split('/')[0];
-        var marker = "<!-- orchestrix-draft:" + intent.Digest + " -->";
+        // New tree-bound manifests use the same canonical digest spelling in
+        // the branch and marker. Legacy claims keep their original marker.
+        var markerDigest = git.CandidateTree is null ? intent.Digest : intent.Digest.ToLowerInvariant();
+        var marker = "<!-- orchestrix-draft:" + markerDigest + " -->";
         try
         {
             token.ThrowIfCancellationRequested();

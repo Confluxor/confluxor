@@ -24,13 +24,20 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
             state.Current is not { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent: { } binding } checkpoint ||
             state.HasConflictingReceipt ||
             checkpoint.Inputs.Definition?.Boundaries.Contains(WorkflowBoundary.PreparePublication) != true ||
-            binding.Intent is not { Imported: false, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent ||
+            binding.Intent is not { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent ||
+            intent.Imported && checkpoint.Inputs.StageGraph is null ||
             intent.Workspace != workspace || intent.Task != task || intent.Run != run || intent.Principal != actor ||
-            !IsIntentCurrent(binding) || !await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token)) return null;
+            !RemoteDraftGrantCurrent(binding) ||
+            !await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token)) return null;
         var reference = checkpoint.Inputs.StageGraph is not null ? state.AcceptedIntegratedCandidate
             : state.HasExactReceipt ? await verification.ReadRemoteBuildVerificationAsync(run, dispatch, token) : null;
         return reference is null ? null : (binding, checkpoint, reference);
     }
+
+    private bool RemoteDraftGrantCurrent(EngineeringIntentExecution binding) =>
+        binding.Intent.Imported
+            ? SelectLocal(binding.Intent) is { } selected && MatchesRecordedIntentGrant(selected, binding)
+            : IsIntentCurrent(binding);
 
     public async Task<(ReviewedBuild Review, RemoteDraftSource Source)?> ReadIntentDraftReviewAsync(
         EngineeringPresentationBinding presentation, CancellationToken token)
@@ -85,8 +92,8 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
             admission.Reference != manifest.AcceptedEvidence || SelectLocal(admission.Binding.Intent) is not { } selected)
             return false;
         return requireCurrentBase
-            ? await CheckIntentSourceAuthorityAsync(admission.Binding, token)
-            : await selected.Capture.RemoteRepositoryCurrentAsync(admission.Binding, IsOfflineRehearsal, token);
+            ? await CheckCapturedRemoteSourceAsync(selected, admission.Binding, token)
+            : await selected.Capture.RemoteRepositoryCurrentAsync(admission.Binding, AllowsLoopbackSourceFixture, token);
     }
 
     internal async Task<bool> UseRemoteDraftObjectsAsync(DraftPublicationIntent intent,
@@ -116,17 +123,20 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
     {
         if (OperatingSystem.IsWindows() || SelectLocal(binding.Intent) is not { } selected ||
             DraftTarget is not { } target || remoteDraftRepositoryKey is not { } key) return null;
-        return await selected.Capture.WithReviewedRemoteSourceAsync(binding, IsOfflineRehearsal, current,
+        var importedWritablePaths = binding.Intent.Imported ? selected.Configuration.WritablePaths : null;
+        if (binding.Intent.Imported && importedWritablePaths is null) return null;
+        return await selected.Capture.WithReviewedRemoteSourceAsync(binding, AllowsLoopbackSourceFixture, current,
             async (acquired, source, ct) =>
             {
                 if (source.RepositoryId.ToString(CultureInfo.InvariantCulture) != target.RepositoryId ||
                     source.RepositoryName != target.Repository || source.Branch != target.TargetBranch) return null;
                 var repository = binding.Source.Repository.ToString("D");
                 var materialized = await StockDraftArtifacts.MaterializeRemoteAsync(acquired, review, repository,
-                    binding.Source.Digest, current, ct);
+                    binding.Source.Digest, current, ct, importedWritablePaths);
                 if (materialized is null || !await current(ct)) return null;
                 return await consume(new(key, target.RepositoryId, target.Repository, target.TargetBranch,
-                    source.Commit, materialized.Commit), materialized.BareRepository, ct);
+                    source.Commit, materialized.Commit)
+                { CandidateTree = binding.Intent.Imported ? materialized.Tree : null }, materialized.BareRepository, ct);
             }, token);
     }
 }

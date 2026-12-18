@@ -7,7 +7,11 @@ namespace Confluxor.Core.Workflows;
 internal sealed record DraftManifestV1(int Version, string Action, Guid Workspace, Guid Task, Guid Run,
     Guid Reviewer, string TaskRevision, string RepositoryKey, string RepositoryId, string Repository,
     string TargetBranch, string BaseCommit, string CandidateCommit, string DiffDigest, string ReportDigest,
-    string PolicyDigest, string AcceptedEvidence, ImmutableArray<string> RequiredChecks);
+    string PolicyDigest, string AcceptedEvidence, ImmutableArray<string> RequiredChecks)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CandidateTree { get; init; }
+}
 internal sealed record DraftReportV1(ImmutableArray<string> ChangedFiles,
     ImmutableArray<EngineeringCheckEvidence> Checks, ImmutableArray<string> OutstandingRisks);
 internal sealed record WorkflowActionV1(WorkflowMode Mode, string Provider, ExecutionMode ExecutionMode,

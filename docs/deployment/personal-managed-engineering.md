@@ -47,6 +47,23 @@ against that process.
 
 ## Claim the workspace and create the project
 
+For native publication of an imported Build, select the stock HTTPS publisher
+with `remoteBuildsOnly` and pin the publication configuration in the managed
+engineering selection. Keep publication closed during staging. The catalog's
+repository, target branch and reviewers must match the intended project and
+publication scope. The Build policy supplies the checks used for imported
+drafts. The Issues, Git Contents, publication API and Git branch credentials
+have separate custody. Only the stock publisher uses the publication
+credentials.
+
+On successful Build completion, the Worker materializes the reviewed change
+in private Git storage and binds the commit and tree to the exact manifest.
+An authorized reviewer gives explicit approval through the installed candidate
+approval flow. The publisher checks the manifest and current repository
+authority before recording a claim and creating the draft. If acknowledgement
+is lost, use the installed candidate reconciliation command for the same
+digest.
+
 For a new named production profile, use the installed tools. Use its existing
 name throughout if already prepared. The commands below leave inference
 closed. An existing workspace or project can be reused.

@@ -10,7 +10,8 @@ internal sealed partial class StockDraftArtifacts
     // Caller holds the acquired repository lease and binds the reviewed source
     // artifact to its Git commit. The candidate never mutates a source ref.
     internal static async Task<MaterializedDraft?> MaterializeRemoteAsync(GitAcquiredCommit acquired, ReviewedBuild build,
-        string repositoryKey, string baselineDigest, Func<CancellationToken, Task<bool>> current, CancellationToken token)
+        string repositoryKey, string baselineDigest, Func<CancellationToken, Task<bool>> current, CancellationToken token,
+        IReadOnlyCollection<string>? importedWritablePaths = null)
     {
         var revision = acquired.Commit;
         if (!ValidBuild(build, revision) || !IsOid(revision, revision.Length) || !IsOid(acquired.Tree, revision.Length) ||
@@ -26,7 +27,10 @@ internal sealed partial class StockDraftArtifacts
         try
         {
             var changes = build.ReadChanges();
-            if (changes.Count is < 1 or > 32 || !changes.All(change => GeneratedBuildPolicy.IsWorkspacePath(change.Path)) ||
+            if (changes.Count is < 1 or > 32 || !changes.All(change => importedWritablePaths is null
+                    ? GeneratedBuildPolicy.IsWorkspacePath(change.Path)
+                    : GeneratedBuildPolicy.IsRemoteDeliveryPath(change.Path) &&
+                      importedWritablePaths.Contains(change.Path, StringComparer.Ordinal)) ||
                 !await current(ct) ||
                 await RunAsync(default, "rev-parse", "--verify", "--end-of-options", revision + "^{tree}") != acquired.Tree + "\n")
                 return null;

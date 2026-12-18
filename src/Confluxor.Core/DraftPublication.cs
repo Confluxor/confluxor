@@ -5,7 +5,11 @@ using System.Text.Json;
 namespace Confluxor.Core.Workflows;
 
 public sealed record GitReviewBinding(string RepositoryKey, string RepositoryId, string Repository,
-    string TargetBranch, string BaseCommit, string CandidateCommit);
+    string TargetBranch, string BaseCommit, string CandidateCommit)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CandidateTree { get; init; }
+}
 
 /// <summary>Trusted server configuration and Git evidence. No client-controlled repository or revision.</summary>
 public interface IGitReviewBindings
@@ -47,9 +51,10 @@ public sealed record DraftReviewManifest(Guid Workspace, Guid Task, Guid Run, Gu
     ImmutableArray<string> RequiredChecks)
 {
     public string Seal() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new DraftManifestV1(
-        1, "approve-draft-publication", Workspace, Task, Run, Reviewer, TaskRevision,
+        Git.CandidateTree is null ? 1 : 2, "approve-draft-publication", Workspace, Task, Run, Reviewer, TaskRevision,
         Git.RepositoryKey, Git.RepositoryId, Git.Repository, Git.TargetBranch, Git.BaseCommit, Git.CandidateCommit,
-        DiffDigest, ReportDigest, PolicyDigest, AcceptedEvidence, RequiredChecks), WorkflowJsonContext.Default.DraftManifestV1)));
+        DiffDigest, ReportDigest, PolicyDigest, AcceptedEvidence, RequiredChecks)
+        { CandidateTree = Git.CandidateTree }, WorkflowJsonContext.Default.DraftManifestV1)));
 
     public static string Report(EngineeringCandidate candidate) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new DraftReportV1(

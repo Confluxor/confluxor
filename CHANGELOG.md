@@ -13,6 +13,9 @@
   loopback route, retaining TLS 1.3 and hostname verification.
 - Keep the stage quote stable when the personal model catalogue is refreshed
   during a Build. Each dispatch still requires fresh catalogue evidence.
+- Route qualified imported Builds through native draft preparation. The
+  manifest binds the Worker-created commit and its tree to the reviewed
+  artifact and requires exact approval before stock publication.
 
 - Use the scoped Contents grant for protected GitHub branch-ref reads and retain redacted status codes for verification. Bind registered model catalogue observations to the current protected app grant.
 

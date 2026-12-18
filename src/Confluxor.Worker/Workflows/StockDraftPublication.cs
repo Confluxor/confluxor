@@ -27,10 +27,12 @@ internal sealed partial class StockDraftPublication
     {
         var binding = Bind(file, pin, catalog.Workspace, catalog.RepositoryKey, catalog.BareRepository, catalog.OutputDirectory,
             artifacts.ObjectDirectory, catalog.DraftTarget ?? throw new InvalidDataException("The catalog has no draft publication target."),
-            epochCurrent, allowFixture: rehearsalDatabase && catalog.IsOfflineRehearsal);
+            epochCurrent, allowFixture: rehearsalDatabase && catalog.AllowsLoopbackSourceFixture);
         var fixture = binding.Target.ReviewTarget.Fixture;
         if (rehearsalDatabase != (fixture is not null))
             throw new InvalidDataException("Stock publication on test storage requires a pinned loopback fixture.");
+        if (!binding.RemoteBuildsOnly && !catalog.HasCatalogDraftChecks)
+            throw new InvalidDataException("Ordinary draft publication requires catalog checks.");
         HttpMessageHandler http = binding.ApiTransport == "hybrid-required" ? HybridCurlTransport.RequireConfigured().Handler(
             uri => uri.Scheme == Uri.UriSchemeHttps && uri.Host == "api.github.com" && uri.IsDefaultPort && uri.UserInfo.Length == 0,
             maximumResponse: 1024 * 1024) : new SocketsHttpHandler
@@ -42,7 +44,7 @@ internal sealed partial class StockDraftPublication
         var target = binding.Target;
         if (binding.RemoteBuildsOnly)
         {
-            if (!catalog.IsOfflineRehearsal || target.HttpsBranchCredential is null)
+            if ((!catalog.IsOfflineRehearsal && !catalog.HasQualifiedGateway) || target.HttpsBranchCredential is null)
                 throw new InvalidDataException("Remote Build drafts require the approved profile-bound execution and HTTPS publication policies.");
             catalog.ConfigureRemoteDrafts(target.ReviewTarget.RepositoryKey);
             target = target with { BranchSource = catalog.UseRemoteDraftObjectsAsync };

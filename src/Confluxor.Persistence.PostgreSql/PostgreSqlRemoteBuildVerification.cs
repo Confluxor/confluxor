@@ -85,7 +85,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IRemoteBuildVer
         if (evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             evidence.HasConflictingReceipt ||
             evidence.Current is not { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent: { } binding } ||
-            binding.Intent is not { Mode: WorkflowMode.Build, Imported: false, Policy.SourceKind: "remote-git" } intent ||
+            binding.Intent is not { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent ||
+            intent.Imported && evidence.Current.Inputs.StageGraph is null ||
             intent.Run != run || !await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)) return null;
         return evidence.Current.Inputs.StageGraph is not null ? evidence.AcceptedIntegratedCandidate
             : evidence.HasExactReceipt ? await ReadRemoteDraftReferenceAsync(db, run, dispatch, token) : null;

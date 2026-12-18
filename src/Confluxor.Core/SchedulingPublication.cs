@@ -86,9 +86,13 @@ public sealed partial class SchedulingTransaction
             checkpoint.Inputs.Authority.Requester != principal || !MembershipAllows(checkpoint.Inputs) ||
             !checkpoint.Inputs.Evaluate(WorkflowBoundary.PreparePublication, now).Covered) return null;
         if (checkpoint.Inputs.EngineeringIntent is { Intent: var intent })
-            return intent is { Imported: false, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
+            return intent is { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
                 intent.Workspace == workspace && intent.Task == task && intent.Principal == principal && intent.Run == run &&
-                intent.TaskRevision == revision && checkpoint.Inputs.Authority.Scope == intent.DirectAuthority().Scope
+                intent.TaskRevision == revision &&
+                (intent.Imported
+                    ? checkpoint.Inputs.StageGraph is not null &&
+                      ResolveBacklogAuthority(workspace, task, principal)?.Scope == checkpoint.Inputs.Authority.Scope
+                    : checkpoint.Inputs.Authority.Scope == intent.DirectAuthority().Scope)
                 ? currentRemoteDraftEvidence.GetValueOrDefault(run) : null;
         if (ResolveBacklogAuthority(workspace, task, principal)?.Scope != checkpoint.Inputs.Authority.Scope)
             return null;

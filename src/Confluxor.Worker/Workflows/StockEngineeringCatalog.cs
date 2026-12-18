@@ -75,6 +75,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
 
     internal bool HasQualifiedGateway => gateways is not null;
+    internal bool HasCatalogDraftChecks => settings.Checks.Length > 0;
 
     internal void RequireModelQualifications(Management.ProviderModelQualifications qualifications) =>
         gateways?.RequireModelQualifications(qualifications);
@@ -318,7 +319,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         if (settings.IncludePriorDraftEvidence && settings.DraftTarget is null)
             throw new InvalidDataException("History retrieval requires a scoped draft target.");
         if (settings.DraftTarget is { } target &&
-            (settings.Checks.Length == 0 || !Segment(target.RepositoryId) || target.Repository is null ||
+            (settings.Checks.Length == 0 && settings.Gateways is not { DirectIntents: true } ||
+            !Segment(target.RepositoryId) || target.Repository is null ||
             target.Repository.Split('/') is not [var owner, var name] || !Segment(owner) || !Segment(name) ||
             target.TargetBranch is null || target.TargetBranch.Length > 128 ||
             !target.TargetBranch.Split('/').All(part => Segment(part) &&
