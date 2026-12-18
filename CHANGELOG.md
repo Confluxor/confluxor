@@ -2,6 +2,8 @@
 
 ## V12.1 production qualification
 
+The personal Build transition retains the existing read-only profile alongside its task-bound Build profile. A retained read-only profile has no execution policy. Worker startup logs identify profile inventory and Build policy failures without including policy values.
+
 - Serialize personal managed work sources on one line for exact launchd
   readback during the management-only Build transition.
 

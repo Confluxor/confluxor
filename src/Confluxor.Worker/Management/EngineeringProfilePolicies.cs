@@ -38,6 +38,10 @@ internal sealed partial class EngineeringProfilePolicies
     private EngineeringProfilePolicies(string path, string pin, Dictionary<Guid, (EngineeringProfileBinding, Policy)> entries) =>
         (this.path, this.pin, this.entries) = (path, pin, entries);
 
+    internal static EngineeringProfilePolicies LoadForInstallation(string path, string pin, bool personalPreSubmit, bool managedPersonal) =>
+        // The inventory can retain read-only profiles after the personal Build switch. ResolvePolicy excludes them.
+        Load(path, pin, allowPreSubmit: personalPreSubmit || managedPersonal, allowPersonalTaskPin: managedPersonal);
+
     internal static EngineeringProfilePolicies Load(string path, string pin, bool allowPreSubmit = false,
         bool allowPersonalTaskPin = false)
     {

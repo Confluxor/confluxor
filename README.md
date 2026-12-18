@@ -23,6 +23,8 @@ execution and funding choices remain configurable behind replaceable adapters.
 
 ## Start Here
 
+Personal pre-submit profiles remain visible when the pilot switches to a task-bound Build. Only a profile with an execution policy can start a Build.
+
 The source repository is private and the product has not been publicly
 released. A public installer, hosted service and download channel are not
 available. Contributors with repository access can run the offline

@@ -257,6 +257,8 @@ gate. [Current decisions and evidence](docs/project-context.md) ·
 
 ## Private V1 progression
 
+The personal pilot can retain a read-only profile during its scoped Build transition. Live readiness for the exact installed successor remains a qualification gate.
+
 The owner has authorized autonomous completion and private integration through V1.
 Use the [active profile](docs/development/private-v1.md); no routine milestone
 approval checkpoint is required. T05 acceptance precedes T06, then T07 rehearsal

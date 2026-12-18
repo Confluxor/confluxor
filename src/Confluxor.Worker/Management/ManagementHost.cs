@@ -171,9 +171,10 @@ public static class ManagementHost
             if (managedPersonal && (personalIdentity is not { AccountBacked: true } || rehearsalDatabase ||
                 operationConfiguration.Deployment != personalIdentity.Principal))
                 throw new InvalidOperationException("Managed personal engineering requires the production database and its enrolled local owner.");
+            startupStage = "engineering-profile-inventory";
             var profilePolicies = profilePolicyPath is null ? null :
-                EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!, allowPreSubmit: personalPreSubmit,
-                    allowPersonalTaskPin: managedPersonal);
+                EngineeringProfilePolicies.LoadForInstallation(profilePolicyPath, profilePolicyPin!, personalPreSubmit, managedPersonal);
+            startupStage = "engineering";
             var nativeRehearsalSetup = rehearsalTls && personalIdentity is not null && nativeEngineering is null &&
                 localDiagnostics is null && projectsMode == "personal-and-shared" && !operationConfiguration.AdmissionEnabled &&
                 !operationConfiguration.DispatchEnabled && !operationConfiguration.PublicationEnabled && sourceProfile is null;
@@ -383,6 +384,7 @@ public static class ManagementHost
                     throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
                 localSource = new(sourcePolicies, localSourceArtifacts, minimumFreeBytes);
             }
+            startupStage = "engineering-build-policy";
             var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");
             var localBuildPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256");
             if (nativeEngineering is { AllowLocalApply: true } && (localBuildFile is null || localSourcePolicies is null))
@@ -971,6 +973,7 @@ public static class ManagementHost
                 IOException => "io",
                 TimeoutException => "timeout",
                 OperationCanceledException => "cancelled",
+                InvalidDataException => "configuration",
                 InvalidOperationException => "invalid-state",
                 _ => "unexpected"
             };
