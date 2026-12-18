@@ -2,6 +2,16 @@
 
 ## V12.1 production qualification
 
+Catalogue-qualified personal imported Build stages have a separate
+coordination deadline for source and scheduler checks. The signed provider
+window remains 30 seconds. Subscription receiver logs correlate local
+transport start, buffered response and interruptions by dispatch.
+
+An explicit personal Build renewal can record one new author checkpoint
+for an already sealed run. Scheduler and native permit checks preserve
+the first attempt and its reservations. Installed end-to-end verification
+of this recovery path is pending.
+
 A pinned personal Build renewal can recognize a refreshed local projection
 of an already accepted, sealed task after source registration invalidation.
 Execution and publication retain the accepted task revision.

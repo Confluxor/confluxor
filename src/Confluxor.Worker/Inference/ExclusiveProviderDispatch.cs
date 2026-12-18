@@ -6,6 +6,31 @@ namespace Confluxor.Worker.Inference;
 /// <summary>A durable, non-reclaimable permit for a single sender and its private state directory.</summary>
 internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider clock)
 {
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static bool ConfirmsConsumedWorkPermit(DedicatedProviderSender.Configuration sender,
+        Confluxor.Core.Scheduling.AcceptedAuthorRecovery recovery)
+    {
+        if (!recovery.Valid || sender.PersonalInstallation is null || !sender.RequireCommittedHandoff ||
+            sender.Route.Protocol != NativeInferenceRoute.ChatGpt || sender.Route.SubscriptionInputLimits is null ||
+            sender.PermitLedgerDirectory is not { Length: > 0 } root)
+            return false;
+        try
+        {
+            using var ledger = PosixPrivateStorage.OpenDirectory(root);
+            PosixPrivateStorage.RequireExclusiveAcl(ledger);
+            if (PosixPrivateStorage.Identity(ledger) != sender.PermitLedgerIdentity) return false;
+            using var claim = PosixPrivateStorage.OpenChildDirectory(ledger, $"{recovery.Job:N}.inference-permit", requirePrivate: true);
+            PosixPrivateStorage.RequireExclusiveAcl(claim);
+            var permit = DedicatedProviderSender.Read(claim, "request.sha256", 32);
+            return permit.Length == 32 &&
+                DedicatedProviderSender.Digest(permit).Equals(recovery.PermitSha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
     internal Task<T> SendAsync<T>(Guid dispatch, DateTimeOffset deadline, ReadOnlyMemory<byte> request,
         Func<bool> current, Func<CancellationToken, Task<T>> send, CancellationToken token) =>
         StartAsync(dispatch, "inference", deadline, request, current, send, token);

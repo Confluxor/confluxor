@@ -287,7 +287,9 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     private bool MatchesRecordedIntentGrant(LocalExecution configured, EngineeringIntentExecution admission)
     {
-        if (!ExactIntentSource(admission.Intent, admission.Source)) return false;
+        if (!ExactIntentSource(admission.Intent, admission.Source) ||
+            admission.AuthorRecovery != RenewalFor(configured, admission.Intent, admission.Source)?.AuthorRecovery)
+            return false;
         if (configured.Configuration.Version != 3)
             return admission.GrantRevision == configured.Pin && admission.MaximumAllowanceUsd == 0 &&
                 admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&

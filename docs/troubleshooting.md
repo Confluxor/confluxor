@@ -6,6 +6,14 @@ qualification operation's recorded usage. Build admission covers up to four
 inference requests. Check local compute and concurrency separately for
 engine verification.
 
+When a subscription Build reports an uncertain dispatch, correlate the
+original dispatch ID with the sender's private log and the scheduler's
+recovery record. `transport-start` shows that the sender reached the
+transport after consuming the permit. `response-buffered` shows that the
+transport returned a response for validation. Use the authenticated
+terminal outcome and usage for reconciliation. If those are unavailable,
+preserve the original permit and reservations.
+
 For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. On a deployment where the platform cannot establish revocation for a CRL-only issuer, the optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
 
 If a reconciled workspace receipt returns HTTP 200 but completed handoff evidence is missing, correlate the read with its durable uncertainty record and recipient authorization under the same request. PostgreSQL finalization uses the configured operation timeout after a successful body handoff. For an installed publication timeout, identify whether the manifest GET or publication POST was waiting before making an effect retry decision. [Workspace response evidence](verification/v06-residual-closure.md#completed-workspace-response-evidence)

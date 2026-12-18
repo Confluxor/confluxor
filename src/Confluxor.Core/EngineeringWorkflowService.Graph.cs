@@ -43,7 +43,11 @@ public sealed record EngineeringStageStatus(string Role, string[] Prerequisites,
     public string? PriceVersion { get; init; }
 }
 
-public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision, string State, ImmutableArray<EngineeringStageStatus> Stages);
+public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision, string State, ImmutableArray<EngineeringStageStatus> Stages)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public EngineeringStageStatus? RetainedAuthorAttempt { get; init; }
+}
 
 public sealed partial class EngineeringWorkflowService
 {
@@ -212,12 +216,21 @@ public sealed partial class EngineeringWorkflowService
         var stages = ImmutableArray.CreateBuilder<EngineeringStageStatus>();
         var roles = EngineeringStageGraph.Roles(parallel);
         var children = new Dictionary<string, ScheduledJob>(StringComparer.Ordinal);
+        EngineeringStageStatus? retained = null;
         foreach (var child in snapshot.Jobs.Where(j => j.Work.WorkReference.StartsWith($"v02-stage:{run:N}:", StringComparison.Ordinal)))
         {
             var parts = child.Work.WorkReference.Split(':');
             if (!child.Governed || parts.Length != 5 || !Guid.TryParseExact(parts[2], "N", out _) ||
-                !roles.Contains(parts[3], StringComparer.Ordinal) || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit) ||
-                !children.TryAdd(parts[3], child)) return null;
+                !roles.Contains(parts[3], StringComparer.Ordinal) || parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit))
+                return null;
+            if (parts[3] == "author" && bound.EngineeringIntent?.AuthorRecovery is { } recovery &&
+                child.Work.Id == recovery.Job && child.DispatchId == recovery.Dispatch)
+            {
+                var prior = snapshot.Clarifications.LastOrDefault(c => c.JobId == child.Work.Id)?.Inputs;
+                retained = Describe("author", [], child, graph?.Find("author"), prior, child.State.ToString(), parts[4]);
+                continue;
+            }
+            if (!children.TryAdd(parts[3], child)) return null;
         }
         foreach (var role in roles)
         {
@@ -230,7 +243,7 @@ public sealed partial class EngineeringWorkflowService
         }
         var reviewRole = children.ContainsKey("review-revision") ? "review-revision" : "review";
         stages.Add(Describe("verify", [reviewRole], parent, null, bound, state, bound.EngineeringPolicyDigest) with { Provider = "engine" });
-        return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, stages.ToImmutable());
+        return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, stages.ToImmutable()) { RetainedAuthorAttempt = retained };
 
         EngineeringStageStatus Describe(string role, string[] dependencies, ScheduledJob? job, EngineeringStageGrant? grant,
             ScheduledStepInputs? checkpoint, string stageState, string? digest)

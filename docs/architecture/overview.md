@@ -35,6 +35,16 @@ account trust boundary. Managed sender operation requires OS identity
 separation. Installed verification remains open.
 [Sender lifecycle](../deployment/dedicated-provider-sender.md#personal-macos-receivers)
 
+Catalogue-qualified personal Build stages have a finite coordination
+window for source checks, scheduling fences and inference. The signed
+sender permit separately bounds provider execution.
+
+An accepted personal Build can retain an unresolved author job alongside
+an explicitly authorized successor checkpoint. The same run and source
+seal bind both checkpoints. The scheduler keeps original reservations in
+its capacity calculations and projects the unresolved author separately
+from the active stage. Installed recovery still requires native verification.
+
 The private personal Qwen route meters the serialized tool-free Converse
 body plus independently qualified provider framing. The Worker seals the
 wire digest and conservative bound into the committed permit. The

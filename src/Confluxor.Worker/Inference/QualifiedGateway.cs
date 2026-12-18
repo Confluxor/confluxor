@@ -142,6 +142,11 @@ public sealed class QualifiedGateway
     internal bool ReconciliationCurrent => BaseCurrent;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
     internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
+    private Func<AcceptedAuthorRecovery, bool>? ConsumedAuthorPermit { get; init; }
+
+    internal bool ConfirmsConsumedAuthorPermit(AcceptedAuthorRecovery recovery) =>
+        ConsumedAuthorPermit?.Invoke(recovery) == true;
+
     internal bool RequiresIndependentReview => modelQualification is not null;
 
     internal Task<T> StartQualifiedOperationAsync<T>(ExecutionRequest request, Func<CancellationToken, Task<T>> begin,
@@ -192,7 +197,8 @@ public sealed class QualifiedGateway
             new Uri(proof.Recipient), clock)
         {
             CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh,
-            MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor
+            MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
+            ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery)
         };
     }
 

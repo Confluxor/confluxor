@@ -39,12 +39,23 @@ public sealed record EngineeringRunGrant(Guid Run, Guid Member, Guid Task, strin
 
 internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, EngineeringRunGrant Grant)
 {
+    internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PersonalBuildCoordinationTimeout = TimeSpan.FromSeconds(60);
+
+    // Imported Build performs protected source and scheduler checks inside coordination.
+    // Give those checks room while retaining the qualified provider's own deadline.
+    internal TimeSpan CoordinationTimeout =>
+        Service.InstallationCatalogueQualification && Grant.Mode == nameof(WorkflowMode.Build) &&
+        Grant.Role is "author" or "review" or "author-revision" or "review-revision"
+            ? PersonalBuildCoordinationTimeout
+            : ProviderTimeout;
+
     internal RoutingDecision? Decision { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
 
     internal bool Current(DateTimeOffset now)
     {
-        var deadline = now + TimeSpan.FromSeconds(30);
+        var deadline = now + ProviderTimeout;
         return Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
             deadline <= Service.ExpiresAt && deadline <= Grant.ExpiresAt &&
             (Service.Funding != ExecutionFunding.Subscription && Service.Evidence.DedicatedMetered is null ||
@@ -77,7 +88,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             MaximumInputTokens = service.LocalSubscriptionLimits is not null && service.LegacySubscriptionBound is null
                 ? null : service.InputTokens,
             MaximumOutputTokens = service.OutputTokens,
-            MaximumDuration = TimeSpan.FromSeconds(30) };
+            MaximumDuration = ProviderTimeout };
         if (IsPaid)
         {
             spending = spending with
@@ -88,7 +99,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             };
         }
         var estimate = new EstimatedExecutionResources { InputTokens = service.InputTokens, OutputTokens = service.OutputTokens,
-            Duration = TimeSpan.FromSeconds(30), LocalComputeSlots = service.Funding == ExecutionFunding.Local ? 1 : null,
+            Duration = ProviderTimeout, LocalComputeSlots = service.Funding == ExecutionFunding.Local ? 1 : null,
             AdditionalUsageCredits = subscription && !service.UsesPersonalSubscription ? 0 : null,
             MeteredSpend = service.Funding == ExecutionFunding.MeteredMonetary ? maximum : null,
             PrepaidCreditDebit = service.Funding == ExecutionFunding.PrepaidMonetaryCredit ? maximum : null };
@@ -108,8 +119,8 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         var routing = RoutingFor(work, workspace, now);
         var candidate = routing.Candidates.Single();
         var request = new CoordinatedExecutionRequest(Service.Route.ProviderId, work.TaskId,
-            ExecutionRequest.ForPureInference(prompt, Service.Route.Model, TimeSpan.FromSeconds(30)) with { AuthorityExpiresAt = Grant.ExpiresAt },
-            routing.Requirements, routing.Authorisation, routing.Budget, routing.Spending, candidate.Estimate, TimeSpan.FromSeconds(30))
+            ExecutionRequest.ForPureInference(prompt, Service.Route.Model, ProviderTimeout) with { AuthorityExpiresAt = Grant.ExpiresAt },
+            routing.Requirements, routing.Authorisation, routing.Budget, routing.Spending, candidate.Estimate, CoordinationTimeout)
             { IsFallback = routing.IsFallback, LocalComputeSlotsAvailable = candidate.LocalComputeSlotsAvailable, PrepaidBalance = candidate.PrepaidBalance, Acceptance = new() { RequireTokenUsage = true } };
         return new(plan.Step, plan.Action, routing, request);
     }

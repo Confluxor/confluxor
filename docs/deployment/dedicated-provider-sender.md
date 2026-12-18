@@ -218,6 +218,13 @@ transport. Valid provider-reported usage remains attributable when the
 returned text exceeds the accepted limit. Set `requireCommittedHandoff` in the reviewed
 sender configuration to fence the one-shot CLI for this route.
 
+Catalogue-qualified personal imported Build author and review stages,
+including revisions, have up to 60 seconds for coordination. The execution
+budget, grant coverage and signed sender permit still allow at most 30
+seconds for the provider operation. Both windows apply, so time spent in
+source and scheduling checks can still reduce available execution time.
+Qualification calls and managed routes keep their existing deadlines.
+
 The receiver uses the HTTPS listener and scoped scheduler access below.
 The PostgreSQL launch fence acquires a row lock on
 `orchestration.scheduler_state` without assigning the sender the Worker

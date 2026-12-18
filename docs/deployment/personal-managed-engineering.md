@@ -168,6 +168,21 @@ not require a current catalogue observation. Both operations refuse a
 different owner, workspace, provider, qualification or epoch and use the
 existing PostgreSQL scheduler lock.
 
+An accepted Build with an unresolved author requires a separately pinned
+execution renewal for the same operation. The optional `authorRecovery`
+entry binds the prior job, dispatch and digest of the consumed work
+permit. The scheduler preserves the prior job and holds, requires an
+unchanged input, and refuses a second recovery authorization. Keep
+the selection closed until the exact recovered workflow is verified on
+the installed sender and scheduler.
+
+The subscription sender verifies the previous attempt under the same
+PostgreSQL lock that protects dispatch. The sender requires scoped
+database evidence of the prior unresolved job and its full reservations
+before it contacts the provider. The additive migration updates the
+existing scoped function with its existing signature and grants.
+Recovery is refused until the database can supply this evidence.
+
 Use an owner-only `engineering` directory (mode 0700), with configuration
 and credentials readable only by their intended owners. Keep configurations
 and credentials out of the repository and all agent-visible source folders.

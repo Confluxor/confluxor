@@ -8,6 +8,9 @@ namespace Confluxor.Core.Workflows;
 public sealed record EngineeringIntentExecution(EngineeringRunIntent Intent, EngineeringSourceBaseline Source,
     RouteIdentity Route, string RouteVersion, string GrantRevision, decimal MaximumAllowanceUsd)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AcceptedAuthorRecovery? AuthorRecovery { get; init; }
+
     internal bool MatchesReceipt(ExecutionContextReceipt? receipt) =>
         receipt is { } && receipt.RepositoryRevision == Source.Digest &&
         receipt.Model == Route.Model && receipt.Recipient == Route.ProviderId;
@@ -19,7 +22,10 @@ public sealed record EngineeringIntentExecution(EngineeringRunIntent Intent, Eng
 }
 
 /// <summary>Normalized plan and independently authorized exact per-run grant from trusted composition.</summary>
-public sealed record EngineeringIntentPlan(EngineeringSubmissionPlan Plan, string GrantRevision, decimal MaximumAllowanceUsd);
+public sealed record EngineeringIntentPlan(EngineeringSubmissionPlan Plan, string GrantRevision, decimal MaximumAllowanceUsd)
+{
+    public AcceptedAuthorRecovery? AuthorRecovery { get; init; }
+}
 
 /// <summary>
 /// Trusted server composition for a profile-bound run. Read only from the verified source artifact,
@@ -136,9 +142,12 @@ public sealed partial class EngineeringWorkflowService
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
         var binding = new EngineeringIntentExecution(intent, source, route, assessment.SnapshotVersion,
-            authorized.GrantRevision, authorized.MaximumAllowanceUsd);
+            authorized.GrantRevision, authorized.MaximumAllowanceUsd) { AuthorRecovery = authorized.AuthorRecovery };
         bool Current() => hasCurrentIdentity() && Controls.AdmissionEnabled && Controls.MayDispatch(plan.Work.ProviderId) &&
             scoped.IsIntentCurrent(binding);
+
+        if (binding.AuthorRecovery is not null && !await scoped.CheckIntentSourceAuthorityAsync(binding, token))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
         var verification = intent.Mode == WorkflowMode.Build && scoped is IEngineeringIntentBuildPlans localBuild
             ? localBuild.IntentBuildBackend(intent) : backend;

@@ -158,7 +158,7 @@ public sealed partial class SchedulingTransaction
     {
         Identifier(worker); Nonempty(leaseToken); LeaseDuration(duration);
         if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
-        var registered = clarifications.FirstOrDefault(e => e.JobId == id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
+        var registered = RegisteredInputs(job);
         if (job.Work.WorkReference == PersonalProviderQualification.WorkReference || qualification is not null)
         {
             if (qualification is null || !qualification.Current(now) || now + duration > qualification.ExpiresAt ||
@@ -514,8 +514,8 @@ public sealed partial class SchedulingTransaction
         a.Definition.ScopeId, a.Definition.TaskProjectId, a.Definition.Resource)).Any(series => !series.Any(a => Active(a.Definition)));
 
     private bool Active(CapacityDefinition d) => (d.StartsAt is null || d.StartsAt <= now) && (d.EndsAt is null || now < d.EndsAt);
-    private ScheduledStepInputs? RegisteredInputs(ScheduledJob job) => clarifications.FirstOrDefault(
-        e => e.JobId == job.Work.Id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
+    private ScheduledStepInputs? RegisteredInputs(ScheduledJob job) => clarifications.LastOrDefault(
+        e => e.JobId == job.Work.Id && (e.Kind == ClarificationEventKind.Registered || IsAuthorRecoveryCheckpoint(e)))?.Inputs;
 
     private Guid? RegisteredWorkspace(ScheduledJob job) => RegisteredWorkspace(RegisteredInputs(job));
 

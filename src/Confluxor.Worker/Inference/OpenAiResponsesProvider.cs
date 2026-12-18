@@ -60,7 +60,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             return Result(ExecutionStatus.PolicyUnavailable);
         bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
         var dispatch = diagnosticDispatch ?? request.ScheduledScope?.Dispatch;
-        string phase = "transport";
+        string phase = "credential";
         TokenUsage? observedUsage = null;
         ExecutionResult Invalid(string reason, TokenUsage? usage = null)
         {
@@ -100,6 +100,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             if (subscription) message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
             using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
+            phase = "transport";
             using var response = await StartAsync(ct => client.SendAsync(message, ct));
             if (response.StatusCode != HttpStatusCode.OK)
             {
@@ -184,12 +185,29 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             return string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false ? Invalid("output", usage) :
                 Result(ExecutionStatus.Succeeded, text, usage);
         }
-        catch (OperationCanceledException) { return Result(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException) { Confluxor.Core.Observability.EngineTrace.TransportFailed(); return Result(ExecutionStatus.UnknownProviderOutcome) with
-                { UnavailableAdapter = Confluxor.Core.Observability.GovernanceAdapter.Network }; }
+        catch (OperationCanceledException)
+        {
+            var status = token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut;
+            ObserveInterruption(status);
+            return Result(status);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            ObserveInterruption(ExecutionStatus.UnknownProviderOutcome);
+            Confluxor.Core.Observability.EngineTrace.TransportFailed();
+            return Result(ExecutionStatus.UnknownProviderOutcome) with
+                { UnavailableAdapter = Confluxor.Core.Observability.GovernanceAdapter.Network };
+        }
         catch (RejectedStream ex) { return Invalid(ex.Reason); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or DecoderFallbackException)
         { return Invalid(phase, observedUsage); }
+
+        void ObserveInterruption(ExecutionStatus status)
+        {
+            if (subscription && dispatch is { } identity)
+                Console.Error.WriteLine(FormattableString.Invariant(
+                    $"Subscription response interrupted: dispatch={identity} phase={phase} status={status} elapsedMs={(long)Stopwatch.GetElapsedTime(start).TotalMilliseconds}"));
+        }
     }
 
     private Credential? ReadCredential(TimeSpan duration)

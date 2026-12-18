@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Confluxor.Core;
@@ -148,6 +149,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         var request = ExecutionRequest.ForPureInference(permit.Prompt, route.Model, permit.Deadline - now);
         if (route.Protocol == NativeInferenceRoute.ChatGpt)
         {
+            long handoffStarted = Stopwatch.GetTimestamp();
             var limits = route.SubscriptionInputLimits ?? SubscriptionInputLimits.Default;
             if (permit.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
             var payload = ProviderPreventiveLimits.LocalSubscriptionPayload(route.Model, permit.Prompt, limits);
@@ -173,13 +175,30 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
                 Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
-                    permit.Deadline, bytes, Current, transportToken => SendTransport(outbound, uri, transportToken), sendToken);
+                    permit.Deadline, bytes, Current, SendSubscriptionAsync, sendToken);
                 return await Launch(Start, ct);
+
+                async Task<HttpResponseMessage> SendSubscriptionAsync(CancellationToken sendToken)
+                {
+                    // The durable claim and its scope check precede this boundary.
+                    // Starting the transport does not prove transmission or provider acceptance.
+                    ObserveHandoff("transport-start");
+                    var response = await SendTransport(outbound, uri, sendToken);
+                    ObserveHandoff("response-buffered");
+                    return response;
+                }
             }), _ => credential, clock, diagnosticDispatch: scope.Dispatch, personalIdentityEncoding: configuration.PersonalInstallation is not null,
                 allowUntypedEventStream: pinnedPersonalTransport && configuration.PersonalInstallation is not null);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
                 { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;
+
+            void ObserveHandoff(string phase)
+            {
+                if (configuration.PersonalInstallation is not null)
+                    Console.Error.WriteLine(FormattableString.Invariant(
+                        $"Personal subscription handoff: dispatch={scope.Dispatch} phase={phase} elapsedMs={(long)Stopwatch.GetElapsedTime(handoffStarted).TotalMilliseconds}"));
+            }
         }
 
         bool local = route.LocalInputAccounting is not null;

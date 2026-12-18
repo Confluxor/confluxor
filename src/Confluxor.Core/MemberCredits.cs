@@ -112,8 +112,7 @@ public sealed partial class SchedulingTransaction
 
     private (bool Required, CapacityAccount? Account, MemberUsageQuote? Quote, MemberCreditEvent[] History) CreditFor(ScheduledJob job)
     {
-        var input = clarifications.FirstOrDefault(e => e.JobId == job.Work.Id &&
-            e.Kind == ClarificationEventKind.Registered)?.Inputs;
+        var input = RegisteredInputs(job);
         if (input is null || !TryWorkspace(input.Authority.Scope.Workspace, out var workspace) ||
             !memberCreditEvents.Any(e => e.Workspace == workspace))
             return (false, null, null, []);

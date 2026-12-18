@@ -30,6 +30,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         SubscriptionInputDispatchCheck check, Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
         BeginDispatchHandoffAsync(lease, dispatch, check, begin, token);
 
+    private static async Task<bool> OriginalAuthorStillUnresolvedAsync(Session db, AcceptedAuthorRecovery recovery,
+        CancellationToken token) => await db.ScalarAsync("""
+        SELECT EXISTS (
+          SELECT 1 FROM orchestration.scheduled_jobs j
+          WHERE j.job_id=$1 AND j.dispatch_id=$2 AND j.state=4 AND j.reason=10
+            AND NOT j.terminal_confirmed AND j.lease_expires_at <= clock_timestamp()
+            AND NOT EXISTS (SELECT 1 FROM accounting.settlement_events e
+              WHERE e.job_id=j.job_id AND e.terminal_confirmed)
+            AND NOT EXISTS (SELECT 1 FROM accounting.resource_reservations r
+              WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch
+                AND (r.held_amount<>r.reserved_amount OR r.actual_amount IS NOT NULL))
+            AND 4=(SELECT count(DISTINCT (a.scope,a.resource_kind))
+              FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING(account_id)
+              WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch AND r.held_amount>0
+                AND a.scope IN (0,1) AND a.resource_kind IN (5,9))
+        )
+        """, token, Uuid(recovery.Job), Uuid(recovery.Dispatch)) is true;
+
     private async Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
         SubscriptionInputDispatchCheck? check, Func<CancellationToken, Task<T>> begin, CancellationToken token)
     {
@@ -49,6 +67,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             // The existing durable intent survives failure or loss of the transient handoff.
             await CheckSchedulingFormatAsync(db, true, ct);
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
+            if (evidence?.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery is { } recovery &&
+                !await OriginalAuthorStillUnresolvedAsync(db, recovery, ct))
+                return null;
             if (check is not null)
             {
                 if (evidence is null || evidence.Job.Work.Funding != ExecutionFunding.Subscription ||

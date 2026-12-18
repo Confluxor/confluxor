@@ -130,6 +130,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             var latestPossible = databaseNow + Stopwatch.GetElapsedTime(sampledAt);
             if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(30) ||
                 wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding ||
+                wire.VerifiedAuthorRecovery != evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery ||
                 evidence.Latest.Inputs.ContextReceipt?.PromptSha256 != check.PromptSha256 ||
                 evidence.Job is not { Lease: { } lease } || evidence.Job.Work.Id != binding.Job ||
                 evidence.Job.Work.TaskId != task || lease.Epoch != binding.LeaseEpoch ||
@@ -178,7 +179,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
 }
 
 internal sealed record SenderAuthorityEvidence(DispatchAuthorityEvidence Authority,
-    Confluxor.Core.SubscriptionInputLimits? DeploymentCeiling);
+    Confluxor.Core.SubscriptionInputLimits? DeploymentCeiling, AcceptedAuthorRecovery? VerifiedAuthorRecovery = null);
 
 [JsonSourceGenerationOptions(UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(SenderAuthorityEvidence))]

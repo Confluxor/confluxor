@@ -6,6 +6,9 @@ V12.1 personal recovery includes support for an equivalent refreshed
 projection of a sealed imported task. Live execution still requires a fresh
 source observation and a scoped execution renewal.
 
+Recovery after an unknown author outcome still requires a durable,
+separately authorized attempt that preserves the original claim and holds.
+
 V09 through V10 engineering are accepted and privately integrated. V10 closed at
 `31dfb88bc06a959c421e9e114a013ea92cf0e133`. Installed and deterministic
 evidence retains its original scope. Actual provider, EC2 and joined target

@@ -124,11 +124,27 @@ public sealed partial class SchedulingTransaction
         var old = jobs.Values.FirstOrDefault(j => j.Work.WorkReference.StartsWith(parentPrefix, StringComparison.Ordinal) &&
             j.Work.WorkReference.Split(':') is [_, _, _, var earlierRole, _] && earlierRole == role);
         if (old is null || old.Work.Id == work.Id) return null;
+        if (role == "author" && bound.Inputs.EngineeringIntent is { AuthorRecovery: { } recovery } binding &&
+            old.Work.Id == recovery.Job &&
+            UnresolvedAuthorLease(parent, recovery, binding) is not null &&
+            old.Work.WorkReference.Split(':')[^1] == work.WorkReference.Split(':')[^1] &&
+            jobs.Values.All(stage => stage.Work.Id == recovery.Job ||
+                !stage.Work.WorkReference.StartsWith($"v02-stage:{parentId:N}:{checkpointId:N}:author:", StringComparison.Ordinal) ||
+                stage.Work.Id == work.Id))
+            return null;
         return new(SchedulingStatus.Conflict, SchedulingReason.Replay, old);
     }
 
-    private bool GeneratedParentAllows(ScheduledJob child) => GeneratedParentAllows(child,
-        id => jobs.GetValueOrDefault(id), id => clarifications.LastOrDefault(e => e.JobId == id), MembershipAllows, now);
+    private bool GeneratedParentAllows(ScheduledJob child)
+    {
+        if (TryGeneratedStage(child.Work.WorkReference, out var parentId, out _, out _) &&
+            clarifications.LastOrDefault(e => e.JobId == parentId)?.Inputs.EngineeringIntent is
+                { AuthorRecovery: { } recovery } binding &&
+            (!jobs.TryGetValue(parentId, out var parent) || UnresolvedAuthorLease(parent, recovery, binding) is null))
+            return false;
+        return GeneratedParentAllows(child, id => jobs.GetValueOrDefault(id),
+            id => clarifications.LastOrDefault(e => e.JobId == id), MembershipAllows, now);
+    }
 
     private static bool GeneratedParentAllows(ScheduledJob child, Func<Guid, ScheduledJob?> findJob,
         Func<Guid, ClarificationEvent?> checkpoint, Func<ScheduledStepInputs, bool> membershipAllows, DateTimeOffset now)

@@ -92,7 +92,8 @@ public sealed partial class SchedulingTransaction
         if (!output && account.Resource != MeteredUsd && account.Resource != MemberAllowanceUsd) return 0;
         TryGeneratedStage(claimant?.WorkReference ?? "", out var claimantParent, out _, out var claimantRole);
         decimal committed = 0;
-        foreach (var registration in clarifications.Where(entry => entry.Kind == ClarificationEventKind.Registered))
+        foreach (var registration in clarifications.Where(entry => entry.Kind == ClarificationEventKind.Registered || IsAuthorRecoveryCheckpoint(entry))
+                     .GroupBy(entry => entry.JobId).Select(group => group.Last()))
         {
             if (registration.Inputs.StageGraph is not { QualifiedIntentGrant: not null } graph ||
                 graph.QualifiedGrantExpiresAt <= now ||
@@ -111,7 +112,7 @@ public sealed partial class SchedulingTransaction
                 var remainingOutput = ImportedOutputDemand(account, parent, graph, intent.Workspace) -
                     reservations.Values.Where(row => row.AccountId == account.Id && (row.JobId == parent.Id ||
                         jobs.TryGetValue(row.JobId, out var stageJob) &&
-                        TryGeneratedStage(stageJob.Work.WorkReference, out var stageParent, out _, out _) && stageParent == parent.Id))
+                        TryGeneratedStage(stageJob.Work.WorkReference, out var stageParent, out _, out _) && stageParent == parent.Id && row.JobId != binding.AuthorRecovery?.Job))
                     .Sum(row => row.Held + (row.Actual ?? 0));
                 if (claimant?.Id == parent.Id)
                     remainingOutput -= OutputDemand(parent);

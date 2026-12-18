@@ -95,7 +95,9 @@ public sealed partial class StockEngineeringCatalog
             gateways?.RegistrationCurrent(provider, now, hasDirectPolicy: true) != true)
             return null;
 
-        if (renewal is not null && !renewal.Current(now, gateway.ExpiresAt)) return null;
+        if (renewal is not null && (!renewal.Current(now, gateway.ExpiresAt) ||
+            renewal.AuthorRecovery is { } recovery && !gateway.ConfirmsConsumedAuthorPermit(recovery)))
+            return null;
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
             nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
             gateway.Recipient, gateway.EvidenceDigest, gateway.MaximumUsd, renewal?.ExpiresAt ?? policy.GrantExpiresAt!.Value) { Role = role };
@@ -145,6 +147,7 @@ public sealed partial class StockEngineeringCatalog
         return prepared with
         {
             MaximumAllowanceUsd = maximum,
+            AuthorRecovery = RenewalFor(execution, intent, source)?.AuthorRecovery,
             Plan = plan with
             {
                 Work = plan.Work with

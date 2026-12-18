@@ -11,7 +11,7 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
     Guid Project, Guid Profile, long ProfileRevision, Guid Task, string TaskRevision, string RequestDigest,
     string ExecutionPolicy, string SourceDigest, string Qualification, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt,
     AcceptedIntentExecutionRenewal.CredentialContinuity? Continuity = null,
-    string? CurrentTaskRevision = null, string? ProviderIssueRevision = null, string? InstructionSha256 = null)
+    string? CurrentTaskRevision = null, string? ProviderIssueRevision = null, string? InstructionSha256 = null, Confluxor.Core.Scheduling.AcceptedAuthorRecovery? AuthorRecovery = null)
 {
     internal sealed record CredentialContinuity(string PreviousCatalogueFile, string PreviousCredentialSha256)
     {
@@ -31,6 +31,7 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
         EngineeringGenerationInventory.Digest(SourceDigest) && QualifiedGateway.ValidDigest(Qualification) &&
         (Continuity is null || Continuity.Valid) &&
+        (AuthorRecovery is null || AuthorRecovery.Valid && Continuity is null) &&
         StartsAt.Offset == TimeSpan.Zero && ExpiresAt.Offset == TimeSpan.Zero && StartsAt > DateTimeOffset.UnixEpoch &&
         ExpiresAt > StartsAt && ExpiresAt - StartsAt <= TimeSpan.FromMinutes(12);
 
@@ -58,5 +59,8 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
 
     internal string Bind(string originalGrantRevision) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"personal-accepted-intent-execution-v1|{originalGrantRevision}|{StartsAt.UtcTicks}|{ExpiresAt.UtcTicks}{ProjectionBinding}"))));
+            $"personal-accepted-intent-execution-v1|{originalGrantRevision}|{StartsAt.UtcTicks}|{ExpiresAt.UtcTicks}{ProjectionBinding}{AuthorRecoveryBinding}"))));
+
+    private string AuthorRecoveryBinding => AuthorRecovery is { } proof
+        ? $"|author-recovery-v1|{proof.Job:D}|{proof.Dispatch:D}|{proof.PermitSha256}" : "";
 }

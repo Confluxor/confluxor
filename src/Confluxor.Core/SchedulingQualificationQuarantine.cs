@@ -25,7 +25,12 @@ public sealed partial class SchedulingTransaction
             claimant.Work.Id == FourthQualificationQuarantine?.Operation ||
             claimant.Work.Id == FifthQualificationQuarantine?.Operation)
             return [];
-        return QuarantinedLeases(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
+        var isolated = QuarantinedLeases(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
+        if (isolated.Count == 0 || intent is not { AuthorRecovery: { } recovery } ||
+            !jobs.TryGetValue(intent.Intent.Run, out var parent) || claimant.Work.Id == recovery.Job ||
+            UnresolvedAuthorLease(parent, recovery, intent) is not { } original)
+            return isolated;
+        return [.. isolated, original];
     }
 
     private IReadOnlyList<LeaseIdentity> QuarantinedLeases(string provider, Guid? workspace, Guid? owner)

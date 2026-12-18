@@ -66,6 +66,8 @@ public abstract record SchedulingMutation
             if (FallbackFrom is { } predecessor && !tx.MayScheduleFallback(predecessor, Work, inputs))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             if (tx.CheckGeneratedStageAdmission(Work, inputs) is { } denied) return denied;
+            if (intent is { AuthorRecovery: not null })
+                return tx.RecoverAcceptedAuthor(Work, inputs, intent);
             if (!tx.MatchesEngineeringCheckpoint(Work.Id, inputs))
                 return new SchedulingResult(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
             return tx.CheckImportedRunFunding(Work, inputs) ?? DurableScheduling.Enqueue(tx, Work, inputs, true);
