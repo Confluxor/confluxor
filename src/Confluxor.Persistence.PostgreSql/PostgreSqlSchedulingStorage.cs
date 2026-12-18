@@ -26,6 +26,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     private static readonly SchedulingJsonContext SchedulingTypes = new(SchedulingJson);
     public PersonalQualificationQuarantine? QualificationQuarantine { private get; set; }
     public PersonalQualificationQuarantine? ThirdQualificationQuarantine { private get; set; }
+    public PersonalQualificationQuarantine? FourthQualificationQuarantine { private get; set; }
     public PersonalQualificationQuarantine? AdditionalQualificationQuarantine { private get; set; }
     public Func<bool>? QualificationQuarantineCurrent { private get; set; }
 
@@ -110,6 +111,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     VerifiedHeldComputations = held, QualificationQuarantine = QualificationQuarantine,
                     AdditionalQualificationQuarantine = AdditionalQualificationQuarantine,
                     ThirdQualificationQuarantine = ThirdQualificationQuarantine,
+                    FourthQualificationQuarantine = FourthQualificationQuarantine,
                     QualificationQuarantineCurrent = QualificationQuarantineCurrent
                 };
             var result = mayApply is null || await mayApply(db, token)

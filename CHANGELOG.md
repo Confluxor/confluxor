@@ -840,3 +840,10 @@ recorded below. [Current V11 specification](docs/implementation/milestone-v11.md
 - Preserve all existing V1 requirements and release gates.
 - Treat Daybreak as optional assessment tooling, subject to access
   approval, rather than a mandatory product dependency.
+
+### Personal pilot compatibility
+
+- Request identity encoding on the personal subscription transport and separate
+  event-stream media and encoding failures in redacted dispatch diagnostics.
+- Read larger pinned personal launch settings through the existing protected file
+  reader when opening the portal. Preserve the fourth quarantined dispatch.

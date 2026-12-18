@@ -167,12 +167,14 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 using var outbound = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(bytes) };
                 outbound.Headers.Authorization = message.Headers.Authorization;
                 outbound.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/event-stream"));
+                if (configuration.PersonalInstallation is not null)
+                    outbound.Headers.AcceptEncoding.ParseAdd("identity");
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
                 Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
                     permit.Deadline, bytes, Current, transportToken => SendTransport(outbound, uri, transportToken), sendToken);
                 return await Launch(Start, ct);
-            }), _ => credential, clock, diagnosticDispatch: scope.Dispatch);
+            }), _ => credential, clock, diagnosticDispatch: scope.Dispatch, personalIdentityEncoding: configuration.PersonalInstallation is not null);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
                 { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;

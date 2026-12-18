@@ -39,7 +39,7 @@ internal static class MacLocalPostgreSql
         Guid deployment, Guid workspace, string provider, string previousQualification, string qualification, Guid epoch,
         PersonalQualificationQuarantine[] quarantines, CancellationToken token)
     {
-        if (quarantines.Length is not (2 or 3) ||
+        if (quarantines.Length is not (2 or 3 or 4) ||
             quarantines.Select(p => p.Operation).Distinct().Count() != quarantines.Length ||
             quarantines.Select(p => p.Dispatch).Distinct().Count() != quarantines.Length ||
             quarantines.Any(p => p.Version != 1 || p.Owner != deployment || p.Workspace != workspace ||

@@ -373,3 +373,10 @@ observation, out-of-bound usage or mismatched debit leaves the liability
 held. The actual billing evidence and
 single-invocation cohort must qualify independently in V12.1.
 [Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html)
+
+The dedicated personal subscription sender requests identity encoding together
+with the event-stream media type. A missing encoding or one explicit identity
+coding is valid for an event stream. Other encodings and non-stream responses
+are rejected before parsing usage. The sender records a fixed, dispatch-bound
+classification for missing media, JSON, other media or unsupported encoding.
+A classified response does not establish provider completion or usage.

@@ -244,7 +244,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             {
                 await MacLocalPostgreSql.RebindQuarantinedSubscriptionSender(bin, Database, rebindBackup, deployment,
                     rebindWorkspaceId, rebindProvider, previousQualification, nextQualification, authority,
-                    closed.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE")
+                    closed.ContainsKey("LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE")
+                        ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_FOURTH_QUALIFICATION_QUARANTINE")]
+                        : closed.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE")
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE")]
                         : [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE")], token);
             }
@@ -493,7 +495,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private bool ProfileSetting(string key, string expected)
     {
         var path = FilePath(WorkerLabel + ".plist");
-        var bytes = new byte[8193];
+        // A managed personal selection adds pinned settings to the persisted job.
+        var bytes = new byte[65537];
         var size = PostgreSqlMountedCredential.ReadListenerKey(path, bytes);
         var settings = Value(XDocument.Parse(Utf8.GetString(bytes, 0, size)).Root?.Element("dict"), "EnvironmentVariables");
         return Value(settings, "CONFLUXOR_MANAGEMENT_" + key) is { } value && value.Name == "string" && value.Value == expected;
@@ -715,7 +718,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
-                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "subscriptionTransportSha256" or
+                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "subscriptionTransportSha256" or
                 "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
@@ -795,6 +798,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             _ = ReadPinnedEngineeringFile(file, thirdPin, 4096);
             settings["LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE"] = file;
             settings["LOCAL_THIRD_QUALIFICATION_QUARANTINE_SHA256"] = thirdPin;
+        }
+        if (configuration.TryGetProperty("fourthQualificationQuarantineSha256", out _))
+        {
+            if (!settings.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE"))
+                throw new LocalSetupException("The fourth qualification quarantine requires all earlier selections.");
+            var file = Path.Combine(directory, "qualification-quarantine-088.json");
+            var pin = RequiredPin("fourthQualificationQuarantineSha256");
+            _ = ReadPinnedEngineeringFile(file, pin, 4096);
+            settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE"] = file;
+            settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_SHA256"] = pin;
         }
         var preSubmit = Flag("preSubmit");
         if (preSubmit)

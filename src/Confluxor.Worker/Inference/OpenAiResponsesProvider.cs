@@ -21,10 +21,12 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
     private readonly TimeProvider clock;
     private readonly QualifiedGateway? gateway;
     private readonly Guid? diagnosticDispatch;
+    private readonly bool personalIdentityEncoding;
     public ProviderCapabilities Capabilities => route.Descriptor;
 
     internal OpenAiResponsesProvider(NativeInferenceRoute route, Func<Uri, HttpMessageHandler>? transport = null,
-        Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null, Guid? diagnosticDispatch = null)
+        Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null, Guid? diagnosticDispatch = null,
+        bool personalIdentityEncoding = false)
     {
         route.Validate();
         if (route.Protocol is not (NativeInferenceRoute.Responses or NativeInferenceRoute.ChatGpt))
@@ -36,6 +38,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         this.clock = clock ?? TimeProvider.System;
         this.gateway = gateway;
         this.diagnosticDispatch = diagnosticDispatch;
+        this.personalIdentityEncoding = personalIdentityEncoding;
     }
 
     internal static byte[] SubscriptionPayload(string model, string prompt) =>
@@ -120,7 +123,18 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     Console.Error.WriteLine($"Subscription response rejected: dispatch={identity} http={(int)response.StatusCode}");
                 return Result(status);
             }
-            if (!string.Equals(response.Content.Headers.ContentType?.MediaType, subscription ? "text/event-stream" : "application/json",
+            if (subscription && personalIdentityEncoding)
+            {
+                var media = response.Content.Headers.ContentType?.MediaType;
+                if (media is null) return Invalid("media-missing");
+                if (!string.Equals(media, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+                    return Invalid(string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ? "media-json" : "media-other");
+                var encoding = response.Content.Headers.ContentEncoding;
+                if (encoding.Count != 0 &&
+                    !(encoding.Count == 1 && encoding.Single().Equals("identity", StringComparison.OrdinalIgnoreCase)))
+                    return Invalid("encoding-unsupported");
+            }
+            else if (!string.Equals(response.Content.Headers.ContentType?.MediaType, subscription ? "text/event-stream" : "application/json",
                     StringComparison.OrdinalIgnoreCase) || response.Content.Headers.ContentEncoding.Count != 0)
                 return Invalid("media");
             phase = subscription ? "stream" : "json";
