@@ -11,6 +11,8 @@ public sealed partial class SchedulingTransaction
 
     public PersonalQualificationQuarantine? FourthQualificationQuarantine { private get; init; }
 
+    public PersonalQualificationQuarantine? FifthQualificationQuarantine { private get; init; }
+
     private IReadOnlyList<LeaseIdentity> QuarantinedLeasesFor(ScheduledJob claimant,
         ScheduledStepInputs? inputs, PersonalProviderQualification? qualification)
     {
@@ -20,7 +22,8 @@ public sealed partial class SchedulingTransaction
             !claimant.Governed || claimant.Work.Id == QualificationQuarantine.Operation ||
             claimant.Work.Id == AdditionalQualificationQuarantine?.Operation ||
             claimant.Work.Id == ThirdQualificationQuarantine?.Operation ||
-            claimant.Work.Id == FourthQualificationQuarantine?.Operation)
+            claimant.Work.Id == FourthQualificationQuarantine?.Operation ||
+            claimant.Work.Id == FifthQualificationQuarantine?.Operation)
             return [];
         return QuarantinedLeases(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
     }
@@ -29,10 +32,11 @@ public sealed partial class SchedulingTransaction
     {
         if (QualificationQuarantine is not { } primary || QualificationQuarantineCurrent?.Invoke() != true)
             return [];
-        if (FourthQualificationQuarantine is not null && ThirdQualificationQuarantine is null ||
+        if (FifthQualificationQuarantine is not null && FourthQualificationQuarantine is null ||
+            FourthQualificationQuarantine is not null && ThirdQualificationQuarantine is null ||
             ThirdQualificationQuarantine is not null && AdditionalQualificationQuarantine is null)
             return [];
-        var plans = new[] { primary, AdditionalQualificationQuarantine, ThirdQualificationQuarantine, FourthQualificationQuarantine }.OfType<PersonalQualificationQuarantine>().ToArray();
+        var plans = new[] { primary, AdditionalQualificationQuarantine, ThirdQualificationQuarantine, FourthQualificationQuarantine, FifthQualificationQuarantine }.OfType<PersonalQualificationQuarantine>().ToArray();
         if (plans.Select(plan => plan.Operation).Distinct().Count() != plans.Length ||
             plans.Select(plan => plan.Dispatch).Distinct().Count() != plans.Length)
             return [];

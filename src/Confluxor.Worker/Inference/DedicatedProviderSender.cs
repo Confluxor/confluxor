@@ -13,7 +13,8 @@ using Microsoft.Win32.SafeHandles;
 namespace Confluxor.Worker.Inference;
 
 /// <summary>One operation using the dedicated sender configuration and its upstream credentials.</summary>
-internal sealed class DedicatedProviderSender(string directory, TimeProvider clock, Func<Uri, string, HttpMessageHandler> transport)
+internal sealed class DedicatedProviderSender(string directory, TimeProvider clock, Func<Uri, string, HttpMessageHandler> transport,
+    bool pinnedPersonalTransport = false)
 {
     internal sealed record Configuration(int Version, uint SenderUid, uint WorkerUid, NativeInferenceRoute Route,
         string AuthorizationKeySha256, int InputTokens, string? ModelRevision, string PriceVersion,
@@ -174,7 +175,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
                     permit.Deadline, bytes, Current, transportToken => SendTransport(outbound, uri, transportToken), sendToken);
                 return await Launch(Start, ct);
-            }), _ => credential, clock, diagnosticDispatch: scope.Dispatch, personalIdentityEncoding: configuration.PersonalInstallation is not null);
+            }), _ => credential, clock, diagnosticDispatch: scope.Dispatch, personalIdentityEncoding: configuration.PersonalInstallation is not null,
+                allowUntypedEventStream: pinnedPersonalTransport && configuration.PersonalInstallation is not null);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
                 { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;

@@ -22,11 +22,12 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
     private readonly QualifiedGateway? gateway;
     private readonly Guid? diagnosticDispatch;
     private readonly bool personalIdentityEncoding;
+    private readonly bool allowUntypedEventStream;
     public ProviderCapabilities Capabilities => route.Descriptor;
 
     internal OpenAiResponsesProvider(NativeInferenceRoute route, Func<Uri, HttpMessageHandler>? transport = null,
         Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null, Guid? diagnosticDispatch = null,
-        bool personalIdentityEncoding = false)
+        bool personalIdentityEncoding = false, bool allowUntypedEventStream = false)
     {
         route.Validate();
         if (route.Protocol is not (NativeInferenceRoute.Responses or NativeInferenceRoute.ChatGpt))
@@ -39,6 +40,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         this.gateway = gateway;
         this.diagnosticDispatch = diagnosticDispatch;
         this.personalIdentityEncoding = personalIdentityEncoding;
+        this.allowUntypedEventStream = allowUntypedEventStream;
     }
 
     internal static byte[] SubscriptionPayload(string model, string prompt) =>
@@ -123,11 +125,19 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     Console.Error.WriteLine($"Subscription response rejected: dispatch={identity} http={(int)response.StatusCode}");
                 return Result(status);
             }
+            var untyped = false;
             if (subscription && personalIdentityEncoding)
             {
                 var media = response.Content.Headers.ContentType?.MediaType;
-                if (media is null) return Invalid("media-missing");
-                if (!string.Equals(media, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+                var raw = response.Content.Headers.NonValidated;
+                var hasMediaHeader = raw.TryGetValues("Content-Type", out var mediaValues);
+                if (hasMediaHeader && (mediaValues.Count != 1 || media is null)) return Invalid("media-malformed");
+                if (!hasMediaHeader)
+                {
+                    if (!allowUntypedEventStream) return Invalid("media-missing");
+                    untyped = true;
+                }
+                else if (!string.Equals(media, "text/event-stream", StringComparison.OrdinalIgnoreCase))
                     return Invalid(string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase) ? "media-json" : "media-other");
                 var encoding = response.Content.Headers.ContentEncoding;
                 if (encoding.Count != 0 &&
@@ -140,11 +150,17 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             phase = subscription ? "stream" : "json";
             var body = await response.Content.ReadAsByteArrayAsync(deadline.Token);
             var options = new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false };
-            using var doc = subscription ? FinalEvent(body, options) : JsonDocument.Parse(body, options);
+            if (untyped && body.Length is not (> 0 and <= 262144)) return Invalid("untyped-size");
+            using var doc = subscription ? FinalEvent(body, options, untyped) : JsonDocument.Parse(body, options);
             phase = "envelope";
             var root = subscription ? doc.RootElement.GetProperty("response") : doc.RootElement;
             if (root.GetProperty("object").GetString() != "response" || root.GetProperty("model").GetString() != route.Model)
                 return Invalid("model-or-envelope");
+            if (untyped && (!root.TryGetProperty("id", out var receipt) ||
+                receipt.ValueKind != JsonValueKind.String ||
+                receipt.GetString() is not { Length: > 0 and <= 256 } responseId ||
+                !responseId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')))
+                return Invalid("untyped-receipt");
             phase = "usage";
             var usage = observedUsage = Usage(root.GetProperty("usage"));
             phase = "output";
@@ -199,7 +215,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         internal string Reason => reason;
     }
 
-    private static JsonDocument FinalEvent(byte[] body, JsonDocumentOptions options)
+    private static JsonDocument FinalEvent(byte[] body, JsonDocumentOptions options, bool requireFraming)
     {
         // Read only dispatched SSE events. An unterminated final block cannot establish a received outcome.
         string wire = new UTF8Encoding(false, true).GetString(body).TrimStart('\uFEFF')
@@ -211,7 +227,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             var end = wire.IndexOf("\n\n", start, StringComparison.Ordinal);
             if (end < 0)
             {
-                if (final is not null && wire[start..].Split('\n').Any(line => line.Length != 0 && !line.StartsWith(':')))
+                if ((final is not null || requireFraming) && wire[start..].Split('\n').Any(line => line.Length != 0 && !line.StartsWith(':')))
                     throw new RejectedStream("stream-after-completion");
                 break;
             }
@@ -226,7 +242,13 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 var value = colon < 0 ? "" : line[(colon + 1)..];
                 if (value.StartsWith(' ')) value = value[1..];
                 if (field == "data") data.Add(value);
-                if (field == "event") eventType = value;
+                if (field == "event")
+                {
+                    if (requireFraming && eventType is not null) throw new RejectedStream("stream-event-mismatch");
+                    eventType = value;
+                }
+                if (requireFraming && field is not ("data" or "event" or "id" or "retry" or ""))
+                    throw new RejectedStream("stream-framing");
             }
             if (data.Count == 0) continue;
             var payload = string.Join('\n', data);

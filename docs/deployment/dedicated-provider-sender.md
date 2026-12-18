@@ -380,3 +380,11 @@ coding is valid for an event stream. Other encodings and non-stream responses
 are rejected before parsing usage. The sender records a fixed, dispatch-bound
 classification for missing media, JSON, other media or unsupported encoding.
 A classified response does not establish provider completion or usage.
+
+A pinned personal subscription transport can validate an authenticated success
+response with no Content-Type when its bounded identity-encoded body is a
+complete Responses event stream. It requires the pinned model, one completed
+response, a response identifier and valid usage and output. Explicit malformed
+or mismatched media types, unsupported encodings, and truncated or conflicting
+completion events are refused. Managed and ordinary Responses routes retain
+their declared-media requirements.

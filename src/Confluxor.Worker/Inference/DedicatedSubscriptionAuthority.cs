@@ -19,6 +19,7 @@ internal sealed class DedicatedSubscriptionAuthority(
     string directory, QualifiedGateway gateway, Guid deployment,
     ISenderDispatchAuthority handoff)
 {
+    internal bool PinnedPersonalTransport { get; init; }
     internal PersonalSenderInstallation? PersonalInstallation { get; init; }
     internal Func<Uri, string, HttpMessageHandler>? FixtureTransport { get; init; }
 
@@ -101,7 +102,7 @@ internal sealed class DedicatedSubscriptionAuthority(
 
         using var frame = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
             new QualifiedGateway.Envelope(1, "ES256", exactBody, signature), QualifiedGateway.Json));
-        var sender = new DedicatedProviderSender(directory, gateway.Clock, FixtureTransport ?? CreateTransport);
+        var sender = new DedicatedProviderSender(directory, gateway.Clock, FixtureTransport ?? CreateTransport, PinnedPersonalTransport);
         var result = await sender.ExecuteAsync(frame, token, Launch, personalInstallation: PersonalInstallation);
         var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
         var valid = result.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&

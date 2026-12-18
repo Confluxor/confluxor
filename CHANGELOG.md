@@ -847,3 +847,6 @@ recorded below. [Current V11 specification](docs/implementation/milestone-v11.md
   event-stream media and encoding failures in redacted dispatch diagnostics.
 - Read larger pinned personal launch settings through the existing protected file
   reader when opening the portal. Preserve the fourth quarantined dispatch.
+
+- Validate strictly framed Responses streams with no declared media type on the
+  pinned personal transport and preserve the fifth unresolved qualification.

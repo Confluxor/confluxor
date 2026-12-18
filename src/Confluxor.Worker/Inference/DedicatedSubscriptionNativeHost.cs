@@ -84,7 +84,7 @@ internal static class DedicatedSubscriptionNativeHost
                 {
                     await using var authority = new PostgreSqlSenderDispatchAuthority(state.DatabaseOptions, StrictUtf8.GetString(secret));
                     CryptographicOperations.ZeroMemory(secret);
-                    await using var listener = Build(state, authority, subscriptionTransport);
+                    await using var listener = Build(state, authority, subscriptionTransport, pinnedPersonalTransport: subscriptionTransport is not null);
                     await RunListenerAsync(state, listener);
                 }
             }
@@ -104,10 +104,11 @@ internal static class DedicatedSubscriptionNativeHost
         Build(state, authority, fixtureTransport: null);
 
     internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority,
-        Func<Uri, string, HttpMessageHandler>? fixtureTransport) =>
+        Func<Uri, string, HttpMessageHandler>? fixtureTransport, bool pinnedPersonalTransport = false) =>
         BuildListener(state, (gateway, context) => new DedicatedSubscriptionAuthority(state.Directory, gateway,
             state.Configuration.Deployment, authority)
-            { FixtureTransport = fixtureTransport, PersonalInstallation = state.Configuration.PersonalInstallation }.HandleAsync(context));
+            { FixtureTransport = fixtureTransport, PersonalInstallation = state.Configuration.PersonalInstallation,
+                PinnedPersonalTransport = pinnedPersonalTransport }.HandleAsync(context));
 
     internal static WebApplication BuildMetered(Selection state, DedicatedMeteredAuthority.BeginDispatch authority,
         Func<Uri, string, HttpMessageHandler>? fixtureTransport = null) =>

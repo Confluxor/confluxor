@@ -207,7 +207,11 @@ public static class ManagementHost
             var thirdQuarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_THIRD_QUALIFICATION_QUARANTINE_SHA256");
             var fourthQuarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE");
             var fourthQuarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_FOURTH_QUALIFICATION_QUARANTINE_SHA256");
-            if ((fourthQuarantineFile is null) != (fourthQuarantinePin is null) ||
+            var fifthQuarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_FIFTH_QUALIFICATION_QUARANTINE_FILE");
+            var fifthQuarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_FIFTH_QUALIFICATION_QUARANTINE_SHA256");
+            if ((fifthQuarantineFile is null) != (fifthQuarantinePin is null) ||
+                fifthQuarantineFile is not null && fourthQuarantineFile is null ||
+                (fourthQuarantineFile is null) != (fourthQuarantinePin is null) ||
                 fourthQuarantineFile is not null && thirdQuarantineFile is null ||
                 (thirdQuarantineFile is null) != (thirdQuarantinePin is null) ||
                 thirdQuarantineFile is not null && additionalQuarantineFile is null ||
@@ -283,16 +287,24 @@ public static class ManagementHost
                         new[] { plan, additionalPlan, thirdPlan }.Any(earlier =>
                             earlier?.Operation == fourthPlan.Operation || earlier?.Dispatch == fourthPlan.Dispatch)))
                         throw new InvalidOperationException("The fourth quarantine must bind a distinct operation on the same installed route.");
+                    var fifthPlan = fifthQuarantineFile is null ? null : PersonalQualificationQuarantineSelection.Read(
+                        fifthQuarantineFile, fifthQuarantinePin!, personalIdentity.Principal, fifth: true);
+                    if (fifthPlan is not null && (fifthPlan.Workspace != plan.Workspace || fifthPlan.Provider != plan.Provider ||
+                        new[] { plan, additionalPlan, thirdPlan, fourthPlan }.Any(earlier =>
+                            earlier?.Operation == fifthPlan.Operation || earlier?.Dispatch == fifthPlan.Dispatch)))
+                        throw new InvalidOperationException("The fifth quarantine must bind a distinct operation on the same installed route.");
                     var personalScheduling = (PostgreSqlOrchestrationPersistence)scheduling!;
                     personalScheduling.QualificationQuarantine = plan;
                     personalScheduling.AdditionalQualificationQuarantine = additionalPlan;
                     personalScheduling.ThirdQualificationQuarantine = thirdPlan;
                     personalScheduling.FourthQualificationQuarantine = fourthPlan;
+                    personalScheduling.FifthQualificationQuarantine = fifthPlan;
                     personalScheduling.QualificationQuarantineCurrent = () =>
                         EngineeringGenerations.FileMatches(quarantineFile, quarantinePin!, 4096) &&
                         (additionalQuarantineFile is null || EngineeringGenerations.FileMatches(additionalQuarantineFile, additionalQuarantinePin!, 4096)) &&
                         (thirdQuarantineFile is null || EngineeringGenerations.FileMatches(thirdQuarantineFile, thirdQuarantinePin!, 4096)) &&
-                        (fourthQuarantineFile is null || EngineeringGenerations.FileMatches(fourthQuarantineFile, fourthQuarantinePin!, 4096));
+                        (fourthQuarantineFile is null || EngineeringGenerations.FileMatches(fourthQuarantineFile, fourthQuarantinePin!, 4096)) &&
+                        (fifthQuarantineFile is null || EngineeringGenerations.FileMatches(fifthQuarantineFile, fifthQuarantinePin!, 4096));
                 }
                 if (rehearsalTls && !catalog.IsDeterministicRehearsal ||
                     nativeEngineering is not null && catalog.IsOfflineRehearsal != rehearsalTls)

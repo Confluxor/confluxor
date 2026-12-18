@@ -244,7 +244,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             {
                 await MacLocalPostgreSql.RebindQuarantinedSubscriptionSender(bin, Database, rebindBackup, deployment,
                     rebindWorkspaceId, rebindProvider, previousQualification, nextQualification, authority,
-                    closed.ContainsKey("LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE")
+                    closed.ContainsKey("LOCAL_FIFTH_QUALIFICATION_QUARANTINE_FILE")
+                        ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_FOURTH_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_FIFTH_QUALIFICATION_QUARANTINE")]
+                        : closed.ContainsKey("LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE")
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_FOURTH_QUALIFICATION_QUARANTINE")]
                         : closed.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE")
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE")]
@@ -718,7 +720,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
-                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "subscriptionTransportSha256" or
+                "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "fifthQualificationQuarantineSha256" or "subscriptionTransportSha256" or
                 "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
@@ -808,6 +810,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             _ = ReadPinnedEngineeringFile(file, fourthPin, 4096);
             settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE"] = file;
             settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_SHA256"] = fourthPin;
+        }
+        if (configuration.TryGetProperty("fifthQualificationQuarantineSha256", out _))
+        {
+            if (!settings.ContainsKey("LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE"))
+                throw new LocalSetupException("The fifth qualification quarantine requires all earlier selections.");
+            var file = Path.Combine(directory, "qualification-quarantine-090.json");
+            var fifthPin = RequiredPin("fifthQualificationQuarantineSha256");
+            _ = ReadPinnedEngineeringFile(file, fifthPin, 4096);
+            settings["LOCAL_FIFTH_QUALIFICATION_QUARANTINE_FILE"] = file;
+            settings["LOCAL_FIFTH_QUALIFICATION_QUARANTINE_SHA256"] = fifthPin;
         }
         var preSubmit = Flag("preSubmit");
         if (preSubmit)

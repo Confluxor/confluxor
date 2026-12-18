@@ -488,3 +488,7 @@ Reconsider these items when intended users demonstrate a need: broader configura
 The private V1 pilot tracks provider response compatibility separately from
 offline workflow acceptance. An unresolved qualification retains its original
 reservation until attributable reconciliation.
+
+The personal pilot can now verify a complete authenticated stream when its
+pinned subscription transport returns no declared media type. Live provider
+qualification still requires independent readback.
