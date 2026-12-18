@@ -665,6 +665,8 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Match the stored personal subscription flag at the restricted PostgreSQL sender fence.
+
 - Permit pinned, expired unresolved author holds in personal subscription capacity admission while preserving original reservations and authority checks.
 
 - Allow qualified personal Build routes to use larger revisioned deployment and workspace input limits. Recheck sealed input budgets at both PostgreSQL launch fences.

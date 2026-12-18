@@ -597,7 +597,9 @@ Migration 49/1049 enlarges the stored range to the 256 KiB wire bound. It
 preserves existing deployment events and workspace overrides. After upgrading a
 route, use the authorized operations to revise old explicit restrictions. A
 legacy route still applies its legacy input bound. Both PostgreSQL launch paths
-check the sealed workflow budget and prompt digest against current authority.
+check the sealed workflow budget and prompt digest against current authority. Migration 50/1050 aligns
+the restricted reader with the stored checkpoint flag for personal dispatches.
+It verifies the same exact legacy binding fields.
 
 
 ### Upgrading an installation with unresolved author operations
