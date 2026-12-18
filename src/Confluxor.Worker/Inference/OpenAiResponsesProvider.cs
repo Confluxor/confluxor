@@ -99,7 +99,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             message.Content.Headers.ContentType = new("application/json");
             if (subscription) message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
-            using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
+            using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = route.MaximumResponseStreamBytes };
             phase = "transport";
             using var response = await StartAsync(ct => client.SendAsync(message, ct));
             if (response.StatusCode != HttpStatusCode.OK)
@@ -151,7 +151,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             phase = subscription ? "stream" : "json";
             var body = await response.Content.ReadAsByteArrayAsync(deadline.Token);
             var options = new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false };
-            if (untyped && body.Length is not (> 0 and <= 262144)) return Invalid("untyped-size");
+            if (untyped && (body.Length == 0 || body.Length > route.MaximumResponseStreamBytes)) return Invalid("untyped-size");
             using var doc = subscription ? FinalEvent(body, options, untyped) : JsonDocument.Parse(body, options);
             phase = "envelope";
             var root = subscription ? doc.RootElement.GetProperty("response") : doc.RootElement;
@@ -182,7 +182,8 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     return Invalid("output", usage);
                 text = content[0].GetProperty("text").GetString();
             }
-            return string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false ? Invalid("output", usage) :
+            return string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false ||
+                route.PersonalBuildBudget is { } build && System.Text.Encoding.UTF8.GetByteCount(text) > build.FinalUtf8Bytes ? Invalid("output", usage) :
                 Result(ExecutionStatus.Succeeded, text, usage);
         }
         catch (OperationCanceledException)

@@ -137,7 +137,7 @@ public sealed partial class EngineeringWorkflowService
                 break;
             }
             var decision = preview is not null ? SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview)
-                : SourceProposalReview.ParseWorkspace(reviewer.Response, policy.Digest(), candidateDigest, changed);
+                : SourceProposalReview.ParseWorkspace(reviewer.Response, policy, candidateDigest, changed);
             if (!await RecordReviewAsync(decision?.Disposition ?? "invalid", decision?.Findings ?? [])) return Unavailable();
             if (decision?.Disposition == "accept") break;
             if (decision?.Disposition != "revise" || previousDiff is not null) return await RejectParentAsync();
@@ -331,8 +331,7 @@ public sealed partial class EngineeringWorkflowService
                     return sourceRequest is null || current?.Execution.Prompt == sourceRequest.Execution.Prompt ? current : null;
                 });
                 var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
-                    (id, result, cancel) => result.FinalResponse is { Length: > 0 and <= 32768 } response &&
-                        Encoding.UTF8.GetByteCount(response) <= 32768
+                    (id, result, cancel) => result.FinalResponse is { } response && policy.AcceptsResponse(response)
                         ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask, hasCurrentIdentity: hasCurrentIdentity)
                 {
                     CheckSourceAuthority = intent is null ? null : SourceCurrentAsync,

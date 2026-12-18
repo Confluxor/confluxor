@@ -403,3 +403,70 @@ response, a response identifier and valid usage and output. Explicit malformed
 or mismatched media types, unsupported encodings, and truncated or conflicting
 completion events are refused. Managed and ordinary Responses routes retain
 their declared-media requirements.
+
+### Personal imported Build budgets
+
+The qualified personal ChatGPT sender can select a larger imported Build budget
+in the protected sender `configuration.json`. Apply changes through the
+installation's pinned sender configuration and catalogue qualification. The
+qualification covers the exact sender configuration bytes, and the imported
+Build grant and permit reference that qualification. Existing runs require their
+original qualification and effective input limits.
+
+For the offline issue #50 fixture, merge these fields into the existing
+`route` object.
+
+```json
+{
+  "outputTokens": 8192,
+  "timeoutSeconds": 120,
+  "subscriptionInputLimits": {
+    "maximumWords": 8192,
+    "maximumSerializedBytes": 65536
+  },
+  "personalBuildBudget": {
+    "finalUtf8Bytes": 65536,
+    "writableExcerptBytes": 16384,
+    "rawStreamBytes": 4194304,
+    "coordinationSeconds": 150,
+    "catalogueValiditySeconds": 180
+  }
+}
+```
+
+| Setting | Compatibility behavior | Accepted opt-in range |
+| --- | --- | --- |
+| Input words and serialized request bytes | Existing installed route and input policy | 1–65,536 each |
+| Accepted output tokens per dispatch | Installed route, capped at 1,024 | 1–8,192 |
+| Final response UTF-8 bytes | 32,768 | 1–65,536 |
+| Writable excerpt bytes | 8,192 | 1–16,384, at most the final response limit |
+| Raw stream bytes | 262,144 | At least six times the final response limit plus 4,096, at most 4,194,304 |
+| Execution and signed permit seconds | 30 | 1–120 |
+| Coordination seconds | 60 for imported personal Build | Greater than execution, at most 150 |
+| Catalogue validity seconds | 60 | Greater than execution, at most 180 and limited by actual grant expiry |
+
+The protected route sets the installation ceilings. The existing deployment and
+workspace input policy can tighten the input limits for the opted-in Build. The
+Build policy digest includes the effective input limits and configured proposal
+byte limits. The signed permit carries the effective input limits, accepted
+output tokens, configuration fingerprint and fixed deadline. The qualification
+and dispatch usage records identify the route and budget used. The separate
+sender `inputTokens` field remains bounded at 4,096 and identifies the route's
+qualification contract. The opted-in path checks words and serialized request
+bytes before sending.
+
+A new launch needs the complete execution window under current authority. After
+handoff, authority withdrawal and actual expiry still apply, and the original
+permit deadline bounds the send. The standalone sender has a 35-second process
+cutoff and the opted-in route requires the committed receiver handoff. The
+receiver shutdown allowance follows the installed execution budget.
+
+The subscription request leaves upstream generation under provider control.
+Confluxor locally enforces response-byte and accepted output-token limits. A
+four-dispatch run at 8,192 tokens needs 32,768 tokens in each applicable account
+before existing usage, holds and other commitments. The qualification uses its
+own exact route budget and reservation.
+
+The input-policy APIs apply to existing input limits. The remaining opt-in
+settings currently use the protected installation file. Portal, CLI and API
+editing and consolidated effective-budget presentation remain interface gaps.

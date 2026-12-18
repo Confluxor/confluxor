@@ -13,7 +13,14 @@ public readonly record struct BuildTextExcerpt(
 /// <summary>All policy fields come from the service and its exact captured tree.</summary>
 public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, ImmutableHashSet<string> WritablePaths)
 {
-    private const int MaximumExcerptBytes = 8192;
+    public const int DefaultExcerptBytes = 8192;
+    public const int DefaultResponseBytes = 32768;
+    public const int MaximumSupportedExcerptBytes = 16384;
+    public const int MaximumSupportedResponseBytes = 65536;
+
+    public int MaximumExcerptBytes { get; init; } = DefaultExcerptBytes;
+    public int MaximumResponseBytes { get; init; } = DefaultResponseBytes;
+    public SubscriptionInputLimits? EffectiveSubscriptionInputLimits { get; init; }
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     public const string ExcerptResponseContract =
         "Return version 3, the same baseRevision and policy, and edits. For a grant with byteOffset and byteLength, " +
@@ -28,7 +35,9 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     public ImmutableDictionary<string, BuildTextExcerpt> WritableExcerpts { get; init; } =
         ImmutableDictionary<string, BuildTextExcerpt>.Empty;
 
-    public bool Valid => ProposalVersion is 1 or 2 or 3 &&
+    public bool Valid => MaximumExcerptBytes is > 0 and <= MaximumSupportedExcerptBytes &&
+        MaximumResponseBytes is > 0 and <= MaximumSupportedResponseBytes &&
+        EffectiveSubscriptionInputLimits is null or { Valid: true } && ProposalVersion is 1 or 2 or 3 &&
         (!RemoteWorkspacePaths || ProposalVersion == 3) &&
         (ExecutableCheckPolicyDigest is null || ExecutableCheckPolicyDigest is { Length: 64 } digest &&
             digest.All(char.IsAsciiHexDigit)) &&
@@ -87,6 +96,18 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                 w.Write("supplemental-executable-check-v1");
                 w.Write(ExecutableCheckPolicyDigest);
             }
+            if (MaximumExcerptBytes != DefaultExcerptBytes || MaximumResponseBytes != DefaultResponseBytes)
+            {
+                w.Write("personal-build-byte-limits-v1");
+                w.Write(MaximumExcerptBytes);
+                w.Write(MaximumResponseBytes);
+            }
+            if (EffectiveSubscriptionInputLimits is { } limits)
+            {
+                w.Write("personal-build-subscription-input-v1");
+                w.Write(limits.MaximumWords);
+                w.Write(limits.MaximumSerializedBytes);
+            }
             if (RemoteWorkspacePaths) w.Write("remote-workspace-paths-v1");
             if (!WritableExcerpts.IsEmpty)
             {
@@ -103,11 +124,15 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
     }
 
+    internal bool AcceptsResponse(string? response) =>
+        response is { Length: > 0 } && response.Length <= MaximumResponseBytes &&
+        Encoding.UTF8.GetByteCount(response) <= MaximumResponseBytes;
+
     // Apply proposed edits to the service-owned in-memory tree. The accepted tree
     // still requires materialization, preventive containment and verification.
     public EngineeringBuildJob? Apply(string response)
     {
-        if (!Valid || response.Length is 0 or > 32768 || Encoding.UTF8.GetByteCount(response) > 32768) return null;
+        if (!Valid || !AcceptsResponse(response)) return null;
         try
         {
             using var parsed = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 5, AllowDuplicateProperties = false });
@@ -182,7 +207,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             var after = StrictUtf8.GetBytes(content);
             if (excerpted)
             {
-                if (after.Length is 0 or > MaximumExcerptBytes ||
+                if ((after.Length == 0 || after.Length > MaximumExcerptBytes) ||
                     after.AsSpan().SequenceEqual(before.AsSpan(excerpt.ByteOffset, excerpt.ByteLength))) return null;
                 var end = excerpt.ByteOffset + excerpt.ByteLength;
                 tree[path] = [.. before.AsSpan(0, excerpt.ByteOffset), .. after, .. before.AsSpan()[end..]];
@@ -201,7 +226,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     {
         var (path, excerpt) = entry;
         if (!WritablePaths.Contains(path, StringComparer.Ordinal) || !Baseline.BaseFiles.TryGetValue(path, out var bytes) ||
-            excerpt.ByteOffset < 0 || excerpt.ByteLength is <= 0 or > MaximumExcerptBytes ||
+            excerpt.ByteOffset < 0 || (excerpt.ByteLength <= 0 || excerpt.ByteLength > MaximumExcerptBytes) ||
             excerpt.ByteOffset > bytes.Length - excerpt.ByteLength) return false;
         try
         {
@@ -219,7 +244,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         var original = Baseline.BaseFiles[path].AsSpan();
         var after = proposed.AsSpan();
         var replacementLength = after.Length - (original.Length - excerpt.ByteLength);
-        if (replacementLength is <= 0 or > MaximumExcerptBytes || !after.StartsWith(original[..excerpt.ByteOffset]) ||
+        if ((replacementLength <= 0 || replacementLength > MaximumExcerptBytes) || !after.StartsWith(original[..excerpt.ByteOffset]) ||
             !after.EndsWith(original[(excerpt.ByteOffset + excerpt.ByteLength)..]))
             throw new ArgumentException("Candidate bytes exceed the pinned excerpt grant.", nameof(proposed));
         return StrictUtf8.GetString(after.Slice(excerpt.ByteOffset, replacementLength));

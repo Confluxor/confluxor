@@ -115,7 +115,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             || !ScopeText(scope.Task) || !ScopeText(scope.Revision)
             || request.Mode != ExecutionMode.PureInference || request.Model != gateway.Route.Model
             || request.WorkingDirectory != null || request.Sandbox != null || request.ReasoningEffort != null
-            || request.Timeout is not { } duration || duration <= TimeSpan.Zero || duration > TimeSpan.FromSeconds(30)
+            || request.Timeout is not { } duration || duration <= TimeSpan.Zero || duration > gateway.ProviderDuration
             || request.AuthorityExpiresAt is not { } grantExpiry || now + duration > grantExpiry || now + duration > gateway.ExpiresAt
             || string.IsNullOrWhiteSpace(request.Prompt) || gateway.LocalSubscriptionLimits is null &&
                 (request.Prompt.Length > gateway.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > gateway.InputBytes)
@@ -143,7 +143,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                     : baseline;
             }
             catch (Confluxor.Persistence.PostgreSql.PostgreSqlPersistenceException) { return Failure(ExecutionStatus.PolicyUnavailable); }
-            if (request.WorkspaceSubscriptionInputLimits is { } workspace) limits = limits.Tighten(workspace);
+            if (gateway.PersonalBuildBudget is not null) limits = baseline.Tighten(limits);
+            if (request.WorkspaceSubscriptionInputLimits is { } workspace)
+            {
+                // The Build plan has sealed the effective installation and workspace intersection.
+                if (gateway.PersonalBuildBudget is not null && limits != workspace)
+                    return Failure(ExecutionStatus.PolicyUnavailable);
+                limits = limits.Tighten(workspace);
+            }
             if (gateway.Evidence.SubscriptionInputLimits is not null) localLimits = limits;
             subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, request.Prompt, limits, out var words);
             if (subscriptionPayload is not null)
@@ -152,7 +159,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                 effectiveInput = ProviderPreventiveLimits.SubscriptionInput(legacy,
                     gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);
             if (subscriptionPayload is null || gateway.Evidence.SubscriptionInputLimits is null && effectiveInput is null ||
-                ExclusiveDispatch is null && gateway.Evidence.DedicatedSubscription is null || gateway.OutputTokens > 1024)
+                ExclusiveDispatch is null && gateway.Evidence.DedicatedSubscription is null || gateway.OutputTokens > gateway.SubscriptionOutputTokenCeiling)
                 return Failure(ExecutionStatus.PolicyUnavailable);
         }
         if (gateway.RequiresBedrockExposureBound && gateway.Evidence.Native?.LocalInputAccounting is null &&

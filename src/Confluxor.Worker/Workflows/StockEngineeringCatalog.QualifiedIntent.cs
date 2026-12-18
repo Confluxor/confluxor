@@ -179,19 +179,21 @@ public sealed partial class StockEngineeringCatalog
             if (policy.Baseline.BaseFiles.Values.Any(bytes => ContextDisclosure.ContainsCredential(LocalUtf8.GetString(bytes.AsSpan()))))
                 return null;
             var prompt = BuildIntentPrompt(policy, source, instruction, DirectBuildResponseContract);
-            var maximum = SubscriptionInputLimits.MaximumSupportedSerializedBytes;
+            var maximum = policy.EffectiveSubscriptionInputLimits?.MaximumSerializedBytes ?? SubscriptionInputLimits.MaximumSupportedSerializedBytes;
             var budget = route.LocalSubscriptionLimits is not null && route.LegacySubscriptionBound is null
                 ? new ExecutionContextBudget(maximum, maximum, route.OutputTokens, 0)
                 : new ExecutionContextBudget(route.InputBytes, route.InputTokens, route.OutputTokens, 256);
-            return budget.Fits(prompt) && QualifiedProviderInputFits(route, prompt, now) ? (prompt, budget) : null;
+            return budget.Fits(prompt) && QualifiedProviderInputFits(route, prompt, now, policy.EffectiveSubscriptionInputLimits) ? (prompt, budget) : null;
         }
         catch (DecoderFallbackException) { return null; }
     }
-    private static bool QualifiedProviderInputFits(QualifiedGateway route, string prompt, DateTimeOffset now)
+    private static bool QualifiedProviderInputFits(QualifiedGateway route, string prompt, DateTimeOffset now,
+        SubscriptionInputLimits? effectiveInput = null)
     {
         if (route.Evidence.DedicatedSubscription is not null)
             return route.LocalSubscriptionLimits is { } limits &&
-                ProviderPreventiveLimits.LocalSubscriptionPayload(route.Route.Model, prompt, limits) is not null;
+                ProviderPreventiveLimits.LocalSubscriptionPayload(route.Route.Model, prompt,
+                    effectiveInput is null ? limits : limits.Tighten(effectiveInput)) is not null;
         if (route.Evidence.Native is not { LocalInputAccounting: not null } native) return true;
         var deadline = now.AddSeconds(native.TimeoutSeconds);
         return deadline <= route.StatusExpiresAt &&

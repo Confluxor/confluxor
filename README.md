@@ -105,6 +105,8 @@ milestone-specific status must be read with each linked verification record.
 
 ## Providers and Platforms
 
+The qualified personal ChatGPT Build route supports [opt-in installation budgets](docs/deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
+
 Core contracts do not require a specific provider or operating system. Concrete
 providers and platform services are optional adapters selected by deployment
 configuration. A configured adapter is not proof of an accepted deployment.

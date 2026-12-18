@@ -100,8 +100,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             configuration.RequireCommittedHandoff && committedLaunch is null ||
             route.UsesPrivateQwenEnvelope && (personalInstallation is null || !configuration.RequireCommittedHandoff) ||
             configuration.InputTokens < 1 || configuration.InputTokens > route.MaximumMeteredInputTokens ||
-            route.OutputTokens < 1 || route.OutputTokens > route.MaximumMeteredOutputTokens ||
-            route.TimeoutSeconds != 30 || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
+            route.OutputTokens < 1 || route.OutputTokens > route.MaximumDedicatedOutputTokens ||
+            (route.PersonalBuildBudget is null && route.TimeoutSeconds != 30 ||
+                route.PersonalBuildBudget is not null && (personalInstallation is null || !configuration.RequireCommittedHandoff)) || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
             route.Protocol is not (NativeInferenceRoute.ChatGpt or NativeInferenceRoute.Converse) || !Current())
             return Refused();
@@ -119,11 +120,14 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         verifier.ImportSubjectPublicKeyInfo(key, out var consumed);
         if (consumed != key.Length || verifier.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7")
             return Refused();
-        byte[] frame = new byte[2 * SubscriptionInputLimits.MaximumSupportedSerializedBytes + 8193];
+        var permitPayloadLimit = route.PersonalBuildBudget is null
+            ? NativeInstrumentExecution.MaximumAttestationPayloadBytes : DedicatedSubscriptionHandoff.MaximumPermitBytes;
+        // The signed envelope carries the exact permit as base64 plus fixed signature and JSON framing.
+        byte[] frame = new byte[4 * ((permitPayloadLimit + 2) / 3) + 257];
         var length = await input.ReadAtLeastAsync(frame, frame.Length, throwOnEndOfStream: false, token);
         if (length == frame.Length) return Refused();
         var signed = JsonSerializer.Deserialize<QualifiedGateway.Envelope>(frame.AsSpan(0, length), QualifiedGateway.Json);
-        var permit = NativeInstrumentExecution.VerifyAttestation<Permit>(signed, key);
+        var permit = NativeInstrumentExecution.VerifySenderPermit(signed, key, permitPayloadLimit);
         var now = clock.GetUtcNow();
         if (permit is not { Version: 1, Operation: "exclusive-provider-send-v1", Scope: { } scope } ||
             scope.Dispatch == Guid.Empty || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty ||
@@ -134,7 +138,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             permit.ConfigurationSha256 != configurationDigest || permit.Endpoint != route.Endpoint.AbsoluteUri ||
             permit.Model != route.Model || permit.InputTokens != configuration.InputTokens ||
             permit.OutputTokens != route.OutputTokens || permit.PriceVersion != configuration.PriceVersion ||
-            permit.Issued > now || now >= permit.Deadline || permit.Deadline - permit.Issued > TimeSpan.FromSeconds(30) ||
+            permit.Issued > now || now >= permit.Deadline || permit.Deadline - permit.Issued > TimeSpan.FromSeconds(route.TimeoutSeconds) ||
             string.IsNullOrWhiteSpace(permit.Prompt) ||
             route.Protocol != NativeInferenceRoute.ChatGpt && permit.Prompt.Length > route.InputBytes)
             return Refused();
@@ -300,7 +304,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         {
             ct.ThrowIfCancellationRequested();
             using var client = new HttpClient(transport(endpoint, configuration.TransportPolicy))
-                { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 262144 };
+                { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = route.MaximumResponseStreamBytes };
             return await client.SendAsync(message, ct);
         }
     }

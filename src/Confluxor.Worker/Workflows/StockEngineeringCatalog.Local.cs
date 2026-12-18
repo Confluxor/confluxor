@@ -498,9 +498,27 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             paths.Any(path => !AllowedPath(path) ||
                 !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
             return null;
+        var personalRoute = configuration.ReviewImportedBuild ? gateways?.FindService(configuration.Recipient) : null;
+        var personalBudget = personalRoute?.PersonalBuildBudget;
+        SubscriptionInputLimits? effectiveInput = null;
+        if (personalBudget is not null)
+        {
+            if (personalRoute is not { LocalSubscriptionLimits: { } baselineLimits } ||
+                local.Sources is not ISubscriptionInputLimitConfiguration inputConfiguration)
+                return null;
+            try
+            {
+                effectiveInput = baselineLimits.Tighten(await inputConfiguration.ResolveSubscriptionInputLimitsAsync(
+                    personalRoute.PersonalCatalogueDeployment, intent.Workspace, configuration.Recipient, baselineLimits, token));
+            }
+            catch (Confluxor.Persistence.PostgreSql.PostgreSqlPersistenceException) { return null; }
+        }
         var policy = new GeneratedBuildPolicy(baseline, paths)
             {
                 ProposalVersion = configuration.ProposalVersion, VerificationPolicyDigest = local.Pin,
+                EffectiveSubscriptionInputLimits = effectiveInput,
+                MaximumExcerptBytes = personalBudget?.WritableExcerptBytes ?? GeneratedBuildPolicy.DefaultExcerptBytes,
+                MaximumResponseBytes = personalBudget?.FinalUtf8Bytes ?? GeneratedBuildPolicy.DefaultResponseBytes,
                 RemoteWorkspacePaths = remotePaths,
                 WritableExcerpts = configuration.WritableExcerpts ?? ImmutableDictionary<string, BuildTextExcerpt>.Empty,
                 ParallelAuthorPaths = (configuration.ParallelAuthorPaths ?? []).ToImmutableHashSet(StringComparer.Ordinal)

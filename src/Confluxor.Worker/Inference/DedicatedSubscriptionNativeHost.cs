@@ -56,7 +56,7 @@ internal static class DedicatedSubscriptionNativeHost
                     !gateway.InstallationCatalogueQualification || !gateway.UsesPersonalSubscription)
                     throw new InvalidDataException("Explicit subscription transport requires a personal registered receiver.");
                 subscriptionTransport = PersonalSubscriptionTransport.Load(directory, subscriptionTransportPin,
-                    gateway.DedicatedSubscriptionRoute.Endpoint);
+                    gateway.DedicatedSubscriptionRoute.Endpoint, gateway.DedicatedSubscriptionRoute.MaximumResponseStreamBytes);
             }
             if (checkOnly)
             {
@@ -127,7 +127,7 @@ internal static class DedicatedSubscriptionNativeHost
         builder.Host.UseConsoleLifetime();
         builder.WebHost.UseKestrel().PreferHostingUrls(false);
         builder.Services.AddRouting();
-        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(35));
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = state.LoadQualification().ProviderDuration + TimeSpan.FromSeconds(5));
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);

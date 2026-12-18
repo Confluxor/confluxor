@@ -48,7 +48,7 @@ internal static partial class PersonalQualificationApi
             string.IsNullOrWhiteSpace(scope.Route.Model) || scope.Route.Model.Length > 256 ||
             scope.Route.Model.Any(char.IsControl) || scope.Route.ReasoningEffort is not null ||
             scope.Qualification is not { Length: 64 } || !scope.Qualification.All(char.IsAsciiHexDigit) ||
-            scope.OutputTokens is < 1 or > 1024 ||
+            scope.OutputTokens is < 1 or > PersonalProviderQualification.MaximumAcceptedOutputTokens ||
             scope.ExpiresAt - scope.IssuedAt < Lease || scope.ExpiresAt - scope.IssuedAt > TimeSpan.FromMinutes(5))
             throw new InvalidDataException("Invalid personal qualification selection.");
         return value;

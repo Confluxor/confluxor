@@ -37,6 +37,13 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     public SubscriptionInputLimits? SubscriptionInputLimits { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PersonalBuildTransportBudget? PersonalBuildBudget { get; init; }
+
+    internal int MaximumResponseStreamBytes => PersonalBuildBudget?.RawStreamBytes ?? PersonalBuildTransportBudget.DefaultRawStreamBytes;
+    internal int CatalogueValiditySeconds => PersonalBuildBudget?.CatalogueValiditySeconds ?? 60;
+    internal int MaximumDedicatedOutputTokens => PersonalBuildBudget is null ? MaximumMeteredOutputTokens : PersonalBuildTransportBudget.MaximumOutputTokens;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LocalTokenQualification? LocalInputAccounting { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -72,6 +79,9 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
             throw new InvalidDataException("Invalid native inference limits or identity.");
         if (SubscriptionInputLimits is { } subscriptionLimits && (Protocol != ChatGpt || !subscriptionLimits.Valid))
             throw new InvalidDataException("Invalid local subscription input limits.");
+        if (PersonalBuildBudget is { } budget &&
+            (Protocol != ChatGpt || SubscriptionInputLimits is not { Valid: true } || !budget.ValidFor(TimeoutSeconds)))
+            throw new InvalidDataException("Invalid personal Build budget.");
         if (RegistrationDirectory != null && (Protocol != ChatGpt || !Path.IsPathFullyQualified(RegistrationDirectory) ||
             Path.GetFullPath(RegistrationDirectory) != RegistrationDirectory))
             throw new InvalidDataException("Invalid OAuth registration directory.");
@@ -119,6 +129,8 @@ public sealed record NativeInferenceRoute(string Id, string Protocol, string Mod
     internal void Register(ProviderRegistry registry)
     {
         Validate();
+        if (PersonalBuildBudget is not null)
+            throw new InvalidDataException("Personal Build requires the qualified dedicated sender.");
         registry.Register(Descriptor, enabled: false, token =>
         {
             token.ThrowIfCancellationRequested();

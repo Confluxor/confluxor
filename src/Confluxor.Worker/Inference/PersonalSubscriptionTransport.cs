@@ -9,7 +9,7 @@ internal static class PersonalSubscriptionTransport
 {
     private sealed record Selection(int Version, string LibrarySha256, string RootSha256, string RevocationsSha256);
 
-    internal static Func<Uri, string, HttpMessageHandler> Load(string directory, string pin, Uri endpoint)
+    internal static Func<Uri, string, HttpMessageHandler> Load(string directory, string pin, Uri endpoint, int maximumResponseBytes)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
@@ -35,7 +35,7 @@ internal static class PersonalSubscriptionTransport
         var transport = HybridCurlTransport.Load(Path.Combine(root, "bridge.dylib"), selection.LibrarySha256);
         transport.RequireRevocationSupport();
         return (request, policy) => request == endpoint && policy == "tls13"
-            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, 256 * 1024)
+            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes)
             : throw new InvalidOperationException("The request is outside the selected subscription transport.");
     }
 }

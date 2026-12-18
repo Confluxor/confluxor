@@ -93,7 +93,7 @@ internal static class SenderSubscriptionActivation
         if (outputTokenLimit is { } limit)
         {
             if (configuration.PersonalInstallation is not { Profile: { } profile } ||
-                limit < 1 || limit > 1024)
+                limit < 1 || limit > route.MaximumDedicatedOutputTokens)
                 throw Refused();
             var personalProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 ".confluxor-local-profiles", profile, "profile");

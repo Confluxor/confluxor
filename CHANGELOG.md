@@ -1,5 +1,7 @@
 # Changelog
 
+- Add an opt-in installation budget for qualified personal ChatGPT imported Build. See [dedicated sender configuration](docs/deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
+
 ## V12.1 production qualification
 
 Source acquisition for a sealed personal Build recognizes an equivalent local

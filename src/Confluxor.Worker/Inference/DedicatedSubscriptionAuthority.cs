@@ -156,7 +156,7 @@ internal sealed class DedicatedSubscriptionAuthority(
             && intent.PriceVersion == gateway.PriceVersion && intent.ReservedUsd == 0
             && !string.IsNullOrWhiteSpace(scope.Task) && !string.IsNullOrWhiteSpace(scope.Revision)
             && intent.Issued <= now && intent.Deadline > now && intent.Deadline <= gateway.StatusExpiresAt
-            && intent.Deadline - intent.Issued <= TimeSpan.FromSeconds(30);
+            && intent.Deadline - intent.Issued <= gateway.ProviderDuration;
     }
 
     private static HttpMessageHandler CreateTransport(Uri endpoint, string policy) => policy switch

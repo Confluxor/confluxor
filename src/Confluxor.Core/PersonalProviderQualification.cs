@@ -13,6 +13,7 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
     RouteIdentity Route, string Qualification, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int OutputTokens)
 {
     public const string WorkReference = "personal-provider-qualification:v1";
+    public const int MaximumAcceptedOutputTokens = 8192;
     public const string Prompt = "Reply with the single word READY.";
     private const string Prerequisite = "personal-provider-qualification";
 
@@ -20,7 +21,7 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
         Operation != Guid.Empty && Workspace != Guid.Empty && Owner != Guid.Empty &&
         Route is not null && WorkspaceProviderPolicy.ValidProvider(Route.ProviderId) && Route.Model is { Length: > 0 and <= 256 } &&
         !Route.Model.Any(char.IsControl) && Route.ReasoningEffort is null &&
-        Qualification is { Length: 64 } && Qualification.All(char.IsAsciiHexDigit) && OutputTokens is > 0 and <= 1024 &&
+        Qualification is { Length: 64 } && Qualification.All(char.IsAsciiHexDigit) && OutputTokens is > 0 and <= MaximumAcceptedOutputTokens &&
         IssuedAt <= now && now < ExpiresAt && ExpiresAt - IssuedAt <= TimeSpan.FromMinutes(5);
 
     internal (ScheduledWork Work, ScheduledStepInputs Inputs) Registration()

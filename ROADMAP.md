@@ -1,5 +1,7 @@
 # Confluxor roadmap
 
+The issue #50 Build prerequisite adds opt-in personal subscription execution budgets. Independent exact-candidate and live-provider qualification remain separate gates.
+
 ## Current milestone status · 15 December 2026
 
 V12.1 personal recovery includes support for an equivalent refreshed

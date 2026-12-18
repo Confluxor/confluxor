@@ -58,10 +58,14 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     public static SourceProposalReview? ParseWorkspace(string response, string policy, string diff,
         IReadOnlyCollection<string> changedPaths) => Parse(response, policy, diff, changedPaths, null);
 
+    internal static SourceProposalReview? ParseWorkspace(string response, GeneratedBuildPolicy policy, string diff,
+        IReadOnlyCollection<string> changedPaths) => Parse(response, policy.Digest(), diff, changedPaths, null,
+            policy.EffectiveSubscriptionInputLimits is null ? 16384 : policy.MaximumResponseBytes);
+
     private static SourceProposalReview? Parse(string response, string policy, string diff,
-        IReadOnlyCollection<string> changedPaths, string? report)
+        IReadOnlyCollection<string> changedPaths, string? report, int maximumBytes = 16384)
     {
-        if (Encoding.UTF8.GetByteCount(response) > 16384) return null;
+        if (Encoding.UTF8.GetByteCount(response) > maximumBytes) return null;
         try
         {
             using var doc = JsonDocument.Parse(response, new() { MaxDepth = 4, AllowDuplicateProperties = false });

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.Inference;
@@ -102,9 +103,15 @@ public sealed class QualifiedGateway
     internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
         (Route.Model == NativeInferenceRoute.DefaultLocalSubscriptionModel || Evidence.EffectiveInput is not null || Evidence.SubscriptionInputLimits is not null);
 
-    internal NativeInferenceRoute DedicatedSubscriptionRoute => new(Route.ProviderId, NativeInferenceRoute.ChatGpt,
-        Route.Model, "registered-oauth", InputBytes, OutputTokens, 30)
-    { SubscriptionInputLimits = Evidence.SubscriptionInputLimits };
+    internal Guid PersonalCatalogueDeployment { get; private init; }
+    private NativeInferenceRoute? PersonalCatalogueRoute { get; init; }
+    internal NativeInferenceRoute DedicatedSubscriptionRoute => PersonalCatalogueRoute ??
+        new NativeInferenceRoute(Route.ProviderId, NativeInferenceRoute.ChatGpt,
+            Route.Model, "registered-oauth", InputBytes, OutputTokens, 30)
+        { SubscriptionInputLimits = Evidence.SubscriptionInputLimits };
+    internal PersonalBuildTransportBudget? PersonalBuildBudget => PersonalCatalogueRoute?.PersonalBuildBudget;
+    internal TimeSpan ProviderDuration => TimeSpan.FromSeconds(PersonalCatalogueRoute?.TimeoutSeconds ?? 30);
+    internal int SubscriptionOutputTokenCeiling => PersonalBuildBudget is null ? 1024 : PersonalBuildTransportBudget.MaximumOutputTokens;
     internal SubscriptionInputLimits? LocalSubscriptionLimits => RequiresSubscriptionInputBound
         ? Evidence.SubscriptionInputLimits ?? SubscriptionInputLimits.Default : null;
     internal ProviderPreventiveLimits.SubscriptionBound? LegacySubscriptionBound =>
@@ -115,7 +122,7 @@ public sealed class QualifiedGateway
         LocalTokenAccounting.Qualified(local, Route.Model, Evidence.ModelRevision, Evidence.Native.Endpoint, InputTokens, deadline) &&
         LocalTokenAccounting.ArtifactReady(local);
     internal bool HasPreventiveLimits(DateTimeOffset deadline) =>
-        (!RequiresSubscriptionInputBound || OutputTokens <= 1024 &&
+        (!RequiresSubscriptionInputBound || OutputTokens <= SubscriptionOutputTokenCeiling &&
             (Evidence.SubscriptionInputLimits is not null || ProviderPreventiveLimits.SubscriptionInput(LegacySubscriptionBound,
                 Evidence.ModelRevision, "a", InputTokens, deadline).HasValue)) &&
         LocalInputQualificationCurrent(deadline) &&
@@ -187,7 +194,7 @@ public sealed class QualifiedGateway
             proof.Provider, proof.Model, "subscription", proof.Recipient, proof.ListenerCertificateSha256,
             proof.Provider, "outside", PersonalSubscriptionPolicy, true, true, "", null, 1,
             sender.PriceVersion, "USD", 0, null, sender.Route.InputBytes, sender.InputTokens,
-            sender.Route.OutputTokens, 32768, local.QualificationStartsAt, proof.ExpiresUtc, local.GrantExpiresAt, [],
+            sender.Route.OutputTokens, sender.Route.PersonalBuildBudget?.FinalUtf8Bytes ?? GeneratedBuildPolicy.DefaultResponseBytes, local.QualificationStartsAt, proof.ExpiresUtc, local.GrantExpiresAt, [],
             TlsRootDer: local.ListenerTrustDer, TransportPolicy: "tls13")
         {
             SubscriptionInputLimits = sender.Route.SubscriptionInputLimits,
@@ -197,6 +204,7 @@ public sealed class QualifiedGateway
             new Uri(proof.Recipient), clock)
         {
             CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh,
+            PersonalCatalogueRoute = sender.Route, PersonalCatalogueDeployment = proof.Installation.Deployment,
             MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
             ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery)
         };

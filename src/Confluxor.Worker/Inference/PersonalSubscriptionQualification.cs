@@ -57,7 +57,7 @@ internal static class PersonalSubscriptionQualification
             ReadSelection(current, directory, receiverSettingsPin).SenderHash != selection.SenderHash)
             throw Refused();
 
-        var expires = active.ObservedUtc.AddSeconds(60);
+        var expires = active.ObservedUtc.AddSeconds(selection.Sender.Route.CatalogueValiditySeconds);
         if (active.GrantExpiresUtc < expires) expires = active.GrantExpiresUtc;
         if (expires <= clock.GetUtcNow().AddSeconds(selection.Sender.Route.TimeoutSeconds)) throw Refused();
         var receipt = selection.Bind(active.ObservedUtc, expires);
@@ -102,7 +102,7 @@ internal static class PersonalSubscriptionQualification
             receipt != selection.Bind(receipt.ObservedUtc, receipt.ExpiresUtc) ||
             receipt.ObservedUtc < selection.Settings.MinimumVerifiedAt || receipt.ObservedUtc > now ||
             receipt.ExpiresUtc <= now || receipt.ExpiresUtc <= receipt.ObservedUtc ||
-            receipt.ExpiresUtc - receipt.ObservedUtc > TimeSpan.FromSeconds(60) ||
+            receipt.ExpiresUtc - receipt.ObservedUtc > TimeSpan.FromSeconds(selection.Sender.Route.CatalogueValiditySeconds) ||
             receipt.ExpiresUtc < requiredThrough)
             throw Refused();
 
@@ -181,7 +181,9 @@ internal static class PersonalSubscriptionQualification
         var sender = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configurationBytes, QualifiedGateway.Json);
         if (sender is not { Version: 1, TransportPolicy: "tls13", InputTokens: > 0 and <= 4096, Route:
                 { Protocol: NativeInferenceRoute.ChatGpt, Authentication: "registered-oauth", RegistrationDirectory: null,
-                  TimeoutSeconds: 30, OutputTokens: <= 1024, SubscriptionInputLimits.Valid: true } } ||
+                  SubscriptionInputLimits.Valid: true } } ||
+            (sender.Route.PersonalBuildBudget is null && sender.Route.TimeoutSeconds != 30) ||
+            sender.Route.OutputTokens > sender.Route.MaximumDedicatedOutputTokens ||
             !PersonalSenderInstallation.Allows(sender, installation, directory) ||
             !QualifiedGateway.Identifier(sender.PriceVersion) ||
             !QualifiedGateway.ValidDigest(sender.SubscriptionGrantBindingSha256) ||

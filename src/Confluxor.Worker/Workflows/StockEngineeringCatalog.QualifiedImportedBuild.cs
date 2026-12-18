@@ -213,6 +213,10 @@ public sealed partial class StockEngineeringCatalog
         if (IssueQualifiedImportedStage(execution, binding.Intent, binding.Source, child.Id, role, now) is not { } grant ||
             QualifiedPrompt(grant.Gateway.Service, build.Policy, binding.Source, instruction, now) is not { } bound)
             return null;
+        if (build.Policy.EffectiveSubscriptionInputLimits is not null &&
+            (payload["policy"] is not JsonValue identity || !identity.TryGetValue<string>(out var digest) ||
+                digest != build.Policy.Digest()))
+            return null;
         var request = (JsonObject)payload.DeepClone();
         request["baseRevision"] = binding.Source.Digest;
         request["task"] = JsonNode.Parse(bound.Prompt)?["task"]?.DeepClone();
@@ -221,7 +225,7 @@ public sealed partial class StockEngineeringCatalog
                 : DirectBuildResponseContract + "\n" + GeneratedBuildPolicy.ExcerptResponseContract;
         var prompt = request.ToJsonString();
         if (!bound.Budget.Fits(prompt) || ContextDisclosure.ContainsCredential(prompt) ||
-            !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now)) return null;
+            !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now, build.Policy.EffectiveSubscriptionInputLimits)) return null;
         var resolved = grant.Gateway.Plan(plan, child, prompt, binding.Intent.Workspace, now);
         return resolved with
         {
@@ -229,7 +233,7 @@ public sealed partial class StockEngineeringCatalog
             Execution = resolved.Execution with
             {
                 ProjectId = child.ProjectId,
-                Execution = resolved.Execution.Execution with
+                Execution = resolved.Execution.Execution.WithSubscriptionInputCeiling(build.Policy.EffectiveSubscriptionInputLimits) with
                 {
                     ContextBudget = bound.Budget,
                     ContextReceipt = IntentReceipt(binding, plan, prompt, bound.Budget) with

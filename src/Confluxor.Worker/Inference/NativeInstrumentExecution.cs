@@ -162,9 +162,20 @@ internal static class NativeInstrumentExecution
         return envelope is not null && VerifyAttestation<T>(envelope, publicKey) is { } data ? new(data, envelope) : null;
     }
 
-    internal static T? VerifyAttestation<T>(QualifiedGateway.Envelope? envelope, byte[] publicKey) where T : class
+    internal const int MaximumAttestationPayloadBytes = 32 * 1024;
+
+    internal static T? VerifyAttestation<T>(QualifiedGateway.Envelope? envelope, byte[] publicKey) where T : class =>
+        VerifyBoundedAttestation<T>(envelope, publicKey, MaximumAttestationPayloadBytes);
+
+    internal static DedicatedProviderSender.Permit? VerifySenderPermit(QualifiedGateway.Envelope? envelope,
+        byte[] publicKey, int maximumPayloadBytes) =>
+        VerifyBoundedAttestation<DedicatedProviderSender.Permit>(envelope, publicKey, maximumPayloadBytes);
+
+    private static T? VerifyBoundedAttestation<T>(QualifiedGateway.Envelope? envelope, byte[] publicKey,
+        int maximumPayloadBytes) where T : class
     {
-        if (envelope is not { Version: 1, Algorithm: "ES256", Signature.Length: 64, Payload.Length: > 0 and <= 32768 })
+        if (envelope is not { Version: 1, Algorithm: "ES256", Signature.Length: 64, Payload.Length: > 0 } ||
+            envelope.Payload.Length > maximumPayloadBytes)
             return null;
         using var key = ECDsa.Create();
         key.ImportSubjectPublicKeyInfo(publicKey, out _);

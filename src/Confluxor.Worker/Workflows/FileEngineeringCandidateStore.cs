@@ -167,7 +167,8 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     async Task IEngineeringOutputStore.StageAsync(Guid dispatch, string response, CancellationToken token)
     {
-        if (dispatch == Guid.Empty || response.Length is 0 or > 32768)
+        if (dispatch == Guid.Empty || response.Length == 0 || response.Length > GeneratedBuildPolicy.DefaultResponseBytes &&
+            System.Text.Encoding.UTF8.GetByteCount(response) > GeneratedBuildPolicy.MaximumSupportedResponseBytes)
             throw new InvalidDataException("Invalid engineering output.");
         var bytes = System.Text.Encoding.UTF8.GetBytes(response);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));

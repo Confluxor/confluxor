@@ -42,13 +42,13 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
     internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PersonalBuildCoordinationTimeout = TimeSpan.FromSeconds(60);
 
-    // Imported Build performs protected source and scheduler checks inside coordination.
-    // Give those checks room while retaining the qualified provider's own deadline.
-    internal TimeSpan CoordinationTimeout =>
-        Service.InstallationCatalogueQualification && Grant.Mode == nameof(WorkflowMode.Build) &&
-        Grant.Role is "author" or "review" or "author-revision" or "review-revision"
-            ? PersonalBuildCoordinationTimeout
-            : ProviderTimeout;
+    private bool PersonalBuild => Service.InstallationCatalogueQualification && Service.UsesPersonalSubscription &&
+        Grant.Mode == nameof(WorkflowMode.Build) &&
+        Grant.Role is "author" or "review" or "author-revision" or "review-revision";
+
+    private TimeSpan ExecutionTimeout => PersonalBuild ? Service.ProviderDuration : ProviderTimeout;
+    internal TimeSpan CoordinationTimeout => PersonalBuild
+        ? TimeSpan.FromSeconds(Service.PersonalBuildBudget?.CoordinationSeconds ?? 60) : ProviderTimeout;
 
     internal RoutingDecision? Decision { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
@@ -57,11 +57,8 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
     {
         // The signed personal sender already enforces the deadline fixed at handoff.
         // Poll current authority without requiring room for another full call.
-        var deadline = now + (alreadyInvoking && Service.InstallationCatalogueQualification &&
-            Service.UsesPersonalSubscription && Grant.Mode == nameof(WorkflowMode.Build) &&
-            Grant.Role is "author" or "review" or "author-revision" or "review-revision"
-                ? TimeSpan.Zero : ProviderTimeout);
-        return Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
+        var deadline = now + (alreadyInvoking && PersonalBuild ? TimeSpan.Zero : ExecutionTimeout);
+        return (Service.PersonalBuildBudget is null || PersonalBuild) && Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
             deadline <= Service.ExpiresAt && now < Grant.ExpiresAt && deadline <= Grant.ExpiresAt &&
             (Service.Funding != ExecutionFunding.Subscription && Service.Evidence.DedicatedMetered is null ||
                 deadline <= Service.StatusExpiresAt);
@@ -93,7 +90,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             MaximumInputTokens = service.LocalSubscriptionLimits is not null && service.LegacySubscriptionBound is null
                 ? null : service.InputTokens,
             MaximumOutputTokens = service.OutputTokens,
-            MaximumDuration = ProviderTimeout };
+            MaximumDuration = ExecutionTimeout };
         if (IsPaid)
         {
             spending = spending with
@@ -104,7 +101,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             };
         }
         var estimate = new EstimatedExecutionResources { InputTokens = service.InputTokens, OutputTokens = service.OutputTokens,
-            Duration = ProviderTimeout, LocalComputeSlots = service.Funding == ExecutionFunding.Local ? 1 : null,
+            Duration = ExecutionTimeout, LocalComputeSlots = service.Funding == ExecutionFunding.Local ? 1 : null,
             AdditionalUsageCredits = subscription && !service.UsesPersonalSubscription ? 0 : null,
             MeteredSpend = service.Funding == ExecutionFunding.MeteredMonetary ? maximum : null,
             PrepaidCreditDebit = service.Funding == ExecutionFunding.PrepaidMonetaryCredit ? maximum : null };
@@ -124,7 +121,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         var routing = RoutingFor(work, workspace, now);
         var candidate = routing.Candidates.Single();
         var request = new CoordinatedExecutionRequest(Service.Route.ProviderId, work.TaskId,
-            ExecutionRequest.ForPureInference(prompt, Service.Route.Model, ProviderTimeout) with { AuthorityExpiresAt = Grant.ExpiresAt },
+            ExecutionRequest.ForPureInference(prompt, Service.Route.Model, ExecutionTimeout) with { AuthorityExpiresAt = Grant.ExpiresAt },
             routing.Requirements, routing.Authorisation, routing.Budget, routing.Spending, candidate.Estimate, CoordinationTimeout)
             { IsFallback = routing.IsFallback, LocalComputeSlotsAvailable = candidate.LocalComputeSlotsAvailable, PrepaidBalance = candidate.PrepaidBalance, Acceptance = new() { RequireTokenUsage = true } };
         return new(plan.Step, plan.Action, routing, request);

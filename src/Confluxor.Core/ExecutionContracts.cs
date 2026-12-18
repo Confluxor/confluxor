@@ -50,6 +50,13 @@ public sealed record ExecutionRequest(
     public Scheduling.ProviderDispatchBinding? DurableProviderDispatch { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public SubscriptionInputLimits? WorkspaceSubscriptionInputLimits { get; internal init; }
+
+    public ExecutionRequest WithSubscriptionInputCeiling(SubscriptionInputLimits? ceiling)
+    {
+        if (ceiling is null) return this;
+        if (!ceiling.Valid) throw new ArgumentException("Invalid subscription input ceiling.", nameof(ceiling));
+        return this with { WorkspaceSubscriptionInputLimits = WorkspaceSubscriptionInputLimits?.Tighten(ceiling) ?? ceiling };
+    }
     /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTimeOffset? AuthorityExpiresAt { get; init; }

@@ -725,3 +725,11 @@ anchor at the client. Identity enrollment remains independently governed.
 Privileged exception history reuses the lifecycle and durable security
 decision tables with fresh owner authentication and current membership at
 delivery. It does not give the runtime new archive access.
+
+The opted-in personal ChatGPT imported Build route binds its installed budget
+to the existing catalogue qualification and signed sender permit. Workspace
+input policy can tighten the installation ceiling before the effective input
+limits are sealed with the Build policy. The scheduler derives output demand
+from the four stage grants and evaluates existing account commitments at
+admission. The receiver enforces the original permit deadline after handoff.
+See [Personal imported Build budgets](../deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
