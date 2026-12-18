@@ -58,6 +58,14 @@ applications running as the same macOS user can read or alter the account's
 files and interfere with its processes. Keep contained workloads outside
 the trusted account's credential and IPC boundary.
 
+A stopped personal subscription sender can rebind from its disabled
+qualification using the exact pinned quarantine records. Completed jobs
+with a confirmed terminal settlement record and no remaining resource holds
+do not count as unresolved. The rebind preserves their usage and evidence.
+Additional unresolved jobs, missing or mismatched pins, and altered
+reservations prevent a rebind. This check does not claim settlement of
+subscription credits, which the provider manages independently.
+
 `Confluxor.Worker provider-check-registered-model DIRECTORY PROVIDER MODEL`
 checks the configured model using the existing registered app credential.
 It reads the current grant without signing in, refreshing it or invoking

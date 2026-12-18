@@ -24,6 +24,11 @@ acceptance and exact Build capacity require current evidence. A stopped named
 personal installation can narrow its route output limit without changing the
 capacity accounts or their reservations.
 
+The personal scheduler verifies that each pinned unresolved qualification
+still has its full durable reservations before isolating local occupancy.
+The closed sender rebind separately checks terminal settlement and released
+holds for completed history.
+
 V12.1 adds closed first enrollment for a named personal subscription
 receiver. Live enrollment, provider dispatch and draft publication remain
 separate installed acceptance checks.

@@ -59,6 +59,11 @@ public sealed partial class SchedulingTransaction
             dispatch.Provider != plan.Provider || dispatch.Workspace != plan.Workspace || dispatch.Principal != plan.Owner ||
             dispatch.Qualification != plan.Qualification || ReservationDigest(lease) != dispatch.ReservationDigest)
             return null;
+        // The signature binds the original reservation amounts. Verify that
+        // those amounts are still held before isolating local occupancy.
+        var held = reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch).ToArray();
+        if (held.Length == 0 || held.Any(row => row.Held != row.Reserved || row.Actual is not null))
+            return null;
         return lease;
     }
 

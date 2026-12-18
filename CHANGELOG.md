@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Require all original resource holds to remain intact before isolating an
+  expired personal qualification's local occupancy. Keep confirmed,
+  resource-settled history eligible for closed sender rebinding.
+
 - Carry the verified dispatch identifier into subscription response diagnostics
   and preserve streaming content negotiation through the dedicated sender.
 - Preserve three explicitly selected unresolved personal qualification leases

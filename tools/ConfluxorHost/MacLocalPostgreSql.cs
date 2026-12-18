@@ -114,7 +114,13 @@ internal static class MacLocalPostgreSql
     {
         var pairs = string.Join(", ", quarantines.Select(p => $"('{p.Operation:D}'::uuid, '{p.Dispatch:D}'::uuid, '{p.Qualification}')"));
         return $"""
-            IF (SELECT count(*) FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') <> {quarantines.Length} OR
+            IF (SELECT count(*) FROM orchestration.scheduled_jobs j
+                WHERE j.provider_id='{provider}' AND NOT (
+                    j.state={(int)ScheduledState.Completed} AND j.terminal_confirmed
+                    AND EXISTS (SELECT FROM accounting.settlement_events s
+                        WHERE s.job_id=j.job_id AND s.terminal_confirmed)
+                    AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
+                        WHERE r.job_id=j.job_id AND r.held_amount<>0))) <> {quarantines.Length} OR
                (SELECT count(*)
                 FROM (VALUES {pairs}) AS expected(job, dispatch, qualification)
                 JOIN orchestration.scheduled_jobs j ON j.job_id=expected.job AND j.dispatch_id=expected.dispatch
