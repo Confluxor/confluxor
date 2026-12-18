@@ -564,7 +564,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             await RequireUnchangedServices(stop);
             var profile = WriteAgent(WorkerLabel, [Worker, "manage"], environment, FilePath("management.frames"));
             await Bootstrap(profile, "Confluxor", stop);
-            await WaitForWorker(workerPort, stop, provisioningSelected: true);
+            // Build startup can await durable provisioning and executor reconciliation before binding HTTPS.
+            await WaitForWorker(workerPort, stop, provisioningSelected: true, buildStartup: true);
             await RequireUnchangedServices(stop);
         }
         catch
@@ -1429,18 +1430,26 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         internal bool IsRunning() => Observe(Id) == this;
     }
 
-    private async Task WaitForWorker(int port, CancellationToken token, bool provisioningSelected = false)
+    private async Task WaitForWorker(int port, CancellationToken token, bool provisioningSelected = false, bool buildStartup = false)
     {
-        for (var attempt = 0; attempt < 15; attempt++)
+        var elapsed = Stopwatch.StartNew();
+        for (var attempt = 0; buildStartup ? elapsed.Elapsed < TimeSpan.FromSeconds(60) : attempt < 15; attempt++)
         {
             var result = await Process(Worker, ["ready"], token, environment: new()
             {
                 ["CONFLUXOR_MANAGEMENT_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["CONFLUXOR_MANAGEMENT_PROBE_CA_PEM"] = FilePath("management-ca.pem"),
             });
-            if (result.Code == 0) return;
+            if (result.Code == 0)
+            {
+                if (buildStartup)
+                    Console.WriteLine(FormattableString.Invariant($"Confluxor Build HTTPS readiness verified in {elapsed.Elapsed.TotalSeconds:F1}s."));
+                return;
+            }
             await Task.Delay(300, token);
         }
+        if (buildStartup)
+            throw new LocalSetupException("Confluxor Build did not pass HTTPS readiness within its startup window. Inspect the private management log.");
         throw new LocalSetupException(provisioningSelected
             ? "Confluxor did not pass HTTPS readiness. Check the selected workspace and pinned member allowance and compute limits, then inspect the private management log."
             : "Confluxor did not pass HTTPS readiness. Inspect the private management log.");
