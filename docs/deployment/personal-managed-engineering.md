@@ -191,6 +191,8 @@ and credentials out of the repository and all agent-visible source folders.
     "$provider_inventory_sha256" --closed-sha256 "$closed_selection_sha256"
   ```
 
+  Pass the exact SHA-256 pins in lowercase. The Host reports the enrolled epoch
+  digest in lowercase for direct use in the selection.
   Set the closed policy's `LOCAL_PROVIDER_EPOCH_FILE` to
   `subscription-handoff/credential-epoch.json` and pin the returned digest.
   The first enrollment verifies that the mounted credential matches the

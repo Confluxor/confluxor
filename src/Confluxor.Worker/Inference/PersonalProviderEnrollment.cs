@@ -41,10 +41,12 @@ internal static class PersonalProviderEnrollment
     [SupportedOSPlatform("macos")]
     private static string Enroll(string receiver, string receiverPin, string inventoryPin, string selectionPin, TimeProvider clock)
     {
+        receiverPin = NormalizePin(receiverPin);
+        inventoryPin = NormalizePin(inventoryPin);
+        selectionPin = NormalizePin(selectionPin);
         using var selection = new DedicatedSubscriptionNativeHost.Selection(receiver, clock, personalSettingsPin: receiverPin);
         if (selection.Configuration.PersonalInstallation is not { Profile: { } profile } installation ||
-            selection.Configuration.QualificationMode != PersonalSubscriptionQualification.EvidenceKind ||
-            !QualifiedGateway.ValidDigest(inventoryPin) || !QualifiedGateway.ValidDigest(selectionPin))
+            selection.Configuration.QualificationMode != PersonalSubscriptionQualification.EvidenceKind)
             throw Refused();
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var engineering = Path.Combine(home, ".confluxor-local-profiles", profile, "profile", "engineering");
@@ -111,7 +113,7 @@ internal static class PersonalProviderEnrollment
         {
             if (prior is null || !Matches(Marker) || !Matches(journal))
                 throw Refused();
-            return DedicatedProviderSender.Digest(bytes);
+            return ReceiptPin(bytes);
         }
         if (prior is null)
         {
@@ -122,11 +124,21 @@ internal static class PersonalProviderEnrollment
             throw Refused();
         PosixPrivateStorage.PublishReceipt(root, Marker, bytes);
         PosixPrivateStorage.Sync(root);
-        return DedicatedProviderSender.Digest(bytes);
+        return ReceiptPin(bytes);
 
         bool Matches(string name) => CryptographicOperations.FixedTimeEquals(bytes,
             DedicatedProviderSender.Read(root, name, 65536));
     }
+
+    internal static string NormalizePin(string pin)
+    {
+        if (pin.Length != 64 || !pin.All(char.IsAsciiHexDigit))
+            throw Refused();
+        return pin.ToUpperInvariant();
+    }
+
+    internal static string ReceiptPin(ReadOnlySpan<byte> receipt) =>
+        Convert.ToHexStringLower(SHA256.HashData(receipt));
 
     internal static InvalidDataException Refused() => new("Personal provider enrollment does not match the closed installation.");
 }
