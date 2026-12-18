@@ -39,7 +39,7 @@ internal static class ChatGptOAuthTransport
         };
     }
 
-    private static byte[] ReadPinned(string? path, string? hash, int maximumBytes)
+    internal static byte[] ReadPinned(string? path, string? hash, int maximumBytes)
     {
         if (path is null || !Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             hash is not { Length: 64 } || !hash.All(char.IsAsciiHexDigit))

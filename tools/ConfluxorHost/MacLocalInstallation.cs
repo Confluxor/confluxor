@@ -235,7 +235,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 {
                     if (closedSenders is not [{ Kind: "subscription" } sender])
                         throw new LocalSetupException("Select only the pinned personal subscription receiver before enabling its database authority.");
-                    var check = await Process(Worker, ["provider-check-personal-subscription", sender.Directory, sender.Pin], token);
+                    var check = await Process(Worker, sender.Arguments("check"), token);
                     var authored = $"Personal subscription authority {provider} {qualification} {authorityEpoch:D}";
                     if (check.Code != 0 || !check.Output.Split('\n', StringSplitOptions.TrimEntries).Contains(authored, StringComparer.Ordinal))
                         throw new LocalSetupException("The current receiver evidence does not match the requested subscription authority.");
@@ -343,7 +343,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException("An existing local process has not stopped. Run local stop before starting again.");
 
         foreach (var sender in personalSenders)
-            if ((await Process(Worker, ["provider-check-personal-" + sender.Kind, sender.Directory, sender.Pin], token)).Code != 0)
+            if ((await Process(Worker, sender.Arguments("check"), token)).Code != 0)
                 throw new LocalSetupException("The selected personal sender configuration is unavailable. Check its installation, qualification and credential bindings.");
 
         await MacLocalPostgreSql.Find(bin, token);
@@ -400,7 +400,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             await MacLocalPostgreSql.VerifyRuntime(Profile, postgresPort, token, wait: true, rehearsal: rehearsal);
             foreach (var sender in personalSenders)
             {
-                var senderProfile = WriteAgent(sender.Label, [Worker, "provider-serve-personal-" + sender.Kind, sender.Directory, sender.Pin]);
+                var senderProfile = WriteAgent(sender.Label, [Worker, .. sender.Arguments("serve")]);
                 await Bootstrap(senderProfile, sender.Label, token);
                 if (!(await InspectJob(sender.Label, token)).Loaded)
                     throw new LocalSetupException("The selected personal sender launchd job is unavailable.");
@@ -646,7 +646,12 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         return JsonSerializer.Serialize(values);
     }
 
-    private sealed record PersonalSender(string Label, string Kind, string Directory, string Pin);
+    private sealed record PersonalSender(string Label, string Kind, string Directory, string Pin, string? TransportPin)
+    {
+        internal string[] Arguments(string action) => TransportPin is null
+            ? [$"provider-{action}-personal-{Kind}", Directory, Pin]
+            : [$"provider-{action}-personal-{Kind}", Directory, Pin, "--transport-sha256", TransportPin];
+    }
 
     private Dictionary<string, string> ReadEngineeringSettings(string path, string pin, Guid deployment,
         out PersonalSender[] personalSenders)
@@ -662,7 +667,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             configuration.EnumerateObject().Any(property => property.Name is not
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
-                "qualificationSha256" or "managedSha256" or "personalSenders")) ||
+                "qualificationSha256" or "qualificationQuarantineSha256" or "subscriptionTransportSha256" or
+                "managedSha256" or "personalSenders")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -709,6 +715,19 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (String("managedSha256") is { } managedPin)
             AddManagedEngineeringSettings(directory, managedPin, settings);
         personalSenders = ReadPersonalSenders();
+        if (configuration.TryGetProperty("subscriptionTransportSha256", out _) &&
+            personalSenders is not [{ Kind: "subscription", TransportPin: not null }])
+            throw new LocalSetupException("Pinned subscription transport requires the single personal catalogue receiver.");
+        if (configuration.TryGetProperty("qualificationQuarantineSha256", out _))
+        {
+            if (profileName is null || personalSenders is not [{ Kind: "subscription", TransportPin: not null }])
+                throw new LocalSetupException("Qualification quarantine requires a named personal subscription receiver and pinned transport.");
+            var quarantine = Path.Combine(directory, "qualification-quarantine.json");
+            var quarantinePin = RequiredPin("qualificationQuarantineSha256");
+            _ = ReadPinnedEngineeringFile(quarantine, quarantinePin, 4096);
+            settings["LOCAL_QUALIFICATION_QUARANTINE_FILE"] = quarantine;
+            settings["LOCAL_QUALIFICATION_QUARANTINE_SHA256"] = quarantinePin;
+        }
         var preSubmit = Flag("preSubmit");
         if (preSubmit)
         {
@@ -754,6 +773,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 using var receiverSettings = JsonDocument.Parse(
                     ReadPinnedEngineeringFile(Path.Combine(receiver, "native-receiver.json"), senderPin, 8192),
                     new JsonDocumentOptions { AllowDuplicateProperties = false });
+                string? transportPin = null;
                 if (receiverSettings.RootElement.TryGetProperty("qualificationMode", out var qualification) &&
                     qualification.GetString() == "personal-installed-subscription-catalogue-v1")
                 {
@@ -761,8 +781,13 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                         throw new LocalSetupException("Personal catalogue qualification requires the selected personal subscription sender.");
                     settings["LOCAL_PERSONAL_CATALOGUE_DIRECTORY"] = receiver;
                     settings["LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] = senderPin.ToUpperInvariant();
+                    if (configuration.TryGetProperty("subscriptionTransportSha256", out _))
+                    {
+                        transportPin = RequiredPin("subscriptionTransportSha256");
+                        _ = ReadPinnedEngineeringFile(Path.Combine(receiver, "transport", "selection.json"), transportPin, 4096);
+                    }
                 }
-                selected.Add(new(label, kind, receiver, senderPin));
+                selected.Add(new(label, kind, receiver, senderPin, transportPin));
             }
             return selected.ToArray();
         }

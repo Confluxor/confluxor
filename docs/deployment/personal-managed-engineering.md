@@ -253,6 +253,20 @@ grants="$engineering/installation-grants.json"
 
 ### Closed pre-submit selection
 
+For an installation using the pinned native HTTPS bridge, set
+`subscriptionTransportSha256` in the Host selection. It pins
+`senders/subscription/transport/selection.json`, which in turn pins
+`bridge.dylib`, `root.der`, and `revocations.pem`. The receiver
+checks these before startup and allows only the registered route's exact
+TLS 1.3 destination.
+
+The owner can isolate one unresolved personal qualification with
+`qualificationQuarantineSha256` and `qualification-quarantine.json`.
+The scheduler checks the original dispatch, expired lease, personal
+subscription authority and reservation digest. It excludes the expired
+local occupancy for matching work while retaining the original token and
+concurrency reservations, permit and unresolved outcome.
+
 In an account-backed personal installation, the owner can read workspace
 provider eligibility with the installation's provider-read grant and
 current workspace administrator membership. Provider policy changes and

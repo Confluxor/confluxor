@@ -17,8 +17,10 @@ public sealed partial class SchedulingTransaction
     {
         var limits = accounts.Values.Where(a => a.Definition.Resource.Kind == ResourceKind.ConcurrentExecutions &&
             a.Definition.Scope == CapacityScope.Provider && a.Definition.ScopeId == providerId && Active(a.Definition)).ToArray();
-        return limits.Length > 0 && limits.All(a => a.Consumed + a.Reserved < a.Definition.Limit) &&
-            EngineeringCapacityAvailable(providerId, actor, policy) && RateReconsideration(providerId, policy) is null;
+        var isolated = Guid.TryParseExact(actor.Scope.Workspace, "D", out var workspace)
+            ? QuarantinedLease(providerId, workspace, actor.Requester) : null;
+        return limits.Length > 0 && limits.All(a => a.Consumed + a.Reserved - QuarantinedOccupancy(a, isolated) < a.Definition.Limit) &&
+            EngineeringCapacityAvailable(providerId, actor, policy, isolated) && RateReconsideration(providerId, policy) is null;
     }
 
     // Reserve a prospective start with the lease. A transmitted dispatch counts for one full minute
@@ -36,17 +38,18 @@ public sealed partial class SchedulingTransaction
     }
 
     // Consult the occupancy already held by Acquire. No second slot ledger or non-atomic counters.
-    private bool EngineeringCapacityAvailable(ScheduledJob candidate)
+    private bool EngineeringCapacityAvailable(ScheduledJob candidate, LeaseIdentity? isolated)
     {
         var inputs = clarifications.FirstOrDefault(e => e.JobId == candidate.Work.Id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
-        return EngineeringCapacityAvailable(candidate.Work.ProviderId, inputs?.Authority, inputs?.Capacity);
+        return EngineeringCapacityAvailable(candidate.Work.ProviderId, inputs?.Authority, inputs?.Capacity, isolated);
     }
 
-    private bool EngineeringCapacityAvailable(string providerId, Workflows.StepInputAuthority? actor, EngineeringConcurrency? policy)
+    private bool EngineeringCapacityAvailable(string providerId, Workflows.StepInputAuthority? actor, EngineeringConcurrency? policy,
+        LeaseIdentity? isolated)
     {
         var checkpoints = clarifications.Where(e => e.Kind == ClarificationEventKind.Registered)
             .ToLookup(e => e.JobId, e => e.Inputs);
-        var occupied = reservations.Values.Where(r => r.Held > 0 &&
+        var occupied = reservations.Values.Where(r => r.Held > QuarantinedOccupancy(accounts[r.AccountId], isolated) &&
                 accounts[r.AccountId].Definition is { Scope: CapacityScope.Global, Resource.Kind: ResourceKind.ConcurrentExecutions })
             .Select(r => r.JobId).Distinct()
             .Select(id => (Provider: jobs[id].Work.ProviderId, Inputs: checkpoints[id].FirstOrDefault())).ToArray();

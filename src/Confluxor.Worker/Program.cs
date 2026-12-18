@@ -61,6 +61,12 @@ if (args is [var nativeSenderOperation, var receiverDirectory] &&
     return 2;
 }
 
+if (args is [var pinnedSubscriptionOperation, var pinnedReceiver, var pinnedReceiverSettings, "--transport-sha256", var subscriptionTransportPin] &&
+    pinnedSubscriptionOperation is "provider-check-personal-subscription" or "provider-serve-personal-subscription" && OperatingSystem.IsMacOS())
+    return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(pinnedReceiver,
+        checkOnly: pinnedSubscriptionOperation == "provider-check-personal-subscription", personalSettingsPin: pinnedReceiverSettings,
+        subscriptionTransportPin: subscriptionTransportPin);
+
 if (args is [var personalSenderOperation, var personalReceiverDirectory, var receiverPin] &&
     personalSenderOperation is "provider-serve-personal-subscription" or "provider-serve-personal-metered" or
         "provider-check-personal-subscription" or "provider-check-personal-metered" &&

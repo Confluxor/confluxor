@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Add a pinned native HTTPS transport for the dedicated personal subscription
+  receiver and isolate expired local occupancy from one exact unresolved
+  qualification while preserving its durable reservations.
+
 - Reserve provider output tokens for the four possible inference stages of
   a personal subscription Build. Its engine verifier reserves local compute
   and concurrency separately.

@@ -5,6 +5,9 @@ using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
 
+public sealed record PersonalQualificationQuarantine(int Version, Guid Owner, Guid Workspace, string Provider,
+    Guid Operation, Guid Dispatch, string Qualification, string EvidenceSha256);
+
 /// <summary>The fixed, source-free work admitted for one personal subscription qualification.</summary>
 public sealed record PersonalProviderQualification(Guid Operation, Guid Workspace, Guid Owner,
     RouteIdentity Route, string Qualification, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int OutputTokens)

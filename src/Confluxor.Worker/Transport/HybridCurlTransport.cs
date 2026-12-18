@@ -24,7 +24,7 @@ internal sealed class HybridCurlTransport
 
     internal static HybridCurlTransport RequireConfigured() => Configured.Value;
 
-    private static HybridCurlTransport Load(string? path, string? digest)
+    internal static HybridCurlTransport Load(string? path, string? digest)
     {
         if (path is null || !Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             digest is not { Length: 64 } || !digest.All(char.IsAsciiHexDigit))

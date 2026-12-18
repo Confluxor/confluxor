@@ -199,6 +199,12 @@ public static class ManagementHost
                 throw new InvalidOperationException("The personal receiver credential epoch requires the exact managed profile and pin.");
             var personalCatalogue = Confluxor.Worker.Inference.PersonalCatalogueSelection.ReadLaunch(
                 Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal : null);
+            var quarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_FILE");
+            var quarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_SHA256");
+            if ((quarantineFile is null) != (quarantinePin is null) ||
+                quarantineFile is not null && (!OperatingSystem.IsMacOS() || !managedPersonal || personalCatalogue is null ||
+                    personalIdentity is not { AccountBacked: true } || scheduling is not PostgreSqlOrchestrationPersistence))
+                throw new InvalidOperationException("Qualification quarantine requires a selected personal catalogue installation.");
             var providerEpoch = localProviderEpochPath is null ? epoch :
                 CredentialEpochFence.LoadProviderOnly(localProviderEpochPath, localProviderEpochPin!, personalCatalogue);
             var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
@@ -242,6 +248,17 @@ public static class ManagementHost
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");
                 if (catalog.IsOfflineRehearsal && !rehearsalDatabase)
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
+                if (quarantineFile is not null)
+                {
+                    var plan = PersonalQualificationQuarantineSelection.Read(quarantineFile, quarantinePin!, personalIdentity!.Principal);
+                    if (plan.Workspace != catalog.Workspace ||
+                        catalog.CredentialRoute(plan.Provider) is not { InstallationCatalogueQualification: true, UsesPersonalSubscription: true })
+                        throw new InvalidOperationException("Qualification quarantine does not match the installed subscription route.");
+                    var personalScheduling = (PostgreSqlOrchestrationPersistence)scheduling!;
+                    personalScheduling.QualificationQuarantine = plan;
+                    personalScheduling.QualificationQuarantineCurrent = () =>
+                        EngineeringGenerations.FileMatches(quarantineFile, quarantinePin!, 4096);
+                }
                 if (rehearsalTls && !catalog.IsDeterministicRehearsal ||
                     nativeEngineering is not null && catalog.IsOfflineRehearsal != rehearsalTls)
                     throw new InvalidOperationException("Native rehearsal requires the TLS test database and a deterministic-only catalog.");

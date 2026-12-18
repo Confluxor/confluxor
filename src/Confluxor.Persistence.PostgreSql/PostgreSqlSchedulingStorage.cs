@@ -24,6 +24,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
     };
 
     private static readonly SchedulingJsonContext SchedulingTypes = new(SchedulingJson);
+    public PersonalQualificationQuarantine? QualificationQuarantine { private get; set; }
+    public Func<bool>? QualificationQuarantineCurrent { private get; set; }
 
     public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken cancellationToken = default) =>
         TransactAsync(transition, null, cancellationToken);
@@ -69,6 +71,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
+            if (QualificationQuarantine is not null && operation is SchedulingMutation.Acquire)
+                selected = null;
             // A competing lease must see active imported commitments and the child debits
             // that offset them. Pick the scope under the scheduler writer lock.
             if (selected is not null && operation is SchedulingMutation.Acquire && await db.ScalarAsync("""
@@ -99,7 +103,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                              DispatchAuthorityEvidence.ReferencedParent(j.Work) == parent))
                     if (await VerifyHeldComputationAsync(db, before, job, token) is { } proof)
                         held.Add(job.Work.Id, proof);
-            var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside) { VerifiedHeldComputations = held };
+            var changes = new SchedulingTransaction(before, new DateTimeOffset(now), outside)
+                {
+                    VerifiedHeldComputations = held, QualificationQuarantine = QualificationQuarantine,
+                    QualificationQuarantineCurrent = QualificationQuarantineCurrent
+                };
             var result = mayApply is null || await mayApply(db, token)
                 ? transition(changes) : (deny ?? throw new InvalidOperationException("A scheduling authority gate requires a denial outcome."))();
             var after = changes.Snapshot;

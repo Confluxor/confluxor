@@ -182,7 +182,8 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = retryAt,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
                 with { RefusalScope = CapacityScope.Provider };
-        if (!EngineeringCapacityAvailable(job))
+        var isolated = QuarantinedLeaseFor(job, registered, qualification);
+        if (!EngineeringCapacityAvailable(job, isolated))
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
 
@@ -212,7 +213,8 @@ public sealed partial class SchedulingTransaction
             if (!quantities.TryGetValue(account.Definition.Resource, out var amount))
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job)
                     { RefusedResource = account.Definition.Resource, RefusalScope = account.Definition.Scope };
-            if (amount > ImportedFundingAvailable(account, job.Work))
+            if (amount > ImportedFundingAvailable(account, job.Work) +
+                QuarantinedOccupancy(account, isolated))
             {
                 DateTimeOffset? reset = account.Definition.EndsAt;
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = reset,

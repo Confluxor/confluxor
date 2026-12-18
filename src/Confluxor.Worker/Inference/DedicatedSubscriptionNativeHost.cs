@@ -40,13 +40,23 @@ internal static class DedicatedSubscriptionNativeHost
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false, string? personalSettingsPin = null)
+    internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false,
+        string? personalSettingsPin = null, string? subscriptionTransportPin = null)
     {
         try
         {
             using var state = new Selection(directory, TimeProvider.System, metered, personalSettingsPin);
             var gateway = state.LoadQualification();
             state.RequirePrivateFiles(gateway);
+            Func<Uri, string, HttpMessageHandler>? subscriptionTransport = null;
+            if (subscriptionTransportPin is not null)
+            {
+                if (metered || state.Configuration.PersonalInstallation is null ||
+                    !gateway.InstallationCatalogueQualification || !gateway.UsesPersonalSubscription)
+                    throw new InvalidDataException("Explicit subscription transport requires a personal registered receiver.");
+                subscriptionTransport = PersonalSubscriptionTransport.Load(directory, subscriptionTransportPin,
+                    gateway.DedicatedSubscriptionRoute.Endpoint);
+            }
             if (checkOnly)
             {
                 Console.WriteLine("Dedicated subscription receiver local configuration verified.");
@@ -74,7 +84,7 @@ internal static class DedicatedSubscriptionNativeHost
                 {
                     await using var authority = new PostgreSqlSenderDispatchAuthority(state.DatabaseOptions, StrictUtf8.GetString(secret));
                     CryptographicOperations.ZeroMemory(secret);
-                    await using var listener = Build(state, authority);
+                    await using var listener = Build(state, authority, subscriptionTransport);
                     await RunListenerAsync(state, listener);
                 }
             }
