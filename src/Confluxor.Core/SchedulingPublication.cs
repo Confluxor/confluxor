@@ -91,7 +91,7 @@ public sealed partial class SchedulingTransaction
                 intent.TaskRevision == revision &&
                 (intent.Imported
                     ? checkpoint.Inputs.StageGraph is not null &&
-                      ResolveBacklogAuthority(workspace, task, principal)?.Scope == checkpoint.Inputs.Authority.Scope
+                      ResolveBacklogAuthority(workspace, task, principal, intent)?.Scope == checkpoint.Inputs.Authority.Scope
                     : checkpoint.Inputs.Authority.Scope == intent.DirectAuthority().Scope)
                 ? currentRemoteDraftEvidence.GetValueOrDefault(run) : null;
         if (ResolveBacklogAuthority(workspace, task, principal)?.Scope != checkpoint.Inputs.Authority.Scope)

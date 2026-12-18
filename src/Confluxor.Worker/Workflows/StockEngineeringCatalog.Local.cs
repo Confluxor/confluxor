@@ -126,6 +126,14 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                         { InstallationCatalogueQualification: true, UsesPersonalSubscription: true } service ||
                     renewal.Qualification != service.EvidenceDigest || renewal.ExpiresAt > service.ExpiresAt)
                     throw new InvalidDataException("Invalid personal accepted-intent execution renewal.");
+                if (renewal.Projection is { } projection)
+                {
+                    if (sources is not Confluxor.Persistence.PostgreSql.PostgreSqlOrchestrationPersistence persistence)
+                        throw new InvalidDataException("A renewed task projection requires durable source authority.");
+                    persistence.BindAcceptedTaskProjection((intent, source) =>
+                        EngineeringGenerations.FileMatches(path, pin, 65536) && renewal.Matches(intent, source)
+                            ? projection : null);
+                }
                 executions[original.Pin] = original with { Renewal = renewal };
             }
             verifiedInventory = (path, pin);
@@ -297,7 +305,9 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity)
     {
-        if (configured.Renewal is { Continuity: not null } renewal && !renewal.MatchesIntent(intent) ||
+        if (intent.AcceptedProjection != configured.Renewal?.Projection ||
+            configured.Renewal is { } renewal && (renewal.Continuity is not null || renewal.Projection is not null) &&
+                !renewal.MatchesIntent(intent) ||
             intent.Mode != WorkflowMode.Build || !intent.MatchesProfileTask() ||
             configured.Configuration.ReviewImportedBuild && !intent.Imported || intent.Imported &&
             (intent.Policy.SourceKind != "remote-git" || configured.Configuration is { Version: 3, ReviewImportedBuild: false }) ||

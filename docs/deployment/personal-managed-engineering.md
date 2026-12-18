@@ -775,3 +775,30 @@ The signed provider-managed personal subscription route can supply both
 author and reviewer for an imported Build. Each role still receives its
 own dispatch and the engine still performs protected verification. Managed
 subscription routes continue to require the approved entitlement window.
+
+### Recovering a sealed Build after source registration changes
+
+Disabling or re-enabling a work source invalidates its local task projections.
+A refreshed upstream issue can therefore have a different local revision even
+when its contents and local assignment are unchanged.
+
+For an accepted and sealed personal imported Build, the pinned execution
+renewal can carry `currentTaskRevision`, `providerIssueRevision` and
+`instructionSha256` together. Compute the digest over the exact UTF-8
+instruction in the accepted authenticated issue observation, preserving
+whitespace. Use the issue title when the description is blank. Check the
+fresh installed projection against that observation and use its current
+local revision in the renewal. These fields accompany the original task
+revision, identity, request digest, Build policy and source seal.
+
+The Worker requires a fresh, visible source and the same local assignment,
+repository connection, provider revision and instruction digest. The
+scheduler records the proof with the accepted run and checks the current
+projection again at execution and publication boundaries. A changed source
+policy, missing seal, conflicting prior job or unverifiable projection
+blocks recovery. The captured source and accepted revision remain the
+inputs to the independent verifier and native draft manifest.
+
+The offline check is
+`dotnet run --project tests/independent/accepted-task-projection`.
+It exercises proof persistence and refusal on scope or content drift.

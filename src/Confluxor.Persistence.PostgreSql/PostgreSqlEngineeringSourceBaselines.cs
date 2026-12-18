@@ -8,6 +8,21 @@ namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRunSourceStore
 {
+    private Func<EngineeringRunIntent, EngineeringSourceBaseline, AcceptedTaskProjection?>? acceptedProjection;
+
+    public void BindAcceptedTaskProjection(Func<EngineeringRunIntent, EngineeringSourceBaseline, AcceptedTaskProjection?> select)
+    {
+        ArgumentNullException.ThrowIfNull(select);
+        if (Interlocked.CompareExchange(ref acceptedProjection, select, null) is not null)
+            throw new InvalidOperationException("An accepted task projection selector is already bound.");
+    }
+
+    private static async Task<bool> AuthorizesSavedImportedIntentAsync(Session db, EngineeringRunIntent intent,
+        CancellationToken ct) => intent.AcceptedProjection is null
+        ? await AuthorizesImportedIntentAsync(db, intent.Workspace, intent.Principal, intent.Task, intent.TaskRevision,
+            intent.Policy.WorkSource, ct)
+        : await ReadBacklogWindowAsync(db, intent.Workspace, intent.Task, intent.Principal, ct, intent) is not null;
+
     private const int MaximumImportedInstructionBytes = 8192;
 
     public Task<bool> EngineeringSourceBaselinesAvailableAsync(CancellationToken token) =>
@@ -145,18 +160,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             return SchedulingStatus.Denied;
         var profile = await ReadLatestCodeProfileAsync(db, intent.Workspace, intent.Project, intent.Profile, ct);
         if (profile?.Revision != intent.ProfileRevision || profile.Binding != intent.Policy.Binding ||
-            intent.Imported && !await AuthorizesImportedIntentAsync(db, intent.Workspace, actor, intent.Task,
-                intent.TaskRevision, intent.Policy.WorkSource, ct))
+            intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct))
             return SchedulingStatus.Denied;
         var saved = await ReadRunIntentAsync(db, intent.Workspace, actor, intent.Operation, intent.Policy, ct);
-        return saved == intent ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
+        return saved is not null && saved == (intent with { AcceptedProjection = null }) ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
     }
 
     private static bool MatchesSource(EngineeringRunIntent intent, EngineeringSourceBaseline baseline) =>
         baseline.Valid && baseline.Workspace == intent.Workspace && baseline.Run == intent.Run &&
         baseline.Repository == intent.Policy.Repository && baseline.SourcePolicy == intent.Policy.SourcePolicy;
 
-    private static async Task<EngineeringSourceAcquisition?> ReadAuthorizedSourceAcquisitionAsync(Session db,
+    private async Task<EngineeringSourceAcquisition?> ReadAuthorizedSourceAcquisitionAsync(Session db,
         Guid workspace, Guid principal, Guid operation, Func<Guid, EngineeringProfileBinding, EngineeringProfilePolicy?> resolvePolicy,
         Func<bool> currentAuthority, CancellationToken ct)
     {
@@ -181,12 +195,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             policy.Binding != current.Binding) return null;
 
         var intent = await ReadRunIntentAsync(db, workspace, principal, operation, policy, ct);
-        if (intent is null || intent.Policy != policy || !intent.MatchesProfileTask() ||
-            intent.Imported && !await AuthorizesImportedIntentAsync(db, workspace, principal, intent.Task,
-                intent.TaskRevision, policy.WorkSource, ct)) return null;
-
+        if (intent is null || intent.Policy != policy || !intent.MatchesProfileTask()) return null;
         var baseline = await ReadEngineeringSourceBaselineAsync(db, workspace, intent.Run, ct);
-        return baseline is null || MatchesSource(intent, baseline) ? new(intent, baseline) : null;
+        if (baseline is not null && !MatchesSource(intent, baseline)) return null;
+        if (baseline is not null && acceptedProjection?.Invoke(intent, baseline) is { } projection)
+        {
+            intent = intent with { AcceptedProjection = projection };
+            if (await ReadAuthorityJobAsync(db, intent.Run, ct) is not null &&
+                ((await ReadCheckpointEventAsync(db, intent.Run, true, ct))?.Inputs.EngineeringIntent is not { } original ||
+                    original.Intent != intent || original.Source != baseline)) return null;
+        }
+        if (intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct)) return null;
+        return new(intent, baseline);
     }
 
     private static async Task<EngineeringSourceBaseline?> ReadEngineeringSourceBaselineAsync(Session db, Guid workspace,

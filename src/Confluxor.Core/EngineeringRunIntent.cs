@@ -33,10 +33,41 @@ public sealed record EngineeringRunIntent(Guid Workspace, Guid Principal, Guid O
     long ProfileRevision, Guid Task, string TaskRevision, bool Imported, Guid Run, WorkflowMode Mode, EngineeringProfilePolicy Policy,
     string RequestDigest)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AcceptedTaskProjection? AcceptedProjection { get; init; }
+
     public bool MatchesProfileTask() => Policy.AllowsIntent(Mode, Imported ? Task : null, TaskRevision);
 
     public StepInputAuthority DirectAuthority() =>
         new(new(Workspace.ToString("D"), Task.ToString("D"), TaskRevision), Principal, Principal, []);
+}
+
+/// <summary>Evidence for a fresh projection of the same input to a sealed personal Build.</summary>
+public sealed record AcceptedTaskProjection(string CurrentTaskRevision, string ProviderIssueRevision,
+    string InstructionSha256, string SourceDigest)
+{
+    public bool Valid => ValidRevision(CurrentTaskRevision) && ValidRevision(ProviderIssueRevision) &&
+        ValidDigest(InstructionSha256) && ValidDigest(SourceDigest);
+
+    private static bool ValidRevision(string? value) =>
+        value is { Length: > 0 and <= 256 } && !value.Any(char.IsControl);
+
+    private static bool ValidDigest(string? value) =>
+        value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
+
+    public bool Matches(EngineeringRunIntent intent, BacklogItem item)
+    {
+        if (!Valid || intent is not { Imported: true, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } ||
+            intent.Policy.ImportedTask != new EngineeringImportedTaskPin(intent.Task, intent.TaskRevision) ||
+            CurrentTaskRevision == intent.TaskRevision || item.Id != intent.Task || item.Source != intent.Policy.WorkSource ||
+            item.Revision != CurrentTaskRevision || item.Owner != intent.Principal || item.Delegate is not null ||
+            item.Ownership != TaskOwnerState.Assigned || item.Availability != IssueAvailability.Visible ||
+            item.Issue is not { Availability: IssueAvailability.Visible } issue || issue.Revision != ProviderIssueRevision)
+            return false;
+        var instruction = string.IsNullOrWhiteSpace(issue.Description) ? issue.Title : issue.Description;
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(instruction))) ==
+            InstructionSha256;
+    }
 }
 
 public sealed record EngineeringRunIntentResult(SchedulingStatus Status, EngineeringRunIntent? Intent = null);

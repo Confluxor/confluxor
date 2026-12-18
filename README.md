@@ -165,3 +165,5 @@ Report vulnerabilities through the [private security process](SECURITY.md#report
 
 Apache License, Version 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE),
 [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md).
+
+For recovery of a sealed personal Build after source registration changes, see the [personal deployment guide](docs/deployment/personal-managed-engineering.md#recovering-a-sealed-build-after-source-registration-changes).

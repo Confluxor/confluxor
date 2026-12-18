@@ -166,9 +166,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             var members = await ReadSourceMembersAsync(db, workspace, source, requester, ct);
             var now = (DateTime)(await db.ScalarAsync("SELECT clock_timestamp()", ct)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
+            var result = await ReadEngineeringRunAsync(db, run, ct);
+            var intent = result.Current?.Inputs.EngineeringIntent?.Intent;
             var authority = SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester,
-                source, members, new DateTimeOffset(now));
+                source, members, new DateTimeOffset(now), intent);
             if (authority is null) return null;
-            return (await ReadEngineeringRunAsync(db, run, ct)).AuthorizeOutputEvidence(authority);
+            return result.AuthorizeOutputEvidence(authority);
         }, token);
 }

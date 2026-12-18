@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+A pinned personal Build renewal can recognize a refreshed local projection
+of an already accepted, sealed task after source registration invalidation.
+Execution and publication retain the accepted task revision.
+
 The pinned personal Build inventory can supply a bounded execution window
 for one accepted, sealed imported run. First admission records the renewed
 grant revision with the original intent and source seal.

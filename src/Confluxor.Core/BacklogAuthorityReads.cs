@@ -11,13 +11,16 @@ public interface IBacklogAuthorityReader
 public sealed partial class SchedulingTransaction
 {
     public static StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
-        WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now)
+        WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now,
+        EngineeringRunIntent? intent = null)
     {
         if (source.Registration.Key.Workspace != workspace || source.Tasks is not [var task] ||
             task.Id != taskId || task.Source != source.Registration.Key) return null;
         var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
             members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
-        return OwnerAuthority(workspace, taskId, requester, item);
+        return intent?.AcceptedProjection is { } projection
+            ? intent.Principal == requester && projection.Matches(intent, item) ? intent.DirectAuthority() : null
+            : OwnerAuthority(workspace, taskId, requester, item);
     }
 
     private static StepInputAuthority? OwnerAuthority(Guid workspace, Guid taskId, Guid requester, BacklogItem? item)

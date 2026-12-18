@@ -23,7 +23,10 @@ public sealed record WorkspaceRunEvidence(ScheduledJob Job, ScheduledStepInputs 
     public bool ImportedCandidateAuthorized { get; init; }
     public string SourceRevision => VisibleTask?.Revision ?? Inputs.Authority.Scope.Revision;
     public bool Stale => VisibleTask is { } item &&
-        (item.Revision != Inputs.Authority.Scope.Revision || item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
+        (Inputs.EngineeringIntent?.Intent is { AcceptedProjection: { } projection } intent
+            ? !projection.Matches(intent, item)
+            : item.Revision != Inputs.Authority.Scope.Revision ||
+              item.Ownership is not (TaskOwnerState.Verified or TaskOwnerState.Assigned));
 
     public static bool MatchesDirect(Guid workspace, Guid task, Guid actor, ScheduledJob job, ScheduledStepInputs inputs) =>
         workspace != Guid.Empty && task != Guid.Empty && actor != Guid.Empty &&

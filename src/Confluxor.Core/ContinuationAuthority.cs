@@ -30,5 +30,5 @@ public sealed partial class SchedulingTransaction
         inputs.EngineeringIntent?.Intent is { Imported: false } direct
             ? direct.Workspace == workspace && direct.Task == task && direct.Principal == actor && direct.Run == run &&
                 direct.DirectAuthority().Scope == inputs.Authority.Scope
-            : ResolveBacklogAuthority(workspace, task, actor)?.Scope == inputs.Authority.Scope;
+            : ResolveBacklogAuthority(workspace, task, actor, inputs.EngineeringIntent?.Intent)?.Scope == inputs.Authority.Scope;
 }

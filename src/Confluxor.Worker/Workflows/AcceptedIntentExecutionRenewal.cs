@@ -10,14 +10,21 @@ namespace Confluxor.Worker.Workflows;
 internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Principal, Guid Operation, Guid Run,
     Guid Project, Guid Profile, long ProfileRevision, Guid Task, string TaskRevision, string RequestDigest,
     string ExecutionPolicy, string SourceDigest, string Qualification, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt,
-    AcceptedIntentExecutionRenewal.CredentialContinuity? Continuity = null)
+    AcceptedIntentExecutionRenewal.CredentialContinuity? Continuity = null,
+    string? CurrentTaskRevision = null, string? ProviderIssueRevision = null, string? InstructionSha256 = null)
 {
     internal sealed record CredentialContinuity(string PreviousCatalogueFile, string PreviousCredentialSha256)
     {
         internal bool Valid => !string.IsNullOrEmpty(PreviousCatalogueFile) &&
             Path.IsPathFullyQualified(PreviousCatalogueFile) && QualifiedGateway.ValidDigest(PreviousCredentialSha256);
     }
+    internal AcceptedTaskProjection? Projection => CurrentTaskRevision is not null &&
+        ProviderIssueRevision is not null && InstructionSha256 is not null
+        ? new(CurrentTaskRevision, ProviderIssueRevision, InstructionSha256, SourceDigest) : null;
+
     internal bool Valid =>
+        (Projection is { Valid: true } ? CurrentTaskRevision != TaskRevision :
+            CurrentTaskRevision is null && ProviderIssueRevision is null && InstructionSha256 is null) &&
         Workspace != Guid.Empty && Principal != Guid.Empty && Operation != Guid.Empty && Run != Guid.Empty &&
         Project != Guid.Empty && Profile != Guid.Empty && ProfileRevision > 0 && Task != Guid.Empty &&
         TaskRevision is { Length: > 0 and <= 256 } && !TaskRevision.Any(char.IsControl) &&
@@ -45,7 +52,11 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         source.Run == Run && source.Repository == intent.Policy.Repository && source.SourcePolicy == intent.Policy.SourcePolicy &&
         source.Digest == SourceDigest;
 
+    private string ProjectionBinding => Projection is { } proof
+        ? $"|projection-v1|{proof.CurrentTaskRevision.Length}:{proof.CurrentTaskRevision}|{proof.ProviderIssueRevision.Length}:{proof.ProviderIssueRevision}|{proof.InstructionSha256}|{proof.SourceDigest}"
+        : "";
+
     internal string Bind(string originalGrantRevision) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"personal-accepted-intent-execution-v1|{originalGrantRevision}|{StartsAt.UtcTicks}|{ExpiresAt.UtcTicks}"))));
+            $"personal-accepted-intent-execution-v1|{originalGrantRevision}|{StartsAt.UtcTicks}|{ExpiresAt.UtcTicks}{ProjectionBinding}"))));
 }

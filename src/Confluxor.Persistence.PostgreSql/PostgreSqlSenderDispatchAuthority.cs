@@ -167,7 +167,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             source.Registration.Key != sourceKey)
             return false;
         var authority = SchedulingTransaction.ResolveBacklogAuthority(intent.Workspace, intent.Task, intent.Principal,
-            source, evidence.Members, now);
+            source, evidence.Members, now, intent);
         return authority?.Scope.Revision == intent.TaskRevision && authority.MayAnswer(authority.Scope, intent.Principal);
     }
 

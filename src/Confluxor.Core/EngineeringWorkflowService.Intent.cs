@@ -91,7 +91,7 @@ public sealed partial class EngineeringWorkflowService
             !hasCurrentIdentity() || resolvePolicy(intent.Policy.Binding) != intent.Policy)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
-        var authority = intent.Imported
+        var authority = intent.Imported && intent.AcceptedProjection is null
             ? await scheduler.ReadBacklogAuthorityAsync(intent.Workspace, intent.Task, intent.Principal, token)
             : intent.DirectAuthority();
         if (authority?.Scope.Revision != intent.TaskRevision)

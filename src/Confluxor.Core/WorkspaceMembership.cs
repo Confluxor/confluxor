@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using Confluxor.Core.Workflows;
+
 
 namespace Confluxor.Core.Scheduling;
 
@@ -93,10 +95,14 @@ public sealed partial class SchedulingTransaction
     internal static bool TryWorkspace(string value, out Guid workspace) =>
         Guid.TryParse(value, out workspace) && workspace != Guid.Empty;
 
-    internal bool BindMembership(ScheduledStepInputs inputs, bool requireWorkspace, out ScheduledStepInputs bound)
+    private EngineeringIntentExecution? GeneratedStageIntentFor(ScheduledStepInputs inputs) =>
+        Guid.TryParseExact(inputs.Checkpoint, "N", out var id) && jobs.TryGetValue(id, out var job)
+            ? GeneratedStageIntent(job.Work.WorkReference) : null;
+
+    internal bool BindMembership(ScheduledWork work, ScheduledStepInputs inputs, bool requireWorkspace, out ScheduledStepInputs bound)
     {
         bound = inputs with { MembershipRevision = null };
-        if (!BacklogAllows(inputs.Authority)) return false;
+        if (!BacklogAllows(inputs.Authority, inputs.EngineeringIntent?.Intent ?? GeneratedStageIntent(work.WorkReference)?.Intent)) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))
             return !requireWorkspace;
         if (FindMembership(workspace, inputs.Authority.Requester) is not { Status: MembershipStatus.Active } member)
@@ -107,7 +113,7 @@ public sealed partial class SchedulingTransaction
 
     internal bool MembershipAllows(ScheduledStepInputs inputs)
     {
-        if (!BacklogAllows(inputs.Authority)) return false;
+        if (!BacklogAllows(inputs.Authority, inputs.EngineeringIntent?.Intent ?? GeneratedStageIntentFor(inputs)?.Intent)) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))
             return inputs.MembershipRevision is null;
         return CurrentMembershipAllows(inputs, FindMembership(workspace, inputs.Authority.Requester));

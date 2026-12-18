@@ -154,7 +154,7 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         ScheduledStepInputs inputs, bool requireWorkspace)
     {
         if (inputs.Capacity is { Valid: false } || !SchedulingTransaction.MatchesScope(work, inputs) ||
-            !tx.BindMembership(inputs, requireWorkspace, out var bound))
+            !tx.BindMembership(work, inputs, requireWorkspace, out var bound))
             return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (!tx.ProviderPolicyAllows(work, bound) || !tx.MayReplayGovernedWork(work.Id, bound))
             return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);

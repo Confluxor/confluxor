@@ -81,7 +81,7 @@ public sealed partial class SchedulingTransaction
                 task.Id != taskId || task.Source != source.Registration.Key) return false;
             var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
                 evidence.Members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
-            return MatchesImportedAuthority(authority, item);
+            return MatchesImportedAuthority(authority, item, inputs.EngineeringIntent?.Intent ?? evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent);
         }
     }
 }

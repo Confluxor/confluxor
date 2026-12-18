@@ -59,7 +59,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             (sourceKind != "remote-git" && !(allowLocalBuild && sourceKind is ("local-directory" or "local-git"))) ||
             intent.Workspace != workspace || intent.Task != task || intent.Principal != actor || intent.Run != run ||
             !await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)) return null;
-        return intent.Imported ? await ReadBacklogWindowAsync(db, workspace, task, actor, token)
+        return intent.Imported ? await ReadBacklogWindowAsync(db, workspace, task, actor, token, intent)
             : (intent.DirectAuthority(), DateTimeOffset.MaxValue);
     }
 

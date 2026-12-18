@@ -92,7 +92,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var checkpoint = context.Current;
         var intent = checkpoint?.Inputs.EngineeringIntent;
         var direct = intent?.Intent is { Imported: false };
-        var authority = direct
+        var boundProjection = intent?.Intent.AcceptedProjection is not null;
+        var authority = direct || boundProjection
             ? intent!.Intent.Workspace == workspace && intent.Intent.Task == task && intent.Intent.Principal == principal &&
                 intent.Intent.Run == run ? intent.Intent.DirectAuthority() : null
             : await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
@@ -157,7 +158,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         async Task<bool> MayDiscloseAsync() => hasCurrentIdentity?.Invoke() != false &&
             (intent is null || scoped?.IsIntentCurrent(intent) == true && storage is IEngineeringIntentScheduling intentStore &&
                 await intentStore.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)) &&
-            (direct || (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope) &&
+            (direct || boundProjection || (await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token))?.Scope == authority.Scope) &&
             (intent?.Intent.Policy.SourceKind != "remote-git" ||
                 scoped is not null && await scoped.CheckIntentSourceAuthorityAsync(intent, token)) &&
             hasCurrentIdentity?.Invoke() != false && (intent is null || scoped?.IsIntentCurrent(intent) == true);

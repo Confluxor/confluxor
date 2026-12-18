@@ -350,19 +350,30 @@ public sealed partial class SchedulingTransaction
         importedTaskSources.TryGetValue(taskId, out var source) && source.Workspace == workspace
             ? workSources[source].Checkpoint.FreshUntil : null;
 
-    public StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester) =>
-        OwnerAuthority(workspace, taskId, requester, ReadBacklogItem(workspace, requester, taskId));
+    public StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
+        EngineeringRunIntent? intent = null)
+    {
+        var item = ReadBacklogItem(workspace, requester, taskId);
+        return intent?.AcceptedProjection is { } projection
+            ? intent.Principal == requester && item is not null && projection.Matches(intent, item)
+                ? intent.DirectAuthority() : null
+            : OwnerAuthority(workspace, taskId, requester, item);
+    }
 
-    private bool BacklogAllows(StepInputAuthority authority)
+    private bool BacklogAllows(StepInputAuthority authority, EngineeringRunIntent? intent = null)
     {
         if (!Guid.TryParse(authority.Scope.Task, out var taskId)) return true;
         if (!importedTaskSources.ContainsKey(taskId)) return true;
         return TryWorkspace(authority.Scope.Workspace, out var workspace) &&
-            ReadBacklogItem(workspace, authority.Requester, taskId) is { } item && MatchesImportedAuthority(authority, item);
+            ReadBacklogItem(workspace, authority.Requester, taskId) is { } item && MatchesImportedAuthority(authority, item, intent);
     }
 
-    public static bool MatchesImportedAuthority(StepInputAuthority authority, BacklogItem item) =>
-        item.Owner is { } owner && (authority.Requester == owner || authority.Requester == item.Delegate) &&
-        item.Revision == authority.Scope.Revision && owner == authority.Owner && !authority.Delegates.IsDefault &&
-        (item.Delegate is { } delegated ? authority.Delegates is [var only] && only == delegated : authority.Delegates.IsEmpty);
+    public static bool MatchesImportedAuthority(StepInputAuthority authority, BacklogItem item,
+        EngineeringRunIntent? intent = null) =>
+        intent?.AcceptedProjection is { } projection
+            ? projection.Matches(intent, item) && authority.Scope == intent.DirectAuthority().Scope &&
+                authority.Owner == intent.Principal && authority.Requester == intent.Principal && authority.Delegates.IsEmpty
+            : item.Owner is { } owner && (authority.Requester == owner || authority.Requester == item.Delegate) &&
+                item.Revision == authority.Scope.Revision && owner == authority.Owner && !authority.Delegates.IsDefault &&
+                (item.Delegate is { } delegated ? authority.Delegates is [var only] && only == delegated : authority.Delegates.IsEmpty);
 }

@@ -60,7 +60,7 @@ public sealed partial class StockEngineeringCatalog
 
     private static AcceptedIntentExecutionRenewal? RenewalFor(LocalExecution execution, EngineeringRunIntent intent,
         EngineeringSourceBaseline source) =>
-        execution.Renewal is { } renewal && renewal.Matches(intent, source) ? renewal : null;
+        execution.Renewal is { } renewal && renewal.Matches(intent, source) && renewal.Projection == intent.AcceptedProjection ? renewal : null;
 
     private static string ImportedOrOriginalGrantRevision(LocalExecution execution, EngineeringRunIntent intent,
         EngineeringSourceBaseline source, QualifiedGateway gateway)

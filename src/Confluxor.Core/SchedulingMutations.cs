@@ -47,7 +47,7 @@ public abstract record SchedulingMutation
             var binding = intent ?? tx.GeneratedStageIntent(Work.WorkReference);
             var authority = binding?.Intent is { Imported: false } direct && direct.Workspace == Workspace &&
                 direct.Task == Task && direct.Principal == Requester
-                ? direct.DirectAuthority() : tx.ResolveBacklogAuthority(Workspace, Task, Requester);
+                ? direct.DirectAuthority() : tx.ResolveBacklogAuthority(Workspace, Task, Requester, binding?.Intent);
             if (authority is null || tx.GetMemberCredit(Workspace, Requester) is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.MissingCapacity);
             if (binding is { Intent: var exact } &&
