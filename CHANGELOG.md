@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Allow a closed personal sender to bind its renewed qualification when the
+  two selected expired qualification dispatches and all holds match durable
+  history.
+
 - Preserve both unresolved personal qualification reservations while isolating
   their exact expired local occupancy. Classify subscription response failures
   without logging provider payloads, and retain attributable usage if output

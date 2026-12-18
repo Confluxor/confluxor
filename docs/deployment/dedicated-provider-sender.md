@@ -118,6 +118,13 @@ The log does not contain response bodies or credential material. Attribute usage
 only after validating the completed response and model. Retain unresolved
 reservations while the provider outcome or usage remains unknown.
 
+For a closed named installation with both exact quarantine records selected,
+the supported disabled-sender rebind can pin a renewed qualification. Under
+the scheduler lock it checks the original operation, dispatch, lease,
+workspace, principal, qualification and reservation digest for both records.
+Any other provider history, changed reservation or unexpired lease denies
+this transition. The command updates the disabled sender binding only.
+
 ## Subscription credential activation
 
 Enroll the stable account binding in the sender configuration as

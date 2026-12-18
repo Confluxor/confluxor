@@ -11,6 +11,8 @@ using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using Confluxor.Persistence.PostgreSql;
+using Confluxor.Core.Scheduling;
+using System.Text.Json.Serialization;
 
 namespace Confluxor.Host;
 
@@ -197,7 +199,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
                 throw new LocalSetupException("Subscription rebinding requires a stopped named personal installation.");
             var closed = ReadEngineeringSettings(FilePath("engineering/selection.json"), rebindClosedPin, deployment, out var rebindSenders);
-            if (rebindSenders.Length != 0 || closed.Any(pair => pair.Value == "enabled" &&
+            var quarantined = rebindSenders is [{ Kind: "subscription", TransportPin: not null }] &&
+                closed.ContainsKey("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE_FILE");
+            if ((!quarantined && rebindSenders.Length != 0) || closed.ContainsKey("LOCAL_QUALIFICATION_FILE") ||
+                closed.Any(pair => pair.Value == "enabled" &&
                 pair.Key is "ADMISSION" or "DISPATCH" or "LOCAL_ENGINEERING_APPLY" or "PUBLICATION"))
                 throw new LocalSetupException("Subscription rebinding requires an unselected and closed profile.");
             if (rebindReceiverPin.Length != 64 || !rebindReceiverPin.All(char.IsAsciiHexDigitLower))
@@ -205,11 +210,28 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
             var receiver = FilePath("engineering/senders/subscription");
             var expected = $"Personal subscription authority {rebindProvider} {nextQualification} {authority:D}";
-            var check = await Process(Worker, ["provider-check-personal-subscription", receiver, rebindReceiverPin.ToUpperInvariant()], token);
+            if (quarantined && !rebindSenders[0].Pin.Equals(rebindReceiverPin, StringComparison.OrdinalIgnoreCase))
+                throw new LocalSetupException("The replacement receiver does not match the closed selection.");
+            var check = await Process(Worker, quarantined ? rebindSenders[0].Arguments("check") :
+                ["provider-check-personal-subscription", receiver, rebindReceiverPin.ToUpperInvariant()], token);
             if (check.Code != 0 || !check.Output.Split('\n', StringSplitOptions.TrimEntries).Contains(expected, StringComparer.Ordinal))
                 throw new LocalSetupException("The current receiver evidence does not match the replacement qualification.");
-            await MacLocalPostgreSql.RebindDisabledSubscriptionSender(bin, Database, rebindBackup, deployment, rebindWorkspaceId,
-                rebindProvider, previousQualification, nextQualification, authority, token);
+            if (quarantined)
+            {
+                await MacLocalPostgreSql.RebindQuarantinedSubscriptionSender(bin, Database, rebindBackup, deployment,
+                    rebindWorkspaceId, rebindProvider, previousQualification, nextQualification, authority,
+                    [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE")], token);
+            }
+            else
+                await MacLocalPostgreSql.RebindDisabledSubscriptionSender(bin, Database, rebindBackup, deployment, rebindWorkspaceId,
+                    rebindProvider, previousQualification, nextQualification, authority, token);
+
+            PersonalQualificationQuarantine ReadPlan(string prefix) =>
+                JsonSerializer.Deserialize<PersonalQualificationQuarantine>(
+                    ReadPinnedEngineeringFile(closed[prefix + "_FILE"], closed[prefix + "_SHA256"], 4096),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                    { AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
+                ?? throw new LocalSetupException("Invalid selected qualification quarantine.");
             Console.WriteLine("Verified replacement subscription qualification. Dispatch authority remains disabled.");
             return;
         }

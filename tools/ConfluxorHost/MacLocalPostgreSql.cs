@@ -7,6 +7,7 @@ using System.Text;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
 using Npgsql;
+using Confluxor.Core.Scheduling;
 using static Confluxor.Host.MacLocalInstallation;
 
 namespace Confluxor.Host;
@@ -32,6 +33,22 @@ internal static class MacLocalPostgreSql
         Guid deployment, Guid workspace, string provider, string previousQualification, string qualification, Guid epoch,
         CancellationToken token) => ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace,
             provider, qualification, epoch, false, null, null, token, previousQualification);
+
+    [SupportedOSPlatform("macos")]
+    internal static Task RebindQuarantinedSubscriptionSender(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string previousQualification, string qualification, Guid epoch,
+        PersonalQualificationQuarantine[] quarantines, CancellationToken token)
+    {
+        if (quarantines is not [var first, var second] ||
+            first.Operation == second.Operation || first.Dispatch == second.Dispatch ||
+            quarantines.Any(p => p.Version != 1 || p.Owner != deployment || p.Workspace != workspace ||
+                p.Provider != provider || p.Qualification != previousQualification || p.Operation == Guid.Empty ||
+                p.Dispatch == Guid.Empty || p.Dispatch == p.Operation ||
+                p.EvidenceSha256 is not { Length: 64 } || !p.EvidenceSha256.All(char.IsAsciiHexDigitLower)))
+            throw new LocalSetupException("Exact distinct qualification quarantines are required.");
+        return ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace,
+            provider, qualification, epoch, false, null, null, token, previousQualification, quarantines);
+    }
 
     [SupportedOSPlatform("macos")]
     internal static Task SetSubscriptionAuthority(string bin, string databaseDirectory, string backup,
@@ -90,11 +107,49 @@ internal static class MacLocalPostgreSql
         }
     }
 
+    private static string QuarantinedSubscriptionHistory(string provider, string previous, Guid owner,
+        Guid workspace, PersonalQualificationQuarantine[] quarantines)
+    {
+        var pairs = string.Join(", ", quarantines.Select(p => $"('{p.Operation:D}'::uuid, '{p.Dispatch:D}'::uuid)"));
+        return $"""
+            IF (SELECT count(*) FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') <> 2 OR
+               (SELECT count(*)
+                FROM (VALUES {pairs}) AS expected(job, dispatch)
+                JOIN orchestration.scheduled_jobs j ON j.job_id=expected.job AND j.dispatch_id=expected.dispatch
+                CROSS JOIN LATERAL (
+                    SELECT payload->'ProviderDispatch' AS binding, payload->'PersonalProviderManagedSubscription' AS personal
+                    FROM orchestration.clarification_events
+                    WHERE job_id=j.job_id AND event_kind={(int)ClarificationEventKind.Dispatched}
+                    ORDER BY job_version DESC LIMIT 1
+                ) sent
+                CROSS JOIN LATERAL (
+                    SELECT count(*) AS rows, bool_and(r.actual_amount IS NULL AND r.held_amount=r.reserved_amount) AS intact,
+                        upper(encode(sha256(convert_to('orchestrix-provider-reservations-v1' || chr(10) ||
+                            string_agg(replace(a.account_id::text, '-', '') || ':' || a.resource_kind || ':' ||
+                                coalesce(a.currency, '') || ':' || coalesce(a.quota_window, '') || ':' ||
+                                trim_scale(r.reserved_amount)::text || chr(10), '' ORDER BY a.account_id), 'UTF8')), 'hex')) AS digest
+                    FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING (account_id)
+                    WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch
+                ) held
+                WHERE j.provider_id='{provider}' AND j.work_reference='{PersonalProviderQualification.WorkReference}'
+                    AND j.governed AND j.funding=1 AND j.state={(int)ScheduledState.ReconciliationRequired}
+                    AND j.claims=1 AND NOT j.terminal_confirmed AND j.lease_expires_at <= clock_timestamp()
+                    AND sent.binding @> jsonb_build_object('Workspace','{workspace:D}','Principal','{owner:D}',
+                        'Job',j.job_id,'Dispatch',j.dispatch_id,'LeaseEpoch',j.lease_epoch,
+                        'Provider',j.provider_id,'WorkRevision',j.work_version,'Qualification','{previous}',
+                        'Funding',1)
+                    AND sent.personal='true'::jsonb
+                    AND held.rows > 0 AND held.intact AND held.digest=sent.binding->>'ReservationDigest') <> 2 THEN
+                RAISE EXCEPTION 'Subscription sender history does not match both preserved quarantines';
+            END IF;
+            """;
+    }
+
     [SupportedOSPlatform("macos")]
     private static async Task ConfigureSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
         Func<string>? prepareVerifier, bool? authorityEnabled, CancellationToken token,
-        string? previousQualification = null)
+        string? previousQualification = null, PersonalQualificationQuarantine[]? quarantines = null)
     {
         const string login = SubscriptionSender;
         if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
@@ -172,12 +227,13 @@ internal static class MacLocalPostgreSql
                 """;
         if (previousQualification is not null)
         {
-            // This transition is limited to a never-used sender enrolled while work was closed.
-            // An existing dispatch or any other provider history needs its own retirement procedure.
-            change = $"""
+            var historyGuard = quarantines is null ? $"""
                 IF EXISTS (SELECT FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') THEN
                     RAISE EXCEPTION 'Subscription sender has scheduler history';
                 END IF;
+                """ : QuarantinedSubscriptionHistory(provider, previousQualification, deployment, workspace, quarantines);
+            change = $"""
+                {historyGuard}
                 UPDATE orchestration.subscription_sender_authority
                 SET qualification_sha256='{qualification}'
                 WHERE login_role='{login}' AND deployment_id='{deployment:D}' AND workspace_id='{workspace:D}'
