@@ -18,8 +18,8 @@ after separate visibility authorization and before distribution.
 The notes below preserve revision-bound historical checkpoints.
 
 The personal pilot separates expired local occupancy from durable reservations.
-Two selected unresolved qualification dispatches still count against the original
-token ceilings. The closed renewal path checks both original histories before rebinding. Live
+Up to three selected unresolved qualification dispatches still count against the original
+token ceilings. The closed renewal path checks all selected original histories before rebinding. Live
 acceptance and exact Build capacity require current evidence. A stopped named
 personal installation can narrow its route output limit without changing the
 capacity accounts or their reservations.

@@ -7,6 +7,8 @@ public sealed partial class SchedulingTransaction
 
     public PersonalQualificationQuarantine? AdditionalQualificationQuarantine { private get; init; }
 
+    public PersonalQualificationQuarantine? ThirdQualificationQuarantine { private get; init; }
+
     private IReadOnlyList<LeaseIdentity> QuarantinedLeasesFor(ScheduledJob claimant,
         ScheduledStepInputs? inputs, PersonalProviderQualification? qualification)
     {
@@ -14,7 +16,8 @@ public sealed partial class SchedulingTransaction
         var intent = inputs?.EngineeringIntent ?? GeneratedStageIntent(claimant.Work.WorkReference);
         if (qualification is null && intent is not { Intent.Imported: true } ||
             !claimant.Governed || claimant.Work.Id == QualificationQuarantine.Operation ||
-            claimant.Work.Id == AdditionalQualificationQuarantine?.Operation)
+            claimant.Work.Id == AdditionalQualificationQuarantine?.Operation ||
+            claimant.Work.Id == ThirdQualificationQuarantine?.Operation)
             return [];
         return QuarantinedLeases(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
     }
@@ -23,15 +26,14 @@ public sealed partial class SchedulingTransaction
     {
         if (QualificationQuarantine is not { } primary || QualificationQuarantineCurrent?.Invoke() != true)
             return [];
-        var additional = AdditionalQualificationQuarantine;
-        if (additional is not null && (additional.Provider != primary.Provider || additional.Workspace != primary.Workspace ||
-            additional.Owner != primary.Owner || additional.Operation == primary.Operation || additional.Dispatch == primary.Dispatch))
+        if (ThirdQualificationQuarantine is not null && AdditionalQualificationQuarantine is null)
             return [];
-        var first = QuarantinedLease(primary, provider, workspace, owner);
-        var second = additional is null ? null : QuarantinedLease(additional, provider, workspace, owner);
-        if (additional is not null)
-            return first is not null && second is not null ? [first, second] : [];
-        return first is not null ? [first] : [];
+        var plans = new[] { primary, AdditionalQualificationQuarantine, ThirdQualificationQuarantine }.OfType<PersonalQualificationQuarantine>().ToArray();
+        if (plans.Select(plan => plan.Operation).Distinct().Count() != plans.Length ||
+            plans.Select(plan => plan.Dispatch).Distinct().Count() != plans.Length)
+            return [];
+        var leases = plans.Select(plan => QuarantinedLease(plan, provider, workspace, owner)).OfType<LeaseIdentity>().ToArray();
+        return leases.Length == plans.Length ? leases : [];
     }
 
     private LeaseIdentity? QuarantinedLease(PersonalQualificationQuarantine plan, string provider, Guid? workspace, Guid? owner)

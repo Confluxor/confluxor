@@ -103,9 +103,9 @@ authorized by this guide. [Preventive authority](../adr/0050-provider-control-bo
 ## Personal qualification recovery
 
 The named personal installation can pin the original qualification quarantine
-and a second incident record in its engineering selection. Both records bind
+and up to two additional incident records in its engineering selection. Every record binds
 the same installed provider and owner to distinct durable dispatches. The
-scheduler checks both records against their original leases and reservations.
+scheduler checks every record against their original leases and reservations.
 Only expired local concurrency occupancy is isolated. Original claims, token
 reservations, financial records and usage uncertainty remain available for
 reconciliation. A changed pin, mismatched dispatch or unexpired lease refuses
@@ -114,14 +114,14 @@ isolation.
 For subscription response failures, use the dispatch identifier and bounded
 classification from the sender log. It distinguishes HTTP rejection, media,
 stream framing or completion, response identity, usage and output validation.
-The log does not contain response bodies or credential material. Attribute usage
+The dedicated sender supplies the verified dispatch identity for this diagnostic and requests the streaming media type. The log does not contain response bodies or credential material. Attribute usage
 only after validating the completed response and model. Retain unresolved
 reservations while the provider outcome or usage remains unknown.
 
-For a closed named installation with both exact quarantine records selected,
+For a closed named installation with the exact quarantine records selected,
 the supported disabled-sender rebind can pin a renewed qualification. Under
 the scheduler lock it checks the original operation, dispatch, lease,
-workspace, principal, qualification and reservation digest for both records.
+workspace, principal, qualification and reservation digest for every record.
 Any other provider history, changed reservation or unexpired lease denies
 this transition. The command updates the disabled sender binding only.
 

@@ -203,7 +203,11 @@ public static class ManagementHost
             var quarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_SHA256");
             var additionalQuarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE_FILE");
             var additionalQuarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE_SHA256");
-            if ((additionalQuarantineFile is null) != (additionalQuarantinePin is null) ||
+            var thirdQuarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE");
+            var thirdQuarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_THIRD_QUALIFICATION_QUARANTINE_SHA256");
+            if ((thirdQuarantineFile is null) != (thirdQuarantinePin is null) ||
+                thirdQuarantineFile is not null && additionalQuarantineFile is null ||
+                (additionalQuarantineFile is null) != (additionalQuarantinePin is null) ||
                 additionalQuarantineFile is not null && quarantineFile is null ||
                 (quarantineFile is null) != (quarantinePin is null) ||
                 quarantineFile is not null && (!OperatingSystem.IsMacOS() || !managedPersonal || personalCatalogue is null ||
@@ -263,12 +267,20 @@ public static class ManagementHost
                     if (additionalPlan is not null && (additionalPlan.Workspace != plan.Workspace || additionalPlan.Provider != plan.Provider ||
                         additionalPlan.Operation == plan.Operation || additionalPlan.Dispatch == plan.Dispatch))
                         throw new InvalidOperationException("The additional quarantine must bind a distinct operation on the same installed route.");
+                    var thirdPlan = thirdQuarantineFile is null ? null : PersonalQualificationQuarantineSelection.Read(
+                        thirdQuarantineFile, thirdQuarantinePin!, personalIdentity.Principal, third: true);
+                    if (thirdPlan is not null && (thirdPlan.Workspace != plan.Workspace || thirdPlan.Provider != plan.Provider ||
+                        thirdPlan.Operation == plan.Operation || thirdPlan.Dispatch == plan.Dispatch ||
+                        thirdPlan.Operation == additionalPlan?.Operation || thirdPlan.Dispatch == additionalPlan?.Dispatch))
+                        throw new InvalidOperationException("The third quarantine must bind a distinct operation on the same installed route.");
                     var personalScheduling = (PostgreSqlOrchestrationPersistence)scheduling!;
                     personalScheduling.QualificationQuarantine = plan;
                     personalScheduling.AdditionalQualificationQuarantine = additionalPlan;
+                    personalScheduling.ThirdQualificationQuarantine = thirdPlan;
                     personalScheduling.QualificationQuarantineCurrent = () =>
                         EngineeringGenerations.FileMatches(quarantineFile, quarantinePin!, 4096) &&
-                        (additionalQuarantineFile is null || EngineeringGenerations.FileMatches(additionalQuarantineFile, additionalQuarantinePin!, 4096));
+                        (additionalQuarantineFile is null || EngineeringGenerations.FileMatches(additionalQuarantineFile, additionalQuarantinePin!, 4096)) &&
+                        (thirdQuarantineFile is null || EngineeringGenerations.FileMatches(thirdQuarantineFile, thirdQuarantinePin!, 4096));
                 }
                 if (rehearsalTls && !catalog.IsDeterministicRehearsal ||
                     nativeEngineering is not null && catalog.IsOfflineRehearsal != rehearsalTls)

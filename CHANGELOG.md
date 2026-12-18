@@ -2,6 +2,11 @@
 
 ## V12.1 production qualification
 
+- Carry the verified dispatch identifier into subscription response diagnostics
+  and preserve streaming content negotiation through the dedicated sender.
+- Preserve three explicitly selected unresolved personal qualification leases
+  while isolating only their expired local concurrency occupancy.
+
 - Let a stopped named personal installation lower its registered subscription
   route's output limit. The changed route requires a fresh catalogue pin and
   disabled sender rebind while retaining original quarantined reservations.

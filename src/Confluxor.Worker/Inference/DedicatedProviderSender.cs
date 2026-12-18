@@ -166,12 +166,13 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 var bytes = await ExactBody(message, permit, uri, ct);
                 using var outbound = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(bytes) };
                 outbound.Headers.Authorization = message.Headers.Authorization;
+                outbound.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/event-stream"));
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
                 Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
                     permit.Deadline, bytes, Current, transportToken => SendTransport(outbound, uri, transportToken), sendToken);
                 return await Launch(Start, ct);
-            }), _ => credential, clock);
+            }), _ => credential, clock, diagnosticDispatch: scope.Dispatch);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
                 { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;

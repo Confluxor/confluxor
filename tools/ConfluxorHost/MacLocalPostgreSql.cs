@@ -39,8 +39,9 @@ internal static class MacLocalPostgreSql
         Guid deployment, Guid workspace, string provider, string previousQualification, string qualification, Guid epoch,
         PersonalQualificationQuarantine[] quarantines, CancellationToken token)
     {
-        if (quarantines is not [var first, var second] ||
-            first.Operation == second.Operation || first.Dispatch == second.Dispatch ||
+        if (quarantines.Length is not (2 or 3) ||
+            quarantines.Select(p => p.Operation).Distinct().Count() != quarantines.Length ||
+            quarantines.Select(p => p.Dispatch).Distinct().Count() != quarantines.Length ||
             quarantines.Any(p => p.Version != 1 || p.Owner != deployment || p.Workspace != workspace ||
                 p.Provider != provider || p.Qualification is not { Length: 64 } || !p.Qualification.All(char.IsAsciiHexDigitUpper) ||
                 p.Operation == Guid.Empty ||
@@ -113,7 +114,7 @@ internal static class MacLocalPostgreSql
     {
         var pairs = string.Join(", ", quarantines.Select(p => $"('{p.Operation:D}'::uuid, '{p.Dispatch:D}'::uuid, '{p.Qualification}')"));
         return $"""
-            IF (SELECT count(*) FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') <> 2 OR
+            IF (SELECT count(*) FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') <> {quarantines.Length} OR
                (SELECT count(*)
                 FROM (VALUES {pairs}) AS expected(job, dispatch, qualification)
                 JOIN orchestration.scheduled_jobs j ON j.job_id=expected.job AND j.dispatch_id=expected.dispatch
@@ -140,8 +141,8 @@ internal static class MacLocalPostgreSql
                         'Provider',j.provider_id,'WorkRevision',j.work_version,'Qualification',expected.qualification,
                         'Funding',1)
                     AND sent.personal='true'::jsonb
-                    AND held.rows > 0 AND held.intact AND held.digest=sent.binding->>'ReservationDigest') <> 2 THEN
-                RAISE EXCEPTION 'Subscription sender history does not match both preserved quarantines';
+                    AND held.rows > 0 AND held.intact AND held.digest=sent.binding->>'ReservationDigest') <> {quarantines.Length} THEN
+                RAISE EXCEPTION 'Subscription sender history does not match the preserved quarantines';
             END IF;
             """;
     }

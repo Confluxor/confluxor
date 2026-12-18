@@ -20,10 +20,11 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
     private readonly Func<string, string?> credentials;
     private readonly TimeProvider clock;
     private readonly QualifiedGateway? gateway;
+    private readonly Guid? diagnosticDispatch;
     public ProviderCapabilities Capabilities => route.Descriptor;
 
     internal OpenAiResponsesProvider(NativeInferenceRoute route, Func<Uri, HttpMessageHandler>? transport = null,
-        Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null)
+        Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null, Guid? diagnosticDispatch = null)
     {
         route.Validate();
         if (route.Protocol is not (NativeInferenceRoute.Responses or NativeInferenceRoute.ChatGpt))
@@ -34,6 +35,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             ? _ => new ChatGptCredentialStore(directory, route).Credential() : Environment.GetEnvironmentVariable);
         this.clock = clock ?? TimeProvider.System;
         this.gateway = gateway;
+        this.diagnosticDispatch = diagnosticDispatch;
     }
 
     internal static byte[] SubscriptionPayload(string model, string prompt) =>
@@ -52,12 +54,13 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 (request.Prompt.Length > route.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > route.InputBytes - (route.OutputSchema?.BudgetBytes ?? 0)))
             return Result(ExecutionStatus.PolicyUnavailable);
         bool subscription = route.Protocol == NativeInferenceRoute.ChatGpt;
+        var dispatch = diagnosticDispatch ?? request.ScheduledScope?.Dispatch;
         string phase = "transport";
         TokenUsage? observedUsage = null;
         ExecutionResult Invalid(string reason, TokenUsage? usage = null)
         {
-            if (subscription && request.ScheduledScope is { } scope)
-                Console.Error.WriteLine($"Subscription response rejected: dispatch={scope.Dispatch} reason={reason}");
+            if (subscription && dispatch is { } identity)
+                Console.Error.WriteLine($"Subscription response rejected: dispatch={identity} reason={reason}");
             return Result(ExecutionStatus.InvalidOutput, usage: usage);
         }
         byte[]? subscriptionPayload = null;
@@ -113,8 +116,8 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     }
                     catch (JsonException) { /* Keep the sanitized HTTP classification. */ }
                 }
-                if (subscription && request.ScheduledScope is { } scope)
-                    Console.Error.WriteLine($"Subscription response rejected: dispatch={scope.Dispatch} http={(int)response.StatusCode}");
+                if (subscription && dispatch is { } identity)
+                    Console.Error.WriteLine($"Subscription response rejected: dispatch={identity} http={(int)response.StatusCode}");
                 return Result(status);
             }
             if (!string.Equals(response.Content.Headers.ContentType?.MediaType, subscription ? "text/event-stream" : "application/json",
