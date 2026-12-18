@@ -42,15 +42,13 @@ public sealed partial class SchedulingTransaction
             original.RouteVersion != (recovery.PreviousQualification ?? binding.RouteVersion) ||
             recovery.PreviousQualification == binding.RouteVersion ||
             original.MaximumAllowanceUsd != 0 || binding.MaximumAllowanceUsd != 0 ||
-            (original.Intent with { AcceptedProjection = null }) != (binding.Intent with { AcceptedProjection = null }) ||
+            !binding.Intent.MatchesAcceptedSource(original.Intent, binding.Source) ||
             !SameDefinition(checkpoint.Inputs.Definition, proposed.Definition) ||
             checkpoint.Inputs.MembershipRevision != bound.MembershipRevision ||
             checkpoint.Inputs.Authority.Scope != proposed.Authority.Scope ||
             checkpoint.Inputs.Authority.Requester != proposed.Authority.Requester ||
             checkpoint.Inputs.Authority.Owner != proposed.Authority.Owner ||
             !checkpoint.Inputs.Authority.Delegates.SequenceEqual(proposed.Authority.Delegates) ||
-            original.Intent.AcceptedProjection?.ProviderIssueRevision != binding.Intent.AcceptedProjection?.ProviderIssueRevision ||
-            original.Intent.AcceptedProjection?.InstructionSha256 != binding.Intent.AcceptedProjection?.InstructionSha256 ||
             checkpoint.Inputs.StageGraph is not { ProviderManagedSubscriptionCompute: true, LocalVerificationWithoutInference: true,
                 QualifiedGrantExpiresAt: { } priorExpiry } previous ||
             proposed.StageGraph is not { ProviderManagedSubscriptionCompute: true, LocalVerificationWithoutInference: true,

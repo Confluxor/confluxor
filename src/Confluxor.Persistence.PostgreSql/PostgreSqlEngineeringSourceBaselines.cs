@@ -203,7 +203,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             intent = intent with { AcceptedProjection = projection };
             if (await ReadAuthorityJobAsync(db, intent.Run, ct) is not null &&
                 ((await ReadCheckpointEventAsync(db, intent.Run, true, ct))?.Inputs.EngineeringIntent is not { } original ||
-                    original.Intent != intent || original.Source != baseline)) return null;
+                    original.Source != baseline || !intent.MatchesAcceptedSource(original.Intent, baseline))) return null;
         }
         if (intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct)) return null;
         return new(intent, baseline);

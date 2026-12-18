@@ -38,6 +38,16 @@ public sealed record EngineeringRunIntent(Guid Workspace, Guid Principal, Guid O
 
     public bool MatchesProfileTask() => Policy.AllowsIntent(Mode, Imported ? Task : null, TaskRevision);
 
+    /// <summary>Compare sealed intent identity across authenticated local projection revisions.</summary>
+    public bool MatchesAcceptedSource(EngineeringRunIntent original, EngineeringSourceBaseline source) =>
+        (this with { AcceptedProjection = null }) == (original with { AcceptedProjection = null }) &&
+        (AcceptedProjection is null && original.AcceptedProjection is null ||
+            AcceptedProjection is { Valid: true } current &&
+            original.AcceptedProjection is { Valid: true } previous &&
+            current.SourceDigest == source.Digest && previous.SourceDigest == source.Digest &&
+            current.ProviderIssueRevision == previous.ProviderIssueRevision &&
+            current.InstructionSha256 == previous.InstructionSha256);
+
     public StepInputAuthority DirectAuthority() =>
         new(new(Workspace.ToString("D"), Task.ToString("D"), TaskRevision), Principal, Principal, []);
 }

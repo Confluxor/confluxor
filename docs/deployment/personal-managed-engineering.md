@@ -827,6 +827,11 @@ policy, missing seal, conflicting prior job or unverifiable projection
 blocks recovery. The captured source and accepted revision remain the
 inputs to the independent verifier and native draft manifest.
 
+If the local projection advances again after the author checkpoint, pin the new
+local revision in the current renewal. Source acquisition compares the accepted
+intent, provider issue revision, instruction and seal with the checkpoint and
+checks the current assignment and projection before scheduling.
+
 The offline check is
 `dotnet run --project tests/independent/accepted-task-projection`.
 It exercises proof persistence and refusal on scope or content drift.

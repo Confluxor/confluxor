@@ -44,6 +44,7 @@ foreach (var changed in new[]
 })
     Require(!proof.Matches(intent, changed), "changed or unavailable source projection is denied");
 Console.WriteLine("14 accepted task projection checks passed.");
+SealedIntentContinuity.Verify(restored, proof);
 
 static void Require(bool condition, string message)
 {

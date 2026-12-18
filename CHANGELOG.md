@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+Source acquisition for a sealed personal Build recognizes an equivalent local
+projection refreshed after its author checkpoint was recorded. The checkpoint
+and original dispatch remain in custody.
+
 A sealed personal Build can bind its unresolved original author to the old
 qualification while a verified refresh of the same registration authorizes a
 new child. The original dispatch, permit and reservations remain in custody.

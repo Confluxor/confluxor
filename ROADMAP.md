@@ -3,7 +3,8 @@
 ## Current milestone status · 15 December 2026
 
 V12.1 personal recovery includes support for an equivalent refreshed
-projection of a sealed imported task. Live execution still requires a fresh
+projection of a sealed imported task, including after the original author
+checkpoint. Live execution still requires a fresh
 source observation and a scoped execution renewal.
 
 Recovery after an unknown author outcome still requires a durable,
