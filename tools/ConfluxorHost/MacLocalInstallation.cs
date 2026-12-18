@@ -804,10 +804,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (!settings.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE"))
                 throw new LocalSetupException("The fourth qualification quarantine requires all earlier selections.");
             var file = Path.Combine(directory, "qualification-quarantine-088.json");
-            var pin = RequiredPin("fourthQualificationQuarantineSha256");
-            _ = ReadPinnedEngineeringFile(file, pin, 4096);
+            var fourthPin = RequiredPin("fourthQualificationQuarantineSha256");
+            _ = ReadPinnedEngineeringFile(file, fourthPin, 4096);
             settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_FILE"] = file;
-            settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_SHA256"] = pin;
+            settings["LOCAL_FOURTH_QUALIFICATION_QUARANTINE_SHA256"] = fourthPin;
         }
         var preSubmit = Flag("preSubmit");
         if (preSubmit)
