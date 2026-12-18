@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Switch a closed named personal subscription profile to a pinned Build
+  selection while retaining its verified sender and PostgreSQL processes.
+
 - Require all original resource holds to remain intact before isolating an
   expired personal qualification's local occupancy. Keep confirmed,
   resource-settled history eligible for closed sender rebinding.

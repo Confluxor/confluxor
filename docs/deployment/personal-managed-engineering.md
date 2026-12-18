@@ -326,10 +326,21 @@ The Worker holds no active publisher for this selection and loads no Build
 policy. Personal execution provisioning can still record the pinned capacity
 during startup.
 
-For a real Build, replace the pre-submit selection through the supported
-stopped-pilot lifecycle. Pin the task's exact writable scope and protected
-verifier in the Build policy and keep the existing source, provider and native
-publication controls. The closed pre-submit configuration grants no task write
+For a real Build, pin the task's exact writable scope and protected verifier
+in the Build policy and keep the existing source, provider and native
+publication controls. When receiver qualification has finished and its
+outcome has been reconciled, a running named personal profile with one pinned
+subscription sender can load the Build selection using
+`ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_SELECTION --sha256 SHA256`.
+This replaces the management Worker and retains the same PostgreSQL and
+subscription-sender processes. It checks the loaded process owners, images and
+arguments, and rejects changes to the receiver, funding, quarantine or
+publication settings. A startup failure leaves the receiver and database
+available for readback. Inspect the private management log and reconcile any
+outstanding operation before using the normal stop and closed start to recover.
+Other topology changes use the stopped-pilot lifecycle.
+
+The closed pre-submit configuration grants no task write
 authority. Use a remote Git project policy with `preSubmit: true`, an exact
 source policy digest, the registered connection and container, and
 `executionPolicy: null`. Its project profile remains visible, and intent

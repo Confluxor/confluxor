@@ -45,6 +45,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local --profile NAME prepare [--postgres-bin ABSOLUTE_DIRECTORY] --rehearsal");
             Console.WriteLine("       ConfluxorHost local start --engineering-setup");
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME narrow-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME restore-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
@@ -128,6 +129,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["start", "--engineering-setup"] or ["start", "--engineering-profile", _, "--sha256", _] or ["start", "--identity-file", _]
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
+            or ["switch-personal-build", _, "--sha256", _]
             or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
             or ["narrow-personal-subscription-output" or "restore-personal-subscription-output", _, _, "--closed-sha256", _]
             or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _]
@@ -384,11 +386,18 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             return;
         }
 
+        var switchBuild = arguments[0] == "switch-personal-build";
         var diagnostics = arguments is ["start", "--diagnostics"];
         var engineeringSetup = arguments is ["start", "--engineering-setup"];
         PersonalSender[]? senders = null;
-        var engineering = arguments is ["start", "--engineering-profile", var selection, "--sha256", var pin]
-            ? ReadEngineeringSettings(selection, pin, deployment, out senders) : null;
+        var engineering = arguments switch
+        {
+            ["start", "--engineering-profile", var selection, "--sha256", var pin] =>
+                ReadEngineeringSettings(selection, pin, deployment, out senders),
+            ["switch-personal-build", var selection, "--sha256", var pin] =>
+                ReadEngineeringSettings(selection, pin, deployment, out senders),
+            _ => null
+        };
         var personalSenders = senders ?? [];
         if (rehearsal && !engineeringSetup && engineering is null)
             throw new LocalSetupException("The dedicated rehearsal database requires an explicit engineering setup or engineering profile.");
@@ -400,11 +409,12 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException("The installed runtime Worker is missing.");
 
         var registration = identity is not null && arguments.Length == 5 ? ReadLocalRegistration(arguments[4], workerPort) : null;
-        var workerWasLoaded = await JobLoaded(WorkerLabel, token);
-        if (workerWasLoaded)
+        if (switchBuild && (profileName is null || personalSenders is not [{ Kind: "subscription", TransportPin: not null }]))
+            throw new LocalSetupException("Switching to Build requires a named personal installation with one pinned subscription receiver.");
+        if (!switchBuild && await JobLoaded(WorkerLabel, token))
             throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
-        if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database) ||
-                    await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
+        if (!switchBuild && (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database) ||
+                    await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token)))
             throw new LocalSetupException("An existing local process has not stopped. Run local stop before starting again.");
 
         foreach (var sender in personalSenders)
@@ -416,7 +426,6 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ConfirmDiagnostics();
         if (identity is null)
             EnsureLocalAccount();
-        var databaseProfile = WriteAgent(DatabaseLabel, [Path.Combine(bin, "postgres"), "-D", Database]);
         Dictionary<string, string> settings = new()
         {
             ["PORT"] = workerPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -454,10 +463,17 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             settings["IDENTITY_FILE"] = identity;
         if (settings["PORTAL"] != "disabled")
             settings["CONSOLE_ASSETS"] = Path.Combine(release, "console");
-        var workerProfile = WriteAgent(WorkerLabel, [Worker, "manage"],
-            settings.ToDictionary(item => item.Key == "ENGINEERING_GATEWAY_TRUST_KEY" ? "CONFLUXOR_" + item.Key :
-                "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value),
-            FilePath("management.frames"));
+        var environment = settings.ToDictionary(item => item.Key == "ENGINEERING_GATEWAY_TRUST_KEY" ? "CONFLUXOR_" + item.Key :
+            "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value);
+        if (switchBuild)
+        {
+            await SwitchPersonalBuild(bin, postgresPort, workerPort, personalSenders[0], environment, token);
+            Console.WriteLine($"Confluxor Build is ready at https://{Host}:{workerPort}.");
+            return;
+        }
+
+        var databaseProfile = WriteAgent(DatabaseLabel, [Path.Combine(bin, "postgres"), "-D", Database]);
+        var workerProfile = WriteAgent(WorkerLabel, [Worker, "manage"], environment, FilePath("management.frames"));
         try
         {
             await Bootstrap(databaseProfile, "PostgreSQL", token);
@@ -518,6 +534,99 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
         static XElement? Value(XElement? dictionary, string name) =>
             dictionary?.Elements("key").SingleOrDefault(item => item.Value == name)?.ElementsAfterSelf().FirstOrDefault();
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task SwitchPersonalBuild(string bin, int postgresPort, int workerPort, PersonalSender sender,
+        Dictionary<string, string> environment, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(70));
+        var stop = deadline.Token;
+        var worker = await Observe(WorkerLabel, Worker, [Worker, "manage"]);
+        var database = await Observe(DatabaseLabel, Path.Combine(bin, "postgres"), [Path.Combine(bin, "postgres"), "-D", Database]);
+        var receiver = await Observe(sender.Label, Worker, [Worker, .. sender.Arguments("serve")]);
+        var current = JobBlock(worker.Description, "environment").Select(line => line.Split(" => ", 2, StringSplitOptions.None))
+            .Where(pair => pair[0].StartsWith("CONFLUXOR_", StringComparison.Ordinal))
+            .ToDictionary(pair => pair[0], pair => pair.Length == 2 ? pair[1] : "", StringComparer.Ordinal);
+        if (!PersonalBuildTransitionAllowed(current, environment) ||
+            await JobLoaded(MeteredSenderLabel, stop) ||
+            MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != database.Identity.Id ||
+            new[] { worker.Identity.Id, database.Identity.Id, receiver.Identity.Id }.Distinct().Count() != 3)
+            throw new LocalSetupException("The running closed pre-submit installation does not match the selected personal Build.");
+
+        await Bootout(WorkerLabel, stop);
+        try
+        {
+            await WaitUntilStopped(() => worker.Identity.IsRunning() || WorkerOwnsState(), stop);
+            if (await JobLoaded(WorkerLabel, stop))
+                throw new LocalSetupException("The previous private management job remains loaded.");
+            await RequireUnchangedServices(stop);
+            var profile = WriteAgent(WorkerLabel, [Worker, "manage"], environment, FilePath("management.frames"));
+            await Bootstrap(profile, "Confluxor", stop);
+            await WaitForWorker(workerPort, stop, provisioningSelected: true);
+            await RequireUnchangedServices(stop);
+        }
+        catch
+        {
+            // Leave the unchanged receiver and database in place for original-operation readback.
+            await Bootout(WorkerLabel, CancellationToken.None);
+            throw;
+        }
+
+        async Task RequireUnchangedServices(CancellationToken cancellation)
+        {
+            if ((await InspectJob(sender.Label, cancellation)).Process != receiver.Identity ||
+                (await InspectJob(DatabaseLabel, cancellation)).Process != database.Identity ||
+                MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != database.Identity.Id ||
+                await JobLoaded(MeteredSenderLabel, cancellation))
+                throw new LocalSetupException("A retained personal service changed during the Build transition.");
+        }
+
+        async Task<(ProcessIdentity Identity, string Description)> Observe(string label, string executable, string[] arguments)
+        {
+            var view = await Process(Launchctl, ["print", $"{Domain}/{label}"], stop);
+            if (view.Code != 0 || OwnedJobPid(view.Output, FilePath(label + ".plist")) is not { } pid ||
+                ProcessIdentity.Observe(pid) is not { } identity ||
+                !JobBlock(view.Output, "arguments").SequenceEqual(arguments, StringComparer.Ordinal))
+                throw new LocalSetupException("A required personal job is missing or its loaded arguments differ.");
+            var process = await Process("/bin/ps", ["-p", pid.ToString(CultureInfo.InvariantCulture), "-o", "uid=", "-o", "comm="], stop);
+            var fields = process.Output.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            if (process.Code != 0 || fields is not [var uid, var image] ||
+                uid != user.ToString(CultureInfo.InvariantCulture) || image.TrimStart() != executable ||
+                !identity.IsRunning())
+                throw new LocalSetupException("A required personal job has an unexpected owner or executable.");
+            return (identity, view.Output);
+        }
+    }
+
+    private static IEnumerable<string> JobBlock(string output, string name) =>
+        output.Split('\n').Select(line => line.Trim())
+            .SkipWhile(line => line != name + " = {").Skip(1).TakeWhile(line => line != "}");
+
+    internal static bool PersonalBuildTransitionAllowed(IReadOnlyDictionary<string, string> current,
+        IReadOnlyDictionary<string, string> next)
+    {
+        const string prefix = "CONFLUXOR_MANAGEMENT_";
+        var changes = new HashSet<string>(new[]
+        {
+            "LOCAL_ENGINEERING_PRE_SUBMIT", "LOCAL_QUALIFICATION_FILE", "LOCAL_QUALIFICATION_SHA256",
+            "LOCAL_BUILD_FILE", "LOCAL_BUILD_SHA256", "LOCAL_SOURCE_POLICY_DIR", "PROFILE_POLICY_SHA256",
+            "ADMISSION", "DISPATCH"
+        }.Select(key => prefix + key), StringComparer.Ordinal);
+        return current.GetValueOrDefault(prefix + "LOCAL_ENGINEERING_PRE_SUBMIT") == "enabled" &&
+            current.GetValueOrDefault(prefix + "LOCAL_IDENTITY_MODE") == "account" &&
+            current.ContainsKey(prefix + "LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256") &&
+            current.GetValueOrDefault(prefix + "ADMISSION") == "disabled" &&
+            current.GetValueOrDefault(prefix + "DISPATCH") == "disabled" &&
+            current.GetValueOrDefault(prefix + "PUBLICATION") == "disabled" &&
+            !current.ContainsKey(prefix + "LOCAL_BUILD_FILE") &&
+            !next.ContainsKey(prefix + "LOCAL_ENGINEERING_PRE_SUBMIT") &&
+            !next.ContainsKey(prefix + "LOCAL_QUALIFICATION_FILE") &&
+            next.ContainsKey(prefix + "LOCAL_BUILD_FILE") &&
+            next.GetValueOrDefault(prefix + "ADMISSION") == next.GetValueOrDefault(prefix + "DISPATCH") &&
+            current.Where(pair => !changes.Contains(pair.Key)).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .SequenceEqual(next.Where(pair => !changes.Contains(pair.Key)).OrderBy(pair => pair.Key, StringComparer.Ordinal));
     }
 
     private static void ConfirmDiagnostics()
@@ -765,6 +874,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             settings["LOCAL_SOURCE_ARTIFACT_DIR"] = Path.Combine(directory, "artifacts");
             settings["LOCAL_BUILD_FILE"] = Path.Combine(directory, "build.json");
             settings["LOCAL_BUILD_SHA256"] = buildPin;
+            _ = ReadPinnedEngineeringFile(settings["LOCAL_BUILD_FILE"], buildPin, 65536);
         }
         if (Flag("guardedApply"))
         {
