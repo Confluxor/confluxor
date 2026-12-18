@@ -18,10 +18,11 @@ internal sealed partial class EngineeringProfilePolicies
         [property: JsonRequired] Guid Repository,
         [property: JsonRequired] string SourceKind,
         [property: JsonRequired] string SourcePolicy,
-        [property: JsonRequired] string ExecutionPolicy,
+        [property: JsonRequired] string? ExecutionPolicy,
         [property: JsonRequired] Guid[] Principals,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkSourceConnection = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkSourceContainer = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkSourceContainer = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreSubmit = false);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -36,7 +37,7 @@ internal sealed partial class EngineeringProfilePolicies
     private EngineeringProfilePolicies(string path, string pin, Dictionary<Guid, (EngineeringProfileBinding, Policy)> entries) =>
         (this.path, this.pin, this.entries) = (path, pin, entries);
 
-    internal static EngineeringProfilePolicies Load(string path, string pin)
+    internal static EngineeringProfilePolicies Load(string path, string pin, bool allowPreSubmit = false)
     {
         if (!Path.IsPathFullyQualified(path) || !EngineeringGenerationInventory.Digest(pin))
             throw new InvalidDataException("Engineering profile policies require an absolute path and a SHA-256 pin.");
@@ -57,7 +58,10 @@ internal sealed partial class EngineeringProfilePolicies
             if (policy is null || policy.Id == Guid.Empty || policy.Workspace == Guid.Empty || policy.Project == Guid.Empty ||
                 policy.Repository == Guid.Empty || policy.SourceKind is not ("local-directory" or "local-git" or "remote-git") ||
                 !EngineeringGenerationInventory.Digest(policy.SourcePolicy) ||
-                !EngineeringGenerationInventory.Digest(policy.ExecutionPolicy) ||
+                (policy.PreSubmit
+                    ? !allowPreSubmit || policy.SourceKind != "remote-git" || policy.ExecutionPolicy is not null ||
+                        policy.WorkSourceConnection is null
+                    : !EngineeringGenerationInventory.Digest(policy.ExecutionPolicy)) ||
                 policy.Principals is not { Length: > 0 and <= 128 } || Array.Exists(policy.Principals, id => id == Guid.Empty) ||
                 policy.Principals.Distinct().Count() != policy.Principals.Length ||
                 (policy.WorkSourceConnection is null) != (policy.WorkSourceContainer is null) ||
@@ -74,20 +78,29 @@ internal sealed partial class EngineeringProfilePolicies
     }
 
     internal EngineeringProfileBinding? Resolve(Guid workspace, Guid project, Guid actor, Guid policy) =>
-        ResolvePolicy(workspace, project, actor, policy)?.Binding;
+        Find(workspace, project, actor, policy)?.Binding;
+
+    internal bool IsRemoteSource(Guid workspace, Guid project, Guid actor, EngineeringProfileBinding binding) =>
+        Find(workspace, project, actor, binding.Policy) is { Policy.SourceKind: "remote-git" } entry &&
+        entry.Binding == binding;
 
     internal EngineeringProfilePolicy? ResolvePolicy(Guid workspace, Guid project, Guid actor, Guid policy)
+    {
+        if (Find(workspace, project, actor, policy) is not { Policy: { PreSubmit: false, ExecutionPolicy: { } execution } picked } entry)
+            return null;
+        var source = picked.WorkSourceConnection is { } connection && picked.WorkSourceContainer is { } container
+            ? new WorkSourceKey(workspace, connection, container) : null;
+        return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, execution, source);
+    }
+
+    private (EngineeringProfileBinding Binding, Policy Policy)? Find(Guid workspace, Guid project, Guid actor, Guid policy)
     {
         if (!entries.TryGetValue(policy, out var entry) || entry.Policy.Workspace != workspace || entry.Policy.Project != project ||
             !entry.Policy.Principals.Contains(actor))
             return null;
         try
         {
-            if (!EngineeringGenerations.FileMatches(path, pin, MaximumBytes)) return null;
-            var picked = entry.Policy;
-            var source = picked.WorkSourceConnection is { } connection && picked.WorkSourceContainer is { } container
-                ? new WorkSourceKey(workspace, connection, container) : null;
-            return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, picked.ExecutionPolicy, source);
+            return EngineeringGenerations.FileMatches(path, pin, MaximumBytes) ? entry : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

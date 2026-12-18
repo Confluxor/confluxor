@@ -253,7 +253,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     internal static StockEngineeringCatalog LoadForInstallation(string path, IAtomicSchedulingStorage storage, TimeProvider clock,
         string? gatewayTrustKey = null, Confluxor.Core.Persistence.IOrchestrationPersistence? executionHistory = null,
         Func<bool>? credentialEpoch = null, string? expectedRevision = null, string? gatewayTrustKeyDigest = null,
-        bool personalInstallation = false, PersonalCatalogueSelection? personalCatalogue = null)
+        bool personalInstallation = false, PersonalCatalogueSelection? personalCatalogue = null,
+        bool personalPreSubmit = false)
     {
         if (!Path.IsPathFullyQualified(path) || !OperatingSystem.IsWindows() && (!TrustedParents(path) ||
             !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null }))
@@ -288,7 +289,9 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             settings.WritablePaths is null || !Paths(settings.WritablePaths) ||
             settings.WritablePaths.Except(settings.ReadPaths, StringComparer.Ordinal).Any() ||
             settings.Checks is null || settings.Checks.Length > 16 || !settings.Checks.All(Segment) ||
-            !ValidChecks(settings) || !ValidContextSettings(settings))
+            !(personalPreSubmit
+                ? personalInstallation && personalCatalogue is not null && ValidPersonalPreSubmitPaths(settings)
+                : ValidChecks(settings)) || !ValidContextSettings(settings))
             throw new InvalidDataException("Invalid engineering catalog configuration.");
         if (settings.DockerExecutableBuild is { } docker)
         {
@@ -353,6 +356,13 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         static bool Paths(string[] paths) => paths.All(p => p is { Length: > 0 and <= 240 } &&
             p.Split('/').All(Segment)) && paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length;
     }
+
+    internal static bool ValidPersonalPreSubmitPaths(StockEngineeringSettings settings) =>
+        settings is { Version: 2, Profile: QualifiedProfile, WritablePaths.Length: 0, Checks.Length: 0,
+            DockerExecutableBuild: null, WindowsExecutableBuild: null, ExpectedSourceSha256: null,
+            PythonRangeCheck: null, JsonCheckPath: null, JsonCheckProperty: null, JsonCheckExpected: null,
+            ParallelAuthorPaths: null, NativeRoutes: null, Gateways.PersonalCatalogueEpoch: not null } &&
+        settings.ReadPaths.All(GeneratedBuildPolicy.IsRemoteWorkspacePath);
 
     private static bool ValidChecks(StockEngineeringSettings settings)
     {

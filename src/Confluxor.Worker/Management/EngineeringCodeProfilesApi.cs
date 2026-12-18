@@ -59,8 +59,8 @@ internal static partial class EngineeringCodeProfilesApi
                 EngineeringCodeProfilesWire.Default.ProfilePage);
 
             string? SourceKind(EngineeringCodeProfile value) =>
-                exposeRemoteSource && policies.ResolvePolicy(workspace, project, actor.PrincipalId, value.Binding.Policy)
-                    is { SourceKind: "remote-git" } policy && policy.Binding == value.Binding ? policy.SourceKind : null;
+                exposeRemoteSource && policies.IsRemoteSource(workspace, project, actor.PrincipalId, value.Binding)
+                    ? "remote-git" : null;
         });
 
         app.MapPost(route, async (HttpContext context, Guid workspace, Guid project) =>

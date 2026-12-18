@@ -160,18 +160,19 @@ public static class ManagementHost
             if ((profilePolicyPath is null) != (profilePolicyPin is null) ||
                 (profilePolicyPath is not null && projectsMode is null))
                 throw new InvalidOperationException("Engineering profile policies require project management and both inventory settings.");
-            var profilePolicies = profilePolicyPath is null ? null : EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!);
             startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
             var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
             var localDiagnostics = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_DIAGNOSTICS");
             var nativeEngineering = LocalPersonalEngineering.Read(personalIdentity is not null, localDiagnostics,
-                Environment.GetEnvironmentVariable, operationConfiguration, projectsMode, profilePolicies is not null, engineeringFile);
+                Environment.GetEnvironmentVariable, operationConfiguration, projectsMode, profilePolicyPath is not null, engineeringFile);
             var managedPersonal = nativeEngineering is { Managed: true };
             var personalPreSubmit = nativeEngineering is { PreSubmit: true };
             if (managedPersonal && (personalIdentity is not { AccountBacked: true } || rehearsalDatabase ||
                 operationConfiguration.Deployment != personalIdentity.Principal))
                 throw new InvalidOperationException("Managed personal engineering requires the production database and its enrolled local owner.");
+            var profilePolicies = profilePolicyPath is null ? null :
+                EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!, allowPreSubmit: personalPreSubmit);
             var nativeRehearsalSetup = rehearsalTls && personalIdentity is not null && nativeEngineering is null &&
                 localDiagnostics is null && projectsMode == "personal-and-shared" && !operationConfiguration.AdmissionEnabled &&
                 !operationConfiguration.DispatchEnabled && !operationConfiguration.PublicationEnabled && sourceProfile is null;
@@ -229,12 +230,12 @@ public static class ManagementHost
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
                         providerEpoch is null ? null : providerEpoch.Current,deadline.Token,rehearsalPublisher != null,
-                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue);
+                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit);
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.LoadForInstallation(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: providerEpoch is null ? null : providerEpoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
-                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue);
+                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit);
                 if (managedPersonal && providerCredentials is null &&
                     (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");
@@ -726,7 +727,7 @@ public static class ManagementHost
                         if (profilePolicies is not null)
                         {
                             EngineeringCodeProfilesApi.Map(app, projectStore, identity, Transport, profilePolicies,
-                                exposeRemoteSource: remoteSourcePolicies is not null && localBuildFile is not null);
+                                exposeRemoteSource: remoteSourcePolicies is not null && (localBuildFile is not null || personalPreSubmit));
                             if (workflow is not null && projectStore is IEngineeringRunIntentStore intents)
                                 EngineeringWorkflowApi.MapIntents(app, intents, profilePolicies, workflow.Controls, identity, Transport);
                             if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)

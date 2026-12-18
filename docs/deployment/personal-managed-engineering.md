@@ -265,7 +265,12 @@ For a real Build, replace the pre-submit selection through the supported
 stopped-pilot lifecycle. Pin the task's exact writable scope and protected
 verifier in the Build policy and keep the existing source, provider and native
 publication controls. The closed pre-submit configuration grants no task write
-authority.
+authority. Use a remote Git project policy with `preSubmit: true`, an exact
+source policy digest, the registered connection and container, and
+`executionPolicy: null`. Its project profile remains visible, and intent
+resolution refuses it. The pre-submit catalogue can list protected remote
+documentation as read context and must declare empty writable paths and no
+executable checks.
 
 ### Native selection
 
