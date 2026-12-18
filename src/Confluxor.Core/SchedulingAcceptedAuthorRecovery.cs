@@ -76,13 +76,18 @@ public sealed partial class SchedulingTransaction
     }
 
     private LeaseIdentity? UnresolvedAuthorLease(ScheduledJob parent, AcceptedAuthorRecovery recovery,
-        EngineeringIntentExecution binding, Guid? originalCheckpoint = null)
+        EngineeringIntentExecution binding, Guid? originalCheckpoint = null) =>
+        UnresolvedAuthorLease(parent, recovery.Job, recovery.Dispatch,
+            recovery.PreviousQualification ?? binding.RouteVersion, binding, originalCheckpoint);
+
+    private LeaseIdentity? UnresolvedAuthorLease(ScheduledJob parent, Guid originalJob, Guid originalDispatch,
+        string qualification, EngineeringIntentExecution binding, Guid? originalCheckpoint)
     {
-        if (!jobs.TryGetValue(recovery.Job, out var original) ||
+        if (!jobs.TryGetValue(originalJob, out var original) ||
             original is not { Governed: true, State: ScheduledState.ReconciliationRequired,
                 Reason: SchedulingReason.UncertainDispatch, Claims: 1, TerminalConfirmed: false,
                 Lease: { } lease, LeaseExpiresAt: { } leaseExpiry } ||
-            original.DispatchId != recovery.Dispatch || original.Work.Funding != ExecutionFunding.Subscription ||
+            original.DispatchId != originalDispatch || original.Work.Funding != ExecutionFunding.Subscription ||
             original.Work.ProviderId != binding.Route.ProviderId || leaseExpiry > now ||
             original.Work.TaskId != parent.Work.TaskId || original.Work.WorkVersion != parent.Work.WorkVersion ||
             !TryGeneratedStage(original.Work.WorkReference, out var parentId, out var checkpoint, out var role) ||
@@ -91,10 +96,10 @@ public sealed partial class SchedulingTransaction
                 (s.Evidence.TerminalConfirmed || s.Evidence.Observations.Any(o => o.Amount.HasValue && (o.Resource != MemberAllowanceUsd || o.Amount != 0)))) ||
             clarifications.LastOrDefault(c => c.JobId == original.Work.Id) is not
                 { ProviderDispatch: { PersonalProviderManagedSubscription: true } dispatch, RetainsEngineeringOutput: false } ||
-            dispatch.Job != recovery.Job || dispatch.Dispatch != recovery.Dispatch || dispatch.LeaseEpoch != lease.Epoch ||
+            dispatch.Job != originalJob || dispatch.Dispatch != originalDispatch || dispatch.LeaseEpoch != lease.Epoch ||
             dispatch.Workspace != binding.Intent.Workspace || dispatch.Principal != binding.Intent.Principal ||
             dispatch.Provider != binding.Route.ProviderId || dispatch.Model != binding.Route.Model ||
-            dispatch.Qualification != (recovery.PreviousQualification ?? binding.RouteVersion) || dispatch.FundingAuthority is not null ||
+            dispatch.Qualification != qualification || dispatch.FundingAuthority is not null ||
             ReservationDigest(lease) != dispatch.ReservationDigest)
             return null;
         var held = reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch).ToArray();

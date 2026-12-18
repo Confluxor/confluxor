@@ -32,7 +32,7 @@ public sealed partial class SchedulingTransaction
             !jobs.TryGetValue(intent.Intent.Run, out var parent) || claimant.Work.Id == recovery.Job ||
             UnresolvedAuthorLease(parent, recovery, intent) is not { } original)
             return isolated;
-        return [.. isolated, original];
+        return isolated.Contains(original) ? isolated : [.. isolated, original];
     }
 
     private IReadOnlyList<LeaseIdentity> QuarantinedLeases(string provider, Guid? workspace, Guid? owner)
@@ -44,25 +44,24 @@ public sealed partial class SchedulingTransaction
             ThirdQualificationQuarantine is not null && AdditionalQualificationQuarantine is null)
             return [];
         var plans = new[] { primary, AdditionalQualificationQuarantine, ThirdQualificationQuarantine, FourthQualificationQuarantine, FifthQualificationQuarantine }.OfType<PersonalQualificationQuarantine>().ToArray();
-        if (PersonalOutputPolicy is { Version: 2, Valid: true, Quarantines: { } authorized } &&
-            plans.All(authorized.Contains))
+        bool mixed = PersonalOutputPolicy is { Version: 2, Valid: true };
+        if (mixed && PersonalOutputPolicy?.Quarantines is { } authorized && plans.All(authorized.Contains))
             plans = authorized;
         else if (PersonalOutputPolicy is { Version: 2 })
             return [];
         if (plans.Select(plan => plan.Operation).Distinct().Count() != plans.Length ||
             plans.Select(plan => plan.Dispatch).Distinct().Count() != plans.Length)
             return [];
-        var leases = plans.Select(plan => QuarantinedLease(plan, provider, workspace, owner)).OfType<LeaseIdentity>().ToArray();
+        var leases = plans.Select(plan => QuarantinedLease(plan, provider, workspace, owner, mixed)).OfType<LeaseIdentity>().ToArray();
         return leases.Length == plans.Length ? leases : [];
     }
 
-    private LeaseIdentity? QuarantinedLease(PersonalQualificationQuarantine plan, string provider, Guid? workspace, Guid? owner)
+    private LeaseIdentity? QuarantinedLease(PersonalQualificationQuarantine plan, string provider, Guid? workspace, Guid? owner, bool mixed)
     {
         if (plan.Provider != provider || plan.Workspace != workspace || plan.Owner != owner ||
             !jobs.TryGetValue(plan.Operation, out var original) ||
             original is not { Governed: true, State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false,
                 Claims: 1, Lease: { } lease, LeaseExpiresAt: { } expiry } ||
-            original.Work.WorkReference != PersonalProviderQualification.WorkReference ||
             original.Work.Funding != ExecutionFunding.Subscription ||
             original.Work.ProviderId != plan.Provider || original.DispatchId != plan.Dispatch || expiry > now ||
             clarifications.LastOrDefault(entry => entry.JobId == plan.Operation && entry.Kind == ClarificationEventKind.Dispatched)
@@ -71,6 +70,19 @@ public sealed partial class SchedulingTransaction
             dispatch.Provider != plan.Provider || dispatch.Workspace != plan.Workspace || dispatch.Principal != plan.Owner ||
             dispatch.Qualification != plan.Qualification || ReservationDigest(lease) != dispatch.ReservationDigest)
             return null;
+        if (original.Work.WorkReference != PersonalProviderQualification.WorkReference)
+        {
+            // Author occupancy may be isolated only by the pinned V2 set. Reuse
+            // the exact historical author checks used by accepted-author recovery.
+            if (!mixed || !TryGeneratedStage(original.Work.WorkReference, out var parentId, out var checkpoint, out var role) ||
+                role != "author" || !jobs.TryGetValue(parentId, out var parent) ||
+                clarifications.SingleOrDefault(entry => entry.Id == checkpoint && entry.JobId == parentId)
+                    ?.Inputs.EngineeringIntent is not { Intent.Imported: true } binding ||
+                binding.Intent.Run != parentId || binding.Intent.Workspace != plan.Workspace || binding.Intent.Principal != plan.Owner ||
+                binding.RouteVersion != plan.Qualification)
+                return null;
+            return UnresolvedAuthorLease(parent, plan.Operation, plan.Dispatch, plan.Qualification, binding, checkpoint);
+        }
         // The signature binds the original reservation amounts. Verify that
         // those amounts are still held before isolating local occupancy.
         var held = reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch).ToArray();
