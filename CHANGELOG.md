@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+The Worker now rechecks original author evidence immediately before issuing a
+replacement handoff. Late observed usage, retained output, or changed holds
+stop the replacement while its prior outcome remains recorded.
+
 Catalogue-qualified personal imported Build stages have a separate
 coordination deadline for source and scheduler checks. The signed provider
 window remains 30 seconds. Subscription receiver logs correlate local

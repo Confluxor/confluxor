@@ -678,6 +678,10 @@ pending and the registered-app credit dependency remains open.
 
 ### Reconcile a stage before continuing
 
+A replacement author handoff rechecks the retained author under the PostgreSQL
+scheduler lock. A late observed result, retained output, or altered reservation
+blocks transport even when renewal already passed admission.
+
 The scheduler checks the exact terminal settlement of every earlier effect
 the next stage depends on, including original effects before a revision.
 A terminal provider response with unknown consumption retains its hold.

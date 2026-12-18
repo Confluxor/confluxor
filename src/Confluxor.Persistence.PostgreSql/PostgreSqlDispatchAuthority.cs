@@ -35,16 +35,32 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
         SELECT EXISTS (
           SELECT 1 FROM orchestration.scheduled_jobs j
           WHERE j.job_id=$1 AND j.dispatch_id=$2 AND j.state=4 AND j.reason=10
+            AND j.governed AND j.claims=1
             AND NOT j.terminal_confirmed AND j.lease_expires_at <= clock_timestamp()
-            AND NOT EXISTS (SELECT 1 FROM accounting.settlement_events e
-              WHERE e.job_id=j.job_id AND e.terminal_confirmed)
+            AND EXISTS (
+              SELECT 1 FROM (
+                SELECT e.payload FROM orchestration.clarification_events e
+                WHERE e.job_id=j.job_id ORDER BY e.job_version DESC LIMIT 1
+              ) latest
+              WHERE latest.payload->'PersonalProviderManagedSubscription'='true'::jsonb
+                AND latest.payload#>>'{ProviderDispatch,Dispatch}'=j.dispatch_id::text
+                AND COALESCE(latest.payload->'RetainsEngineeringOutput', 'false'::jsonb)='false'::jsonb)
+            AND NOT EXISTS (
+              SELECT 1 FROM accounting.settlement_events e
+              WHERE e.job_id=j.job_id AND (e.terminal_confirmed OR EXISTS (
+                SELECT 1 FROM jsonb_array_elements(e.observations) observation
+                WHERE observation->>'Amount' IS NOT NULL
+                  AND (observation#>>'{Resource,Kind}' IS DISTINCT FROM '11' OR observation->>'Amount'<>'0'))))
             AND NOT EXISTS (SELECT 1 FROM accounting.resource_reservations r
               WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch
                 AND (r.held_amount<>r.reserved_amount OR r.actual_amount IS NOT NULL))
             AND 4=(SELECT count(DISTINCT (a.scope,a.resource_kind))
               FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING(account_id)
-              WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch AND r.held_amount>0
-                AND a.scope IN (0,1) AND a.resource_kind IN (5,9))
+              WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch
+                AND (a.scope=0 OR a.scope=1 AND a.scope_id=j.provider_id)
+                AND (a.resource_kind=9 AND r.held_amount=1 OR a.resource_kind=5 AND r.held_amount=(
+                  SELECT (resource->>'Amount')::numeric FROM jsonb_array_elements(j.resource_bounds) resource
+                  WHERE resource#>>'{Resource,Kind}'='5')))
         )
         """, token, Uuid(recovery.Job), Uuid(recovery.Dispatch)) is true;
 
