@@ -17,6 +17,10 @@ after separate visibility authorization and before distribution.
 
 The notes below preserve revision-bound historical checkpoints.
 
+V12.1 adds closed first enrollment for a named personal subscription
+receiver. Live enrollment, provider dispatch and draft publication remain
+separate installed acceptance checks.
+
 Personal provider-managed ChatGPT qualification can represent a scoped
 registered-app route with unavailable financial metadata. Policy enforcement
 at Worker admission and durable review and export acceptance remain open.

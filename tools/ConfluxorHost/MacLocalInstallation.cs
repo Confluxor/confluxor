@@ -46,6 +46,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local --profile NAME prepare-subscription-login ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enable-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME withdraw-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME enroll-personal-receiver RECEIVER_SHA256 INVENTORY_SHA256 --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local start  (uses the current macOS account)");
             Console.WriteLine("       ConfluxorHost local start --identity-file ABSOLUTE_FILE [--cli-template ABSOLUTE_FILE]");
             Console.WriteLine("       ConfluxorHost local start --diagnostics  (nonbillable queue check only)");
@@ -121,6 +122,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["start", "--engineering-setup"] or ["start", "--engineering-profile", _, "--sha256", _] or ["start", "--identity-file", _]
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
+            or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
             or ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
                 "withdraw-subscription-authority", _, _, _, _, _, "--closed-sha256", _]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
@@ -163,6 +165,26 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
 
         var (bin, postgresPort, workerPort, rehearsal) = configuration.Value;
+        if (arguments is ["enroll-personal-receiver", var receiverPin, var inventoryPin, "--closed-sha256", var selectionPin])
+        {
+            if (profileName is null || rehearsal || WorkerOwnsState() || MacLocalPostgreSql.HasPostmasterFile(Database) ||
+                await JobLoaded(WorkerLabel, token) || await JobLoaded(DatabaseLabel, token) ||
+                await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
+                throw new LocalSetupException("Personal receiver enrollment requires a stopped named installation.");
+            var selected = ReadEngineeringSettings(FilePath("engineering/selection.json"), selectionPin, deployment, out var receiverJobs);
+            if (receiverJobs.Length != 0 || selected.ContainsKey("LOCAL_PROVIDER_EPOCH_FILE") ||
+                selected.Any(pair => pair.Value == "enabled" &&
+                    pair.Key is "ADMISSION" or "DISPATCH" or "LOCAL_ENGINEERING_APPLY" or "PUBLICATION"))
+                throw new LocalSetupException("Initial receiver enrollment requires an unselected and closed profile.");
+            var enrolled = await Process(Worker, ["provider-enroll-personal-receiver", FilePath("engineering/senders/subscription"),
+                receiverPin, inventoryPin, selectionPin], token);
+            var digest = enrolled.Output.Trim();
+            if (enrolled.Code != 0 || digest.Length != 64 || !digest.All(char.IsAsciiHexDigitLower))
+                throw new LocalSetupException("Personal receiver enrollment was refused. The profile remains stopped.");
+            Console.WriteLine($"Personal receiver epoch SHA-256: {digest}");
+            return;
+        }
+
         if (arguments is ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
             "withdraw-subscription-authority", var backup, var workspace, var provider, var qualification,
             var epoch, "--closed-sha256", var closedPin])

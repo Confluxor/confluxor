@@ -27,7 +27,25 @@ internal sealed partial class ProviderEpochCredentials
         using var privateRoot = PosixPrivateStorage.OpenDirectory(directory);
         using var gate = epoch.HoldProviderInvocation();
         using var input = epoch.OpenApprovedPublicArtifact("provider", manifestPath, 32768);
-        var manifest = JsonSerializer.Deserialize(input, ProviderEpochJson.Default.Manifest);
+        var manifest = ValidateManifest(JsonSerializer.Deserialize(input, ProviderEpochJson.Default.Manifest));
+        foreach (var route in manifest.Routes)
+        {
+            if (epoch.ProviderVersionRetired(route.CredentialVersion))
+                throw new InvalidDataException("Credential epoch selects a retired provider version.");
+            ProviderCredentialVersion.RequireNotRetired(privateRoot, route.CredentialVersion);
+        }
+        if (epoch.PersonalEnrollment is not null &&
+            (manifestPath != Path.Combine(epoch.Root, "provider-inventory.json") ||
+                directory != Path.Combine(epoch.Root, "versions")))
+            throw PersonalProviderEnrollment.Refused();
+        entries = manifest.Routes.ToDictionary(x => x.Provider,StringComparer.Ordinal);
+    }
+
+    internal static Manifest ReadManifest(byte[] bytes) =>
+        ValidateManifest(JsonSerializer.Deserialize(bytes, ProviderEpochJson.Default.Manifest));
+
+    private static Manifest ValidateManifest(Manifest? manifest)
+    {
         if (manifest is not { Version:1, Routes.Length: > 0 and <= 16 } ||
             manifest.Routes.Any(x => x is null || string.IsNullOrEmpty(x.Provider) || x.Provider.Length > 128 ||
                 string.IsNullOrEmpty(x.Model) || x.Model.Length > 256 || string.IsNullOrEmpty(x.Binding) ||
@@ -37,13 +55,7 @@ internal sealed partial class ProviderEpochCredentials
             manifest.Routes.DistinctBy(x => x.Provider).Count() != manifest.Routes.Length ||
             manifest.Routes.DistinctBy(x => x.CredentialVersion).Count() != manifest.Routes.Length)
             throw new InvalidDataException("Invalid public provider credential version inventory.");
-        foreach (var route in manifest.Routes)
-        {
-            if (epoch.ProviderVersionRetired(route.CredentialVersion))
-                throw new InvalidDataException("Credential epoch selects a retired provider version.");
-            ProviderCredentialVersion.RequireNotRetired(privateRoot, route.CredentialVersion);
-        }
-        entries = manifest.Routes.ToDictionary(x => x.Provider,StringComparer.Ordinal);
+        return manifest;
     }
 
     internal IReadOnlyList<(string Provider, string Model, Guid Version)> SelectedVersions() =>
@@ -60,6 +72,11 @@ internal sealed partial class ProviderEpochCredentials
         if (routes.Length != entries.Count || routes.Any(gateway => !entries.TryGetValue(gateway.Route.ProviderId,out var selection) ||
             selection.Model != gateway.Route.Model || selection.Binding != gateway.CredentialVariable))
             throw new InvalidDataException("Every qualified provider requires its own exact credential binding.");
+        if (epoch.PersonalEnrollment is { } enrollment &&
+            (routes is not [var personal] || !personal.InstallationCatalogueQualification ||
+                personal.Route.ProviderId != enrollment.Provider || personal.Route.Model != enrollment.Model ||
+                personal.CredentialVariable != enrollment.Binding))
+            throw PersonalProviderEnrollment.Refused();
     }
 
     // Validates the private envelope in place. No credential or provider state leaves custody.

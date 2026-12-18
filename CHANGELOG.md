@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Prepare the first credential epoch for a stopped, named personal
+  subscription receiver using its authenticated catalogue and exact mounted
+  credential. Managed epochs and subsequent rotation retain independent approval.
+
 - Record short-lived authenticated model catalogue evidence for an activated
   personal subscription sender, bound to its installation and credential epoch.
 - Let an explicitly selected personal native receiver verify that evidence on

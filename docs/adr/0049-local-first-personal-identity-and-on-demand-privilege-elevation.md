@@ -20,6 +20,13 @@ Request the native OS authorization mechanism only for an explicitly approved op
 
 Separate application approval, fresh evidence for a protected owner action and OS administrator elevation. Retain exact rule, scope, exposure, expiry, revocation and acknowledgement requirements for governed exceptions. Account-backed ordinary sessions cannot exercise these reserved authorities by default. Shared and remote owner reauthentication remains explicit under the existing managed policy.
 
+First enrollment of the catalogue-qualified personal subscription receiver is
+a closed, ordinary-user Host operation. It verifies the exact installed
+receiver and credential without dispatch. Its generation-one journal
+cannot satisfy managed provider trust or authorize credential replacement.
+The installed Worker keeps the epoch fencing and protected dispatch controls.
+[Enrollment procedure](../deployment/personal-managed-engineering.md)
+
 ## Supersession and historical scope
 
 This decision supersedes mandatory interactive personal owner authentication and the prohibition on ordinary native personal engineering as prospective defaults. The V07 Secure Enclave enrollment, prompt-assisted sessions and diagnostic-only disposition remain historical accepted behavior with their original packages and receipts. Retire those defaults prospectively. Any optional high-assurance personal mode needs a demonstrated requirement and separate evidence before retention as a supported configuration. V08 fixture identity, exact-intent admission and isolation evidence retain their original scope. The retained V07 profile remains undisturbed.

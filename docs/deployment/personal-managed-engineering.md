@@ -181,6 +181,25 @@ and credentials out of the repository and all agent-visible source folders.
   `credential-epoch.json` in its coordinator directory. Native management
   TLS, PostgreSQL and account identity do not use this provider epoch.
   Missing, mismatched or withdrawn Worker custody prevents inference.
+  A stopped named personal installation can enroll its first local
+  subscription receiver with the installed Host. Use the exact fresh personal
+  catalogue observation, closed selection and staged inventory. The inventory,
+  versions and resulting epoch are kept in `engineering/subscription-handoff`.
+
+  ```sh
+  "$host" local --profile "$profile" enroll-personal-receiver "$receiver_settings_sha256" \
+    "$provider_inventory_sha256" --closed-sha256 "$closed_selection_sha256"
+  ```
+
+  Set the closed policy's `LOCAL_PROVIDER_EPOCH_FILE` to
+  `subscription-handoff/credential-epoch.json` and pin the returned digest.
+  The first enrollment verifies that the mounted credential matches the
+  receiver and keeps a separate durable journal. It starts no process,
+  grants no scheduler authority and prepares no provider request. If a
+  command is interrupted, compare the journal and marker before retrying.
+  Later rotation uses the independent credential coordinator approval and
+  backend proof. Managed and metered profiles retain their existing gates.
+
   A ChatGPT grant must retain
   its usage and purchased-credit restrictions and its exact local input
   envelope. A metered route must have qualified input and output bounds,

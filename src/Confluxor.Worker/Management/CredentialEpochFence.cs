@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Confluxor.Worker.Inference;
 
 namespace Confluxor.Worker.Management;
 
@@ -15,7 +16,7 @@ internal sealed class CredentialEpochFence
 
     private sealed record ManagedListener(int Port, string MinimumTls, string Versions);
 
-    internal CredentialEpochFence(string path, string digest)
+    internal CredentialEpochFence(string path, string digest, PersonalCatalogueSelection? personalCatalogue = null)
     {
         if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             digest.Length != 64 || !digest.All(char.IsAsciiHexDigit))
@@ -32,7 +33,8 @@ internal sealed class CredentialEpochFence
             throw new InvalidOperationException("The credential epoch is fenced or invalid.");
         // Early v1 markers fence a process without activating a named backend.
         if (!value.TryGetProperty("artifacts", out var selected) && !value.TryGetProperty("managementListener", out _) &&
-            !value.TryGetProperty("managementOidc", out _) && !value.TryGetProperty("retiredProviderVersions", out _)) return;
+            !value.TryGetProperty("managementOidc", out _) && !value.TryGetProperty("retiredProviderVersions", out _) &&
+            !value.TryGetProperty("personalEnrollment", out _)) return;
         if (selected.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("The credential epoch has invalid artifacts.");
         foreach (var artifact in selected.EnumerateObject())
@@ -44,6 +46,30 @@ internal sealed class CredentialEpochFence
             artifacts.Add(artifact.Name, Convert.FromHexString(pin));
         }
         if (artifacts.Count == 0) throw new InvalidOperationException("The credential epoch has no selected artifacts.");
+        if (value.TryGetProperty("personalEnrollment", out var enrollment))
+        {
+            if (!OperatingSystem.IsMacOS() || personalCatalogue is null ||
+                personalCatalogue.Installation.Profile is not { } profile || artifacts.Count != 1 ||
+                !Selects("provider") || generation.GetInt64() != 1 ||
+                !value.TryGetProperty("approval", out var approval) || approval.ValueKind != JsonValueKind.Null ||
+                !value.TryGetProperty("proof", out var proof) || proof.ValueKind != JsonValueKind.Null ||
+                path != Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(personalCatalogue.Directory))!,
+                    PersonalProviderEnrollment.RelativeRoot, PersonalProviderEnrollment.Marker))
+                throw PersonalProviderEnrollment.Refused();
+            var evidence = enrollment.Deserialize<PersonalProviderEnrollment.Evidence>(QualifiedGateway.Json);
+            if (evidence is null || evidence.Kind != PersonalProviderEnrollment.Kind ||
+                evidence.Installation != personalCatalogue.Installation.Deployment || evidence.Profile != profile ||
+                evidence.ReceiverSettingsSha256 != personalCatalogue.SettingsPin ||
+                !QualifiedGateway.ValidDigest(evidence.CatalogueObservationSha256) ||
+                !QualifiedGateway.ValidDigest(evidence.ClosedSelectionSha256))
+                throw PersonalProviderEnrollment.Refused();
+            using var parent = PosixPrivateStorage.OpenDirectory(Root);
+            PosixPrivateStorage.RequireExclusiveAcl(parent);
+            if (!CryptographicOperations.FixedTimeEquals(bytes,
+                    DedicatedProviderSender.Read(parent, "personal-enrollment.json", 65536)))
+                throw PersonalProviderEnrollment.Refused();
+            PersonalEnrollment = evidence;
+        }
         if (value.TryGetProperty("retiredProviderVersions", out var retired))
         {
             if (!Selects("provider") || retired.ValueKind != JsonValueKind.Array || retired.GetArrayLength() is < 1 or > 1024)
@@ -76,6 +102,8 @@ internal sealed class CredentialEpochFence
 
     internal ManagedOidcConfiguration? ManagedOidc { get; }
     internal string? OidcRevocations { get; }
+    internal string Root => Path.GetDirectoryName(path)!;
+    internal PersonalProviderEnrollment.Evidence? PersonalEnrollment { get; }
 
     internal IDisposable? HoldManagementListener(int port, string minimumTls, bool directEnabled, int ingressPort)
     {
@@ -130,9 +158,9 @@ internal sealed class CredentialEpochFence
 
     internal bool Selects(string backend) => artifacts.ContainsKey(backend);
 
-    internal static CredentialEpochFence LoadProviderOnly(string path, string pin)
+    internal static CredentialEpochFence LoadProviderOnly(string path, string pin, PersonalCatalogueSelection? personalCatalogue = null)
     {
-        var epoch = new CredentialEpochFence(path, pin);
+        var epoch = new CredentialEpochFence(path, pin, personalCatalogue);
         if (epoch.artifacts.Count != 1 || !epoch.Selects("provider"))
             throw new InvalidDataException("A personal receiver credential epoch must select only the provider artifact.");
         return epoch;

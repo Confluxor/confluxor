@@ -197,7 +197,7 @@ public static class ManagementHost
             var personalCatalogue = Confluxor.Worker.Inference.PersonalCatalogueSelection.ReadLaunch(
                 Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal : null);
             var providerEpoch = localProviderEpochPath is null ? epoch :
-                CredentialEpochFence.LoadProviderOnly(localProviderEpochPath, localProviderEpochPin!);
+                CredentialEpochFence.LoadProviderOnly(localProviderEpochPath, localProviderEpochPin!, personalCatalogue);
             var providerManifest = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_VERSIONS");
             var providerCustody = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_PROVIDER_CREDENTIAL_DIRECTORY");
             if ((providerManifest != null || providerCustody != null || providerEpoch?.Selects("provider") == true) &&

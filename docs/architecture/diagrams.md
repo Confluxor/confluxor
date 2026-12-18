@@ -1661,7 +1661,11 @@ flowchart LR
   Native[Personal CLI and portal] <-->|"Private proof and scoped session"| Local
   Local --> Principal[Durable canonical principal]
   Managed[Explicit shared or remote sign-in] --> Principal
+  Principal --> Closed[Stopped named installation and closed selection]
+  Closed --> Receiver[Authenticated catalogue and mounted personal receiver credential]
+  Receiver --> Epoch[Personal first-enrollment journal and provider epoch]
   Principal --> Authority[Current project, source and exact effect authority]
+  Epoch --> Authority
   Authority --> Pipeline[Shared scheduling, funding, execution and verification]
   Pipeline --> Delivery[Exact guarded delivery and audit]
   Approved[Exact independently approved OS operation] --> OS[Native OS authorization]

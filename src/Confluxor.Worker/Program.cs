@@ -12,6 +12,10 @@ if (args is ["provider-observe-personal-subscription", var observationDirectory,
     && OperatingSystem.IsMacOS())
     return await Confluxor.Worker.Inference.PersonalSubscriptionQualification.RunAsync(observationDirectory, observationSettingsPin);
 
+if (args is ["provider-enroll-personal-receiver", var receiver, var receiverSettings, var inventory, var selection]
+    && OperatingSystem.IsMacOS())
+    return Confluxor.Worker.Inference.PersonalProviderEnrollment.Run(receiver, receiverSettings, inventory, selection);
+
 if (args is ["verify-protected-remote-source", var policyDirectory, var scratchDirectory, var policyPin,
     var workspaceValue, var repositoryValue, var principalValue, var expectedTree])
 {
