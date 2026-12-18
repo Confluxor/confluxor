@@ -73,6 +73,12 @@ if (args is [var nativeSenderOperation, var receiverDirectory] &&
     return 2;
 }
 
+if (args is ["provider-check-consumed-personal-author", var authorReceiver, var authorReceiverPin,
+        var authorJobText, var authorDispatchText, var authorPermit] && OperatingSystem.IsMacOS() &&
+    Guid.TryParseExact(authorJobText, "D", out var authorJob) && Guid.TryParseExact(authorDispatchText, "D", out var authorDispatch))
+    return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(authorReceiver, checkOnly: true,
+        personalSettingsPin: authorReceiverPin, consumedAuthor: new(authorJob, authorDispatch, authorPermit));
+
 if (args is [var pinnedSubscriptionOperation, var pinnedReceiver, var pinnedReceiverSettings, "--transport-sha256", var subscriptionTransportPin] &&
     pinnedSubscriptionOperation is "provider-check-personal-subscription" or "provider-serve-personal-subscription" && OperatingSystem.IsMacOS())
     return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(pinnedReceiver,

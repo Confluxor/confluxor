@@ -49,7 +49,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME narrow-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME restore-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
-            Console.WriteLine("       ConfluxorHost local --profile NAME rebind-disabled-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER PREVIOUS_QUALIFICATION QUALIFICATION EPOCH RECEIVER_SHA256 --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME rebind-disabled-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER PREVIOUS_QUALIFICATION QUALIFICATION EPOCH RECEIVER_SHA256 --closed-sha256 SHA256 [--accepted-author-sha256 SHA256]");
             Console.WriteLine("       ConfluxorHost local --profile NAME prepare-subscription-login ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enable-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME withdraw-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
@@ -133,6 +133,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
             or ["narrow-personal-subscription-output" or "restore-personal-subscription-output", _, _, "--closed-sha256", _]
             or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _]
+            or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _, "--accepted-author-sha256", _]
             or ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
                 "withdraw-subscription-authority", _, _, _, _, _, "--closed-sha256", _]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
@@ -229,7 +230,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
 
         if (arguments is ["rebind-disabled-subscription-sender", var rebindBackup, var rebindWorkspace, var rebindProvider,
-            var previousQualification, var nextQualification, var rebindEpoch, var rebindReceiverPin, "--closed-sha256", var rebindClosedPin])
+            var previousQualification, var nextQualification, var rebindEpoch, var rebindReceiverPin, "--closed-sha256", var rebindClosedPin, .. var acceptedAuthorArgs])
         {
             if (profileName is null || rehearsal || !Guid.TryParseExact(rebindWorkspace, "D", out var rebindWorkspaceId) ||
                 !Guid.TryParseExact(rebindEpoch, "D", out var authority) ||
@@ -255,6 +256,23 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 ["provider-check-personal-subscription", receiver, rebindReceiverPin.ToUpperInvariant()], token);
             if (check.Code != 0 || !check.Output.Split('\n', StringSplitOptions.TrimEntries).Contains(expected, StringComparer.Ordinal))
                 throw new LocalSetupException("The current receiver evidence does not match the replacement qualification.");
+            MacLocalPostgreSql.AcceptedAuthorRebind? accepted = null;
+            if (acceptedAuthorArgs is ["--accepted-author-sha256", var acceptedPin])
+            {
+                if (!quarantined || !closed.ContainsKey("LOCAL_FIFTH_QUALIFICATION_QUARANTINE_FILE"))
+                    throw new LocalSetupException("Accepted author rebinding requires all five qualification plans.");
+                accepted = JsonSerializer.Deserialize<MacLocalPostgreSql.AcceptedAuthorRebind>(
+                    ReadPinnedEngineeringFile(FilePath("engineering/accepted-author-rebind.json"), acceptedPin, 4096),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                    { AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow });
+                if (accepted is not { Valid: true } || accepted.Author.PreviousQualification == nextQualification)
+                    throw new LocalSetupException("Invalid accepted author rebind proof.");
+                var permit = await Process(Worker,
+                    ["provider-check-consumed-personal-author", receiver, rebindReceiverPin.ToUpperInvariant(),
+                        accepted.Author.Job.ToString("D"), accepted.Author.Dispatch.ToString("D"), accepted.Author.PermitSha256], token);
+                if (permit.Code != 0)
+                    throw new LocalSetupException("The original personal author permit could not be verified.");
+            }
             if (quarantined)
             {
                 await MacLocalPostgreSql.RebindQuarantinedSubscriptionSender(bin, Database, rebindBackup, deployment,
@@ -265,7 +283,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_FOURTH_QUALIFICATION_QUARANTINE")]
                         : closed.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE")
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE")]
-                        : [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE")], token);
+                        : [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE")], token, accepted);
             }
             else
                 await MacLocalPostgreSql.RebindDisabledSubscriptionSender(bin, Database, rebindBackup, deployment, rebindWorkspaceId,

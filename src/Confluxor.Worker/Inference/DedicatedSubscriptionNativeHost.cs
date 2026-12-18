@@ -41,7 +41,8 @@ internal static class DedicatedSubscriptionNativeHost
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false,
-        string? personalSettingsPin = null, string? subscriptionTransportPin = null)
+        string? personalSettingsPin = null, string? subscriptionTransportPin = null,
+        AcceptedAuthorRecovery? consumedAuthor = null)
     {
         try
         {
@@ -59,6 +60,8 @@ internal static class DedicatedSubscriptionNativeHost
             }
             if (checkOnly)
             {
+                if (consumedAuthor is not null && !gateway.ConfirmsConsumedAuthorPermit(consumedAuthor))
+                    throw new InvalidDataException("The selected author permit is unavailable.");
                 Console.WriteLine("Dedicated subscription receiver local configuration verified.");
                 if (gateway.InstallationCatalogueQualification)
                     Console.WriteLine($"Personal subscription authority {gateway.Route.ProviderId} {gateway.EvidenceDigest} {state.Configuration.AuthorityEpoch:D}");
