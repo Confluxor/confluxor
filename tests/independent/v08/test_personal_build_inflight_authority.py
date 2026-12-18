@@ -276,52 +276,15 @@ class InflightRuntime(funded.FundedRuntime):
         cls.seed = dll
 
 
-class PersonalBuildInflightAuthority(funded.FundedImportedBuild):
-    Runtime = InflightRuntime
+class InflightScenario(funded.FundedImportedBuild):
+    """Shared scenario machinery. Each concrete class owns one disposable database, because a
+    cancelled author correctly retains its route concurrency slot as uncertain exposure."""
     test_subscription = None
     test_metered_monetary = None
 
-    def test_author_handed_off_at_22_and_answered_at_40(self):
-        trace = self.scenario("launch-22-reply-40", launch=22, reply_at=40)
-        call, = trace["calls"]
-        self.assertTrue(21.0 <= call["arrived"] <= 24.0, call)
-        self.assertLess(call["arrived"] + 30, call["permitDeadline"] + 0.5)
-        self.assertGreater(call["permitDeadline"], 40.5)
-        author = self.stage(trace, call["dispatch"])
-        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["after"] == POLICY_DENIED]
-        if EXPECT == "baseline":
-            self.assertEqual(75, trace["exit"], trace["driver"])
-            self.assertNotIn("replied", call)
-            self.assertTrue(29.5 <= call["closed"] <= 32.0, call)
-            self.assertEqual(1, len(revoked), trace["events"])
-            self.assertTrue(29.5 <= revoked[0]["at"] <= 32.0, revoked)
-            self.assertEqual("ReconciliationRequired", author["state"])
-            self.assertFalse(any(row["terminal"] for row in author["settlements"]))
-        else:
-            self.assertEqual(73, trace["exit"], trace["driver"])
-            self.assertNotIn("closed", call)
-            self.assertTrue(39.8 <= call["replied"] <= 41.0, call)
-            self.assertFalse(revoked, trace["events"])
-            self.assertEqual("Completed", author["state"])
-            settled, = author["settlements"]
-            self.assertTrue(settled["terminal"])
-            self.assertEqual("execution:" + uuid.UUID(call["dispatch"]).hex, settled["reference"])
-
-    def test_new_launch_at_31_is_refused(self):
-        trace = self.scenario("launch-31", launch=31, reply_at=40)
-        self.assertEqual(75, trace["exit"], trace["driver"])
-        self.assertEqual([], trace["calls"])
-        returned = next(row for row in trace["driver"] if row["event"] == "returned")
-        self.assertIn(returned["status"], ("Denied", "Deferred"))
-        self.assertTrue(all(job["dispatch"] == "" for job in trace["jobs"]), trace["jobs"])
-        self.assertFalse(any(row["terminal"] for job in trace["jobs"] for row in job["settlements"]))
-
-    def test_route_withdrawal_cancels_in_flight_author(self):
-        self.assert_cancelled(self.scenario("withdraw-at-25", launch=22, reply_at=40, trigger="withdraw"))
-
-    def test_catalogue_expiry_cancels_in_flight_author(self):
-        self.assert_cancelled(self.scenario("expire-at-25", launch=22, reply_at=40, trigger="expire"))
-
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.Runtime = type(cls.__name__ + "Runtime", (InflightRuntime,), {})
     def assert_cancelled(self, trace):
         call, = trace["calls"]
         self.assertEqual(75, trace["exit"], trace["driver"])
@@ -591,6 +554,57 @@ class PersonalBuildInflightAuthority(funded.FundedImportedBuild):
             target.chmod(0o600)
 
 
+class AuthorAnsweredAt40(InflightScenario):
+    def test_author_handed_off_at_22_and_answered_at_40(self):
+        trace = self.scenario("launch-22-reply-40", launch=22, reply_at=40)
+        call, = trace["calls"]
+        self.assertTrue(21.0 <= call["arrived"] <= 24.0, call)
+        self.assertLess(call["arrived"] + 30, call["permitDeadline"] + 0.5)
+        self.assertGreater(call["permitDeadline"], 40.5)
+        author = self.stage(trace, call["dispatch"])
+        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["after"] == POLICY_DENIED]
+        if EXPECT == "baseline":
+            self.assertEqual(75, trace["exit"], trace["driver"])
+            self.assertNotIn("replied", call)
+            self.assertTrue(29.5 <= call["closed"] <= 32.0, call)
+            self.assertEqual(1, len(revoked), trace["events"])
+            self.assertTrue(29.5 <= revoked[0]["at"] <= 32.0, revoked)
+            self.assertEqual("ReconciliationRequired", author["state"])
+            self.assertFalse(any(row["terminal"] for row in author["settlements"]))
+        else:
+            self.assertEqual(73, trace["exit"], trace["driver"])
+            self.assertNotIn("closed", call)
+            self.assertTrue(39.8 <= call["replied"] <= 41.0, call)
+            self.assertFalse(revoked, trace["events"])
+            self.assertEqual("Completed", author["state"])
+            settled, = author["settlements"]
+            self.assertTrue(settled["terminal"])
+            self.assertEqual("execution:" + uuid.UUID(call["dispatch"]).hex, settled["reference"])
+
+
+class NewLaunchAt31(InflightScenario):
+    def test_new_launch_at_31_is_refused(self):
+        trace = self.scenario("launch-31", launch=31, reply_at=40)
+        self.assertEqual(75, trace["exit"], trace["driver"])
+        self.assertEqual([], trace["calls"])
+        returned = next(row for row in trace["driver"] if row["event"] == "returned")
+        # Only an authority refusal counts; capacity or eligibility deferral would prove nothing.
+        self.assertIn(returned["reason"], ("PolicyDenied", "PolicyDeferred"), returned)
+        self.assertIsNone(returned["refused"], returned)
+        self.assertTrue(all(job["dispatch"] == "" for job in trace["jobs"]), trace["jobs"])
+        self.assertFalse(any(row["terminal"] for job in trace["jobs"] for row in job["settlements"]))
+
+
+class RouteWithdrawnInFlight(InflightScenario):
+    def test_route_withdrawal_cancels_in_flight_author(self):
+        self.assert_cancelled(self.scenario("withdraw-at-25", launch=22, reply_at=40, trigger="withdraw"))
+
+
+class CatalogueExpiredInFlight(InflightScenario):
+    def test_catalogue_expiry_cancels_in_flight_author(self):
+        self.assert_cancelled(self.scenario("expire-at-25", launch=22, reply_at=40, trigger="expire"))
+
+
 if __name__ == "__main__":
-    unittest.main(defaultTest=("PersonalBuildInflightAuthority.test_author_handed_off_at_22_and_answered_at_40",)
-                  if EXPECT == "baseline" else ("PersonalBuildInflightAuthority",))
+    unittest.main(defaultTest=("AuthorAnsweredAt40",) if EXPECT == "baseline" else
+                  ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight"))
