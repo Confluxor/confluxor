@@ -24,6 +24,8 @@ separate installed acceptance checks.
 The personal pilot can pin an executable remote profile to an exact imported
 task revision. Closed pre-submit enrolment still establishes read access.
 An installed Build needs its separate task-bound execution policy.
+Personal pre-submit also supports reading workspace provider eligibility
+under the existing installation provider-read grant and workspace membership.
 
 Personal provider-managed ChatGPT qualification can represent a scoped
 registered-app route with unavailable financial metadata. Policy enforcement

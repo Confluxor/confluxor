@@ -253,6 +253,11 @@ grants="$engineering/installation-grants.json"
 
 ### Closed pre-submit selection
 
+In an account-backed personal installation, the owner can read workspace
+provider eligibility with the installation's provider-read grant and
+current workspace administrator membership. Provider policy changes and
+routing administration still require the workspace-scoped management grant.
+
 A named personal profile can use `preSubmit: true` in its pinned native
 selection to validate enrolled receiver custody, protected remote source
 configuration, provisioning and the remote-only publisher target before task

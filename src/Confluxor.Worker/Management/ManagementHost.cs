@@ -782,7 +782,8 @@ public static class ManagementHost
                     CryptoEvidence ProviderTransport(HttpContext context) =>
                         epoch?.Current() == false ? CryptoEvidence.Unverified : Transport(context);
                     WorkspaceProviderPolicyApi.Map(app, identity, scheduling!, providerGrants,
-                        operationConfiguration.Deployment, InstalledProviders, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch);
+                        operationConfiguration.Deployment, InstalledProviders, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch,
+                        managedPersonal ? personalIdentity!.Principal : null);
                     WorkspaceProviderDelegationApi.Map(app, scheduling!, identity, providerGrants,
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,

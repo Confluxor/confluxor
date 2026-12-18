@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Allow the account-backed personal owner to read provider eligibility in a
+  workspace they administer under the active installation provider-read grant.
+
 - Allow a personal executable remote project policy to bind an imported
   Build to one exact task and revision. Intent creation and downstream
   authority checks enforce the binding.

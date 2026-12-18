@@ -17,10 +17,18 @@ internal static partial class WorkspaceProviderPolicyApi
 {
     internal const string Grant = "installation.workspace-providers.manage";
     internal const string Scope = "platform:workspace-providers:manage";
+    internal const string PersonalReadScope = "platform:providers:read";
     internal const string Route = "/api/v1/configuration/workspaces/{workspace:guid}/providers/eligibility";
     private const string RoutingRoute = "/api/v1/configuration/workspaces/{workspace:guid}/providers/routing";
     internal const string RoutingScope = "workspace:routing:manage";
     private const int MaximumBody = 12 * 1024;
+
+    internal static bool HasReadOrManagementGrant(InstallationManagementApi.Current current, Guid principal,
+        Guid workspace, bool personalRead, DateTimeOffset now) => current.Grants.Any(entry =>
+        entry.Principal == principal && (entry.ExpiresAtUtc is null || entry.ExpiresAtUtc > now) &&
+        (personalRead
+            ? entry.Operation == InstallationManagementApi.Providers && entry.Workspace is null
+            : entry.Operation == Grant && entry.Workspace == workspace));
 
     internal sealed record SubscriptionInputCeiling(string Provider, SubscriptionInputLimits Limits, string Source);
     private sealed record SubscriptionInputLimitView(string Provider, int MaximumWords, int MaximumSerializedBytes,
@@ -105,7 +113,7 @@ internal static partial class WorkspaceProviderPolicyApi
 
     internal static void Map(WebApplication app, ManagementIdentity identity, object storage,
         string? grants, Guid? deployment, Func<Baseline?> installation, Func<HttpContext, CryptoEvidence> transport,
-        Func<IDisposable>? holdEpoch = null)
+        Func<IDisposable>? holdEpoch = null, Guid? personalOwner = null)
     {
         app.MapGet(Route, (Func<HttpContext, Guid, Task<IResult>>)((context, workspace) => Handle(context, workspace, change: false)));
         app.MapPost(Route, (Func<HttpContext, Guid, Task<IResult>>)((context, workspace) => Handle(context, workspace, change: true)));
@@ -128,6 +136,14 @@ internal static partial class WorkspaceProviderPolicyApi
             ApiActor? Actor(string permission) => identity.Authorize(request.Headers.Authorization,
                 permission, ApiIdentityKind.User, transport(context));
             var actor = Actor(Scope);
+            var permission = Scope;
+            var personalRead = actor is null && !change && !routing && personalOwner is { } owner &&
+                Actor(PersonalReadScope) is { } reader && reader.PrincipalId == owner;
+            if (personalRead)
+            {
+                permission = PersonalReadScope;
+                actor = Actor(permission);
+            }
             if (actor is null || !SameActor())
                 return routing && Actor("workspace:read") is not null ? Results.NotFound() : Results.Unauthorized();
             bool SameActor() => Actor("workspace:admin") == actor && Actor("workspace:read") == actor &&
@@ -140,9 +156,8 @@ internal static partial class WorkspaceProviderPolicyApi
                 InstallationManagementApi.Current active;
                 using (InstallationGrantActivation.Hold(grants, writer: false))
                     active = InstallationGrantActivation.Read(grants, installationId);
-                bool Permitted(InstallationManagementApi.Current grant) => grant.Grants.Any(entry =>
-                    entry.Principal == actor.PrincipalId && entry.Operation == Grant && entry.Workspace == workspace &&
-                    (entry.ExpiresAtUtc is null || entry.ExpiresAtUtc > DateTimeOffset.UtcNow));
+                bool Permitted(InstallationManagementApi.Current grant) =>
+                    HasReadOrManagementGrant(grant, actor.PrincipalId, workspace, personalRead, DateTimeOffset.UtcNow);
                 if (!Permitted(active)) return Results.NotFound();
                 var baseline = installation();
                 if (baseline is null) return Results.StatusCode(503);
@@ -152,7 +167,7 @@ internal static partial class WorkspaceProviderPolicyApi
                     $"installation-grant-activation-v1\n{active.Activation:D}\n{active.Revision}")));
                 bool Current()
                 {
-                    if (Actor(Scope) != actor || !SameActor() || Revision(installation()) != baselineRevision) return false;
+                    if (Actor(permission) != actor || !SameActor() || Revision(installation()) != baselineRevision) return false;
                     var received = InstallationGrantActivation.Read(grants, installationId);
                     return received.Activation == active.Activation && received.Revision == active.Revision && Permitted(received);
                 }
