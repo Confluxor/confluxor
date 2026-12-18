@@ -79,7 +79,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);
             var personalOutput = ReadPersonalOutputPolicy?.Invoke();
             if (QualificationQuarantine is not null && operation is SchedulingMutation.Acquire ||
-                personalOutput is not null && operation is SchedulingMutation.RegisterEngineeringIntent)
+                personalOutput is not null && operation is (SchedulingMutation.RegisterEngineeringIntent or SchedulingMutation.Settle or SchedulingMutation.Reconcile))
                 selected = null;
             // A competing lease must see active imported commitments and the child debits
             // that offset them. Pick the scope under the scheduler writer lock.
