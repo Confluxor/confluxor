@@ -416,6 +416,9 @@ public sealed partial class SchedulingTransaction
                 return new(SchedulingStatus.Conflict, SchedulingReason.Replay, job);
         }
         var terminal = job.TerminalConfirmed || evidence.TerminalConfirmed;
+        var personalOutput = job.Governed && job.Work.Funding == ExecutionFunding.Subscription
+            ? clarifications.LastOrDefault(entry => entry.JobId == job.Work.Id && entry.Kind == ClarificationEventKind.Dispatched)
+                ?.ProviderDispatch : null;
         var overrun = false;
         foreach (var row in active)
         {
@@ -432,6 +435,13 @@ public sealed partial class SchedulingTransaction
             reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = held, Actual = actual };
             var limit = key == MemberAllowanceUsd
                 ? CreditLimit(updated, CreditFor(job).History) : updated.EffectiveLimit;
+            // Admission may supplement these exact global/provider output accounts without
+            // rewriting their definitions. Apply the same current pinned authority to the
+            // aggregate check while still flagging any per-dispatch reservation overrun.
+            if (key.Kind == ResourceKind.OutputTokens &&
+                personalOutput is { PersonalProviderManagedSubscription: true } dispatch &&
+                dispatch.Dispatch == job.DispatchId && dispatch.LeaseEpoch == job.Lease!.Epoch)
+                limit += PersonalOutputIncrement(updated, job.Work, dispatch.Workspace, dispatch.Principal, true, row.Reserved);
             overrun |= actual > row.Reserved || updated.Consumed > limit;
         }
         settlements.Add(evidence.Id, new(evidence, now));
