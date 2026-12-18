@@ -598,3 +598,21 @@ preserves existing deployment events and workspace overrides. After upgrading a
 route, use the authorized operations to revise old explicit restrictions. A
 legacy route still applies its legacy input bound. Both PostgreSQL launch paths
 check the sealed workflow budget and prompt digest against current authority.
+
+
+### Upgrading an installation with unresolved author operations
+
+A version 2 output-admission policy can list expired author operations in its
+existing quarantine array alongside qualification operations. Each author entry
+uses its original qualification and is validated against its historical imported
+Build checkpoint, dispatch, lease and full held reservations. Current legacy
+qualification pins must still agree with the version 2 list. Any missing evidence
+or unexpired entry denies the mixed selection. Admission isolates expired local
+concurrency for an eligible new claim. Original output and financial holds stay
+booked, even if they consume the rest of the new ceiling.
+
+Use `subscriptionInputLimits` in installed native sender JSON. The installation
+ceiling authorizes the selected route limits. Existing deployment and workspace
+input overrides remain active until their authorized revision. Calculate each
+applicable output account from the planned stages, existing reservations and
+usage, and the full output reservation for any concurrent qualification.

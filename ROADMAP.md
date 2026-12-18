@@ -4,6 +4,8 @@ The issue #50 Build prerequisite adds opt-in personal subscription execution bud
 
 ## Current milestone status · 15 December 2026
 
+The personal capacity upgrade now validates mixed qualification and unresolved author holds. Installed S7 and live feasibility require separate evidence.
+
 Stored personal Build input limits can be revised through authorized configuration. Offline S5 and installed acceptance are tracked separately.
 
 
