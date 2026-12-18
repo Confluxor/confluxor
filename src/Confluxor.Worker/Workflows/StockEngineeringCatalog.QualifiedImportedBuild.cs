@@ -119,7 +119,8 @@ public sealed partial class StockEngineeringCatalog
         {
             QualifiedIntentGrant = grant.Revision,
             QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt,
-            ProviderManagedSubscriptionCompute = !mixed && service.UsesPersonalSubscription
+            ProviderManagedSubscriptionCompute = !mixed && service.UsesPersonalSubscription,
+            LocalVerificationWithoutInference = !mixed && service.UsesPersonalSubscription
         };
         var plan = prepared.Plan;
         var definition = plan.Step.Inputs;
@@ -136,7 +137,9 @@ public sealed partial class StockEngineeringCatalog
                     Funding = ExecutionFunding.Local,
                     WorkReference = service.Funding == ExecutionFunding.Local
                         ? plan.Work.WorkReference : plan.Work.WorkReference + ":Build",
-                    Resources = grant.Gateway.Resources(localVerifier: true)
+                    Resources = graph.LocalVerificationWithoutInference
+                        ? [new(new(ResourceKind.LocalComputeSlots), 1)]
+                        : grant.Gateway.Resources(localVerifier: true)
                 },
                 Step = plan.Step with
                 {

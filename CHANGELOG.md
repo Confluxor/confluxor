@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Reserve provider output tokens for the four possible inference stages of
+  a personal subscription Build. Its engine verifier reserves local compute
+  and concurrency separately.
+
 - Add an isolated scheduler operation for fixed personal subscription
   qualification, with a single claim and the existing provider dispatch
   and accounting fences.

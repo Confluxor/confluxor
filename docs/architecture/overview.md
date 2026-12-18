@@ -346,6 +346,12 @@ authority checks compare the task and revision against the enrolled policy.
 The pinned policy digest also binds the work source and the Build policy
 containing the writable paths and verifier.
 
+The personal provider-managed Build graph records that the local verifier
+uses no inference. The scheduler commits output capacity for author, review
+and both possible revision calls. Verification leases still require local
+compute and concurrency. The graph binds this policy to the exact Build
+and preserves the accounting of earlier graphs.
+
 The dedicated metered sender can verify an independently qualified local input
 maximum against the exact request, all-in tariff and original ledger reservation
 before its one-use provider effect. The provider usage and independently verified

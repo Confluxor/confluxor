@@ -150,6 +150,10 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
             step.StageGraph?.QualifiedIntentGrant == intent.GrantRevision && work.Funding == ExecutionFunding.Local &&
             (step.StageGraph.HasQualifiedPair() ? step.StageGraph.Grants[0].Funding == action.InferenceFunding :
                 step.StageGraph.Grants.All(grant => grant.Funding == action.InferenceFunding));
+        bool matchingResources = step.StageGraph is { LocalVerificationWithoutInference: true } graph
+            ? qualifiedImport && graph.MatchesInferenceFreeVerifier(work)
+            : !work.Resources.IsDefault && work.Resources.Any(limit =>
+                limit.Resource.Kind == ResourceKind.OutputTokens && limit.Amount == action.OutputTokens);
         if (work.ProviderId != action.Provider ||
             registry.FindRegistration(work.ProviderId) is not { Enabled: true } registration ||
             !DisclosureAllows(registration.Capabilities, action) ||
@@ -158,8 +162,7 @@ public sealed class EngineeringWorkflowAdmission(DurableScheduling scheduling, P
                     (work.Funding != ExecutionFunding.Local || build is not IPureSourceBuildVerifier)
                 : registration.Capabilities.Funding != work.Funding) ||
             !step.Allows(action, registration.Capabilities) ||
-            work.Resources.IsDefault ||
-            !work.Resources.Any(limit => limit.Resource.Kind == ResourceKind.OutputTokens && limit.Amount == action.OutputTokens) ||
+            !matchingResources ||
             (step.Inputs.Mode == WorkflowMode.Assist &&
              (step.Inputs.Requirements.IsDefaultOrEmpty || !step.Inputs.Requirements.Any(r =>
                 r.Key == "engineer-direction" && r.AcceptedSources.SequenceEqual(

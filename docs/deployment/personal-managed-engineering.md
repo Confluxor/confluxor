@@ -282,6 +282,12 @@ partially completed operation never authorizes another provider request.
 Keep the pin absent during bootstrap and ordinary pre-submit operation.
 Live receiver acceptance remains separate from offline verification.
 
+When sizing personal subscription capacity, allow for the qualification
+request and all four possible Build inference requests, including a revision
+and its review. Qualification reserves its configured maximum until settlement
+records actual usage. The independent engine verifier needs a local compute
+slot and concurrency capacity and has no provider output-token reservation.
+
 A named personal profile can use `preSubmit: true` in its pinned native
 selection to validate enrolled receiver custody, protected remote source
 configuration, provisioning and the remote-only publisher target before task

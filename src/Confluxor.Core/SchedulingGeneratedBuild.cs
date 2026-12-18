@@ -11,7 +11,7 @@ public sealed partial class SchedulingTransaction
             job.EligibleAt is null || job.EligibleAt > now || !job.Governed || !MembershipAllows(job) ||
             clarifications.LastOrDefault(e => e.JobId == job.Work.Id)?.Inputs.Definition?.Mode != WorkflowMode.Build)
             return new(SchedulingStatus.Deferred, SchedulingReason.NotEligible);
-        if (job.Reason == SchedulingReason.MissingCapacity && MissingPeriod(ApplicableAccounts(job.Work, RegisteredWorkspace(job))))
+        if (job.Reason == SchedulingReason.MissingCapacity && MissingPeriod(ApplicableAccounts(job, RegisteredInputs(job))))
             return new(SchedulingStatus.Deferred, SchedulingReason.MissingCapacity);
         // No hold or dispatch exists in this state. Re-enter the normal admission checks and reserve afresh.
         return Save(job with { State = ScheduledState.Queued, Version = job.Version + 1 }, SchedulingStatus.Applied);

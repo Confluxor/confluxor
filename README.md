@@ -121,8 +121,9 @@ provider evidence. [Local token accounting](docs/deployment/metered-local-token-
 
 The [managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
 describes imported Build with qualified local, subscription and metered
-routes, one optional revision round, and private candidate export. Installed
-and live provider acceptance remain pending.
+routes, one optional revision round, and private candidate export. Personal
+subscription Build reserves provider tokens for inference and local compute
+for verification. Live provider acceptance remains pending.
 
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)

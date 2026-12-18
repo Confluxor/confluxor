@@ -25,6 +25,9 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ProviderManagedSubscriptionCompute { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LocalVerificationWithoutInference { get; init; }
+
     public static string QualifiedStageRevision(string grant, Guid child, string role) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             FormattableString.Invariant($"qualified-imported-stage-v1|{grant}|{child:D}|{role}"))));
@@ -58,7 +61,13 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
             WorkspaceProviderPolicy.ValidRevision(QualifiedIntentGrant) && QualifiedGrantExpiresAt is { Offset.Ticks: 0 }) &&
         (Grants.All(g => g.Qualification is null && g.Recipient is null) || HasQualifiedPair()) &&
         (!ProviderManagedSubscriptionCompute || maximum == 0 && HasProviderManagedSubscriptionCompute()) &&
+        (!LocalVerificationWithoutInference || HasProviderManagedSubscriptionCompute()) &&
         FitsTotal(maximum);
+
+    internal bool MatchesInferenceFreeVerifier(ScheduledWork work) =>
+        LocalVerificationWithoutInference && HasProviderManagedSubscriptionCompute() &&
+        work.Funding == ExecutionFunding.Local && work.ProviderId == Grants[0].Provider &&
+        work.Resources is [{ Resource.Kind: ResourceKind.LocalComputeSlots, Amount: 1 }];
 
     internal bool HasProviderManagedSubscriptionCompute() =>
         ProviderManagedSubscriptionCompute && QualifiedIntentGrant is not null && !ParallelAuthors &&
@@ -124,6 +133,8 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
             }
             if (ProviderManagedSubscriptionCompute)
                 w.Write("provider-managed-subscription-compute");
+            if (LocalVerificationWithoutInference)
+                w.Write("local-verification-without-inference");
         }
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray()));
     }

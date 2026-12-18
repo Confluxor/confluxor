@@ -33,7 +33,7 @@ public sealed partial class StockEngineeringCatalog
         if (policies.Length == 0) return 0;
         if (gateways?.FindService(provider) is not { } service) return int.MaxValue;
         return service.UsesPersonalSubscription && policies.Any(policy => policy is { ReviewImportedBuild: true, Reviewer: null })
-            ? checked(service.OutputTokens * (EngineeringStageGraph.Roles(false).Length + 1))
+            ? checked(service.OutputTokens * EngineeringStageGraph.Roles(false).Length)
             : service.OutputTokens;
     }
 

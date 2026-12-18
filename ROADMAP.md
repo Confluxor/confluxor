@@ -27,7 +27,10 @@ An installed Build needs its separate task-bound execution policy.
 Personal pre-submit also supports reading workspace provider eligibility
 under the existing installation provider-read grant and workspace membership.
 The qualification scheduler can reserve a single source-free subscription
-operation. Its installed command and live receiver qualification remain open.
+operation through the installed command. Its actual usage counts toward the
+same output limit as the four possible personal Build inference stages.
+Engine verification has a separate local compute reservation. Live receiver
+qualification remains open.
 
 Personal provider-managed ChatGPT qualification can represent a scoped
 registered-app route with unavailable financial metadata. Policy enforcement

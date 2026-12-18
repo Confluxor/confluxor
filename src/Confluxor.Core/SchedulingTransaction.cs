@@ -187,7 +187,7 @@ public sealed partial class SchedulingTransaction
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
 
         var workspace = RegisteredWorkspace(registered);
-        var scoped = ApplicableAccounts(job.Work, workspace);
+        var scoped = ApplicableAccounts(job, registered);
         // Every configured series requires an explicit current period.
         if (MissingPeriod(scoped))
             return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job);
@@ -281,7 +281,7 @@ public sealed partial class SchedulingTransaction
         if (job!.State != ScheduledState.Leased || job.DispatchId is not null ||
             jobs.Values.Any(j => j.DispatchId == dispatchId))
             return new(SchedulingStatus.Conflict, SchedulingReason.UncertainDispatch, job);
-        var scoped = ApplicableAccounts(job.Work, RegisteredWorkspace(job));
+        var scoped = ApplicableAccounts(job, RegisteredInputs(job));
         if (MissingPeriod(scoped) || scoped.Any(account => Active(account.Definition) !=
             reservations.ContainsKey((lease.JobId, lease.Epoch, account.Definition.Id))))
         {
@@ -495,12 +495,26 @@ public sealed partial class SchedulingTransaction
         accounts.Values.Where(a => a.Definition.Resource != MemberAllowanceUsd &&
             MatchesScope(a.Definition, work, workspace) && ApplicableFunding(a.Definition.Resource.Kind, work.Funding)).ToArray();
 
+    private CapacityAccount[] ApplicableAccounts(ScheduledJob job, ScheduledStepInputs? inputs)
+    {
+        var scoped = ApplicableAccounts(job.Work, RegisteredWorkspace(inputs));
+        return job.Governed && inputs is { Definition.Mode: WorkflowMode.Build,
+                EngineeringIntent: { Intent: { Imported: true, Policy.SourceKind: "remote-git" } } intent,
+                StageGraph: { QualifiedIntentGrant: not null } graph } &&
+            intent.Intent.Run == job.Work.Id && intent.GrantRevision == graph.QualifiedIntentGrant &&
+            graph.MatchesInferenceFreeVerifier(job.Work)
+            ? scoped.Where(account => account.Definition.Resource.Kind != ResourceKind.OutputTokens).ToArray()
+            : scoped;
+    }
+
     private bool MissingPeriod(CapacityAccount[] scoped) => scoped.GroupBy(a => (a.Definition.Scope,
         a.Definition.ScopeId, a.Definition.TaskProjectId, a.Definition.Resource)).Any(series => !series.Any(a => Active(a.Definition)));
 
     private bool Active(CapacityDefinition d) => (d.StartsAt is null || d.StartsAt <= now) && (d.EndsAt is null || now < d.EndsAt);
-    private Guid? RegisteredWorkspace(ScheduledJob job) => RegisteredWorkspace(clarifications.FirstOrDefault(
-        e => e.JobId == job.Work.Id && e.Kind == ClarificationEventKind.Registered)?.Inputs);
+    private ScheduledStepInputs? RegisteredInputs(ScheduledJob job) => clarifications.FirstOrDefault(
+        e => e.JobId == job.Work.Id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
+
+    private Guid? RegisteredWorkspace(ScheduledJob job) => RegisteredWorkspace(RegisteredInputs(job));
 
     private static Guid? RegisteredWorkspace(ScheduledStepInputs? inputs) =>
         inputs is { MembershipRevision: not null } && TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace)
