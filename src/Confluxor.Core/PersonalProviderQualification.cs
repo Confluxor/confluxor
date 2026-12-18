@@ -13,7 +13,15 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
     RouteIdentity Route, string Qualification, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int OutputTokens)
 {
     public const string WorkReference = "personal-provider-qualification:v1";
+    public const int MaximumLegacyOutputTokens = 1024;
     public const int MaximumAcceptedOutputTokens = 8192;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseInstalledBuildBudget { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool OutputBudgetValid => OutputTokens > 0 &&
+        OutputTokens <= (UseInstalledBuildBudget ? MaximumAcceptedOutputTokens : MaximumLegacyOutputTokens);
     public const string Prompt = "Reply with the single word READY.";
     private const string Prerequisite = "personal-provider-qualification";
 
@@ -21,13 +29,14 @@ public sealed record PersonalProviderQualification(Guid Operation, Guid Workspac
         Operation != Guid.Empty && Workspace != Guid.Empty && Owner != Guid.Empty &&
         Route is not null && WorkspaceProviderPolicy.ValidProvider(Route.ProviderId) && Route.Model is { Length: > 0 and <= 256 } &&
         !Route.Model.Any(char.IsControl) && Route.ReasoningEffort is null &&
-        Qualification is { Length: 64 } && Qualification.All(char.IsAsciiHexDigit) && OutputTokens is > 0 and <= MaximumAcceptedOutputTokens &&
+        Qualification is { Length: 64 } && Qualification.All(char.IsAsciiHexDigit) && OutputBudgetValid &&
         IssuedAt <= now && now < ExpiresAt && ExpiresAt - IssuedAt <= TimeSpan.FromMinutes(5);
 
     internal (ScheduledWork Work, ScheduledStepInputs Inputs) Registration()
     {
+        var budgetBinding = UseInstalledBuildBudget ? "\ninstalled-build-budget-v1" : "";
         var revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"{WorkReference}\n{Workspace:D}\n{Owner:D}\n{Operation:D}\n{Route.ProviderId}\n{Route.Model}\n{Qualification}\n{IssuedAt.UtcTicks}\n{ExpiresAt.UtcTicks}\n{OutputTokens}"))));
+            $"{WorkReference}\n{Workspace:D}\n{Owner:D}\n{Operation:D}\n{Route.ProviderId}\n{Route.Model}\n{Qualification}\n{IssuedAt.UtcTicks}\n{ExpiresAt.UtcTicks}\n{OutputTokens}{budgetBinding}"))));
         var scope = new StepInputScope(Workspace.ToString("D"), Operation.ToString("D"), revision);
         var origin = new StepInputSource(ContextOrigin.External, WorkReference);
         var definition = new StepInputDefinition(1, revision, WorkReference, WorkflowMode.Analyze,

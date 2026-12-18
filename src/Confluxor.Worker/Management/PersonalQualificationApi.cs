@@ -48,7 +48,7 @@ internal static partial class PersonalQualificationApi
             string.IsNullOrWhiteSpace(scope.Route.Model) || scope.Route.Model.Length > 256 ||
             scope.Route.Model.Any(char.IsControl) || scope.Route.ReasoningEffort is not null ||
             scope.Qualification is not { Length: 64 } || !scope.Qualification.All(char.IsAsciiHexDigit) ||
-            scope.OutputTokens is < 1 or > PersonalProviderQualification.MaximumAcceptedOutputTokens ||
+            !scope.OutputBudgetValid ||
             scope.ExpiresAt - scope.IssuedAt < Lease || scope.ExpiresAt - scope.IssuedAt > TimeSpan.FromMinutes(5))
             throw new InvalidDataException("Invalid personal qualification selection.");
         return value;
@@ -123,6 +123,7 @@ internal static partial class PersonalQualificationApi
 
     internal static bool MatchesRoute(PersonalProviderQualification scope, QualifiedGateway? route, DateTimeOffset now) =>
         route is { InstallationCatalogueQualification: true, UsesPersonalSubscription: true, ModelQualificationCurrent: true } &&
+        scope.OutputBudgetValid && scope.UseInstalledBuildBudget == (route.PersonalBuildBudget is not null) &&
         scope.Route == route.Route && scope.Qualification == route.EvidenceDigest && scope.OutputTokens == route.OutputTokens &&
         scope.IssuedAt <= now && now < scope.ExpiresAt && route.StatusExpiresAt >= scope.ExpiresAt;
 

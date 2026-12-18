@@ -466,7 +466,10 @@ The subscription request leaves upstream generation under provider control.
 Confluxor locally enforces response-byte and accepted output-token limits. A
 four-dispatch run at 8,192 tokens needs 32,768 tokens in each applicable account
 before existing usage, holds and other commitments. The qualification uses its
-own exact route budget and reservation.
+own exact route budget and reservation. A qualification selection for an
+opted-in sender sets `scope.useInstalledBuildBudget` to true and pins the same
+route and configured output token count. Legacy qualification selections
+retain their 1,024-token ceiling.
 
 The input-policy APIs apply to existing input limits. The remaining opt-in
 settings currently use the protected installation file. Portal, CLI and API editing for those settings remains an interface gap. The
