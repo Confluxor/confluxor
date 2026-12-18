@@ -44,6 +44,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME prepare-subscription-login ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME enable-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME withdraw-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local start  (uses the current macOS account)");
             Console.WriteLine("       ConfluxorHost local start --identity-file ABSOLUTE_FILE [--cli-template ABSOLUTE_FILE]");
             Console.WriteLine("       ConfluxorHost local start --diagnostics  (nonbillable queue check only)");
@@ -119,7 +121,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             ["start", "--engineering-setup"] or ["start", "--engineering-profile", _, "--sha256", _] or ["start", "--identity-file", _]
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
-            or ["enroll-subscription-sender" or "prepare-subscription-login", _, _, _, _, _, "--closed-sha256", _]))
+            or ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
+                "withdraw-subscription-authority", _, _, _, _, _, "--closed-sha256", _]))
             throw new LocalSetupException("Invalid local setup arguments. Run ConfluxorHost local --help.");
 
         var rehearsalRequested = arguments[0] == "prepare" && arguments[^1] == "--rehearsal";
@@ -160,7 +163,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
 
         var (bin, postgresPort, workerPort, rehearsal) = configuration.Value;
-        if (arguments is ["enroll-subscription-sender" or "prepare-subscription-login", var backup, var workspace, var provider, var qualification,
+        if (arguments is ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
+            "withdraw-subscription-authority", var backup, var workspace, var provider, var qualification,
             var epoch, "--closed-sha256", var closedPin])
         {
             if (profileName is null || !Guid.TryParseExact(workspace, "D", out var workspaceId) ||
@@ -170,9 +174,29 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
                 throw new LocalSetupException("Subscription enrollment requires a stopped named personal installation.");
             var closedSettings = ReadEngineeringSettings(FilePath("engineering/selection.json"), closedPin, deployment, out var closedSenders);
-            if (closedSenders.Length != 0 || closedSettings.Any(pair => pair.Value == "enabled" &&
+            if (closedSettings.Any(pair => pair.Value == "enabled" &&
                     pair.Key is "ADMISSION" or "DISPATCH" or "LOCAL_ENGINEERING_APPLY" or "PUBLICATION"))
-                throw new LocalSetupException("Subscription enrollment requires a closed selection without sender jobs.");
+                throw new LocalSetupException("Subscription authority changes require a closed selection.");
+            if (arguments[0] is "enable-subscription-authority" or "withdraw-subscription-authority")
+            {
+                var enable = arguments[0] == "enable-subscription-authority";
+                if (enable)
+                {
+                    if (closedSenders is not [{ Kind: "subscription" } sender])
+                        throw new LocalSetupException("Select only the pinned personal subscription receiver before enabling its database authority.");
+                    var check = await Process(Worker, ["provider-check-personal-subscription", sender.Directory, sender.Pin], token);
+                    var authored = $"Personal subscription authority {provider} {qualification} {authorityEpoch:D}";
+                    if (check.Code != 0 || !check.Output.Split('\n', StringSplitOptions.TrimEntries).Contains(authored, StringComparer.Ordinal))
+                        throw new LocalSetupException("The current receiver evidence does not match the requested subscription authority.");
+                }
+                await MacLocalPostgreSql.SetSubscriptionAuthority(bin, Database, backup, deployment, workspaceId,
+                    provider, qualification, authorityEpoch, rehearsal, enable, token);
+                Console.WriteLine(enable ? "Verified exact subscription database authority. Profile remains stopped and closed." :
+                    "Verified exact subscription authority withdrawal. Profile remains stopped and closed.");
+                return;
+            }
+            if (closedSenders.Length != 0)
+                throw new LocalSetupException("Prepare the subscription role and login before selecting the receiver.");
             if (arguments[0] == "prepare-subscription-login")
             {
                 var path = Profile;

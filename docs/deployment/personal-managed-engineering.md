@@ -137,6 +137,21 @@ The existing catch-all rejects remain in place. The authority row remains
 disabled, and the closed management selection remains pinned. A matching
 retry uses the same password and verifier.
 
+For an authorized qualification, first select the exact personal receiver in
+the closed profile and refresh its catalogue observation. Stop the profile,
+retain a fresh exact cold copy, and use `enable-subscription-authority` with
+the same arguments as `prepare-subscription-login` and the current closed
+selection digest. The Host checks the receiver's provider, qualification and
+database epoch before changing the existing authority row. This leaves the
+profile stopped and its admission, dispatch and publication flags closed.
+
+To withdraw the same authority, stop the profile, restore its closed
+selection, retain a fresh exact cold copy, and use
+`withdraw-subscription-authority` with the original scope. Withdrawal does
+not require a current catalogue observation. Both operations refuse a
+different owner, workspace, provider, qualification or epoch and use the
+existing PostgreSQL scheduler lock.
+
 Use an owner-only `engineering` directory (mode 0700), with configuration
 and credentials readable only by their intended owners. Keep configurations
 and credentials out of the repository and all agent-visible source folders.

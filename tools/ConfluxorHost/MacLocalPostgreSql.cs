@@ -25,7 +25,13 @@ internal static class MacLocalPostgreSql
     internal static Task EnrollDisabledSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
         CancellationToken token) => ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace,
-            provider, qualification, epoch, rehearsal, null, token);
+            provider, qualification, epoch, rehearsal, null, null, token);
+
+    [SupportedOSPlatform("macos")]
+    internal static Task SetSubscriptionAuthority(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
+        bool enabled, CancellationToken token) => ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment,
+            workspace, provider, qualification, epoch, rehearsal, null, enabled, token);
 
     [SupportedOSPlatform("macos")]
     internal static async Task PrepareSubscriptionLogin(string bin, string databaseDirectory, string backup,
@@ -41,7 +47,7 @@ internal static class MacLocalPostgreSql
         if (current != closed && current != scoped)
             throw new LocalSetupException("Subscription login requires the exact local PostgreSQL ingress policy.");
         await ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace, provider,
-            qualification, epoch, rehearsal, CreateVerifier, token);
+            qualification, epoch, rehearsal, CreateVerifier, null, token);
         if (current != scoped)
         {
             var staged = hba + "." + Guid.NewGuid().ToString("N");
@@ -81,7 +87,7 @@ internal static class MacLocalPostgreSql
     [SupportedOSPlatform("macos")]
     private static async Task ConfigureSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
-        Func<string>? prepareVerifier, CancellationToken token)
+        Func<string>? prepareVerifier, bool? authorityEnabled, CancellationToken token)
     {
         const string login = SubscriptionSender;
         if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
@@ -113,8 +119,10 @@ internal static class MacLocalPostgreSql
         const string dispatch = "orchestration.read_subscription_sender_dispatch(uuid,uuid,text,text,uuid,uuid,bigint,uuid,uuid,text,text,text,text,timestamptz)";
         var exact = $"""
             deployment_id='{deployment:D}' AND workspace_id='{workspace:D}' AND provider_ref='{provider}'
-            AND qualification_sha256='{qualification}' AND authority_epoch='{epoch:D}' AND NOT enabled
+            AND qualification_sha256='{qualification}' AND authority_epoch='{epoch:D}'
             """;
+        var requiredState = authorityEnabled == true ? "enabled" : "NOT enabled";
+        var selectedScope = $"{exact} AND {requiredState}";
         var loginVerifier = prepareVerifier?.Invoke();
         var narrow = $"""
             NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication
@@ -126,7 +134,7 @@ internal static class MacLocalPostgreSql
             AND has_schema_privilege(rolname,'orchestration','USAGE')
             AND has_function_privilege(rolname,'{dispatch}','EXECUTE')
             """;
-        var loginReady = loginVerifier is null ? "NOT rolcanlogin" :
+        var loginReady = authorityEnabled is not null ? "rolcanlogin" : loginVerifier is null ? "NOT rolcanlogin" :
             $"rolcanlogin AND EXISTS (SELECT FROM pg_authid WHERE oid=pg_roles.oid AND rolpassword='{loginVerifier}')";
         var change = loginVerifier is null ? $"""
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}')
@@ -140,11 +148,17 @@ internal static class MacLocalPostgreSql
                     VALUES ('{login}','{deployment:D}','{workspace:D}','{provider}','{qualification}','{epoch:D}',false);
             END IF;
             """ : $"""
-            IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact})
+            IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {selectedScope})
                 AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND NOT rolcanlogin AND {narrow}) THEN
                 ALTER ROLE {login} LOGIN PASSWORD '{loginVerifier}';
             END IF;
             """;
+        if (authorityEnabled is not null)
+            change = $"""
+                UPDATE orchestration.subscription_sender_authority SET enabled={authorityEnabled.Value.ToString().ToLowerInvariant()}
+                WHERE login_role='{login}' AND {exact} AND NOT ({requiredState})
+                    AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady});
+                """;
         var transaction = $"""
             DO $enroll$ BEGIN
                 PERFORM singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE;
@@ -154,7 +168,7 @@ internal static class MacLocalPostgreSql
                 END IF;
                 {change}
                 IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady})
-                    OR NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact}) THEN
+                    OR NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {selectedScope}) THEN
                     RAISE EXCEPTION 'Conflicting subscription sender enrollment';
                 END IF;
             END $enroll$;
@@ -163,15 +177,15 @@ internal static class MacLocalPostgreSql
             SELECT CASE WHEN EXISTS (SELECT FROM orchestration.personal_workspace WHERE singleton
                     AND workspace_id='{workspace:D}' AND owner_id='{deployment:D}')
                 AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow} AND {loginReady})
-                AND EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact})
-                THEN 'disabled_exact' ELSE 'refused' END AS enrollment_result;
+                AND EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {selectedScope})
+                THEN 'scope_exact' ELSE 'refused' END AS enrollment_result;
             """;
         var operation = await Process(Path.Combine(bin, "postgres"), ["--single", "-D", databaseDirectory, database],
             token, transaction.ReplaceLineEndings(" ") + "\n" + readback.ReplaceLineEndings(" ") + "\n");
-        if (operation.Code != 0 || !operation.Output.Contains("enrollment_result = \"disabled_exact\"", StringComparison.Ordinal) ||
+        if (operation.Code != 0 || !operation.Output.Contains("enrollment_result = \"scope_exact\"", StringComparison.Ordinal) ||
             HasPostmasterFile(databaseDirectory) ||
             (await Process(Path.Combine(bin, "pg_checksums"), ["--check", "-D", databaseDirectory], token)).Code != 0)
-            throw new LocalSetupException("Disabled sender enrollment was not verified. Keep the profile stopped and preserve its cold backup.");
+            throw new LocalSetupException("Sender authority was not verified. Keep the profile stopped and preserve its cold backup.");
     }
 
     private static async Task RequireExactColdCopy(string source, string backup, CancellationToken token)

@@ -50,6 +50,8 @@ internal static class DedicatedSubscriptionNativeHost
             if (checkOnly)
             {
                 Console.WriteLine("Dedicated subscription receiver local configuration verified.");
+                if (gateway.InstallationCatalogueQualification)
+                    Console.WriteLine($"Personal subscription authority {gateway.Route.ProviderId} {gateway.EvidenceDigest} {state.Configuration.AuthorityEpoch:D}");
                 return 0;
             }
 
