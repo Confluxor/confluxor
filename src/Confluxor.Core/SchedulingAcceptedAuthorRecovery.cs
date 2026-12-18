@@ -110,7 +110,10 @@ public sealed partial class SchedulingTransaction
     private static bool RecoveryGrantsMatch(EngineeringStageGraph previous, EngineeringStageGraph current,
         string currentQualification, string? previousQualification)
     {
-        if (previousQualification is null) return previous.Grants.SequenceEqual(current.Grants);
+        // Single-provider graphs bind qualification on the parent route instead
+        // of repeating it on every stage. Those grants must match byte for byte.
+        if (previousQualification is null || previous.Grants.All(grant => grant.Qualification is null))
+            return previous.Grants.SequenceEqual(current.Grants);
         return previous.Grants.All(grant => grant.Qualification == previousQualification) &&
             current.Grants.All(grant => grant.Qualification == currentQualification) &&
             previous.Grants.Select(grant => grant with { Qualification = currentQualification })
