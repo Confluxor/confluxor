@@ -258,6 +258,15 @@ provider eligibility with the installation's provider-read grant and
 current workspace administrator membership. Provider policy changes and
 routing administration still require the workspace-scoped management grant.
 
+The qualification scheduler uses a separate work reference for one
+fixed, source-free subscription request. Admission requires an active
+workspace administrator, current operation authority and enrolled
+accounting. An exact claim reserves output tokens and execution capacity,
+and ordinary workflow polling skips qualification work. The qualification
+runner checks the fixed prompt and pinned provider, model and qualification
+before using the normal signed receiver path. The installed management
+entry point and live receiver acceptance are tracked separately.
+
 A named personal profile can use `preSubmit: true` in its pinned native
 selection to validate enrolled receiver custody, protected remote source
 configuration, provisioning and the remote-only publisher target before task

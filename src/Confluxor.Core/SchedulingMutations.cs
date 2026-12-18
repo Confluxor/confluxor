@@ -21,12 +21,15 @@ public abstract record SchedulingMutation
         RegisterGoverned g => new(g.Work, Guid.TryParse(g.Inputs.Authority.Scope.Workspace, out var workspace)
             ? workspace : null, null, null, null, true),
         RegisterEngineering e => new(e.Work, e.Workspace, e.Task, e.FallbackFrom, e.Requester, true),
+        RegisterPersonalQualification q => new(q.Work, q.Qualification.Workspace, null, null, q.Qualification.Owner, true),
         RegisterEngineeringIntent i => i.Engineering.Registration,
         _ => null
     };
 
     internal sealed record RegisterPlain(ScheduledWork Work) : SchedulingMutation;
     internal sealed record RegisterGoverned(ScheduledWork Work, ScheduledStepInputs Inputs, bool RequireWorkspace) : SchedulingMutation;
+    internal sealed record RegisterPersonalQualification(PersonalProviderQualification Qualification, ScheduledWork Work,
+        ScheduledStepInputs Inputs, Func<bool> HasCurrentAuthority) : SchedulingMutation;
     internal sealed record RegisterEngineering(ScheduledWork Work, Guid Workspace, Guid Task, Guid Requester,
         StepInputDefinition Definition, ImmutableArray<StepInputEvidence> Evidence, MemberUsageQuote Quote,
         string PolicyDigest, EngineeringOperationalControls? Controls, EngineeringStageGraph? StageGraph,
@@ -35,7 +38,8 @@ public abstract record SchedulingMutation
     {
         internal SchedulingResult Register(SchedulingTransaction tx, EngineeringIntentExecution? intent = null)
         {
-            if (Capacity is { Valid: false }) return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+            if (Capacity is { Valid: false } || Work.WorkReference == PersonalProviderQualification.WorkReference)
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
             if (Controls is not null && (!Controls.AdmissionEnabled || !Controls.MayDispatch(Work.ProviderId)))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
             if (HasCurrentIdentity?.Invoke() == false)
@@ -112,6 +116,8 @@ public abstract record SchedulingMutation
     public sealed record Acquire(Guid Job, string Worker, Guid Token, TimeSpan Duration) : SchedulingMutation
     {
         public EngineeringIntentExecution? EngineeringIntent { get; internal init; }
+        internal PersonalProviderQualification? Qualification { get; init; }
+        internal Func<bool>? HasCurrentQualificationAuthority { get; init; }
     }
     public sealed record Dispatch(LeaseIdentity Lease, Guid Identity) : SchedulingMutation;
     public sealed record GovernedDispatch(ScheduledJob Job, Guid Identity, ScheduledStepInputs Inputs) : SchedulingMutation
@@ -150,9 +156,16 @@ public abstract record SchedulingMutation
     public SchedulingResult Apply(SchedulingTransaction tx) => this switch
     {
         RegisterPlain p => tx.Enqueue(p.Work),
-        RegisterGoverned g => g.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)
+        RegisterGoverned g => g.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
+            g.Work.WorkReference == PersonalProviderQualification.WorkReference
             ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)
             : DurableScheduling.Enqueue(tx, g.Work, g.Inputs, g.RequireWorkspace),
+        RegisterPersonalQualification q => q.Qualification.Current(tx.TransactionTime) && q.HasCurrentAuthority() &&
+            tx.FindMembership(q.Qualification.Workspace, q.Qualification.Owner) is
+                { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active } &&
+            tx.GetMemberCredit(q.Qualification.Workspace, q.Qualification.Owner) is not null
+            ? DurableScheduling.Enqueue(tx, q.Work, q.Inputs, requireWorkspace: true)
+            : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         RegisterEngineering e => e.Register(tx),
         CompleteIntentBuild c => c.HasCurrentIdentity()
             ? tx.CompleteGeneratedVerification(c.Job, c.Checkpoint, c.Artifact, c.Author, c.Reviewer, c.Passed,
@@ -164,7 +177,8 @@ public abstract record SchedulingMutation
         AdvanceDraft a => new(a.Stage != DraftContinuationStage.DraftIntent || a.HasCurrentIdentity()
             ? tx.AdvanceDraft(a.Run, a.Digest, a.Stage) : SchedulingStatus.Conflict),
         DraftReceipt r => new(tx.RecordDraftReceipt(r.Run, r.Digest, r.Receipt) ? SchedulingStatus.Applied : SchedulingStatus.Conflict),
-        Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration, a.EngineeringIntent),
+        Acquire a => tx.Acquire(a.Job, a.Worker, a.Token, a.Duration, a.EngineeringIntent,
+            a.Qualification, a.HasCurrentQualificationAuthority),
         Dispatch d => tx.Dispatch(d.Lease, d.Identity),
         GovernedDispatch g => tx.DispatchGoverned(g.Job, g.Identity, g.Inputs, g.Provider, retainsEngineeringOutput: g.RetainsEngineeringOutput),
         RecordProviderOutcome p => tx.RecordProviderOutcome(p.Observation),

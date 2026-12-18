@@ -52,8 +52,20 @@ public sealed class ScheduledExecution(
             await RunAsync(eligible[0].Work.Id, worker, leaseDuration, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<ScheduledExecutionResult> RunAsync(Guid jobId, string worker, TimeSpan leaseDuration,
-        CancellationToken cancellationToken = default)
+    public Task<ScheduledExecutionResult> RunAsync(Guid jobId, string worker, TimeSpan leaseDuration,
+        CancellationToken cancellationToken = default) => RunAttemptAsync(jobId, worker, leaseDuration, null, cancellationToken);
+
+    public Task<ScheduledExecutionResult> RunPersonalQualificationAsync(PersonalProviderQualification qualification,
+        string worker, TimeSpan leaseDuration, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(qualification);
+        if (hasCurrentIdentity is null || EngineeringIntent is not null)
+            return Task.FromResult(new ScheduledExecutionResult(new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)));
+        return RunAttemptAsync(qualification.Operation, worker, leaseDuration, qualification, cancellationToken);
+    }
+
+    private async Task<ScheduledExecutionResult> RunAttemptAsync(Guid jobId, string worker, TimeSpan leaseDuration,
+        PersonalProviderQualification? qualification, CancellationToken cancellationToken)
     {
         if (hasCurrentIdentity?.Invoke() == false)
             return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
@@ -63,7 +75,10 @@ public sealed class ScheduledExecution(
             if (!controls.DispatchEnabled || pending is not null && !controls.MayDispatch(pending.Work.ProviderId))
                 return new(new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred));
         }
-        var acquired = await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, EngineeringIntent, cancellationToken).ConfigureAwait(false);
+        var acquired = qualification is null
+            ? await scheduling.AcquireAsync(jobId, worker, Guid.NewGuid(), leaseDuration, EngineeringIntent, cancellationToken).ConfigureAwait(false)
+            : await scheduling.AcquirePersonalQualificationAsync(qualification, worker, Guid.NewGuid(), leaseDuration,
+                CurrentQualification, cancellationToken).ConfigureAwait(false);
         if (acquired.Status != SchedulingStatus.Applied) return new(acquired);
         var job = acquired.Job!;
         // A failed resolver leaves an undispatched lease recoverable after its deadline.
@@ -96,7 +111,8 @@ public sealed class ScheduledExecution(
         var request = inputs is null
             ? await resolver.ResolveAsync(job.Work, cancellationToken).ConfigureAwait(false)
             : await ((IGovernedScheduledExecutionResolver)resolver).ResolveAsync(job.Work, inputs, cancellationToken).ConfigureAwait(false);
-        if (request is null || !Matches(job.Work, request))
+        if (request is null || !Matches(job.Work, request) ||
+            qualification is not null && !MatchesQualification(qualification, job.Work, request))
             return await RefusePreparationAsync(request is null ? SchedulingReason.WorkUnavailable : SchedulingReason.PolicyDenied,
                 request is null ? CoordinationReason.ProviderAcquisitionFailed : CoordinationReason.InvalidRequest, inputs).ConfigureAwait(false);
         // Keep a settlement margin inside the lease.
@@ -309,7 +325,10 @@ public sealed class ScheduledExecution(
             return allowed;
         }
 
-        bool MayInvoke(bool starting) => hasCurrentIdentity?.Invoke() != false &&
+        bool CurrentQualification() => qualification?.Current(clock.GetUtcNow()) == true &&
+            hasCurrentIdentity?.Invoke() == true;
+
+        bool MayInvoke(bool starting) => (qualification is null ? hasCurrentIdentity?.Invoke() != false : CurrentQualification()) &&
             (controls is null || (starting ? controls.MayDispatch(job.Work.ProviderId) : !controls.ProviderDisabled(job.Work.ProviderId)));
 
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token, bool starting = true)
@@ -321,6 +340,20 @@ public sealed class ScheduledExecution(
         }
 
     }
+
+    private bool MatchesQualification(PersonalProviderQualification scope, ScheduledWork work, CoordinatedExecutionRequest request) =>
+        registry.FindRegistration(work.ProviderId) is
+            { Enabled: true, PersonalProviderManagedSubscription: true, CommittedDispatchQualification: { } qualification } &&
+        qualification == scope.Qualification && request.Execution is { Mode: ExecutionMode.PureInference, WorkingDirectory: null,
+            ReasoningEffort: null, ContextReceipt: { } receipt } &&
+        request.Execution.Model == scope.Route.Model && request.Execution.Prompt == PersonalProviderQualification.Prompt &&
+        request.Execution.AuthorityExpiresAt == scope.ExpiresAt && request.Requirements.Mode == ExecutionMode.PureInference &&
+        receipt.PolicyDigest == work.WorkVersion && receipt.Recipient == work.ProviderId &&
+        receipt.Model == scope.Route.Model && receipt.Stage == PersonalProviderQualification.WorkReference && receipt.Sources.IsEmpty &&
+        request.Budget.MaximumOutputTokens == scope.OutputTokens && request.CoordinationTimeout <= TimeSpan.FromSeconds(30) &&
+        request.Acceptance is { ExpectedTrimmedResponse: "READY", RequireTokenUsage: true } &&
+        request.SpendingAuthorisation == new SpendingAuthorisation
+            { SubscriptionInference = true, PersonalSubscriptionQualification = scope.Qualification };
 
     private bool Matches(ScheduledWork work, CoordinatedExecutionRequest request)
     {

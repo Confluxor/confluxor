@@ -114,7 +114,8 @@ public sealed partial class SchedulingTransaction
     private SchedulingResult Enqueue(ScheduledWork work, bool governed)
     {
         Validate(work);
-        if (!governed && (IsImportedTask(work.TaskId) || work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)))
+        if (!governed && (IsImportedTask(work.TaskId) || work.WorkReference == PersonalProviderQualification.WorkReference ||
+            work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal)))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (jobs.TryGetValue(work.Id, out var old))
             return new(old.Governed == governed && SameWork(old.Work, work) ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Conflict,
@@ -131,6 +132,7 @@ public sealed partial class SchedulingTransaction
         var bound = clarifications.Where(e => e.Kind == ClarificationEventKind.Registered && e.Inputs.EngineeringIntent is not null)
             .Select(e => e.JobId).ToHashSet();
         return jobs.Values.Where(j => !bound.Contains(j.Work.Id) &&
+                j.Work.WorkReference != PersonalProviderQualification.WorkReference &&
                 j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j) && ProviderPolicyAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id)
             .Take(limit).ToImmutableArray();
@@ -142,6 +144,7 @@ public sealed partial class SchedulingTransaction
             .Select(e => e.JobId).ToHashSet();
         return jobs.Values.Where(j => engineering.Contains(j.Work.Id) && j.Governed &&
             !j.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) &&
+            j.Work.WorkReference != PersonalProviderQualification.WorkReference &&
             j.State is ScheduledState.Queued or ScheduledState.Deferred && j.EligibleAt <= now && MembershipAllows(j) && ProviderPolicyAllows(j))
             .OrderByDescending(j => j.Work.Priority).ThenBy(j => j.EnqueuedAt).ThenBy(j => j.Work.Id);
     }
@@ -150,11 +153,20 @@ public sealed partial class SchedulingTransaction
         Acquire(id, worker, leaseToken, duration, null);
 
     internal SchedulingResult Acquire(Guid id, string worker, Guid leaseToken, TimeSpan duration,
-        EngineeringIntentExecution? engineeringIntent)
+        EngineeringIntentExecution? engineeringIntent, PersonalProviderQualification? qualification = null,
+        Func<bool>? hasCurrentQualificationAuthority = null)
     {
         Identifier(worker); Nonempty(leaseToken); LeaseDuration(duration);
         if (!jobs.TryGetValue(id, out var job)) return new(SchedulingStatus.NotFound);
         var registered = clarifications.FirstOrDefault(e => e.JobId == id && e.Kind == ClarificationEventKind.Registered)?.Inputs;
+        if (job.Work.WorkReference == PersonalProviderQualification.WorkReference || qualification is not null)
+        {
+            if (qualification is null || !qualification.Current(now) || now + duration > qualification.ExpiresAt ||
+                hasCurrentQualificationAuthority?.Invoke() != true || !qualification.Matches(job.Work, registered) ||
+                FindMembership(qualification.Workspace, qualification.Owner) is not
+                    { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active })
+                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        }
         if (engineeringIntent != registered?.EngineeringIntent || !MembershipAllows(job) || !ProviderPolicyAllows(job))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Lease is { } previous && previous.WorkerId == worker && previous.Token == leaseToken)
@@ -182,6 +194,11 @@ public sealed partial class SchedulingTransaction
         var relevant = scoped.Where(a => Active(a.Definition)).ToArray();
         var quantities = job.Work.Resources.ToDictionary(q => q.Resource, q => q.Amount);
         var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
+        var output = new ResourceKey(ResourceKind.OutputTokens);
+        if (qualification is not null &&
+            (!relevant.Any(a => a.Definition.Resource == output && a.Definition.Scope == CapacityScope.Global) ||
+             !relevant.Any(a => a.Definition.Resource == output && a.Definition.Scope == CapacityScope.Provider)))
+            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = output };
         quantities[concurrency] = 1;
         if (!relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Global) ||
             !relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Provider))

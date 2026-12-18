@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Add an isolated scheduler operation for fixed personal subscription
+  qualification, with a single claim and the existing provider dispatch
+  and accounting fences.
+
 - Allow the account-backed personal owner to read provider eligibility in a
   workspace they administer under the active installation provider-read grant.
 

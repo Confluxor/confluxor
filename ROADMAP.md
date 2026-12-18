@@ -26,6 +26,8 @@ task revision. Closed pre-submit enrolment still establishes read access.
 An installed Build needs its separate task-bound execution policy.
 Personal pre-submit also supports reading workspace provider eligibility
 under the existing installation provider-read grant and workspace membership.
+The qualification scheduler can reserve a single source-free subscription
+operation. Its installed command and live receiver qualification remain open.
 
 Personal provider-managed ChatGPT qualification can represent a scoped
 registered-app route with unavailable financial metadata. Policy enforcement
