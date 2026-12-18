@@ -42,7 +42,10 @@ public sealed partial class StockEngineeringCatalog
             plan.MeteredCapacity.Any(account => account.Scope == CapacityScope.Provider &&
                 account.ScopeId == config.Recipient && account.Limit >= config.MaximumUsd));
 
-    private static bool QualifiedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
+    // Renewal preserves the original qualification epoch. A newer catalogue
+    // observation verifies current eligibility without redefining that epoch.
+    private static bool QualifiedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway,
+        bool renewingPersonalWindow = false) =>
         gateway is not null && (gateway.RequiresIndependentReview ||
             gateway.InstallationCatalogueQualification && config.ReviewImportedBuild && config.Reviewer is null) &&
         gateway.Route.ProviderId == config.Recipient &&
@@ -51,7 +54,8 @@ public sealed partial class StockEngineeringCatalog
         gateway.Funding.ToString() == config.Funding && gateway.MaximumUsd == config.MaximumUsd &&
         (gateway.Evidence.Native?.UsesPrivateQwenEnvelope != true || config is { ReviewImportedBuild: true, Reviewer: not null }) &&
         config.GrantExpiresAt is { Offset: var offset } expires && offset == TimeSpan.Zero &&
-        expires > gateway.VerifiedAt && expires <= gateway.ExpiresAt &&
+        expires > (renewingPersonalWindow && gateway is { InstallationCatalogueQualification: true, UsesPersonalSubscription: true }
+            ? gateway.QuoteValidFrom : gateway.VerifiedAt) && expires <= gateway.ExpiresAt &&
         (gateway.Funding != ExecutionFunding.MeteredMonetary || gateway.Evidence.Native is not null);
 
     private static bool ExactIntentSource(EngineeringRunIntent intent, EngineeringSourceBaseline source) =>

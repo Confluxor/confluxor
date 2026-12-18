@@ -112,7 +112,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 if (entry is not { File.Length: > 0 } || !Path.IsPathFullyQualified(entry.File) || !EngineeringGenerationInventory.Digest(entry.Sha256) ||
                     entry.Workspace == Guid.Empty || executions.ContainsKey(entry.Sha256))
                     throw new InvalidDataException("Invalid or duplicate local Build policy pin.");
-                Add(entry.File, entry.Sha256, entry.Workspace ?? Workspace, ReadLocalPolicy(entry.File, entry.Sha256));
+                Add(entry.File, entry.Sha256, entry.Workspace ?? Workspace, ReadLocalPolicy(entry.File, entry.Sha256),
+                    inventory.ExecutionRenewal?.ExecutionPolicy == entry.Sha256);
             }
             if (inventory.ExecutionRenewal is { } renewal)
             {
@@ -147,7 +148,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         static string Custody(BuildBackendConfiguration backend) =>
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(backend.OwnershipDirectory!));
 
-        void Add(string file, string digest, Guid workspace, byte[] content)
+        void Add(string file, string digest, Guid workspace, byte[] content, bool renewingPersonalWindow = false)
         {
             var config = JsonSerializer.Deserialize(content, LocalBuildWire.Default.LocalBuildConfiguration);
             if (personalProfileDirectory is not null && config?.Verification is { Backend: null or "docker" } docker)
@@ -163,7 +164,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     Model: OfflineEngineeringProvider.Model, Funding: "local", MaximumUsd: 0, QualifiedEvidence: null, GrantExpiresAt: null } :
                     settings.Gateways?.DirectIntents != true ||
                     config is not { Version: 3, ParallelAuthorPaths: null, QualifiedEvidence: not null } ||
-                    !(config.ReviewImportedBuild ? ImportedPolicyMatches(config) :
+                    !(config.ReviewImportedBuild ? ImportedPolicyMatches(config, renewingPersonalWindow) :
                         QualifiedPolicyMatches(config, gateways?.FindService(config.Recipient)))) ||
                 !config.ValidPaths() || !config.ValidVerification() ||
                 config.Verification.CreateBackend(allowLocalImageId: OperatingSystem.IsMacOS() && allowRemote &&
@@ -260,7 +261,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 admission.Route == new RouteIdentity(RehearsalProvider, OfflineEngineeringProvider.Model) &&
                 admission.RouteVersion == configured.Pin;
         return gateways?.FindService(configured.Configuration.Recipient) is { } gateway &&
-            (configured.Configuration.ReviewImportedBuild ? ImportedPolicyMatches(configured.Configuration) :
+            (configured.Configuration.ReviewImportedBuild ? ImportedPolicyMatches(configured.Configuration,
+                RenewalFor(configured, admission.Intent, admission.Source) is not null) :
                 QualifiedPolicyMatches(configured.Configuration, gateway)) && admission.GrantRevision ==
                 ImportedOrOriginalGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
             gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&

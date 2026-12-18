@@ -16,10 +16,11 @@ public sealed partial class StockEngineeringCatalog
         local.Values.Any(execution => execution.Configuration is { Version: 3, ReviewImportedBuild: true } policy &&
             policy.Recipient == provider);
 
-    private static bool QualifiedImportedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway) =>
+    private static bool QualifiedImportedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway,
+        bool renewingPersonalWindow) =>
         gateway is not null && (gateway.Funding switch
         {
-            ExecutionFunding.Subscription => QualifiedPolicyMatches(config, gateway) &&
+            ExecutionFunding.Subscription => QualifiedPolicyMatches(config, gateway, renewingPersonalWindow) &&
                 gateway.Evidence.DedicatedSubscription is not null &&
                 (gateway.UsesPersonalSubscription || gateway.Evidence.Entitlement is { UsedPercent: < 10 }),
             ExecutionFunding.MeteredMonetary => gateway.Evidence.DedicatedMetered is not null &&
@@ -36,10 +37,10 @@ public sealed partial class StockEngineeringCatalog
             _ => false
         });
 
-    private bool ImportedPolicyMatches(LocalBuildConfiguration config)
+    private bool ImportedPolicyMatches(LocalBuildConfiguration config, bool renewingPersonalWindow = false)
     {
         var author = gateways?.FindService(config.Recipient);
-        if (config.Reviewer is null) return QualifiedImportedPolicyMatches(config, author);
+        if (config.Reviewer is null) return QualifiedImportedPolicyMatches(config, author, renewingPersonalWindow);
         var reviewer = gateways?.FindService(config.Reviewer.Recipient);
         return author is { Funding: ExecutionFunding.MeteredMonetary, Evidence.DedicatedMetered: not null } &&
             reviewer is { Funding: ExecutionFunding.Subscription, Evidence.DedicatedSubscription: not null } &&
@@ -84,15 +85,15 @@ public sealed partial class StockEngineeringCatalog
         var provider = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var gateway = gateways?.FindService(provider);
+        var renewal = RenewalFor(execution, intent, source);
         if (policy is not { Version: 3, ReviewImportedBuild: true } ||
             intent is not { Imported: true, Policy.SourceKind: "remote-git" } ||
             !WorkspaceProviderPolicy.ValidRevision(intent.RequestDigest) || !ExactIntentSource(intent, source) ||
             !EngineeringStageGraph.Roles(false).Contains(role, StringComparer.Ordinal) || child == Guid.Empty ||
-            !ImportedPolicyMatches(policy) || author is null || gateway is null || !Controls.MayDispatch(provider) ||
+            !ImportedPolicyMatches(policy, renewal is not null) || author is null || gateway is null || !Controls.MayDispatch(provider) ||
             gateways?.RegistrationCurrent(provider, now, hasDirectPolicy: true) != true)
             return null;
 
-        var renewal = RenewalFor(execution, intent, source);
         if (renewal is not null && !renewal.Current(now, gateway.ExpiresAt)) return null;
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
             nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
