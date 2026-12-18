@@ -10,7 +10,8 @@ public sealed record AcceptedAuthorRecovery(Guid Job, Guid Dispatch, string Perm
 
     public bool Valid => Job != Guid.Empty && Dispatch != Guid.Empty && Job != Dispatch &&
         WorkspaceProviderPolicy.ValidRevision(PermitSha256) &&
-        (PreviousQualification is null || WorkspaceProviderPolicy.ValidRevision(PreviousQualification));
+        (PreviousQualification is null || PreviousQualification is { Length: 64 } &&
+            PreviousQualification.All(c => char.IsAsciiDigit(c) || c is >= 'A' and <= 'F'));
 }
 
 public sealed partial class SchedulingTransaction
