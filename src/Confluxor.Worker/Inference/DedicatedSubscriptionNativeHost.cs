@@ -128,7 +128,7 @@ internal static class DedicatedSubscriptionNativeHost
         builder.Host.UseConsoleLifetime();
         builder.WebHost.UseKestrel().PreferHostingUrls(false);
         builder.Services.AddRouting();
-        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = state.LoadQualification().ProviderDuration + TimeSpan.FromSeconds(5));
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = state.LoadQualification().ProviderDuration + PersonalBuildTechnicalBounds.SenderProcessOverhead);
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);

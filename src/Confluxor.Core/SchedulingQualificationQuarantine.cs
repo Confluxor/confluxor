@@ -23,7 +23,9 @@ public sealed partial class SchedulingTransaction
             claimant.Work.Id == AdditionalQualificationQuarantine?.Operation ||
             claimant.Work.Id == ThirdQualificationQuarantine?.Operation ||
             claimant.Work.Id == FourthQualificationQuarantine?.Operation ||
-            claimant.Work.Id == FifthQualificationQuarantine?.Operation)
+            claimant.Work.Id == FifthQualificationQuarantine?.Operation ||
+            PersonalOutputPolicy is { Version: 2, Valid: true, Quarantines: { } upgrade } &&
+                upgrade.Any(plan => plan.Operation == claimant.Work.Id))
             return [];
         var isolated = QuarantinedLeases(claimant.Work.ProviderId, RegisteredWorkspace(inputs), inputs?.Authority.Requester);
         if (isolated.Count == 0 || intent is not { AuthorRecovery: { } recovery } ||
@@ -42,6 +44,11 @@ public sealed partial class SchedulingTransaction
             ThirdQualificationQuarantine is not null && AdditionalQualificationQuarantine is null)
             return [];
         var plans = new[] { primary, AdditionalQualificationQuarantine, ThirdQualificationQuarantine, FourthQualificationQuarantine, FifthQualificationQuarantine }.OfType<PersonalQualificationQuarantine>().ToArray();
+        if (PersonalOutputPolicy is { Version: 2, Valid: true, Quarantines: { } authorized } &&
+            plans.All(authorized.Contains))
+            plans = authorized;
+        else if (PersonalOutputPolicy is { Version: 2 })
+            return [];
         if (plans.Select(plan => plan.Operation).Distinct().Count() != plans.Length ||
             plans.Select(plan => plan.Dispatch).Distinct().Count() != plans.Length)
             return [];

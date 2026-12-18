@@ -124,9 +124,14 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         return Convert.ToHexString(SHA256.HashData(data.ToArray()));
     }
 
-    internal bool AcceptsResponse(string? response) =>
-        response is { Length: > 0 } && response.Length <= MaximumResponseBytes &&
-        Encoding.UTF8.GetByteCount(response) <= MaximumResponseBytes;
+    internal bool AcceptsResponse(string? response) => ResponseFits(response, MaximumResponseBytes);
+
+    public static bool ResponseFits(string? response, int maximumUtf8Bytes)
+    {
+        if (response is not { Length: > 0 } || response.Length > maximumUtf8Bytes) return false;
+        try { return StrictUtf8.GetByteCount(response) <= maximumUtf8Bytes; }
+        catch (EncoderFallbackException) { return false; }
+    }
 
     // Apply proposed edits to the service-owned in-memory tree. The accepted tree
     // still requires materialization, preventive containment and verification.

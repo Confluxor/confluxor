@@ -50,7 +50,6 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
     [UnsupportedOSPlatform("windows")]
     internal static async Task<int> RunAsync(string directory)
     {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         try
         {
             var sender = new DedicatedProviderSender(directory, TimeProvider.System, (endpoint, policy) => policy switch
@@ -59,7 +58,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 "hybrid-required" => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint),
                 _ => throw new InvalidOperationException("Unsupported dedicated transport policy.")
             });
-            var result = await sender.ExecuteAsync(Console.OpenStandardInput(), cancellation.Token);
+            var result = await sender.ExecuteAsync(Console.OpenStandardInput(), CancellationToken.None);
             if (result.Status == ExecutionStatus.Succeeded)
             {
                 Console.WriteLine(JsonSerializer.Serialize(result, QualifiedGateway.Json));
@@ -101,11 +100,21 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             route.UsesPrivateQwenEnvelope && (personalInstallation is null || !configuration.RequireCommittedHandoff) ||
             configuration.InputTokens < 1 || configuration.InputTokens > route.MaximumMeteredInputTokens ||
             route.OutputTokens < 1 || route.OutputTokens > route.MaximumDedicatedOutputTokens ||
-            (route.PersonalBuildBudget is null && route.TimeoutSeconds != 30 ||
+            (route.PersonalBuildBudget is null && route.TimeoutSeconds != PersonalBuildLimits.Compatibility.ExecutionSeconds ||
                 route.PersonalBuildBudget is not null && (personalInstallation is null || !configuration.RequireCommittedHandoff)) || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
             route.Protocol is not (NativeInferenceRoute.ChatGpt or NativeInferenceRoute.Converse) || !Current())
             return Refused();
+
+        using var standaloneDeadline = committedLaunch is null
+            ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+        if (standaloneDeadline is not null)
+        {
+            // Allow the bounded invocation plus time to read its single envelope.
+            standaloneDeadline.CancelAfter(TimeSpan.FromSeconds(route.TimeoutSeconds) +
+                PersonalBuildTechnicalBounds.SenderProcessOverhead);
+            token = standaloneDeadline.Token;
+        }
 
         using var subscriptionLedger = route.Protocol == NativeInferenceRoute.ChatGpt
             ? PosixPrivateStorage.OpenDirectory(ledgerPath) : null;

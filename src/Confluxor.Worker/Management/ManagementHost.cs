@@ -201,6 +201,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("The personal receiver credential epoch requires the exact managed profile and pin.");
             var personalCatalogue = Confluxor.Worker.Inference.PersonalCatalogueSelection.ReadLaunch(
                 Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal : null);
+            Func<PersonalOutputAdmission?>? currentOutputPolicy = null;
             var quarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_FILE");
             var quarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_SHA256");
             var additionalQuarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE_FILE");
@@ -313,8 +314,9 @@ public static class ManagementHost
                         if (policy is not { Valid: true } || policy.Owner != plan.Owner || policy.Workspace != plan.Workspace ||
                             policy.Provider != plan.Provider)
                             throw new InvalidOperationException("The personal output policy does not match the selected qualification.");
-                        personalScheduling.ReadPersonalOutputPolicy = () =>
+                        currentOutputPolicy = () =>
                             personalIdentity.Current() && EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin, 4096) ? policy : null;
+                        personalScheduling.ReadPersonalOutputPolicy = currentOutputPolicy;
                     }
                     personalScheduling.QualificationQuarantine = plan;
                     personalScheduling.AdditionalQualificationQuarantine = additionalPlan;
@@ -426,7 +428,7 @@ public static class ManagementHost
                     scheduling is not PostgreSqlOrchestrationPersistence personalStore)
                     throw new InvalidOperationException("Personal execution requires approved provisioning before effects can open.");
                 var plan = LocalExecutionProvisioning.Read(provisioningFile, provisioningPin, installation, account.Principal,
-                    catalog, engineeringProviders, rehearsalTls);
+                    catalog, engineeringProviders, rehearsalTls, currentOutputPolicy?.Invoke());
                 bool CurrentProvisioning() => account.Current() &&
                     EngineeringGenerations.FileMatches(provisioningFile, provisioningPin, LocalExecutionProvisioning.MaximumBytes);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));

@@ -42,10 +42,13 @@ internal static class PersonalSubscriptionQualification
     }
 
     internal static async Task<string> ObserveAsync(string directory, string receiverSettingsPin, TimeProvider clock,
-        Func<Uri, HttpMessageHandler> transport, CancellationToken token)
+        Func<Uri, HttpMessageHandler> transport, CancellationToken token, string? expectedEpoch = null,
+        Func<bool>? stillCurrent = null)
     {
         using var root = Open(directory, receiverSettingsPin);
         var selection = ReadSelection(root, directory, receiverSettingsPin);
+        if (expectedEpoch is not null && selection.EpochSha256 != expectedEpoch || stillCurrent?.Invoke() == false)
+            throw Refused();
         var store = GrantStore(directory, selection);
         ChatGptCredentialStore.CatalogueObservation? catalogue = null;
         var result = await store.ObserveRegisteredModelAsync(clock, transport, token, value => catalogue = value,
@@ -61,6 +64,8 @@ internal static class PersonalSubscriptionQualification
         var expires = active.ObservedUtc.AddSeconds(selection.Sender.Route.CatalogueValiditySeconds);
         if (active.GrantExpiresUtc < expires) expires = active.GrantExpiresUtc;
         if (expires <= clock.GetUtcNow().AddSeconds(selection.Sender.Route.TimeoutSeconds)) throw Refused();
+        token.ThrowIfCancellationRequested();
+        if (stillCurrent?.Invoke() == false) throw Refused();
         var receipt = selection.Bind(active.ObservedUtc, expires);
         PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json));
         PosixPrivateStorage.Sync(current);

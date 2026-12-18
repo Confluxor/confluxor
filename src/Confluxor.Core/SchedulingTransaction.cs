@@ -215,7 +215,7 @@ public sealed partial class SchedulingTransaction
                     { RefusedResource = account.Definition.Resource, RefusalScope = account.Definition.Scope };
             if (amount > ImportedFundingAvailable(account, job.Work) +
                 QuarantinedOccupancy(account, isolated) + PersonalOutputIncrement(account, job.Work, workspace,
-                    registered?.Authority.Requester, isolated.Count > 0))
+                    registered?.Authority.Requester, isolated.Count > 0, quantities.GetValueOrDefault(output)))
             {
                 DateTimeOffset? reset = account.Definition.EndsAt;
                 return Save(job with { State = ScheduledState.Deferred, EligibleAt = reset,

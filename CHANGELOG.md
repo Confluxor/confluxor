@@ -1,5 +1,8 @@
 # Changelog
 
+- Add a separately pinned version 2 quarantine capacity upgrade, bounded catalogue
+  renewal between stages, and strict UTF-8 validation for recovered stage responses.
+
 - Add an opt-in installation budget for qualified personal ChatGPT imported Build. See [dedicated sender configuration](docs/deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
 
 ## V12.1 production qualification

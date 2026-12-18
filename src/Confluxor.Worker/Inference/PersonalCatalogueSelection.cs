@@ -24,13 +24,49 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         return new(directory, pin!, installation);
     }
 
+    private readonly SemaphoreSlim renewal = new(1);
+    internal Func<Uri, HttpMessageHandler>? CatalogueTransport { get; init; }
+
     internal QualifiedGateway Open(string expectedEpoch, TimeProvider clock, Func<bool>? credentialEpoch)
     {
         if (!OperatingSystem.IsMacOS() || !QualifiedGateway.ValidDigest(expectedEpoch))
             throw Invalid();
         var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow());
         if (verified.EpochSha256 != expectedEpoch) throw Invalid();
-        return QualifiedGateway.FromPersonalCatalogue(verified, clock, () => credentialEpoch?.Invoke() != false, Current);
+        return QualifiedGateway.FromPersonalCatalogue(verified, clock, () => credentialEpoch?.Invoke() != false, Current,
+            verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync);
+
+        async Task<bool> RenewAsync(TimeSpan duration, CancellationToken token)
+        {
+            if (!OperatingSystem.IsMacOS() || credentialEpoch?.Invoke() == false || Current() is not { } prior) return false;
+            if (prior.ExpiresUtc >= clock.GetUtcNow() + duration) return true;
+            var remaining = prior.ExpiresUtc - clock.GetUtcNow();
+            if (remaining <= TimeSpan.Zero) return false;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(remaining);
+            try
+            {
+                await renewal.WaitAsync(deadline.Token);
+                try
+                {
+                    if (credentialEpoch?.Invoke() == false || Current() is not { } observed) return false;
+                    if (observed.ExpiresUtc >= clock.GetUtcNow() + duration) return true;
+                    var transport = CatalogueTransport ?? ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
+                    await PersonalSubscriptionQualification.ObserveAsync(Directory, SettingsPin, clock, transport, deadline.Token,
+                        expectedEpoch, () => credentialEpoch?.Invoke() != false && Current() is not null);
+                    return credentialEpoch?.Invoke() != false && Current() is { } refreshed &&
+                        refreshed.ExpiresUtc >= clock.GetUtcNow() + duration;
+                }
+                finally { renewal.Release(); }
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
+                HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or
+                System.Security.Cryptography.CryptographicException or NotSupportedException ||
+                failure is OperationCanceledException && !token.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
 
         (DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)? Current()
         {

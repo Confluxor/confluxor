@@ -26,6 +26,11 @@ public sealed partial class StockEngineeringCatalog
 
     internal bool HasDirectMeteredRoute => DirectMeteredRoutes.Any();
 
+    internal bool MatchesPersonalOutputUpgrade(PersonalOutputAdmission upgrade) =>
+        gateways?.FindService(upgrade.Provider) is { UsesPersonalSubscription: true, InstallationCatalogueQualification: true,
+            ModelQualificationCurrent: true, PersonalBuildBudget: not null } service &&
+        service.OutputTokens == upgrade.MaximumResponseTokens;
+
     internal int DirectOutputTokensRequired(string provider)
     {
         var policies = local.Values.Select(entry => entry.Configuration).Where(policy => policy.Version == 3 &&

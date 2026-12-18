@@ -169,6 +169,7 @@ public sealed partial class EngineeringWorkflowService
             return await intentPlans!.ResolveIntentBuildPolicyAsync(intent, ct);
         }
 
+        if (!await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
         var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), tree.Timeout + TimeSpan.FromSeconds(20), intent, token);
         if (lease is not { Status: SchedulingStatus.Applied, Job: { } leased }) return lease;
         var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, token);
@@ -227,6 +228,13 @@ public sealed partial class EngineeringWorkflowService
                 ? new(SchedulingStatus.Denied, terminal.Reason, terminal) : result;
         }
 
+        async Task<bool> EnsureStageWindowAsync(string role, CancellationToken ct) =>
+            qualifiedStages is null || intent is not null &&
+            (invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) &&
+            storage is IEngineeringIntentScheduling intents &&
+            await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct) &&
+            await qualifiedStages.EnsureImportedBuildStageWindowAsync(intent, role, ct);
+
         async Task<(SchedulingResult Status, Guid Dispatch, string? Response)> RunStageAsync(string role, JsonObject payload,
             CancellationToken ct)
         {
@@ -234,6 +242,8 @@ public sealed partial class EngineeringWorkflowService
             // An external run UUID cannot pre-claim this identity. The scheduler atomically
             // enforces one stage per parent/role and returns the recorded work on replay.
             var prior = await scheduler.ReadPriorStageAsync(refPrefix, ct);
+            if (!await EnsureStageWindowAsync(role, ct))
+                return (Unavailable(), default, null);
             var stageId = prior?.Job ?? Guid.NewGuid();
             using var stageSpan = EngineTrace.Start(role.StartsWith("review", StringComparison.Ordinal)
                 ? EngineOperation.IndependentReview : EngineOperation.Stage, stageId, workspace, task);
@@ -354,7 +364,7 @@ public sealed partial class EngineeringWorkflowService
             var dispatch = terminal.DispatchId;
             if (dispatch is null || !stage.HasExactReceipt || stage.HasConflictingReceipt) return (Unavailable(), default, null);
             var response = await ReadPersistedOutputAsync(stage, dispatch.Value, ct);
-            return response is null ? (await RejectParentAsync(), default, null) : (received, dispatch.Value, response);
+            return !policy.AcceptsResponse(response) ? (await RejectParentAsync(), default, null) : (received, dispatch.Value, response);
 
             async Task<CoordinatedExecutionRequest?> ResolveRequestAsync(CancellationToken cancel)
             {

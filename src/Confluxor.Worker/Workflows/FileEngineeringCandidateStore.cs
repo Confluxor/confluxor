@@ -9,6 +9,7 @@ namespace Confluxor.Worker.Workflows;
 /// <summary>Immutable, content-addressed metadata in an engine-owned directory outside workload access.</summary>
 public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEngineeringOutputStore
 {
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
     private const string Prefix = "t04-candidate:";
     private readonly string directory;
     private readonly Guid workspace;
@@ -167,10 +168,9 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
 
     async Task IEngineeringOutputStore.StageAsync(Guid dispatch, string response, CancellationToken token)
     {
-        if (dispatch == Guid.Empty || response.Length == 0 || response.Length > GeneratedBuildPolicy.DefaultResponseBytes &&
-            System.Text.Encoding.UTF8.GetByteCount(response) > GeneratedBuildPolicy.MaximumSupportedResponseBytes)
+        if (dispatch == Guid.Empty || !GeneratedBuildPolicy.ResponseFits(response, GeneratedBuildPolicy.MaximumSupportedResponseBytes))
             throw new InvalidDataException("Invalid engineering output.");
-        var bytes = System.Text.Encoding.UTF8.GetBytes(response);
+        var bytes = StrictUtf8.GetBytes(response);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         await WriteImmutableAsync(Path.Combine(directory, digest + ".response"), bytes, dispatch, "stage-dispatch-response", token);
         await WriteImmutableAsync(Path.Combine(directory, $"{dispatch:N}.response-ref"),
@@ -185,8 +185,9 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         var digest = System.Text.Encoding.ASCII.GetString(reference);
         if (!digest.All(char.IsAsciiHexDigit)) return null;
         var bytes = await ReadArtifactAsync(Path.Combine(directory, digest + ".response"), 1, GeneratedBuildPolicy.MaximumSupportedResponseBytes, token);
-        return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest
-            ? System.Text.Encoding.UTF8.GetString(bytes) : null;
+        if (bytes is null || Convert.ToHexString(SHA256.HashData(bytes)) != digest) return null;
+        try { return StrictUtf8.GetString(bytes); }
+        catch (System.Text.DecoderFallbackException) { return null; }
     }
 
     internal async Task StageNativeOutcomeAsync(Guid dispatch, ReadOnlyMemory<byte> evidence, CancellationToken token)

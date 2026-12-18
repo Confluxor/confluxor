@@ -1,6 +1,6 @@
 # Confluxor roadmap
 
-The issue #50 Build prerequisite adds opt-in personal subscription execution budgets. Independent exact-candidate and live-provider qualification remain separate gates.
+The issue #50 Build prerequisite adds opt-in personal subscription execution budgets. Independent exact-candidate and live-provider qualification remain separate gates. The local runtime also supports a pinned quarantine capacity upgrade and automatic catalogue renewal between Build stages.
 
 ## Current milestone status · 15 December 2026
 

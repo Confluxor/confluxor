@@ -215,7 +215,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                         new InferenceResolver(plans, registry, checkpoint.Inputs, clock), clock, Controls,
                         (dispatch, result, ct) => outputs.StageAsync(dispatch, result.FinalResponse!, ct),
                         result => result.Outcome == CoordinatedExecutionOutcome.Succeeded &&
-                            result.FinalResponse is { Length: > 0 and <= 32768 }, CurrentIdentity)
+                            GeneratedBuildPolicy.ResponseFits(result.FinalResponse, GeneratedBuildPolicy.DefaultResponseBytes), CurrentIdentity)
                         {
                             EngineeringIntent = intent,
                             CheckSourceAuthority = intent.Intent.Policy.SourceKind == "remote-git"

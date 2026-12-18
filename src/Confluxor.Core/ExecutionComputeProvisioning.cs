@@ -23,6 +23,7 @@ public sealed record ManagedExecutionCapacity(Guid Workspace, Guid Administrator
 
 internal static class ExecutionComputeProvisioning
 {
+    internal const int MaximumTokenCapacity = 100_000_000;
     internal static bool Valid(ImmutableArray<PersonalProviderFunding> providers, ImmutableArray<CapacityDefinition> capacity) =>
         providers is { IsDefault: false, Length: > 0 and <= 16 } &&
         providers.All(provider => provider is { Id.Length: > 0 and <= 128 } &&
@@ -40,7 +41,7 @@ internal static class ExecutionComputeProvisioning
             decimal.Truncate(account.Limit) == account.Limit && (account.Resource.Kind switch
             {
                 ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots => account.Limit <= 32,
-                ResourceKind.InputTokens or ResourceKind.OutputTokens or ResourceKind.TotalTokens => account.Limit <= 100_000_000,
+                ResourceKind.InputTokens or ResourceKind.OutputTokens or ResourceKind.TotalTokens => account.Limit <= MaximumTokenCapacity,
                 _ => false
             })) && capacity.Select(account => account.Id).Distinct().Count() == capacity.Length &&
         capacity.Select(account => (account.Scope, account.ScopeId, account.Resource)).Distinct().Count() == capacity.Length &&

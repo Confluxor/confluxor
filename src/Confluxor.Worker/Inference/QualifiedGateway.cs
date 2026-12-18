@@ -132,6 +132,9 @@ public sealed class QualifiedGateway
     internal bool NativeChat => Evidence.Version == 3;
     internal Uri Endpoint { get; }
     private Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? CatalogueRefresh { get; init; }
+    private Func<TimeSpan, CancellationToken, Task<bool>>? RenewCatalogue { get; init; }
+    internal Task<bool> EnsureCatalogueLaunchWindowAsync(CancellationToken token) =>
+        RenewCatalogue?.Invoke(ProviderDuration, token) ?? Task.FromResult(true);
     private (DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)? CurrentCatalogue() => CatalogueRefresh?.Invoke();
     private Func<bool>? CredentialEpoch { get; init; }
     internal bool InstallationCatalogueQualification { get; private init; }
@@ -186,7 +189,8 @@ public sealed class QualifiedGateway
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
-        TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null)
+        TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null,
+        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null)
     {
         var proof = local.Evidence;
         var sender = local.Sender;
@@ -203,7 +207,7 @@ public sealed class QualifiedGateway
         return new(document, local.EpochSha256, ExecutionFunding.Subscription, InferenceLocation.OutsideDeployment,
             new Uri(proof.Recipient), clock)
         {
-            CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh,
+            CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh, RenewCatalogue = renew,
             PersonalCatalogueRoute = sender.Route, PersonalCatalogueDeployment = proof.Installation.Deployment,
             MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
             ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery)

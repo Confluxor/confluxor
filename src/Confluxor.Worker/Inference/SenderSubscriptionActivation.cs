@@ -106,7 +106,8 @@ internal static class SenderSubscriptionActivation
                     new JsonSerializerOptions(JsonSerializerDefaults.Web) { AllowDuplicateProperties = false,
                         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
                 if (policy is not { Valid: true } || policy.Owner != configuration.PersonalInstallation.Deployment ||
-                    policy.Provider != route.Id || limit != policy.MaximumResponseTokens || limit < route.OutputTokens)
+                    policy.Provider != route.Id || limit != policy.MaximumResponseTokens || limit < route.OutputTokens ||
+                    policy.Version == 2 && route.PersonalBuildBudget is null)
                     throw Refused();
             }
             else if (limit > route.OutputTokens)

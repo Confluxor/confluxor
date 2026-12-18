@@ -542,3 +542,43 @@ sender identity, current membership, source, reservation and lease. It retains
 the older deadline behavior for bookings without this receipt. Apply the
 migration only through the normal installation procedure after independent
 qualification.
+
+#### Upgrading a quarantined installation
+
+An installation can explicitly select a version 2 personal output admission
+file through the existing owner-pinned output-policy settings. Pin the exact
+owner, workspace, provider, global and provider output account IDs, original
+limit, authorized output limit, maximum response tokens and quarantine receipt
+bindings. The quarantine list includes all earlier pinned entries and can name
+additional exact unresolved qualification operations. Each entry must still
+match its original dispatch and held reservations. A missing or changed binding
+closes the override. Version 1 retains its earlier admission behavior.
+
+Configure the personal Build budget before using the owner-authorized sender
+activation to raise its selected output tokens. The requested route value must
+match the output-policy response-token limit and fit the installed route ceiling.
+Requalify the changed sender configuration before sending. The configured output
+limit is total capacity, inclusive of existing holds and consumed usage. For
+example, four 8,192-token bookings and 7,168 held tokens require at least 39,936
+tokens in both applicable accounts before other obligations. Startup validates the pinned original account definitions against the authorized
+override without reprovisioning them. The scheduler separately checks the exact
+quarantined reservations when admitting work. A qualification probe
+reserves the full selected route limit because the subscription request has no
+provider-enforced output cap.
+
+#### Catalogue renewal and response persistence
+
+Before an imported personal Build starts its next stage, it checks whether the
+existing catalogue observation covers a full execution window. If the
+observation is still valid and falls short, it makes a bounded visibility
+request through the pinned catalogue transport. Renewal requires the same
+installed identity, sender configuration, activated credential and grant.
+Withdrawal, an expired observation or an unavailable route denies renewal.
+Renewal does not refresh OAuth credentials. Each native send keeps the deadline
+in its original signed permit.
+
+The generated policy measures the final response and all recovered stage
+responses in strict UTF-8. The artifact store independently applies its
+technical byte limit and strict decoding. The direct Build route uses the
+compatibility response-byte profile. Larger configured Build budgets apply to
+the imported stage graph.

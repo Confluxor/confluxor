@@ -172,6 +172,18 @@ public sealed partial class StockEngineeringCatalog
         };
     }
 
+    public Task<bool> EnsureImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token)
+    {
+        if (SelectLocal(binding.Intent) is not { } execution || !MatchesRecordedIntentGrant(execution, binding))
+            return Task.FromResult(false);
+        var policy = execution.Configuration;
+        var recipient = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
+            ? reviewer.Recipient : policy.Recipient;
+        var service = gateways?.FindService(recipient);
+        return service is { ModelQualificationCurrent: true } && Controls.MayDispatch(recipient)
+            ? service.EnsureCatalogueLaunchWindowAsync(token) : Task.FromResult(false);
+    }
+
     public async Task<EngineeringSubmissionPlan?> PrepareImportedStageAsync(EngineeringIntentExecution binding,
         StepInputAuthority authority, Guid child, string role, CancellationToken token)
     {

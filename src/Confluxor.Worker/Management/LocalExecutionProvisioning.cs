@@ -27,7 +27,7 @@ internal sealed partial class LocalExecutionProvisioning
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static PersonalExecutionProvisioning Read(string path, string pin, Guid installation, Guid owner,
-        StockEngineeringCatalog catalog, ProviderRegistry registry, bool rehearsalTls)
+        StockEngineeringCatalog catalog, ProviderRegistry registry, bool rehearsalTls, PersonalOutputAdmission? outputUpgrade = null)
     {
         var document = JsonSerializer.Deserialize(ReadPinned(path, pin), PersonalProvisioningWire.Default.Document);
         if (document is not { Version: 1 or 2 or 3, Providers.Length: > 0 and <= 16, MemberUsd: { } member } ||
@@ -60,16 +60,25 @@ internal sealed partial class LocalExecutionProvisioning
             plan.Capacity.Any(account => account.Scope == CapacityScope.Provider &&
                 !document.Providers.Any(provider => provider.Id == account.ScopeId)) ||
             !Has(CapacityScope.Global, null, ResourceKind.ConcurrentExecutions, catalog.PersonalBuildConcurrency) ||
-            !Has(CapacityScope.Global, null, ResourceKind.OutputTokens, rehearsalTls ? catalog.RehearsalTokenCapacity :
-                Math.Max(1, document.Providers.Max(provider => catalog.DirectOutputTokensRequired(provider.Id)))) ||
             document.Providers.Any(provider =>
                 !Has(CapacityScope.Provider, provider.Id, ResourceKind.ConcurrentExecutions, catalog.PersonalBuildConcurrency) ||
-                !Has(CapacityScope.Provider, provider.Id, ResourceKind.OutputTokens, rehearsalTls ? catalog.RehearsalTokenCapacity :
-                    Math.Max(1, catalog.DirectOutputTokensRequired(provider.Id))) ||
+                !HasOutput(CapacityScope.Global, provider) || !HasOutput(CapacityScope.Provider, provider) ||
                 catalog.RequiresImportedLocalComputeSlot(provider.Id) &&
                     !Has(CapacityScope.Provider, provider.Id, ResourceKind.LocalComputeSlots, 1)))
             throw InvalidPlan();
         return plan;
+
+        bool HasOutput(CapacityScope scope, PersonalProviderFunding provider)
+        {
+            var scopeId = scope == CapacityScope.Global ? null : provider.Id;
+            var minimum = rehearsalTls ? catalog.RehearsalTokenCapacity : Math.Max(1, catalog.DirectOutputTokensRequired(provider.Id));
+            return Has(scope, scopeId, ResourceKind.OutputTokens, minimum) ||
+                !rehearsalTls && provider.Funding == ExecutionFunding.Subscription &&
+                outputUpgrade is { Version: 2, Valid: true } upgrade && upgrade.Owner == owner &&
+                upgrade.Workspace == document.Workspace && upgrade.Provider == provider.Id &&
+                catalog.MatchesPersonalOutputUpgrade(upgrade) &&
+                plan.Capacity.Any(account => upgrade.AllowsProvisionedBaseline(account, minimum, scope, scopeId));
+        }
 
         bool Has(CapacityScope scope, string? provider, ResourceKind resource, int minimum) =>
             plan.Capacity.Any(account => account.Scope == scope && account.ScopeId == provider &&

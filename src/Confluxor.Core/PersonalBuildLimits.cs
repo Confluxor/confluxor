@@ -50,6 +50,7 @@ public static class PersonalBuildTechnicalBounds
     public const int ParserBufferBytes = 16 * 1024 * 1024;
     public const int MaximumLeaseSeconds = 60 * 60;
     public const int SettlementMarginSeconds = 10;
+    public static readonly TimeSpan SenderProcessOverhead = TimeSpan.FromSeconds(5);
     // Whole-run provisioning sums one reservation for each of the four signed stage roles.
     public const int OutputTokens = int.MaxValue / 4;
     public const int PermitMetadataBytes = 8192;

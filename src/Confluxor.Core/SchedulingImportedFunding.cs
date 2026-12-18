@@ -59,7 +59,8 @@ public sealed partial class SchedulingTransaction
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity)
                     { RefusedResource = ImportedOutputTokens, RefusalScope = account.Definition.Scope };
             if (ImportedOutputDemand(account.Definition, work, graph, workspace) > ImportedFundingAvailable(account, work) +
-                PersonalOutputIncrement(account, work, workspace, personalOwner, personalOwner.HasValue))
+                PersonalOutputIncrement(account, work, workspace, personalOwner, personalOwner.HasValue,
+                    graph.Grants.Max(stage => stage.MaximumOutputTokens)))
                 return new(SchedulingStatus.Denied, SchedulingReason.CapacityExhausted)
                     { RefusedResource = ImportedOutputTokens, RefusalScope = account.Definition.Scope };
         }
