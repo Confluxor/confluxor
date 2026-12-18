@@ -181,7 +181,7 @@ public sealed class QualifiedGateway
             proof.Provider, "outside", PersonalSubscriptionPolicy, true, true, "", null, 1,
             sender.PriceVersion, "USD", 0, null, sender.Route.InputBytes, sender.InputTokens,
             sender.Route.OutputTokens, 32768, proof.ObservedUtc, proof.ExpiresUtc, local.GrantExpiresAt, [],
-            TransportPolicy: "tls13")
+            TlsRootDer: local.ListenerTrustDer, TransportPolicy: "tls13")
         {
             SubscriptionInputLimits = sender.Route.SubscriptionInputLimits,
             DedicatedSubscription = new(proof.SenderConfigurationSha256, proof.PermitAuthoritySha256)

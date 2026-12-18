@@ -40,7 +40,8 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
                 var proof = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow());
                 return proof.EpochSha256 == expectedEpoch ? (proof.Evidence.ObservedUtc, proof.Evidence.ExpiresUtc) : null;
             }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
+                System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
             {
                 return null;
             }

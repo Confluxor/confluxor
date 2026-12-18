@@ -9,6 +9,8 @@
   the managed receiver's catalogue and assessment requirements.
 - Bind a personal imported Build to that same catalogue epoch in the Worker.
   Existing routing, funding, dispatch, review and engine controls still apply.
+- Use the pinned personal listener certificate as the trust anchor for its
+  loopback route, retaining TLS 1.3 and hostname verification.
 
 - Use the scoped Contents grant for protected GitHub branch-ref reads and retain redacted status codes for verification. Bind registered model catalogue observations to the current protected app grant.
 

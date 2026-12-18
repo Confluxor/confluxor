@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using Confluxor.Worker.Management;
 using Microsoft.Win32.SafeHandles;
@@ -64,7 +66,8 @@ internal static class PersonalSubscriptionQualification
         return selection.EpochSha256;
     }
 
-    internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender, DateTimeOffset GrantExpiresAt);
+    internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender,
+        DateTimeOffset GrantExpiresAt, byte[] ListenerTrustDer);
 
     // Both consumers must supply installation identity and settings pin from their approved configuration.
     // The short-lived read may be renewed without changing the selected qualification identity.
@@ -92,7 +95,15 @@ internal static class PersonalSubscriptionQualification
             ReadSelection(selected, directory, receiverSettingsPin).SenderHash != selection.SenderHash)
             throw Refused();
 
-        return new(receipt, selection.EpochSha256, selection.Sender, currentGrant.GrantExpiresUtc);
+        using var listener = X509Certificate2.CreateFromPem(Encoding.ASCII.GetString(
+            DedicatedProviderSender.Read(selected, "listener.pem", 32768)));
+        if (DedicatedProviderSender.Digest(listener.RawData) != receipt.ListenerCertificateSha256 ||
+            !listener.SubjectName.RawData.AsSpan().SequenceEqual(listener.IssuerName.RawData) ||
+            !listener.MatchesHostname("localhost", allowWildcards: false, allowCommonName: false) ||
+            listener.NotBefore.ToUniversalTime() > now.UtcDateTime ||
+            listener.NotAfter.ToUniversalTime() < receipt.ExpiresUtc.UtcDateTime)
+            throw Refused();
+        return new(receipt, selection.EpochSha256, selection.Sender, currentGrant.GrantExpiresUtc, listener.RawData);
     }
 
     private static SafeFileHandle Open(string directory, string receiverSettingsPin)

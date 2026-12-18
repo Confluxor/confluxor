@@ -31,6 +31,10 @@ policy's qualification to the same epoch and keep its expiry within the active
 grant. The authenticated qualification readback labels this evidence as
 `personal-installed-subscription-catalogue-v1`. A fresh observation is needed
 through each dispatch deadline. Expiry closes the route until refreshed.
+Supply the personal receiver's self-signed `localhost` certificate as its
+protected `listener.pem` and pin the DER SHA-256 in the receiver settings.
+The Worker trusts that exact certificate for this loopback route only.
+TLS 1.3, hostname validation and certificate pinning still apply.
 
 The observer and native sender run under the same macOS account as the
 personal Worker. Private files and scoped application checks protect the
