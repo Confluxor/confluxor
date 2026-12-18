@@ -19,6 +19,126 @@ internal static class MacLocalPostgreSql
     private static string RuntimeCredential(bool rehearsal) => rehearsal ? "test-runtime" : "production-runtime";
     private static string MigrationCredential(bool rehearsal) => rehearsal ? "test-migration" : "production-migration";
 
+    [SupportedOSPlatform("macos")]
+    internal static async Task EnrollDisabledSubscriptionSender(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
+        CancellationToken token)
+    {
+        const string login = "confluxor_personal_subscription_sender";
+        if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
+            !qualification.All(char.IsAsciiHexDigit) || provider.Length is < 1 or > 128 ||
+            !char.IsAsciiLetterOrDigit(provider[0]) ||
+            provider.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or ':' or '/' or '-')))
+            throw new LocalSetupException("Invalid subscription sender scope.");
+
+        bin = await Find(bin, token);
+        if (!PostgreSqlMountedCredential.ValidDirectory(backup) || backup == databaseDirectory ||
+            backup.StartsWith(databaseDirectory + "/", StringComparison.Ordinal) ||
+            databaseDirectory.StartsWith(backup + "/", StringComparison.Ordinal) ||
+            File.GetUnixFileMode(backup) != DirectoryMode)
+            throw new LocalSetupException("Select an exact private cold database copy outside the active database directory.");
+        for (var ancestor = new DirectoryInfo(backup); ancestor is not null; ancestor = ancestor.Parent)
+            if (!ancestor.Exists || ancestor.LinkTarget is not null)
+                throw new LocalSetupException("The cold backup must be in a physical directory.");
+        await RequireExactColdCopy(databaseDirectory, backup, token);
+        foreach (var directory in new[] { databaseDirectory, backup })
+        {
+            if (HasPostmasterFile(directory) || Directory.EnumerateFileSystemEntries(Path.Combine(directory, "pg_tblspc")).Any() ||
+                await Process(Path.Combine(bin, "pg_controldata"), [directory], token) is not { Code: 0 } control ||
+                !control.Output.Split('\n').Any(line => line.StartsWith("Database cluster state:", StringComparison.Ordinal) &&
+                    line.Split(':', 2)[1].Trim() == "shut down") ||
+                (await Process(Path.Combine(bin, "pg_checksums"), ["--check", "-D", directory], token)).Code != 0)
+                throw new LocalSetupException("The database and backup must both be cold and pass page checksums.");
+        }
+        var database = (rehearsal ? Identity.Test : Identity.Production).Database;
+        const string dispatch = "orchestration.read_subscription_sender_dispatch(uuid,uuid,text,text,uuid,uuid,bigint,uuid,uuid,text,text,text,text,timestamptz)";
+        var exact = $"""
+            deployment_id='{deployment:D}' AND workspace_id='{workspace:D}' AND provider_ref='{provider}'
+            AND qualification_sha256='{qualification}' AND authority_epoch='{epoch:D}' AND NOT enabled
+            """;
+        var narrow = $"""
+            NOT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication
+            AND NOT rolbypassrls AND NOT rolinherit AND rolconnlimit=2
+            AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid OR roleid=pg_roles.oid)
+            AND NOT has_table_privilege(rolname,'orchestration.subscription_sender_authority','SELECT,INSERT,UPDATE,DELETE')
+            AND NOT has_table_privilege(rolname,'orchestration.scheduler_state','SELECT,INSERT,UPDATE,DELETE')
+            AND has_database_privilege(rolname,'{database}','CONNECT')
+            AND has_schema_privilege(rolname,'orchestration','USAGE')
+            AND has_function_privilege(rolname,'{dispatch}','EXECUTE')
+            """;
+        var transaction = $"""
+            DO $enroll$ BEGIN
+                PERFORM singleton FROM orchestration.scheduler_state WHERE singleton FOR UPDATE;
+                IF NOT FOUND OR NOT EXISTS (SELECT FROM orchestration.personal_workspace
+                    WHERE singleton AND workspace_id='{workspace:D}' AND owner_id='{deployment:D}') THEN
+                    RAISE EXCEPTION 'Personal owner and workspace required';
+                END IF;
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}')
+                    AND NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}') THEN
+                    CREATE ROLE {login} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
+                    GRANT CONNECT ON DATABASE {database} TO {login};
+                    GRANT USAGE ON SCHEMA orchestration TO {login};
+                    GRANT EXECUTE ON FUNCTION {dispatch} TO {login};
+                    INSERT INTO orchestration.subscription_sender_authority
+                        (login_role,deployment_id,workspace_id,provider_ref,qualification_sha256,authority_epoch,enabled)
+                        VALUES ('{login}','{deployment:D}','{workspace:D}','{provider}','{qualification}','{epoch:D}',false);
+                END IF;
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow})
+                    OR NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact}) THEN
+                    RAISE EXCEPTION 'Conflicting subscription sender enrollment';
+                END IF;
+            END $enroll$;
+            """;
+        var readback = $"""
+            SELECT CASE WHEN EXISTS (SELECT FROM orchestration.personal_workspace WHERE singleton
+                    AND workspace_id='{workspace:D}' AND owner_id='{deployment:D}')
+                AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow})
+                AND EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {exact})
+                THEN 'disabled_exact' ELSE 'refused' END AS enrollment_result;
+            """;
+        var operation = await Process(Path.Combine(bin, "postgres"), ["--single", "-D", databaseDirectory, database],
+            token, transaction.ReplaceLineEndings(" ") + "\n" + readback.ReplaceLineEndings(" ") + "\n");
+        if (operation.Code != 0 || !operation.Output.Contains("enrollment_result = \"disabled_exact\"", StringComparison.Ordinal) ||
+            HasPostmasterFile(databaseDirectory) ||
+            (await Process(Path.Combine(bin, "pg_checksums"), ["--check", "-D", databaseDirectory], token)).Code != 0)
+            throw new LocalSetupException("Disabled sender enrollment was not verified. Keep the profile stopped and preserve its cold backup.");
+    }
+
+    private static async Task RequireExactColdCopy(string source, string backup, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var files = new List<string>();
+        var copies = Directory.EnumerateFileSystemEntries(backup).ToDictionary(path => Path.GetFileName(path)!, StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFileSystemEntries(source))
+        {
+            if (!copies.Remove(Path.GetFileName(path), out var copy))
+                throw new LocalSetupException("The cold backup differs from the selected database.");
+            var attributes = File.GetAttributes(path);
+            if (attributes != File.GetAttributes(copy) || (attributes & FileAttributes.ReparsePoint) != 0)
+                throw new LocalSetupException("The cold backup must contain physical files and directories.");
+            if ((attributes & FileAttributes.Directory) != 0)
+            {
+                await RequireExactColdCopy(path, copy, token);
+                continue;
+            }
+            files.Add(path);
+            files.Add(copy);
+            using var original = File.OpenRead(path);
+            using var saved = File.OpenRead(copy);
+            if (original.Length != saved.Length || !SHA256.HashData(original).AsSpan().SequenceEqual(SHA256.HashData(saved)))
+                throw new LocalSetupException("The cold backup differs from the selected database.");
+        }
+        if (copies.Count != 0)
+            throw new LocalSetupException("The cold backup differs from the selected database.");
+        foreach (var batch in files.Chunk(128))
+        {
+            var links = await Process("/usr/bin/stat", ["-f", "%l", .. batch], token);
+            var counts = links.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            if (links.Code != 0 || counts.Length != batch.Length || counts.Any(count => count != "1"))
+                throw new LocalSetupException("The cold backup and database must have independent file links.");
+        }
+    }
+
     internal static bool HasPostmasterFile(string directory)
     {
         var file = new FileInfo(Path.Combine(directory, "postmaster.pid"));

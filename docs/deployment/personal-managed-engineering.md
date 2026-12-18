@@ -104,6 +104,25 @@ cannot adopt the managed configuration.
 
 ## Prepare the existing managed policies
 
+An existing named personal installation can prepare its disabled subscription
+sender database role during offline maintenance. Stop the named installation
+with the Host and retain an exact private cold copy of its PostgreSQL data
+directory on persistent storage. Pass the copy and the current closed
+selection digest to the Host.
+
+```sh
+"$host" local --profile "$profile" enroll-subscription-sender "$cold_database_copy" \
+  "$workspace" "$provider" "$qualification_digest" "$authority_epoch" --closed-sha256 "$selection_digest"
+```
+
+The command checks that the database is stopped, compares the copy's file
+contents and verifies page checksums. It uses the existing database authority
+schema under the scheduler lock. It requires the persisted personal owner and
+workspace and refuses conflicting bindings. On success the login remains
+disabled, the authority remains disabled and the PostgreSQL ingress rules
+remain unchanged. A subsequent exact retry requires a fresh cold copy of the
+current database. Preserve the original cold copy for recovery.
+
 Use an owner-only `engineering` directory (mode 0700), with configuration
 and credentials readable only by their intended owners. Keep configurations
 and credentials out of the repository and all agent-visible source folders.
