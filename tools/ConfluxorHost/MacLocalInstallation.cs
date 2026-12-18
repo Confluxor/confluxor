@@ -1050,7 +1050,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         {
             settings[field.Name] = field.Name switch
             {
-                "WORK_SOURCES" when field.Value.ValueKind == JsonValueKind.Array => field.Value.GetRawText(),
+                "WORK_SOURCES" when field.Value.ValueKind == JsonValueKind.Array => CompactWorkSources(field.Value),
                 "WORK_SOURCE_TLS_BACKEND" when field.Value.ValueKind == JsonValueKind.String &&
                     field.Value.GetString() == "platform" &&
                     document.RootElement.TryGetProperty("WORK_SOURCES", out var sources) &&
@@ -1090,6 +1090,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 throw new LocalSetupException("Personal managed settings require exact lowercase SHA-256 pins.");
             return digest;
         }
+    }
+
+    private static string CompactWorkSources(JsonElement sources)
+    {
+        // launchctl prints environment values verbatim. Keep JSON on one line
+        // so nested object delimiters cannot terminate the job readback.
+        using var bytes = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(bytes))
+            sources.WriteTo(writer);
+        return Utf8.GetString(bytes.ToArray());
     }
 
     private static byte[] ReadPinnedEngineeringFile(string path, string digest, int maximumBytes)

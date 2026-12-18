@@ -2,6 +2,9 @@
 
 ## V12.1 production qualification
 
+- Serialize personal managed work sources on one line for exact launchd
+  readback during the management-only Build transition.
+
 - Support a private, immutable local verifier image for registered personal
   imported Builds. Add an offline CLI compile fixture with pinned .NET and Python.
 
