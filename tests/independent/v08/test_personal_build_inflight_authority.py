@@ -528,7 +528,9 @@ class InflightScenario(funded.FundedImportedBuild):
                     "SELECT kind, coalesce(reason::text, ''), coalesce(governance->>'rule', ''), "
                     "coalesce(governance->>'outcome', ''), "
                     "coalesce(governance->>'after', ''), coalesce(dispatch_id::text, ''), extract(epoch FROM observed_at) "
-                    f"FROM observability.operational_events WHERE run_id = '{run}' ORDER BY observed_at, sequence")]
+                    # Continuation denials carry no run; this database belongs to this scenario alone.
+                    f"FROM observability.operational_events WHERE (run_id = '{run}' OR run_id IS NULL) "
+                    f"AND observed_at >= to_timestamp({t0}) ORDER BY observed_at, sequence")]
 
     @staticmethod
     def relative(row, t0):
