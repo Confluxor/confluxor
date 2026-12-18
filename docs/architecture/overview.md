@@ -340,6 +340,12 @@ uncertain publication before retry. Humans retain merge and release authority.
 
 ## Context, routing and resource governance
 
+Personal remote project policies can bind executable Build authority to one
+imported task revision. Intent creation and subsequent source and scheduling
+authority checks compare the task and revision against the enrolled policy.
+The pinned policy digest also binds the work source and the Build policy
+containing the writable paths and verifier.
+
 The dedicated metered sender can verify an independently qualified local input
 maximum against the exact request, all-in tariff and original ledger reservation
 before its one-use provider effect. The provider usage and independently verified

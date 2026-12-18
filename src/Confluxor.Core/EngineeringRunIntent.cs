@@ -1,10 +1,19 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Core.Workflows;
 
 public sealed record EngineeringProfilePolicy(EngineeringProfileBinding Binding, Guid Repository, string SourceKind,
-    string SourcePolicy, string ExecutionPolicy, WorkSourceKey? WorkSource);
+    string SourcePolicy, string ExecutionPolicy, WorkSourceKey? WorkSource,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EngineeringImportedTaskPin? ImportedTask = null)
+{
+    public bool AllowsIntent(WorkflowMode mode, Guid? task, string? revision) => ImportedTask is null ||
+        mode == WorkflowMode.Build && task == ImportedTask.Task &&
+        StringComparer.Ordinal.Equals(revision, ImportedTask.Revision);
+}
+
+public sealed record EngineeringImportedTaskPin([property: JsonRequired] Guid Task, [property: JsonRequired] string Revision);
 
 public sealed record EngineeringRunIntentRequest(Guid Operation, Guid Project, Guid Profile, long ProfileRevision,
     WorkflowMode Mode, Guid? ImportedTask, string? ExpectedTaskRevision, string? Prompt)
@@ -24,6 +33,8 @@ public sealed record EngineeringRunIntent(Guid Workspace, Guid Principal, Guid O
     long ProfileRevision, Guid Task, string TaskRevision, bool Imported, Guid Run, WorkflowMode Mode, EngineeringProfilePolicy Policy,
     string RequestDigest)
 {
+    public bool MatchesProfileTask() => Policy.AllowsIntent(Mode, Imported ? Task : null, TaskRevision);
+
     public StepInputAuthority DirectAuthority() =>
         new(new(Workspace.ToString("D"), Task.ToString("D"), TaskRevision), Principal, Principal, []);
 }

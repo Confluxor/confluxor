@@ -140,7 +140,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
     private static async Task<SchedulingStatus> ValidateEngineeringIntentProjectionAsync(Session db, Guid actor,
         EngineeringRunIntent intent, CancellationToken ct)
     {
-        if (intent.Principal != actor ||
+        if (intent.Principal != actor || !intent.MatchesProfileTask() ||
             await ReadEngineeringProjectAsync(db, intent.Workspace, actor, intent.Project, ct) is null)
             return SchedulingStatus.Denied;
         var profile = await ReadLatestCodeProfileAsync(db, intent.Workspace, intent.Project, intent.Profile, ct);
@@ -181,7 +181,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             policy.Binding != current.Binding) return null;
 
         var intent = await ReadRunIntentAsync(db, workspace, principal, operation, policy, ct);
-        if (intent is null || intent.Policy != policy ||
+        if (intent is null || intent.Policy != policy || !intent.MatchesProfileTask() ||
             intent.Imported && !await AuthorizesImportedIntentAsync(db, workspace, principal, intent.Task,
                 intent.TaskRevision, policy.WorkSource, ct)) return null;
 

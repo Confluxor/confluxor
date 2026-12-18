@@ -64,7 +64,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
     private static async Task<EngineeringRunIntentResult> ReserveRunIntentAsync(Session db, Guid workspace, Guid principal,
         EngineeringRunIntentRequest request, EngineeringProfilePolicy policy, string digest, DateTimeOffset now, CancellationToken ct)
     {
-        if (request.ImportedTask is { } imported &&
+        if (!policy.AllowsIntent(request.Mode, request.ImportedTask, request.ExpectedTaskRevision) ||
+            request.ImportedTask is { } imported &&
             !await AuthorizesImportedIntentAsync(db, workspace, principal, imported, request.ExpectedTaskRevision!, policy.WorkSource, ct))
             return new(SchedulingStatus.Denied);
 

@@ -272,6 +272,18 @@ resolution refuses it. The pre-submit catalogue can list protected remote
 documentation as read context and must declare empty writable paths and no
 executable checks.
 
+Enroll the executable policy separately from its pre-submit policy. For a
+task-scoped personal pilot, set `importedTask` in the executable project policy
+to an object with `task` (the imported task UUID) and `revision` (the exact
+authenticated task revision). Set `executionPolicy` to the digest of the
+Build policy containing the authorized paths and verifier. Retain the pinned
+remote source policy, including any explicit absent-path grants. The Worker
+checks the task pin at intent creation, source acquisition, scheduling and
+verification. Managed installations and read-only policies reject this field.
+If the task changes, verify its new scope through the authorized workflow
+before enrolling a new binding and profile revision. A stale intent stays
+bound to its original revision.
+
 ### Native selection
 
 Set `managedSha256` in the existing `selection.json` to the digest of

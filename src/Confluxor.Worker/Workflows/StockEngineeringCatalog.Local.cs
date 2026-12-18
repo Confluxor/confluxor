@@ -231,7 +231,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     private bool Current(LocalExecution configured, EngineeringRunIntent intent, bool historicalActivity)
     {
-        if (intent.Mode != WorkflowMode.Build || configured.Configuration.ReviewImportedBuild && !intent.Imported || intent.Imported &&
+        if (intent.Mode != WorkflowMode.Build || !intent.MatchesProfileTask() ||
+            configured.Configuration.ReviewImportedBuild && !intent.Imported || intent.Imported &&
             (intent.Policy.SourceKind != "remote-git" || configured.Configuration is { Version: 3, ReviewImportedBuild: false }) ||
             !SupportsEngineeringSource(configured, intent, historicalActivity) ||
             intent.Workspace != configured.Workspace || intent.Policy.ExecutionPolicy != configured.Pin ||

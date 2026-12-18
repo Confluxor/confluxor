@@ -172,7 +172,8 @@ public static class ManagementHost
                 operationConfiguration.Deployment != personalIdentity.Principal))
                 throw new InvalidOperationException("Managed personal engineering requires the production database and its enrolled local owner.");
             var profilePolicies = profilePolicyPath is null ? null :
-                EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!, allowPreSubmit: personalPreSubmit);
+                EngineeringProfilePolicies.Load(profilePolicyPath, profilePolicyPin!, allowPreSubmit: personalPreSubmit,
+                    allowPersonalTaskPin: managedPersonal);
             var nativeRehearsalSetup = rehearsalTls && personalIdentity is not null && nativeEngineering is null &&
                 localDiagnostics is null && projectsMode == "personal-and-shared" && !operationConfiguration.AdmissionEnabled &&
                 !operationConfiguration.DispatchEnabled && !operationConfiguration.PublicationEnabled && sourceProfile is null;

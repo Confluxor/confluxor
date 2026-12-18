@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+- Allow a personal executable remote project policy to bind an imported
+  Build to one exact task and revision. Intent creation and downstream
+  authority checks enforce the binding.
+
 - Prepare the first credential epoch for a stopped, named personal
   subscription receiver using its authenticated catalogue and exact mounted
   credential. Managed epochs and subsequent rotation retain independent approval.

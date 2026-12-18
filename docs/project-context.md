@@ -21,6 +21,10 @@ debit becomes available.
 
 ## Current status · 15 December 2026
 
+The personal remote engineering profile supports a separate task and revision
+pin for imported Builds. Enrollment and intent authorization retain separate
+policy checks. The private pilot still requires installed workflow proof.
+
 V09 local acceptance is closed at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tree `7e79d2635660e585d4fc7320b49e9f2ada548b4e`). The owner accepted all applicable V09 local obligations at this exact integrated candidate. The retained engineering scopes subsequently integrated at:
 
 | Milestone | Integrated commit | Accepted engineering scope |

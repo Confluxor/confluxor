@@ -22,7 +22,8 @@ internal sealed partial class EngineeringProfilePolicies
         [property: JsonRequired] Guid[] Principals,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkSourceConnection = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkSourceContainer = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreSubmit = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreSubmit = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EngineeringImportedTaskPin? ImportedTask = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -37,7 +38,8 @@ internal sealed partial class EngineeringProfilePolicies
     private EngineeringProfilePolicies(string path, string pin, Dictionary<Guid, (EngineeringProfileBinding, Policy)> entries) =>
         (this.path, this.pin, this.entries) = (path, pin, entries);
 
-    internal static EngineeringProfilePolicies Load(string path, string pin, bool allowPreSubmit = false)
+    internal static EngineeringProfilePolicies Load(string path, string pin, bool allowPreSubmit = false,
+        bool allowPersonalTaskPin = false)
     {
         if (!Path.IsPathFullyQualified(path) || !EngineeringGenerationInventory.Digest(pin))
             throw new InvalidDataException("Engineering profile policies require an absolute path and a SHA-256 pin.");
@@ -62,6 +64,9 @@ internal sealed partial class EngineeringProfilePolicies
                     ? !allowPreSubmit || policy.SourceKind != "remote-git" || policy.ExecutionPolicy is not null ||
                         policy.WorkSourceConnection is null
                     : !EngineeringGenerationInventory.Digest(policy.ExecutionPolicy)) ||
+                policy.ImportedTask is { } imported && (!allowPersonalTaskPin || policy.PreSubmit ||
+                    policy.SourceKind != "remote-git" || policy.WorkSourceConnection is null || imported.Task == Guid.Empty ||
+                    imported.Revision is not { Length: > 0 and <= 256 } || imported.Revision.Any(char.IsControl)) ||
                 policy.Principals is not { Length: > 0 and <= 128 } || Array.Exists(policy.Principals, id => id == Guid.Empty) ||
                 policy.Principals.Distinct().Count() != policy.Principals.Length ||
                 (policy.WorkSourceConnection is null) != (policy.WorkSourceContainer is null) ||
@@ -90,7 +95,7 @@ internal sealed partial class EngineeringProfilePolicies
             return null;
         var source = picked.WorkSourceConnection is { } connection && picked.WorkSourceContainer is { } container
             ? new WorkSourceKey(workspace, connection, container) : null;
-        return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, execution, source);
+        return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, execution, source, picked.ImportedTask);
     }
 
     private (EngineeringProfileBinding Binding, Policy Policy)? Find(Guid workspace, Guid project, Guid actor, Guid policy)
