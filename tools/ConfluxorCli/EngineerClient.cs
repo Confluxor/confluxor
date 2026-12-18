@@ -701,8 +701,10 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (beforeGovernance != null) path += "?before=" + beforeGovernance;
             if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
             var privateBuild = privateLoopback && origin.IsLoopback && args is ["run", "execute-intent", _];
+            var sourceCapture = args is ["run", "capture-source", _, _];
             var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _];
-            var extended = privateBuild || publicationCommand;
+            // Remote source acquisition can run for two minutes before sending response headers.
+            var extended = privateBuild || sourceCapture || publicationCommand;
             var guardedApply = privateLoopback && origin.IsLoopback && args is ["run", "apply-intent", _, _];
             var maximumResponse = privateLoopback && origin.IsLoopback && args is ["run", "export-intent", _]
                 ? MaximumCandidateExportBytes : MaximumBytes;

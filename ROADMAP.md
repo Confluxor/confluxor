@@ -17,6 +17,10 @@ after separate visibility authorization and before distribution.
 
 The notes below preserve revision-bound historical checkpoints.
 
+The V12.1 personal pilot is testing recovery of an expired execution window
+for an already accepted and sealed imported Build. The original issue source
+and runtime maintenance candidate have separate revision custody.
+
 The personal pilot separates expired local occupancy from durable reservations.
 Up to three selected unresolved qualification dispatches still count against the original
 token ceilings. The closed renewal path checks all selected original histories before rebinding. Live

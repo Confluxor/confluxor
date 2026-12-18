@@ -556,6 +556,33 @@ Managed Builds still require a registry digest. The stock verifier continues
 to require an image without declared volumes and launches without networking
 or host mounts. A compile pass establishes compilation only.
 
+### Recover an expired execution window for a sealed intent
+
+The installed personal Build inventory supports one optional
+`executionRenewal` entry. Use it only after authoritative readback confirms
+the accepted operation, its immutable source seal and the absence of a
+scheduled run. Confirm the outcome of any interrupted execution request
+before proceeding.
+
+Keep the original Build policy file and task-bound profile unchanged. In
+the hash-pinned Build inventory, retain the original `policies` entry and
+bind the renewal with `workspace`, `principal`, `operation`, `run`,
+`project`, `profile`, `profileRevision`, `task`, `taskRevision`,
+`requestDigest`, `executionPolicy`, `sourceDigest` and `qualification`.
+Use the original request digest, Build policy SHA-256, source seal digest
+and selected sender's catalogue qualification digest. Use UTC `startsAt`
+and `expiresAt` values. The window starts at or after the original expiry,
+lasts at most 12 minutes and ends within the active provider grant.
+
+The Worker accepts this inventory only for the installed personal,
+provider-managed subscription Build with separate author and review
+dispatches on the same registered route. It verifies the existing session,
+profile, assignment, source authority, provider evidence and verifier
+through normal execution. First admission stores the renewed grant in the
+same transaction as the original run's scheduling record. A different
+window produces a different grant revision and conflicts with an existing
+admission. Keep the exact inventory pinned while the admitted run proceeds.
+
 ### Bound the writable source context
 
 In a pinned local Build policy version 2 or 3 for a remote Git source,

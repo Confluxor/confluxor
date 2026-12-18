@@ -57,6 +57,17 @@ public sealed partial class StockEngineeringCatalog
     private static decimal ImportedRunMaximum(QualifiedGateway gateway) =>
         gateway.MaximumUsd * EngineeringStageGraph.Roles(false).Length;
 
+    private static AcceptedIntentExecutionRenewal? RenewalFor(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source) =>
+        execution.Renewal is { } renewal && renewal.Matches(intent, source) ? renewal : null;
+
+    private static string ImportedOrOriginalGrantRevision(LocalExecution execution, EngineeringRunIntent intent,
+        EngineeringSourceBaseline source, QualifiedGateway gateway)
+    {
+        var original = QualifiedGrantRevision(execution, intent, source, gateway);
+        return RenewalFor(execution, intent, source)?.Bind(original) ?? original;
+    }
+
     private bool ImportedAuthorityCurrent(LocalExecution execution, EngineeringIntentExecution admission)
     {
         var now = clock.GetUtcNow();
@@ -81,11 +92,13 @@ public sealed partial class StockEngineeringCatalog
             gateways?.RegistrationCurrent(provider, now, hasDirectPolicy: true) != true)
             return null;
 
+        var renewal = RenewalFor(execution, intent, source);
+        if (renewal is not null && !renewal.Current(now, gateway.ExpiresAt)) return null;
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
             nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
-            gateway.Recipient, gateway.EvidenceDigest, gateway.MaximumUsd, policy.GrantExpiresAt!.Value) { Role = role };
+            gateway.Recipient, gateway.EvidenceDigest, gateway.MaximumUsd, renewal?.ExpiresAt ?? policy.GrantExpiresAt!.Value) { Role = role };
         var exact = new GrantedEngineeringGateway(gateway, grant);
-        return exact.Current(now) ? new(exact, QualifiedGrantRevision(execution, intent, source, author)) : null;
+        return exact.Current(now) ? new(exact, ImportedOrOriginalGrantRevision(execution, intent, source, author)) : null;
     }
 
     private async Task<EngineeringIntentPlan?> PrepareQualifiedImportedIntentAsync(LocalExecution execution,

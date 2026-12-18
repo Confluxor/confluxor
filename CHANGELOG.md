@@ -2,6 +2,10 @@
 
 ## V12.1 production qualification
 
+The pinned personal Build inventory can supply a bounded execution window
+for one accepted, sealed imported run. First admission records the renewed
+grant revision with the original intent and source seal.
+
 Personal Build startup validates Docker configuration and recovery custody
 inside the enrolled profile before opening verifier directories or running the
 helper. Private startup logs identify the verifier recovery phase.
@@ -627,6 +631,8 @@ Durable workflow and identity integration remain open.
 
 
 ## Unreleased
+
+- Give `run capture-source` a bounded response deadline that covers remote source acquisition. Add a synthetic transport regression for delayed headers and caller cancellation.
 
 - Add v2 source proposals, independent review with bounded revision, qualified local/commercial/prepaid inference, scoped funding contracts, reproducible browser verification and safe milestone branch retirement. Real-model acceptance and native regression remain open. [V02.8](docs/implementation/milestone-v02-8.md)
 

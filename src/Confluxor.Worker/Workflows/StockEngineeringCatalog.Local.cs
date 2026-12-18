@@ -39,7 +39,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private ImmutableDictionary<string, LocalExecution> local = ImmutableDictionary<string, LocalExecution>.Empty;
 
     private sealed record LocalBuildPolicyFile(string File, string Sha256, Guid? Workspace = null);
-    private sealed record LocalBuildInventory(int Version, LocalBuildPolicyFile[] Policies);
+    private sealed record LocalBuildInventory(int Version, LocalBuildPolicyFile[] Policies,
+        AcceptedIntentExecutionRenewal? ExecutionRenewal = null);
 
     private sealed record LocalBuildConfiguration(int Version, string Catalog, string Recipient, string Model,
         string Funding, decimal MaximumUsd, string? WritablePath, BuildBackendConfiguration Verification,
@@ -74,7 +75,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private sealed record LocalExecution(string ConfigurationPath, string Pin, Guid Workspace, LocalBuildConfiguration Configuration,
         IEngineeringBuildBackend Backend, LocalDirectorySourceCapture Capture, IEngineeringRunSourceStore Sources,
         IEngineeringSchedulingReads Runs, EngineeringProfilePolicies Policies, ProviderRegistry Registry,
-        FileEngineeringCandidateStore Artifacts);
+        FileEngineeringCandidateStore Artifacts, AcceptedIntentExecutionRenewal? Renewal = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -112,6 +113,19 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                     entry.Workspace == Guid.Empty || executions.ContainsKey(entry.Sha256))
                     throw new InvalidDataException("Invalid or duplicate local Build policy pin.");
                 Add(entry.File, entry.Sha256, entry.Workspace ?? Workspace, ReadLocalPolicy(entry.File, entry.Sha256));
+            }
+            if (inventory.ExecutionRenewal is { } renewal)
+            {
+                if (personalProfileDirectory is null || !allowRemote || gateways is not { PersonalInstallation: true } ||
+                    !renewal.Valid || !executions.TryGetValue(renewal.ExecutionPolicy, out var original) ||
+                    original.Workspace != renewal.Workspace || original.Configuration is not
+                        { Version: 3, ReviewImportedBuild: true, Reviewer: null, MaximumUsd: 0, GrantExpiresAt: { } expiry } ||
+                    !renewal.Replaces(expiry) ||
+                    gateways.FindService(original.Configuration.Recipient) is not
+                        { InstallationCatalogueQualification: true, UsesPersonalSubscription: true } service ||
+                    renewal.Qualification != service.EvidenceDigest || renewal.ExpiresAt > service.ExpiresAt)
+                    throw new InvalidDataException("Invalid personal accepted-intent execution renewal.");
+                executions[original.Pin] = original with { Renewal = renewal };
             }
             verifiedInventory = (path, pin);
         }
@@ -248,7 +262,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         return gateways?.FindService(configured.Configuration.Recipient) is { } gateway &&
             (configured.Configuration.ReviewImportedBuild ? ImportedPolicyMatches(configured.Configuration) :
                 QualifiedPolicyMatches(configured.Configuration, gateway)) && admission.GrantRevision ==
-                QualifiedGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
+                ImportedOrOriginalGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
             gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&
             configured.Configuration.MaximumUsd == admission.MaximumAllowanceUsd;
     }

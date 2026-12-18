@@ -194,6 +194,12 @@ the workflow was queued, dispatch the trusted workflow from current main.
 
 ## Source recovery and runner safety
 
+If remote source capture takes longer than the normal CLI header window,
+allow the bounded capture command to finish. On an uncertain response, read
+the original operation and source seal before any further request. If the
+source seal exists and the personal Build execution window has expired, see
+[sealed intent recovery](deployment/personal-managed-engineering.md#recover-an-expired-execution-window-for-a-sealed-intent).
+
 Source restoration and the protected runner correction were explicitly approved
 and are applied. Do not request those approvals again or replay restoration over
 existing files. Both Python portable runners use

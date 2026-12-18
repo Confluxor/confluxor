@@ -1,0 +1,40 @@
+using System.Security.Cryptography;
+using System.Text;
+using Confluxor.Core.Workflows;
+
+namespace Confluxor.Worker.Workflows;
+
+// An optional, deployment-pinned replacement for the expired local execution
+// window. Intake, the sealed source and the original Build policy stay intact.
+internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Principal, Guid Operation, Guid Run,
+    Guid Project, Guid Profile, long ProfileRevision, Guid Task, string TaskRevision, string RequestDigest,
+    string ExecutionPolicy, string SourceDigest, string Qualification, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt)
+{
+    internal bool Valid =>
+        Workspace != Guid.Empty && Principal != Guid.Empty && Operation != Guid.Empty && Run != Guid.Empty &&
+        Project != Guid.Empty && Profile != Guid.Empty && ProfileRevision > 0 && Task != Guid.Empty &&
+        TaskRevision is { Length: > 0 and <= 256 } && !TaskRevision.Any(char.IsControl) &&
+        EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
+        EngineeringGenerationInventory.Digest(SourceDigest) && EngineeringGenerationInventory.Digest(Qualification) &&
+        StartsAt.Offset == TimeSpan.Zero && ExpiresAt.Offset == TimeSpan.Zero && StartsAt > DateTimeOffset.UnixEpoch &&
+        ExpiresAt > StartsAt && ExpiresAt - StartsAt <= TimeSpan.FromMinutes(12);
+
+    internal bool Replaces(DateTimeOffset originalExpiry) => StartsAt >= originalExpiry;
+
+    internal bool Current(DateTimeOffset now, DateTimeOffset providerExpiresAt) =>
+        now >= StartsAt && now < ExpiresAt && ExpiresAt <= providerExpiresAt;
+
+    internal bool Matches(EngineeringRunIntent intent, EngineeringSourceBaseline source) =>
+        intent is { Imported: true, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
+        intent.Policy.ImportedTask == new EngineeringImportedTaskPin(Task, TaskRevision) &&
+        intent.Workspace == Workspace && intent.Principal == Principal && intent.Operation == Operation && intent.Run == Run &&
+        intent.Project == Project && intent.Profile == Profile && intent.ProfileRevision == ProfileRevision &&
+        intent.Task == Task && intent.TaskRevision == TaskRevision && intent.RequestDigest == RequestDigest &&
+        intent.Policy.ExecutionPolicy == ExecutionPolicy && source.Valid && source.Workspace == Workspace &&
+        source.Run == Run && source.Repository == intent.Policy.Repository && source.SourcePolicy == intent.Policy.SourcePolicy &&
+        source.Digest == SourceDigest;
+
+    internal string Bind(string originalGrantRevision) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
+            $"personal-accepted-intent-execution-v1|{originalGrantRevision}|{StartsAt.UtcTicks}|{ExpiresAt.UtcTicks}"))));
+}
