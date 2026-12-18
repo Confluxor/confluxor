@@ -37,10 +37,11 @@ installed = local.installed
 PROVIDER = "fixture-subscription"
 MODEL = "fixture-model"
 EXPECT = os.environ.get("INFLIGHT_EXPECT", "fixed")
-LAUNCH_LEAD_MS = int(os.environ.get("INFLIGHT_LAUNCH_LEAD_MS", "750"))
+# ContinueAsync reaches the receiver about 2.7 s after it starts on the reference Mac.
+LAUNCH_LEAD_MS = int(os.environ.get("INFLIGHT_LAUNCH_LEAD_MS", "2600"))
 STATES = ["Queued", "Deferred", "Leased", "Dispatching", "ReconciliationRequired", "Completed", "Cancelled",
           "Rejected", "AwaitingClarification"]
-POLICY_DENIED = 12  # SchedulingReason.PolicyDenied marks an evaluation revoked during invocation.
+POLICY_DENIED = 12  # Governance "after" = SchedulingReason.PolicyDenied marks a revocation during invocation.
 SEED_PROJECT = installed.ROOT / "tests/independent/engineering/Seed.csproj"
 SEED_DLL = installed.ROOT / "tests/independent/engineering/bin/Debug/net10.0/Seed.dll"
 MIGRATIONS = installed.ROOT / "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql"
@@ -287,7 +288,7 @@ class PersonalBuildInflightAuthority(funded.FundedImportedBuild):
         self.assertLess(call["arrived"] + 30, call["permitDeadline"] + 0.5)
         self.assertGreater(call["permitDeadline"], 40.5)
         author = self.stage(trace, call["dispatch"])
-        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["reason"] == POLICY_DENIED]
+        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["after"] == POLICY_DENIED]
         if EXPECT == "baseline":
             self.assertEqual(75, trace["exit"], trace["driver"])
             self.assertNotIn("replied", call)
@@ -327,7 +328,7 @@ class PersonalBuildInflightAuthority(funded.FundedImportedBuild):
         self.assertNotIn("replied", call)
         self.assertTrue(call["trigger"] <= call["closed"] <= call["trigger"] + 2.5, call)
         self.assertLess(call["closed"], 30.0)
-        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["reason"] == POLICY_DENIED]
+        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["after"] == POLICY_DENIED]
         self.assertEqual(1, len(revoked), trace["events"])
         self.assertTrue(call["trigger"] <= revoked[0]["at"] <= call["trigger"] + 2.5, revoked)
         author = self.stage(trace, call["dispatch"])
@@ -555,9 +556,11 @@ class PersonalBuildInflightAuthority(funded.FundedImportedBuild):
         return jobs
 
     def events(self, run, t0):
-        return [dict(kind=kind, reason=int(reason) if reason else None, dispatch=dispatch, at=round(float(at) - t0, 3))
-                for kind, reason, dispatch, at in self.query(
-                    "SELECT kind, coalesce(reason::text, ''), coalesce(dispatch_id::text, ''), extract(epoch FROM observed_at) "
+        return [dict(kind=kind, reason=int(reason) if reason else None, outcome=int(outcome) if outcome else None,
+                     after=int(after) if after else None, dispatch=dispatch, at=round(float(at) - t0, 3))
+                for kind, reason, outcome, after, dispatch, at in self.query(
+                    "SELECT kind, coalesce(reason::text, ''), coalesce(governance->>'outcome', ''), "
+                    "coalesce(governance->>'after', ''), coalesce(dispatch_id::text, ''), extract(epoch FROM observed_at) "
                     f"FROM observability.operational_events WHERE run_id = '{run}' ORDER BY observed_at, sequence")]
 
     @staticmethod
