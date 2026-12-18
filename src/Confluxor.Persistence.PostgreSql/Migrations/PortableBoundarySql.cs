@@ -413,10 +413,16 @@ internal static class PortableBoundarySql
                AND (SELECT count(*)=6 AND bool_and(c.convalidated AND NOT c.condeferrable) AND
                     count(*) FILTER (WHERE pg_get_constraintdef(c.oid,true) = ANY(ARRAY[
                         'PRIMARY KEY (deployment_id, revision)','UNIQUE (deployment_id, operation_id)','CHECK (revision > 0)',
-                        'CHECK (maximum_words >= 1 AND maximum_words <= 65536)',
-                        'CHECK (maximum_serialized_bytes >= 1 AND maximum_serialized_bytes <= 65536)']))=5
+                        format('CHECK (maximum_words >= 1 AND maximum_words <= %s)', input_storage.maximum),
+                        format('CHECK (maximum_serialized_bytes >= 1 AND maximum_serialized_bytes <= %s)', input_storage.maximum)]))=5
                     AND count(*) FILTER (WHERE c.conname='subscription_input_ceiling_events_provider_ref_check' AND c.contype='c')=1
-                    FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.subscription_input_ceiling_events'))
+                    FROM pg_constraint c
+                    CROSS JOIN (SELECT CASE WHEN EXISTS (
+                        SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                        WHERE n.nspname='orchestration' AND p.proname='read_subscription_sender_dispatch'
+                            AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='{{SenderAuthorityStoredInputBody}}'
+                    ) THEN {{Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes}} ELSE 65536 END AS maximum) input_storage
+                    WHERE c.conrelid=to_regclass('orchestration.subscription_input_ceiling_events'))
            ))
            AND (to_regclass('orchestration.workspace_provider_policy_events') IS NULL OR (
                (SELECT bool_and(a.attnotnull=(a.attnum<=9) AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated='')
