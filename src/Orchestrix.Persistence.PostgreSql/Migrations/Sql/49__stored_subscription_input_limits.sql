@@ -1,10 +1,10 @@
 -- Existing overrides and revisions remain authoritative. This only enlarges the storage range.
 ALTER TABLE orchestration.subscription_input_ceiling_events
     DROP CONSTRAINT subscription_input_ceiling_events_maximum_words_check,
-    DROP CONSTRAINT subscription_input_ceiling_events_maximum_serialized_bytes_check,
+    DROP CONSTRAINT subscription_input_ceiling_event_maximum_serialized_bytes_check,
     ADD CONSTRAINT subscription_input_ceiling_events_maximum_words_check
         CHECK (maximum_words BETWEEN 1 AND 262144),
-    ADD CONSTRAINT subscription_input_ceiling_events_maximum_serialized_bytes_check
+    ADD CONSTRAINT subscription_input_ceiling_events_bytes_check
         CHECK (maximum_serialized_bytes BETWEEN 1 AND 262144);
 
 CREATE OR REPLACE FUNCTION orchestration.read_subscription_sender_dispatch(
