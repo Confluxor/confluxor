@@ -53,11 +53,16 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
     internal RoutingDecision? Decision { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
 
-    internal bool Current(DateTimeOffset now)
+    internal bool Current(DateTimeOffset now, bool alreadyInvoking = false)
     {
-        var deadline = now + ProviderTimeout;
+        // The signed personal sender already enforces the deadline fixed at handoff.
+        // Poll current authority without requiring room for another full call.
+        var deadline = now + (alreadyInvoking && Service.InstallationCatalogueQualification &&
+            Service.UsesPersonalSubscription && Grant.Mode == nameof(WorkflowMode.Build) &&
+            Grant.Role is "author" or "review" or "author-revision" or "review-revision"
+                ? TimeSpan.Zero : ProviderTimeout);
         return Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
-            deadline <= Service.ExpiresAt && deadline <= Grant.ExpiresAt &&
+            deadline <= Service.ExpiresAt && now < Grant.ExpiresAt && deadline <= Grant.ExpiresAt &&
             (Service.Funding != ExecutionFunding.Subscription && Service.Evidence.DedicatedMetered is null ||
                 deadline <= Service.StatusExpiresAt);
     }

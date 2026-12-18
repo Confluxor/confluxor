@@ -11,7 +11,8 @@ namespace Confluxor.Core.Workflows;
 public sealed partial class EngineeringWorkflowService
 {
     private async Task<SchedulingResult> ContinueGeneratedBuildAsync(Guid workspace, Guid task, Guid principal,
-        ScheduledJob parent, ClarificationEvent checkpoint, CancellationToken token, Func<bool>? hasCurrentIdentity)
+        ScheduledJob parent, ClarificationEvent checkpoint, CancellationToken token, Func<bool>? hasCurrentIdentity,
+        Func<bool>? invocationCurrent = null)
     {
         if (parent.State == ScheduledState.Deferred)
         {
@@ -334,7 +335,8 @@ public sealed partial class EngineeringWorkflowService
                         Encoding.UTF8.GetByteCount(response) <= 32768
                         ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask, hasCurrentIdentity: hasCurrentIdentity)
                 {
-                    CheckSourceAuthority = intent is null ? null : SourceCurrentAsync
+                    CheckSourceAuthority = intent is null ? null : SourceCurrentAsync,
+                    InvocationCurrent = invocationCurrent
                 };
                 var done = await execution.RunAsync(stageId, Worker, TimeSpan.FromMinutes(6), ct);
                 if (done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&

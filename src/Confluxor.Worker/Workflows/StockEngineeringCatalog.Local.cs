@@ -266,6 +266,9 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     public bool IsIntentCurrent(EngineeringIntentExecution admission) =>
         SelectLocal(admission.Intent) is { } configured && ExactIntentGrant(configured, admission);
 
+    public bool IsIntentInvocationCurrent(EngineeringIntentExecution admission) =>
+        SelectLocal(admission.Intent) is { } configured && ExactIntentGrant(configured, admission, alreadyInvoking: true);
+
     public async Task<bool> CheckIntentSourceAuthorityAsync(EngineeringIntentExecution admission, CancellationToken token)
     {
         if (SelectLocal(admission.Intent) is not { } configured || !ExactIntentGrant(configured, admission)) return false;
@@ -280,10 +283,10 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             await configured.Capture.RemoteSourceCurrentAsync(admission.Intent, snapshot, AllowsLoopbackSourceFixture, token) &&
             SelectLocal(admission.Intent) == configured;
 
-    private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission) =>
+    private bool ExactIntentGrant(LocalExecution configured, EngineeringIntentExecution admission, bool alreadyInvoking = false) =>
         MatchesRecordedIntentGrant(configured, admission) && (configured.Configuration.Version != 3 ||
             (configured.Configuration.ReviewImportedBuild
-                ? ImportedAuthorityCurrent(configured, admission)
+                ? ImportedAuthorityCurrent(configured, admission, alreadyInvoking)
                 : IssueQualifiedIntent(configured, admission.Intent, admission.Source, clock.GetUtcNow()) is not null));
 
     private bool MatchesRecordedIntentGrant(LocalExecution configured, EngineeringIntentExecution admission)

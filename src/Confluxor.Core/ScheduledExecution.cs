@@ -42,6 +42,7 @@ public sealed class ScheduledExecution(
 
     internal EngineeringIntentExecution? EngineeringIntent { get; init; }
     internal Func<CancellationToken, Task<bool>>? CheckSourceAuthority { get; init; }
+    internal Func<bool>? InvocationCurrent { get; init; }
 
     public async Task<ScheduledExecutionResult> RunNextAsync(string worker, TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
@@ -328,7 +329,9 @@ public sealed class ScheduledExecution(
         bool CurrentQualification() => qualification?.Current(clock.GetUtcNow()) == true &&
             hasCurrentIdentity?.Invoke() == true;
 
-        bool MayInvoke(bool starting) => (qualification is null ? hasCurrentIdentity?.Invoke() != false : CurrentQualification()) &&
+        bool MayInvoke(bool starting) => (qualification is null
+            ? (starting ? hasCurrentIdentity : InvocationCurrent ?? hasCurrentIdentity)?.Invoke() != false
+            : CurrentQualification()) &&
             (controls is null || (starting ? controls.MayDispatch(job.Work.ProviderId) : !controls.ProviderDisabled(job.Work.ProviderId)));
 
         async Task<bool> CheckCurrentDispatchAsync(CancellationToken token, bool starting = true)

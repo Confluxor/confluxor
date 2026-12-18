@@ -38,6 +38,8 @@ public interface IEngineeringIntentWorkflowPlans : IEngineeringWorkflowPlans
 
     bool IsIntentCurrent(EngineeringIntentExecution admission);
 
+    bool IsIntentInvocationCurrent(EngineeringIntentExecution admission) => IsIntentCurrent(admission);
+
     Task<bool> CheckIntentSourceAuthorityAsync(EngineeringIntentExecution admission, CancellationToken token) =>
         Task.FromResult(IsIntentCurrent(admission));
 
