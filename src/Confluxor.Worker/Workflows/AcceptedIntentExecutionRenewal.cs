@@ -13,12 +13,10 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
     AcceptedIntentExecutionRenewal.CredentialContinuity? Continuity = null,
     string? CurrentTaskRevision = null, string? ProviderIssueRevision = null, string? InstructionSha256 = null, Confluxor.Core.Scheduling.AcceptedAuthorRecovery? AuthorRecovery = null)
 {
-    internal sealed record CredentialContinuity(string PreviousCatalogueFile, string PreviousCredentialSha256,
-        string? PreviousAuthorCredentialSha256 = null)
+    internal sealed record CredentialContinuity(string PreviousCatalogueFile, string PreviousCredentialSha256)
     {
         internal bool Valid => !string.IsNullOrEmpty(PreviousCatalogueFile) &&
-            Path.IsPathFullyQualified(PreviousCatalogueFile) && QualifiedGateway.ValidDigest(PreviousCredentialSha256) &&
-            (PreviousAuthorCredentialSha256 is null || QualifiedGateway.ValidDigest(PreviousAuthorCredentialSha256));
+            Path.IsPathFullyQualified(PreviousCatalogueFile) && QualifiedGateway.ValidDigest(PreviousCredentialSha256);
     }
     internal AcceptedTaskProjection? Projection => CurrentTaskRevision is not null &&
         ProviderIssueRevision is not null && InstructionSha256 is not null
@@ -33,7 +31,6 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
         EngineeringGenerationInventory.Digest(SourceDigest) && QualifiedGateway.ValidDigest(Qualification) &&
         (Continuity is null || Continuity.Valid) &&
-        (Continuity?.PreviousAuthorCredentialSha256 is null || AuthorRecovery is not null) &&
         (AuthorRecovery is null || AuthorRecovery.Valid &&
             (Continuity is null ? AuthorRecovery.PreviousQualification is null :
                 AuthorRecovery.PreviousQualification is { } previous && previous != Qualification)) &&

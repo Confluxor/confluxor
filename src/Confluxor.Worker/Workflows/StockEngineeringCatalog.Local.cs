@@ -168,7 +168,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                         UsesPersonalSubscription: true, MatchesPersonalCredentialPredecessor: { } matches } service ||
                     service.EvidenceDigest != renewal.Qualification ||
                     !matches(predecessor, continuity.PreviousCredentialSha256) ||
-                    !MatchesAuthorPredecessor(renewal, continuity, predecessor, matches) ||
+                    renewal.AuthorRecovery is { } recovery && !service.ConfirmsConsumedAuthorPermit(recovery) ||
                     !EquivalentPersonalCatalogue(ReadLocalPolicy(continuity.PreviousCatalogueFile, config.Catalog),
                         predecessor, renewal.Qualification))
                     throw new InvalidDataException("The accepted intent's personal credential continuity could not be verified.");
@@ -204,18 +204,6 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             executions.Add(digest, new(file, digest, workspace, config, backend, capture, sources, runs, policies, registry,
                 new FileEngineeringCandidateStore(OutputDirectory, workspace)));
         }
-    }
-
-    private static bool MatchesAuthorPredecessor(AcceptedIntentExecutionRenewal renewal,
-        AcceptedIntentExecutionRenewal.CredentialContinuity continuity, string buildPredecessor,
-        Func<string, string, bool> matches)
-    {
-        var authorPredecessor = renewal.AuthorRecovery?.PreviousQualification;
-        if (authorPredecessor is null || authorPredecessor == buildPredecessor)
-            return continuity.PreviousAuthorCredentialSha256 is null;
-
-        return continuity.PreviousAuthorCredentialSha256 is { } authorCredential &&
-            matches(authorPredecessor, authorCredential);
     }
 
     private bool EquivalentPersonalCatalogue(byte[] bytes, string previousEpoch, string currentEpoch)

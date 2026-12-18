@@ -835,9 +835,9 @@ If an author dispatch became uncertain after an earlier lease renewal, its
 qualification can differ from the one in the frozen Build. Keep the Build's
 original catalogue and credential digest in `continuity`. Set
 `authorRecovery.previousQualification` to the durable author dispatch's
-qualification. When the two differ, also supply
-`continuity.previousAuthorCredentialSha256`. The Worker verifies both
-historical qualification digests against the current registered sender
-configuration. The scheduler and sender check the durable dispatch and the
-consumed permit before permitting a distinct author attempt. The original
-attempt and its reservations remain open for reconciliation.
+qualification. The Worker authenticates the frozen Build predecessor and
+checks the consumed permit for the retained author. Before admitting or
+sending a replacement, scheduling and sender authority independently
+match the author qualification to the durable dispatch and verify the
+original run and reservations. The original attempt and its reservations
+remain open for reconciliation.
