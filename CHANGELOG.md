@@ -665,6 +665,9 @@ Durable workflow and identity integration remain open.
 
 ## Unreleased
 
+- Allow qualified personal Build routes to use larger revisioned deployment and workspace input limits. Recheck sealed input budgets at both PostgreSQL launch fences.
+
+
 - Give `run capture-source` a bounded response deadline that covers remote source acquisition. Add a synthetic transport regression for delayed headers and caller cancellation.
 
 - Add v2 source proposals, independent review with bounded revision, qualified local/commercial/prepaid inference, scoped funding contracts, reproducible browser verification and safe milestone branch retirement. Real-model acceptance and native regression remain open. [V02.8](docs/implementation/milestone-v02-8.md)

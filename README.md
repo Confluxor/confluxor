@@ -105,6 +105,9 @@ milestone-specific status must be read with each linked verification record.
 
 ## Providers and Platforms
 
+The personal subscription Build profile supports [revisioned input limits](docs/deployment/dedicated-provider-sender.md#revising-stored-subscription-input-limits).
+
+
 The qualified personal ChatGPT Build route supports [opt-in installation budgets](docs/deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
 
 Core contracts do not require a specific provider or operating system. Concrete

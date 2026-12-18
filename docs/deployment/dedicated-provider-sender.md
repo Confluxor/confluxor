@@ -582,3 +582,19 @@ responses in strict UTF-8. The artifact store independently applies its
 technical byte limit and strict decoding. The direct Build route uses the
 compatibility response-byte profile. Larger configured Build budgets apply to
 the imported stage graph.
+
+### Revising stored subscription input limits
+
+The installation provider-configuration input-limits operation uses the current
+deployment revision and a unique operation ID. The workspace provider-input-limits
+operation uses the current workspace and installation revisions. A larger
+personal Build limit requires an eligible, qualified installed route with an
+explicit input ceiling. A deployment change can select a value within that
+route's active input limits. A workspace change can narrow the deployment
+setting. An explicit empty workspace override list removes workspace overrides.
+
+Migration 49/1049 enlarges the stored range to the 256 KiB wire bound. It
+preserves existing deployment events and workspace overrides. After upgrading a
+route, use the authorized operations to revise old explicit restrictions. A
+legacy route still applies its legacy input bound. Both PostgreSQL launch paths
+check the sealed workflow budget and prompt digest against current authority.

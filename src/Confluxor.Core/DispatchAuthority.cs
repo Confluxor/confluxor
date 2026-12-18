@@ -1,3 +1,4 @@
+using Confluxor.Core.Context;
 using Confluxor.Core.Observability;
 using System.Collections.Immutable;
 using Confluxor.Core.Workflows;
@@ -29,6 +30,15 @@ public sealed record SubscriptionInputDispatchCheck(string Provider, Subscriptio
 
     public string? PromptSha256 { get; init; }
     public bool PersonalBuild { get; init; }
+
+    public bool AllowsHandoff(SubscriptionInputLimits current, ExecutionContextReceipt? receipt)
+    {
+        if (receipt?.SubscriptionBudget is not { } sealedBudget)
+            return AllowedBy(current);
+        var sealedInput = sealedBudget.EffectiveInputLimits;
+        return PersonalBuild && receipt.PromptSha256 == PromptSha256 && PromptSha256 is not null &&
+            sealedInput is not null && sealedInput.Within(current) && AllowedBy(sealedInput);
+    }
 
     public bool AllowedBy(SubscriptionInputLimits limits) => (PersonalBuild ? limits.ValidPersonalWire : limits.Valid) &&
         Words >= 0 && Words <= limits.MaximumWords && Bytes > 0 && Bytes <= limits.MaximumSerializedBytes;

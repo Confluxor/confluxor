@@ -377,6 +377,9 @@ Budget preflight exists today. Quota windows, usage credits and currency-denomin
 
 ## Persistence and security boundaries
 
+Personal subscription Build dispatch rechecks the sealed workflow input budget against current deployment and workspace policy at the PostgreSQL handoff.
+
+
 Windows SCM selects a private NTFS PostgreSQL runtime credential directory when database-backed management is enabled. The Worker selects the exact realm file and validates the handle before reading. PostgreSQL TLS, roles and lineage checks continue through the shared persistence adapter. Native installed evidence is pending. [Windows service boundary](../deployment/windows-native-qualification.md#database-backed-scm-follow-up)
 
 PostgreSQL owns durable execution state and evidence. Production and test have separate databases, roles and credentials. The legacy map remains active. An explicitly selected portable lineage supports default Confluxor and custom identities on fresh PostgreSQL 17 databases. The target placements are local, remote, managed and containerised PostgreSQL. Remote connections require verified TLS and SCRAM. Plaintext is restricted to loopback profiles. The original migrator retains the loopback profile. The portable command consumes explicit connection and credential settings. Default/custom local portable PostgreSQL, TLS/SCRAM and failure-recovery acceptance is recorded; external target-network execution remains unverified. [Database security](database-security.md) · [Connection configuration](../configuration.md#postgresql)

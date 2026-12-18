@@ -14,8 +14,11 @@ public sealed record SubscriptionInputLimits(int MaximumWords, int MaximumSerial
     public bool ValidPersonalWire => MaximumWords is > 0 and <= PersonalBuildTechnicalBounds.RequestBytes &&
         MaximumSerializedBytes is > 0 and <= PersonalBuildTechnicalBounds.RequestBytes;
 
-    public bool Within(SubscriptionInputLimits ceiling) => Valid &&
+    public bool Within(SubscriptionInputLimits ceiling) => ValidPersonalWire && ceiling.ValidPersonalWire &&
         MaximumWords <= ceiling.MaximumWords && MaximumSerializedBytes <= ceiling.MaximumSerializedBytes;
+
+    public SubscriptionInputLimits ForLegacyRoute() =>
+        Tighten(new(MaximumStored, MaximumStored));
 
     public SubscriptionInputLimits Tighten(SubscriptionInputLimits other) =>
         new(Math.Min(MaximumWords, other.MaximumWords), Math.Min(MaximumSerializedBytes, other.MaximumSerializedBytes));

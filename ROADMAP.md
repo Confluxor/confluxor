@@ -4,6 +4,9 @@ The issue #50 Build prerequisite adds opt-in personal subscription execution bud
 
 ## Current milestone status · 15 December 2026
 
+Stored personal Build input limits can be revised through authorized configuration. Offline S5 and installed acceptance are tracked separately.
+
+
 V12.1 personal recovery includes support for an equivalent refreshed
 projection of a sealed imported task, including after the original author
 checkpoint. Live execution still requires a fresh

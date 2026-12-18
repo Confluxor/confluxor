@@ -14,6 +14,8 @@ internal static class PortableBoundarySql
     internal const string SenderAuthorityRecoveryContinuityBody = "978f97d0b05c56b041766ae9112744bde0e222a87018a26a76973546a41e661d";
     internal const string SenderAuthorityExecutionBudgetBody = "adcb3540f50ee8cd36768fe3839f9a76626aa2787dea1d9af9b3cd54e2826bee";
 
+    internal const string SenderAuthorityStoredInputBody = "61ab22336f8d5e776b6f81266bf740727ff4d7cbac573aed6515882bc3da53d2";
+
     internal const string SenderAuthorityRecoveryBody = "f0470399c69297d95fed10d465fbfefb2422a6090e409253d5ca2d7e82da1a4d";
 
     internal const string SenderAuthorityScalarBody = "e20c1fd28ee908bd6e58f5b372acc3de71215bcc17910bb68c306d32a293e6e7";
@@ -794,7 +796,7 @@ internal static class PortableBoundarySql
                   OR CASE WHEN p.oid=to_regprocedure('{{MeteredSenderAuthoritySignature}}')
                         THEN encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') <> '{{MeteredSenderAuthorityBody}}'
                         ELSE encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') NOT IN
-                            ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}','{{SenderAuthorityScalarBody}}','{{SenderAuthorityRecoveryBody}}','{{SenderAuthorityRecoveryContinuityBody}}','{{SenderAuthorityExecutionBudgetBody}}')
+                            ('{{SenderAuthorityStandaloneBody}}','{{SenderAuthorityEngineeringBody}}','{{SenderAuthorityScalarBody}}','{{SenderAuthorityRecoveryBody}}','{{SenderAuthorityRecoveryContinuityBody}}','{{SenderAuthorityExecutionBudgetBody}}','{{SenderAuthorityStoredInputBody}}')
                      END
                   OR p.proacl IS NULL
            )

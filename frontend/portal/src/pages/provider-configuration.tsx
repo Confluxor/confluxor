@@ -13,7 +13,7 @@ const providerRef = (value: unknown): value is string => typeof value === 'strin
 const optionalLabel = (value: unknown): value is string | null => value === null || label(value);
 const optionalTime = (value: unknown): value is string | null => value === null || typeof value === 'string' && Number.isFinite(Date.parse(value));
 const inputLimitsRoute = route + '/input-limits';
-export const subscriptionInputMaximum = 65_536;
+export const subscriptionInputMaximum = 256 * 1024;
 export type SubscriptionInputLimit = { provider: string; maximumWords: number; maximumSerializedBytes: number };
 export type SubscriptionInputSource = 'default' | 'route' | 'workspace';
 

@@ -44,8 +44,12 @@ internal sealed partial class InstallationManagementApi
                 !WorkspaceProviderPolicy.ValidProvider(input.Provider))
                 return new(400);
             var limits = new SubscriptionInputLimits(input.MaximumWords, input.MaximumSerializedBytes);
-            if (!limits.Valid) return new(400);
-            if (!providers.ContainsKey(input.Provider)) return new(422);
+            if (!limits.ValidPersonalWire) return new(400);
+            if (!providers.TryGetValue(input.Provider, out var route)) return new(422);
+            if (route.PersonalBuildBudget is not null
+                ? !limits.Within(route.LocalSubscriptionLimits!)
+                : !limits.Valid)
+                return new(422);
             var status = await store.ChangeSubscriptionInputLimitsAsync(deployment, actor, grant,
                 new(input.Operation, input.ExpectedRevision, input.Provider, limits), Current, ct);
             if (status != 200) return new(status);
@@ -54,7 +58,7 @@ internal sealed partial class InstallationManagementApi
         var routes = providers.Values.OrderBy(route => route.Route.ProviderId, StringComparer.Ordinal).Select(route =>
         {
             var stored = state.Ceilings.SingleOrDefault(entry => entry.Provider == route.Route.ProviderId);
-            var limits = stored?.Limits ?? route.LocalSubscriptionLimits!;
+            var limits = route.EffectiveDeploymentInput(stored?.Limits);
             return new ProviderInputLimitView(route.Route.ProviderId, limits.MaximumWords, limits.MaximumSerializedBytes,
                 stored is null && route.Evidence.SubscriptionInputLimits is null ? "default" : "route");
         }).ToArray();

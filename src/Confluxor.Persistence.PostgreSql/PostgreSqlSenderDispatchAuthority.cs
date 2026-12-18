@@ -149,7 +149,8 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
                 !ImportedAuthorityCurrent(evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent, evidence, latestPossible))
                 return null;
             var limits = wire.DeploymentCeiling is { } ceiling ? check.Baseline.Tighten(ceiling) : check.Baseline;
-            if (!check.AllowedBy(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, limits) ?? limits))
+            if (!check.AllowsHandoff(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, limits) ?? limits,
+                    evidence.Latest.Inputs.ContextReceipt))
                 return null;
 
             launch.Token.ThrowIfCancellationRequested();

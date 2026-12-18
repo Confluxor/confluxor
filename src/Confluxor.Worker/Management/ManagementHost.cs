@@ -882,9 +882,9 @@ public static class ManagementHost
                             provider =>
                             {
                                 var route = catalog.CredentialRoute(provider);
-                                if (route?.LocalSubscriptionLimits is not { } defaults) return null;
+                                if (route?.LocalSubscriptionLimits is null) return null;
                                 var configured = state?.Ceilings.SingleOrDefault(item => item.Provider == provider);
-                                return new(provider, configured?.Limits ?? defaults,
+                                return new(provider, route.EffectiveDeploymentInput(configured?.Limits),
                                     configured is null && route.Evidence.SubscriptionInputLimits is null ? "default" : "route");
                             });
                     }

@@ -6,7 +6,7 @@ namespace Confluxor.Cli;
 internal static class SubscriptionInputLimitCommand
 {
     internal const string InstallationPath = "api/v1/platform/provider-configuration/input-limits";
-    private const int Maximum = 65_536;
+    private const int Maximum = 256 * 1024;
     private const int MaximumRoutes = 64;
     internal sealed record Limit(string Provider, int Words, int Bytes);
 

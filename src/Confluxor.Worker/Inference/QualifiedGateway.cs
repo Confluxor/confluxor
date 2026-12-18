@@ -110,6 +110,12 @@ public sealed class QualifiedGateway
             Route.Model, "registered-oauth", InputBytes, OutputTokens, 30)
         { SubscriptionInputLimits = Evidence.SubscriptionInputLimits };
     internal PersonalBuildTransportBudget? PersonalBuildBudget => PersonalCatalogueRoute?.PersonalBuildBudget;
+
+    internal SubscriptionInputLimits EffectiveDeploymentInput(SubscriptionInputLimits? configured)
+    {
+        var baseline = LocalSubscriptionLimits ?? throw new InvalidOperationException("Subscription input is not configured.");
+        return PersonalBuildBudget is null ? (configured ?? baseline).ForLegacyRoute() : baseline.Tighten(configured ?? baseline);
+    }
     internal TimeSpan ProviderDuration => TimeSpan.FromSeconds(PersonalCatalogueRoute?.TimeoutSeconds ?? PersonalBuildLimits.Compatibility.ExecutionSeconds);
     internal int SubscriptionOutputTokenCeiling => PersonalCatalogueRoute?.MaximumDedicatedOutputTokens ?? PersonalBuildLimits.Compatibility.OutputTokens;
     internal SubscriptionInputLimits? LocalSubscriptionLimits => RequiresSubscriptionInputBound

@@ -143,7 +143,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
                     : baseline;
             }
             catch (Confluxor.Persistence.PostgreSql.PostgreSqlPersistenceException) { return Failure(ExecutionStatus.PolicyUnavailable); }
-            if (gateway.PersonalBuildBudget is not null) limits = baseline.Tighten(limits);
+            limits = gateway.PersonalBuildBudget is not null ? baseline.Tighten(limits) : limits.ForLegacyRoute();
             if (request.WorkspaceSubscriptionInputLimits is { } workspace)
             {
                 // The Build plan has sealed the effective installation and workspace intersection.
@@ -155,7 +155,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             subscriptionPayload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, request.Prompt, limits, out var words, personalBuild: gateway.PersonalBuildBudget is not null);
             if (subscriptionPayload is not null)
                 subscriptionCheck = new(gateway.Route.ProviderId, baseline, words, subscriptionPayload.Length, Deployment)
-                    { PersonalBuild = gateway.PersonalBuildBudget is not null };
+                    { PersonalBuild = gateway.PersonalBuildBudget is not null, PromptSha256 = DedicatedProviderSender.PromptDigest(request.Prompt) };
             if (gateway.LegacySubscriptionBound is { } legacy)
                 effectiveInput = ProviderPreventiveLimits.SubscriptionInput(legacy,
                     gateway.Evidence.ModelRevision, request.Prompt, gateway.InputTokens, deadline);

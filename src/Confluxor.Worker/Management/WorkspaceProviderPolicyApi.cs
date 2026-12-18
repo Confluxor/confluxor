@@ -94,7 +94,7 @@ internal static partial class WorkspaceProviderPolicyApi
             throw new InvalidOperationException("Invalid installed provider eligibility.");
         var ceilings = eligible.Select(provider => subscriptionInput?.Invoke(provider)).OfType<SubscriptionInputCeiling>()
             .OrderBy(item => item.Provider, StringComparer.Ordinal).ToImmutableArray();
-        if (ceilings.Any(item => !eligible.Contains(item.Provider, StringComparer.Ordinal) || !item.Limits.Valid ||
+        if (ceilings.Any(item => !eligible.Contains(item.Provider, StringComparer.Ordinal) || !item.Limits.ValidPersonalWire ||
             item.Source is not ("default" or "route")) ||
             ceilings.Select(item => item.Provider).Distinct(StringComparer.Ordinal).Count() != ceilings.Length)
             throw new InvalidOperationException("Invalid installed subscription input limits.");

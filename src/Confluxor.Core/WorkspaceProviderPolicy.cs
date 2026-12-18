@@ -43,7 +43,7 @@ public sealed record WorkspaceSubscriptionInputLimit(string Provider, int Maximu
 
     public static bool ValidOverrides(ImmutableArray<WorkspaceSubscriptionInputLimit> overrides) =>
         !overrides.IsDefault && overrides.Length <= 64 &&
-        overrides.All(item => item is not null && WorkspaceProviderPolicy.ValidProvider(item.Provider) && item.Limits.Valid) &&
+        overrides.All(item => item is not null && WorkspaceProviderPolicy.ValidProvider(item.Provider) && item.Limits.ValidPersonalWire) &&
         overrides.Select(item => item.Provider).Distinct(StringComparer.Ordinal).Count() == overrides.Length;
 }
 

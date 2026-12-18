@@ -107,7 +107,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
                     return null;
                 var ceiling = check.Deployment == Guid.Empty ? check.Baseline :
                     (await ReadInputCeilings(db, check.Deployment, ct)).Ceilings.SingleOrDefault(entry => entry.Provider == check.Provider)?.Limits ?? check.Baseline;
-                if (!check.AllowedBy(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, ceiling) ?? ceiling))
+                if (check.PersonalBuild) ceiling = check.Baseline.Tighten(ceiling);
+                else ceiling = ceiling.ForLegacyRoute();
+                if (!check.AllowsHandoff(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, ceiling) ?? ceiling,
+                        evidence.Latest.Inputs.ContextReceipt))
                     return null;
             }
             var sampleStarted = Stopwatch.GetTimestamp();
