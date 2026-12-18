@@ -47,6 +47,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME narrow-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME restore-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME rebind-disabled-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER PREVIOUS_QUALIFICATION QUALIFICATION EPOCH RECEIVER_SHA256 --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME prepare-subscription-login ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enable-subscription-authority ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
@@ -128,7 +129,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
             or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
-            or ["narrow-personal-subscription-output", _, _, "--closed-sha256", _]
+            or ["narrow-personal-subscription-output" or "restore-personal-subscription-output", _, _, "--closed-sha256", _]
             or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _]
             or ["enroll-subscription-sender" or "prepare-subscription-login" or "enable-subscription-authority" or
                 "withdraw-subscription-authority", _, _, _, _, _, "--closed-sha256", _]))
@@ -192,7 +193,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             return;
         }
 
-        if (arguments is ["narrow-personal-subscription-output", var configurationPin, var outputLimit, "--closed-sha256", var narrowClosedPin])
+        if (arguments is [("narrow-personal-subscription-output" or "restore-personal-subscription-output") and var outputCommand,
+            var configurationPin, var outputLimit, "--closed-sha256", var narrowClosedPin])
         {
             if (profileName is null || rehearsal || configurationPin.Length != 64 || !configurationPin.All(char.IsAsciiHexDigitLower) ||
                 !int.TryParse(outputLimit, NumberStyles.None, CultureInfo.InvariantCulture, out var tokens) || tokens < 1 ||
@@ -205,8 +207,19 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 selected.ContainsKey("LOCAL_QUALIFICATION_FILE") || selected.Any(pair => pair.Value == "enabled" &&
                     pair.Key is "ADMISSION" or "DISPATCH" or "LOCAL_ENGINEERING_APPLY" or "PUBLICATION"))
                 throw new LocalSetupException("Output narrowing requires a closed pinned subscription receiver.");
-            var changed = await Process(Worker, ["provider-narrow-personal-subscription-output", receiver.Directory,
-                FilePath("chatgpt-registration"), configurationPin.ToUpperInvariant(), outputLimit], token);
+            var grant = FilePath("chatgpt-registration");
+            var currentPin = configurationPin.ToUpperInvariant();
+            string[] change;
+            if (outputCommand == "restore-personal-subscription-output")
+            {
+                if (!selected.TryGetValue("LOCAL_PERSONAL_OUTPUT_FILE", out var policyPath))
+                    throw new LocalSetupException("Output restore requires the exact pinned personal output policy.");
+                change = ["provider-restore-personal-subscription-output", receiver.Directory, grant, currentPin,
+                    policyPath, selected["LOCAL_PERSONAL_OUTPUT_SHA256"], outputLimit];
+            }
+            else
+                change = ["provider-narrow-personal-subscription-output", receiver.Directory, grant, currentPin, outputLimit];
+            var changed = await Process(Worker, change, token);
             if (changed.Code != 0 || changed.Output.Trim() is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigitUpper))
                 throw new LocalSetupException("The personal subscription output limit change was refused. The profile remains stopped.");
             Console.WriteLine($"Subscription sender configuration SHA-256: {digest.ToLowerInvariant()}");

@@ -2,12 +2,12 @@ namespace Confluxor.Core.Scheduling;
 
 /// <summary>A pinned local admission ceiling for one subscription deployment.</summary>
 public sealed record PersonalOutputAdmission(int Version, Guid Owner, Guid Workspace, string Provider,
-    Guid GlobalAccount, Guid ProviderAccount, int OriginalLimit, int OutputLimit)
+    Guid GlobalAccount, Guid ProviderAccount, int OriginalLimit, int OutputLimit, int MaximumResponseTokens = 1024)
 {
     public bool Valid => Version == 1 && Owner != Guid.Empty && Workspace != Guid.Empty &&
         WorkspaceProviderPolicy.ValidProvider(Provider) && GlobalAccount != Guid.Empty && ProviderAccount != Guid.Empty &&
         GlobalAccount != ProviderAccount && OriginalLimit is > 0 and <= 32768 &&
-        OutputLimit > OriginalLimit && OutputLimit <= 2 * OriginalLimit;
+        OutputLimit > OriginalLimit && OutputLimit <= 2 * OriginalLimit && MaximumResponseTokens is > 0 and <= 1024;
 }
 
 public sealed partial class SchedulingTransaction

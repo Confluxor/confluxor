@@ -305,11 +305,12 @@ accounting definitions, prior holds and actual usage. The scheduler applies
 the policy only when original quarantine evidence is still intact. Managed
 providers, USD accounts, credit settings and concurrency are unaffected.
 
-A verified historical sender configuration can restore its former bound with
-`provider-restore-personal-subscription-output`. Pass the private historical
-file, exact digest and its exact limit. The operation rejects configuration
-drift beyond the output bound and rotated bearer digest, and uses the normal
-activation fence, catalogue observation and closed receiver rebind.
+The stopped host can restore a personal sender bound using
+`restore-personal-subscription-output` with the current receiver configuration
+digest, the exact `maximumResponseTokens` from the pinned output document,
+and the closed selection digest. Restoration is capped at 1024 and uses the
+existing activation fence, same grant, authenticated catalogue observation
+and closed receiver rebind.
 
 When sizing personal subscription capacity, allow for the qualification
 request and all four possible Build inference requests, including a revision
