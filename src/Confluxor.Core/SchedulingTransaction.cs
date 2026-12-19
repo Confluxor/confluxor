@@ -324,8 +324,11 @@ public sealed partial class SchedulingTransaction
         if (job.State == ScheduledState.Cancelled) return new(SchedulingStatus.AlreadyApplied, Job: job);
         if (job.State is ScheduledState.Completed or ScheduledState.Rejected) return new(SchedulingStatus.Conflict, Job: job);
         if (job.DispatchId is not null)
+        {
+            ReleaseBuildOccupancy(job);
             return Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
                 Version = job.Version + 1 }, SchedulingStatus.Applied);
+        }
         ReleaseBeforeDispatch(job);
         if (recordClarification && CurrentQuestion(id) is { } question)
             Record(job with { Version = job.Version + 1 }, ClarificationEventKind.Cancelled, null, question.Inputs, []);
@@ -372,8 +375,11 @@ public sealed partial class SchedulingTransaction
         {
             if (job.State is not (ScheduledState.Leased or ScheduledState.Dispatching) || job.LeaseExpiresAt > now) continue;
             if (job.DispatchId is not null)
+            {
+                ReleaseBuildOccupancy(job);
                 Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
                     Version = job.Version + 1 }, SchedulingStatus.Applied);
+            }
             else
             {
                 ReleaseBeforeDispatch(job);
@@ -416,6 +422,7 @@ public sealed partial class SchedulingTransaction
                 return new(SchedulingStatus.Conflict, SchedulingReason.Replay, job);
         }
         var terminal = job.TerminalConfirmed || evidence.TerminalConfirmed;
+        var buildAttempt = HasBuildStageAttempt(job);
         var personalOutput = job.Governed && job.Work.Funding == ExecutionFunding.Subscription
             ? clarifications.LastOrDefault(entry => entry.JobId == job.Work.Id && entry.Kind == ClarificationEventKind.Dispatched)
                 ?.ProviderDispatch : null;
@@ -424,10 +431,11 @@ public sealed partial class SchedulingTransaction
         {
             var account = accounts[row.AccountId]; var key = account.Definition.Resource;
             var actual = row.Actual;
-            if (Occupancy(key.Kind)) { if (terminal) actual = 0; }
+            var occupancy = Occupancy(key.Kind);
+            if (occupancy) { if (terminal || buildAttempt) actual = 0; }
             else if (terminal && observations.TryGetValue(key, out var observed) && observed is not null) actual = observed;
-            // Nonterminal observations cannot release the capacity of an operation still running.
-            var held = terminal && actual is not null ? 0 : row.Held;
+            // Only local occupancy can be released when a Build attempt stops with unknown consumption.
+            var held = (terminal && actual is not null) || (buildAttempt && occupancy) ? 0 : row.Held;
             var consumedDelta = (actual ?? 0) - (row.Actual ?? 0);
             var updated = account with { Reserved = account.Reserved - row.Held + held,
                 Consumed = checked(account.Consumed + consumedDelta) };
@@ -452,6 +460,25 @@ public sealed partial class SchedulingTransaction
                 overrun ? SchedulingReason.ResourceOverrun : SchedulingReason.None, Version = job.Version + 1 }, SchedulingStatus.Applied);
         WakeCapacityWaiters();
         return result;
+    }
+
+    private bool HasBuildStageAttempt(ScheduledJob job) => job.Governed &&
+        TryGeneratedStage(job.Work.WorkReference, out var run, out _, out var role) &&
+        clarifications.LastOrDefault(entry => entry.JobId == job.Work.Id &&
+            entry.Kind == ClarificationEventKind.Registered)?.Inputs.BuildAttempt is { } attempt &&
+        BuildStageAttempt.First(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]) == attempt;
+
+    private void ReleaseBuildOccupancy(ScheduledJob job)
+    {
+        if (job.Lease is not { } lease || !HasBuildStageAttempt(job)) return;
+        foreach (var row in reservations.Values.Where(r => r.JobId == job.Work.Id && r.Epoch == lease.Epoch &&
+                     r.Held > 0 && Occupancy(accounts[r.AccountId].Definition.Resource.Kind)).ToArray())
+        {
+            var account = accounts[row.AccountId];
+            accounts[row.AccountId] = account with { Reserved = account.Reserved - row.Held };
+            reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = 0, Actual = 0 };
+        }
+        WakeCapacityWaiters();
     }
 
     private void ReleaseBeforeDispatch(ScheduledJob job)

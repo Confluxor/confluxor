@@ -1,5 +1,9 @@
 # Changelog
 
+- Persist exact generated Build attempts and accepted output digests for
+  policy-bound runs. Reuse verified stage output on continuation. Release
+  local occupancy on uncertainty while retaining the metered consumption hold.
+
 - Capture a stable GitHub issue content revision separately from its local
   assignment and reader projection. Persist Build policy snapshots and source
   seals in the scheduler's transactions. Preserve exact position when a

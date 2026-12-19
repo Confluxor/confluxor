@@ -54,6 +54,15 @@ public abstract record SchedulingMutation
                 (authority.Scope.Revision != exact.TaskRevision || !authority.MayAnswer(authority.Scope, Requester) ||
                  !Quote.Enforceable || Quote.MaximumUsd > binding.MaximumAllowanceUsd || Quote.ValidFrom > tx.TransactionTime || Quote.ExpiresAt <= tx.TransactionTime))
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            BuildStageAttempt? buildAttempt = null;
+            if (binding?.Intent.Policy.BuildPolicy is not null &&
+                SchedulingTransaction.TryGeneratedStage(Work.WorkReference, out var run, out _, out var role))
+            {
+                if (run != binding.Intent.Run ||
+                    BuildStageAttempt.First(run, role, Work.WorkReference[(Work.WorkReference.LastIndexOf(':') + 1)..]) is not { } attempt)
+                    return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
+                buildAttempt = attempt;
+            }
             // A caller can only target the current imported task revision. Owner answers enter
             // exclusively through the scheduler's question operation.
             var inputs = new ScheduledStepInputs(Definition, authority, Work.Id.ToString("N"),
@@ -61,7 +70,8 @@ public abstract record SchedulingMutation
                     Context.ContextOrigin.OwnerDecision).ToImmutableArray())
             {
                 UsageQuote = Quote, EngineeringPolicyDigest = PolicyDigest, StageGraph = StageGraph,
-                Capacity = Capacity, FallbackFrom = FallbackFrom, RoutingEvidence = RoutingEvidence, EngineeringIntent = intent
+                Capacity = Capacity, FallbackFrom = FallbackFrom, RoutingEvidence = RoutingEvidence, EngineeringIntent = intent,
+                BuildAttempt = buildAttempt
             };
             if (FallbackFrom is { } predecessor && !tx.MayScheduleFallback(predecessor, Work, inputs))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
@@ -158,11 +168,13 @@ public abstract record SchedulingMutation
     public SchedulingResult Apply(SchedulingTransaction tx) => this switch
     {
         RegisterPlain p => tx.Enqueue(p.Work),
-        RegisterGoverned g => g.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
+        RegisterGoverned g => g.Inputs.BuildAttempt is not null ||
+            g.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
             g.Work.WorkReference == PersonalProviderQualification.WorkReference
             ? new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied)
             : DurableScheduling.Enqueue(tx, g.Work, g.Inputs, g.RequireWorkspace),
-        RegisterPersonalQualification q => q.Qualification.Current(tx.TransactionTime) && q.HasCurrentAuthority() &&
+        RegisterPersonalQualification q => q.Inputs.BuildAttempt is null &&
+            q.Qualification.Current(tx.TransactionTime) && q.HasCurrentAuthority() &&
             tx.FindMembership(q.Qualification.Workspace, q.Qualification.Owner) is
                 { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active } &&
             tx.GetMemberCredit(q.Qualification.Workspace, q.Qualification.Owner) is not null

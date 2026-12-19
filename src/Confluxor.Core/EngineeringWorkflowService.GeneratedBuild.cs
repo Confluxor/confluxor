@@ -24,6 +24,8 @@ public sealed partial class EngineeringWorkflowService
         if (parent.State == ScheduledState.Rejected || (parent.State == ScheduledState.Completed && parent.Reason == SchedulingReason.WorkUnavailable)) return new(SchedulingStatus.Denied, parent.Reason, parent);
         if (parent.State == ScheduledState.Completed) return new(SchedulingStatus.AlreadyApplied, Job: parent);
         var intent = checkpoint.Inputs.EngineeringIntent;
+        var stageOutputs = intent?.Intent.Policy.BuildPolicy is not null ? storage as IBuildStageOutputStore : null;
+        if (intent?.Intent.Policy.BuildPolicy is not null && stageOutputs is null) return Unavailable();
         var intentPlans = intent is null ? null : plans as IEngineeringIntentBuildPlans;
         var catalog = plans as IGeneratedEngineeringCatalog;
         var verifier = intent is null ? backend as IGeneratedBuildVerifier : intentPlans?.IntentBuildBackend(intent.Intent);
@@ -53,7 +55,7 @@ public sealed partial class EngineeringWorkflowService
         if (graph?.QualifiedIntentGrant is { } qualifiedGrant &&
             (intent?.GrantRevision != qualifiedGrant || qualifiedStages is null)) return Unavailable();
         var parallel = !policy.ParallelAuthorPaths.IsEmpty;
-        if (parallel != (graph?.ParallelAuthors ?? false)) return Unavailable();
+        if (parallel != (graph?.ParallelAuthors ?? false) || parallel && stageOutputs is not null) return Unavailable();
         var structuredWorkspaceReview = intent?.Intent.Imported == true && policy.ProposalVersion == 3;
         var tree = policy.Baseline;
         var writable = new JsonArray();
@@ -103,6 +105,8 @@ public sealed partial class EngineeringWorkflowService
                 if (policy.Apply(author.Response) is not { } proposed) return await RejectParentAsync();
                 candidate = proposed;
                 authorDispatch = author.Dispatch;
+                if (stageOutputs is not null && await AcceptOutputAsync(authorRole, authorDispatch, author.Response,
+                    BuildRunEventKind.StageSucceeded) is { } pause) return pause;
             }
             var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
             candidateDigest = Sha(diff.Span);
@@ -133,12 +137,21 @@ public sealed partial class EngineeringWorkflowService
             {
                 var accepts = ReviewAccepts(reviewer.Response, policy.Digest(), candidateDigest);
                 if (!await RecordReviewAsync(accepts ? "accept" : "invalid", [])) return Unavailable();
+                if (stageOutputs is not null && await AcceptOutputAsync(reviewRole, reviewDispatch, reviewer.Response,
+                    accepts ? BuildRunEventKind.ReviewAccepted : BuildRunEventKind.ReviewRejected) is { } pause) return pause;
                 if (!accepts) return await RejectParentAsync();
                 break;
             }
             var decision = preview is not null ? SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview)
                 : SourceProposalReview.ParseWorkspace(reviewer.Response, policy, candidateDigest, changed);
             if (!await RecordReviewAsync(decision?.Disposition ?? "invalid", decision?.Findings ?? [])) return Unavailable();
+            if (stageOutputs is not null && await AcceptOutputAsync(reviewRole, reviewDispatch, reviewer.Response,
+                decision?.Disposition switch
+                {
+                    "accept" => BuildRunEventKind.ReviewAccepted,
+                    "revise" => BuildRunEventKind.RevisionRequested,
+                    _ => BuildRunEventKind.ReviewRejected
+                }) is { } reviewPause) return reviewPause;
             if (decision?.Disposition == "accept") break;
             if (decision?.Disposition != "revise" || previousDiff is not null) return await RejectParentAsync();
             previousDiff = candidateDigest;
@@ -154,6 +167,22 @@ public sealed partial class EngineeringWorkflowService
                     findings.Count(f => f.Severity == "info"), findings.Count(f => f.Severity == "warning"),
                     findings.Count(f => f.Severity == "error")), token)
                 : Task.FromResult(true);
+
+        async Task<SchedulingResult?> AcceptOutputAsync(string role, Guid dispatch, string response, BuildRunEventKind completion)
+        {
+            var step = BuildStageAttempt.First(work.Id, role, "")!;
+            var digest = Sha(Encoding.UTF8.GetBytes(response));
+            if (await stageOutputs!.ReadBuildStageOutputAsync(intent!, step.Stage, step.Ordinal, token) is { } existing)
+                return existing.Dispatch == dispatch && existing.Digest == digest ? null : Unavailable();
+            var prefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
+            var prior = await scheduler.ReadPriorStageAsync(prefix, token);
+            if (prior is null || (await scheduler.ReadEngineeringRunAsync(prior.Job, token)).Current?.Inputs.BuildAttempt is not { } attempt ||
+                !await stageOutputs.AcceptBuildStageOutputAsync(intent!, checkpoint.Id, new(attempt, prior.Job, dispatch, digest),
+                    completion, () => hasCurrentIdentity?.Invoke() != false, token)) return Unavailable();
+            return completion == BuildRunEventKind.ReviewRejected ||
+                completion == BuildRunEventKind.RevisionRequested && role == "review-revision"
+                ? await RejectParentAsync() : new(SchedulingStatus.Deferred, Job: parent);
+        }
 
         bool MayDispatch(string provider) => Controls.MayDispatch(provider) && hasCurrentIdentity?.Invoke() != false;
 
@@ -241,6 +270,20 @@ public sealed partial class EngineeringWorkflowService
             CancellationToken ct)
         {
             var refPrefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
+            if (stageOutputs is not null && BuildStageAttempt.First(work.Id, role, "") is { } stageIdentity &&
+                await stageOutputs.ReadBuildStageOutputAsync(intent!, stageIdentity.Stage, stageIdentity.Ordinal, ct) is { } acceptedOutput)
+            {
+                var priorEvidence = await scheduler.ReadEngineeringRunAsync(acceptedOutput.Job, ct);
+                var priorResponse = priorEvidence.HasExactReceipt && priorEvidence.Current?.Inputs.BuildAttempt == acceptedOutput.Attempt &&
+                    priorEvidence.ConfirmsGeneratedStage(parent, checkpoint, role, acceptedOutput.Dispatch) && hasCurrentIdentity?.Invoke() != false
+                    ? await ReadPersistedOutputAsync(priorEvidence, acceptedOutput.Dispatch, ct) : null;
+                if (priorResponse is not null && Sha(Encoding.UTF8.GetBytes(priorResponse)) == acceptedOutput.Digest &&
+                    policy.AcceptsResponse(priorResponse))
+                    return (new(SchedulingStatus.AlreadyApplied, Job: priorEvidence.Job), acceptedOutput.Dispatch, priorResponse);
+                if (storage is IBuildRunFaultStore faults)
+                    await faults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);
+                return (Unavailable(), default, null);
+            }
             // An external run UUID cannot pre-claim this identity. The scheduler atomically
             // enforces one stage per parent/role and returns the recorded work on replay.
             var prior = await scheduler.ReadPriorStageAsync(refPrefix, ct);
@@ -323,7 +366,7 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stored.State is ScheduledState.Cancelled or ScheduledState.Rejected)
                 return (await RejectParentAsync(), default, null);
-            if (stored.State == ScheduledState.ReconciliationRequired && role is "author" or "author-revision" &&
+            if (stageOutputs is null && stored.State == ScheduledState.ReconciliationRequired && role is "author" or "author-revision" &&
                 hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
             {
                 if (await scheduler.RecordHeldComputationAsync(stage, registry, ct) is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied &&
@@ -354,7 +397,7 @@ public sealed partial class EngineeringWorkflowService
                     lease = TimeSpan.FromSeconds(Math.Max(lease.TotalSeconds,
                         personal.CoordinationSeconds + PersonalBuildTechnicalBounds.SettlementMarginSeconds));
                 var done = await execution.RunAsync(stageId, Worker, lease, ct);
-                if (done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
+                if (stageOutputs is null && done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
                     role is "author" or "author-revision" && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
                     await scheduler.RecordHeldComputationAsync(await scheduler.ReadEngineeringRunAsync(stageId, ct), registry, ct);
                 if (done.Scheduling.Job?.State != ScheduledState.Completed) return (done.Scheduling, default, null);

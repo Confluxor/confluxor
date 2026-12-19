@@ -542,7 +542,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                         WHERE $3 IS NULL OR EXISTS (SELECT FROM orchestration.projects WHERE project_id = $3)
                         ON CONFLICT (project_id, task_id) DO NOTHING
                         """, token, Uuid(Guid.NewGuid()), Text(w.TaskId), Text(w.ProjectId), Time(job.EnqueuedAt));
-                await SaveOneAsync("""
+                var insert = """
                     INSERT INTO orchestration.scheduled_jobs (job_id, task_key, provider_id, work_reference, work_version,
                         format_version, funding, resource_bounds, requested_eligible_at, priority, maximum_claims,
                         enqueued_at, eligible_at, state, claims, version, lease_owner, lease_token, lease_epoch,
@@ -550,11 +550,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     SELECT $1, task_key, $4, $5, $6, 1, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
                         $17, $18, $19, $20, $21, $22, $23, $24
                     FROM orchestration.tasks WHERE task_id = $2 AND project_id IS NOT DISTINCT FROM $3
-                    """, token, Uuid(w.Id), Text(w.TaskId), Text(w.ProjectId), Text(w.ProviderId), Text(w.WorkReference), Text(w.WorkVersion),
+                    """;
+                var parameters = new[] { Uuid(w.Id), Text(w.TaskId), Text(w.ProjectId), Text(w.ProviderId), Text(w.WorkReference), Text(w.WorkVersion),
                     Small((short)w.Funding), Json(JsonSerializer.Serialize(w.Resources, SchedulingTypes.ImmutableArrayResourceQuantity)), Time(w.EligibleAt),
                     Int(w.Priority), Int(w.MaximumClaims), Time(job.EnqueuedAt), Time(job.EligibleAt), Small((short)job.State),
                     Int(job.Claims), Big(job.Version), Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch),
-                    Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Bool(job.Governed));
+                    Time(job.LeaseExpiresAt), Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Bool(job.Governed) };
+                if (registration?.Inputs.BuildAttempt is { } attempt)
+                {
+                    await RegisterBuildStageAttemptAsync(db, job, attempt, token);
+                    insert = insert.Replace("reason, governed)", "reason, governed, step_key, attempt)", StringComparison.Ordinal)
+                        .Replace("$23, $24", "$23, $24, $25, $26", StringComparison.Ordinal);
+                    parameters = [.. parameters, Text(attempt.StepKey), Int(attempt.Number)];
+                }
+                await SaveOneAsync(insert, token, parameters);
             }
             else if (job != old)
                 await SaveOneAsync("""
@@ -573,14 +582,50 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 """, token, Uuid(item.Id), Uuid(item.JobId), Big(item.Version), Small((short)item.Kind),
                 Json(JsonSerializer.Serialize(item, SchedulingTypes.ClarificationEvent)));
         var oldRows = before.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
+        var buildAttempts = after.Clarifications.Where(entry => entry.Kind == ClarificationEventKind.Registered &&
+            entry.Inputs.BuildAttempt is not null).Select(entry => entry.JobId).ToHashSet();
+        var buildJobs = after.Jobs.Where(job => buildAttempts.Contains(job.Work.Id)).ToDictionary(job => job.Work.Id);
+        var resourceKinds = after.Accounts.ToDictionary(account => account.Definition.Id, account => account.Definition.Resource.Kind);
         foreach (var row in after.Reservations)
         {
-            if (!oldRows.TryGetValue((row.JobId, row.Epoch, row.AccountId), out var old))
+            oldRows.TryGetValue((row.JobId, row.Epoch, row.AccountId), out var old);
+            if (buildJobs.TryGetValue(row.JobId, out var buildJob))
+            {
+                var occupancy = resourceKinds[row.AccountId] is ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots;
+                var enteredReconciliation = !occupancy && buildJob.Lease?.Epoch == row.Epoch &&
+                    buildJob.State == ScheduledState.ReconciliationRequired &&
+                    oldJobs.GetValueOrDefault(row.JobId)?.State != ScheduledState.ReconciliationRequired;
+                if (row == old && !enteredReconciliation) continue;
+                if (old is null)
+                    await SaveOneAsync("""
+                        INSERT INTO accounting.resource_reservations
+                            (job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount, reservation_class)
+                        VALUES ($1,$2,$3,$4,$5,$6,$7)
+                        """, token, Uuid(row.JobId), Big(row.Epoch), Uuid(row.AccountId), Number(row.Reserved),
+                        Number(row.Held), Number(row.Actual), Small((short)(occupancy ? BuildReservationClass.Occupancy : BuildReservationClass.Consumption)));
+                else
+                {
+                    BuildSettlementBasis? basis = occupancy || buildJob.DispatchId is null ? null :
+                        buildJob.TerminalConfirmed && row.Actual is not null ? BuildSettlementBasis.Reported :
+                        buildJob.State == ScheduledState.ReconciliationRequired && row.Actual is null
+                            ? BuildSettlementBasis.ReconciliationPending : null;
+                    await SaveOneAsync("""
+                        UPDATE accounting.resource_reservations SET held_amount=$4, actual_amount=$5,
+                            settlement_basis=COALESCE($6,settlement_basis),
+                            released_at=CASE WHEN held_amount>0 AND $4=0 THEN COALESCE(released_at,clock_timestamp()) ELSE released_at END
+                        WHERE job_id=$1 AND lease_epoch=$2 AND account_id=$3
+                        """, token, Uuid(row.JobId), Big(row.Epoch), Uuid(row.AccountId), Number(row.Held), Number(row.Actual),
+                        Param(NpgsqlDbType.Smallint, (short?)basis));
+                }
+                continue;
+            }
+            if (row == old) continue;
+            if (old is null)
                 await SaveOneAsync("""
                     INSERT INTO accounting.resource_reservations (job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount)
                     VALUES ($1, $2, $3, $4, $5, $6)
                     """, token, Uuid(row.JobId), Big(row.Epoch), Uuid(row.AccountId), Number(row.Reserved), Number(row.Held), Number(row.Actual));
-            else if (row != old)
+            else
                 await SaveOneAsync("""
                     UPDATE accounting.resource_reservations SET held_amount = $4, actual_amount = $5
                     WHERE job_id = $1 AND lease_epoch = $2 AND account_id = $3

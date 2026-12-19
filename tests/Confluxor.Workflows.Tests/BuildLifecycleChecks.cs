@@ -1,3 +1,5 @@
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 
 internal static class BuildLifecycleChecks
@@ -49,6 +51,7 @@ internal static class BuildLifecycleChecks
         Advance(BuildRunEventKind.DraftConfirmed, BuildRunState.Published, BuildStage.CreateDraft);
         Require(BuildRunMachine.Next(run, new(BuildRunEventKind.Cancel, run.Stage), policy, now, end) is null,
             "terminal run cannot be reopened");
+        CheckUncertainOccupancy(now);
         Console.WriteLine("PASS Build lifecycle policy and transitions");
 
         void Advance(BuildRunEventKind kind, BuildRunState expected, BuildStage stage, BuildReasonCode reason = BuildReasonCode.None)
@@ -57,6 +60,58 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    private static void CheckUncertainOccupancy(DateTimeOffset now)
+    {
+        var run = Guid.NewGuid();
+        var task = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var jobId = Guid.NewGuid();
+        var occupancy = new ResourceKey(ResourceKind.ConcurrentExecutions);
+        var metered = new ResourceKey(ResourceKind.MonetarySpend, "USD");
+        var slot = new CapacityDefinition(Guid.NewGuid(), CapacityScope.Global, null, occupancy, 1);
+        var ceiling = new CapacityDefinition(Guid.NewGuid(), CapacityScope.Global, null, metered, 10);
+        var digest = new string('a', 64);
+        var reference = $"v02-stage:{run:N}:{Guid.NewGuid():N}:review:{digest}";
+        var work = new ScheduledWork(jobId, "fixture", task.ToString("D"), null, reference, "revision",
+            ExecutionFunding.MeteredMonetary, [new(occupancy, 1), new(metered, 3)], now);
+        var lease = new LeaseIdentity(work.Id, "worker", Guid.NewGuid(), 1);
+        var job = new ScheduledJob(work, ScheduledState.Dispatching, now, null, 1, 2, lease, now.AddSeconds(30),
+            Guid.NewGuid(), Governed: true);
+        var inputs = new ScheduledStepInputs(null, new(new(Guid.NewGuid().ToString("D"), task.ToString("D"), "revision"),
+            actor, actor, []), work.Id.ToString("N"), []);
+        var initial = new SchedulingSnapshot([new(slot, 0, 1), new(ceiling, 0, 3)], [job],
+            [new(work.Id, 1, slot.Id, 1, 1, null), new(work.Id, 1, ceiling.Id, 3, 3, null)], []);
+        SchedulingSnapshot WithAttempt(BuildStageAttempt? attempt) => initial with
+        {
+            Clarifications = [new(Guid.NewGuid(), jobId, 1, ClarificationEventKind.Registered, now, actor,
+                inputs with { BuildAttempt = attempt }, [])]
+        };
+        var uncertain = new SettlementEvidence(Guid.NewGuid(), jobId, false, [], "fixture-uncertain");
+        var attempt = BuildStageAttempt.First(run, "review", digest)!;
+        var modern = new SchedulingTransaction(WithAttempt(attempt), now);
+        Require(modern.Settle(lease, uncertain).Job?.State == ScheduledState.ReconciliationRequired, "unknown review stays unsettled");
+        Require(modern.Snapshot.Reservations.Single(row => row.AccountId == slot.Id).Held == 0 &&
+            modern.Snapshot.Reservations.Single(row => row.AccountId == ceiling.Id) is { Held: 3, Actual: null },
+            "uncertainty releases only local occupancy");
+        var terminal = new SettlementEvidence(Guid.NewGuid(), jobId, true, [new(metered, 2)], "fixture-isolated-provider-receipt");
+        Require(modern.Reconcile(terminal).Job?.State == ScheduledState.Completed &&
+            modern.Reconcile(terminal).Status == SchedulingStatus.AlreadyApplied &&
+            modern.Snapshot.Accounts.Single(account => account.Definition.Id == ceiling.Id) is { Consumed: 2, Reserved: 0 },
+            "an exact late receipt settles metered consumption once");
+
+        var legacy = new SchedulingTransaction(WithAttempt(null), now.AddSeconds(31));
+        Require(legacy.Recover() == 1 && legacy.Snapshot.Reservations.All(row => row.Held == row.Reserved && row.Actual is null),
+            "legacy recovery preserves historical holds");
+        var expired = new SchedulingTransaction(WithAttempt(attempt), now.AddSeconds(31));
+        Require(expired.Recover() == 1 && expired.Snapshot.Reservations.Single(row => row.AccountId == slot.Id).Held == 0 &&
+            expired.Snapshot.Reservations.Single(row => row.AccountId == ceiling.Id) is { Held: 3, Actual: null },
+            "lease expiry preserves consumption and releases occupancy for a recorded new attempt");
+        var mismatched = new SchedulingTransaction(WithAttempt(attempt with { InputDigest = new string('b', 64) }),
+            now.AddSeconds(31));
+        Require(mismatched.Recover() == 1 && mismatched.Snapshot.Reservations.All(row => row.Held == row.Reserved),
+            "a mismatched attempt cannot release occupancy");
     }
 
     private static void Require(bool valid, string check)

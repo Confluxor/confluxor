@@ -32,6 +32,21 @@ public enum BuildReservationClass : short { Occupancy = 1, Consumption }
 
 public enum BuildSettlementBasis : short { Reported = 1, AssumedCeiling, ReconciliationPending }
 
+public sealed record BuildStageAttempt(Guid Run, BuildStage Stage, int Ordinal, int Number, string InputDigest)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string StepKey => FormattableString.Invariant($"{Run:N}:{(short)Stage}:{Ordinal}");
+
+    public static BuildStageAttempt? First(Guid run, string role, string inputDigest) => role switch
+    {
+        "author" => new(run, BuildStage.Author, 0, 1, inputDigest),
+        "review" => new(run, BuildStage.Review, 0, 1, inputDigest),
+        "author-revision" => new(run, BuildStage.AuthorRevision, 1, 1, inputDigest),
+        "review-revision" => new(run, BuildStage.ReviewRevision, 1, 1, inputDigest),
+        _ => null
+    };
+}
+
 public readonly record struct BuildRunPosition(BuildRunState State, BuildStage Stage, int Ordinal,
     BuildReasonCode Reason = BuildReasonCode.None, BuildRunState? ResumeTo = null)
 {
@@ -45,6 +60,17 @@ public readonly record struct BuildRunEvent(BuildRunEventKind Kind, BuildStage S
 public interface IBuildRunFaultStore
 {
     Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token);
+}
+
+public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid Dispatch, string Digest);
+
+public interface IBuildStageOutputStore
+{
+    Task<BuildStageOutput?> ReadBuildStageOutputAsync(EngineeringIntentExecution binding, BuildStage stage,
+        int ordinal, CancellationToken token);
+
+    Task<bool> AcceptBuildStageOutputAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        BuildStageOutput output, BuildRunEventKind completion, Func<bool> currentIdentity, CancellationToken token);
 }
 
 /// <summary>Callers prove authority, artifact custody and effect identity before submitting a lifecycle event.</summary>

@@ -183,3 +183,5 @@ For recovery of a sealed personal Build after source registration changes, see t
 The [V1 Build lifecycle foundation](docs/verification/build-lifecycle-phase0.md)
 describes forward migrations 52 and 1052 and the offline engineering custody
 procedure. Installed continuation and publication have separate acceptance gates.
+The [Phase 1A verification record](docs/verification/build-lifecycle-phase1a.md)
+tracks durable stage and accounting coverage.

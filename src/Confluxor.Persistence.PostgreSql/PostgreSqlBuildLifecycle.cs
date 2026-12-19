@@ -5,8 +5,104 @@ using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore
 {
+    public Task<BuildStageOutput?> ReadBuildStageOutputAsync(EngineeringIntentExecution binding, BuildStage stage,
+        int ordinal, CancellationToken token) => binding.Intent.Policy.BuildPolicy is { } policy
+        ? ReadEngineeringAsync((db, ct) => ReadBuildStageOutputAsync(db, binding.Intent, policy.Digest(), stage, ordinal, ct), token)
+        : Task.FromResult<BuildStageOutput?>(null);
+
+    private static async Task<BuildStageOutput?> ReadBuildStageOutputAsync(Session db, EngineeringRunIntent intent, string policyDigest,
+        BuildStage stage, int ordinal, CancellationToken token)
+    {
+        using var command = db.Command("""
+            SELECT o.attempt,o.input_digest,o.job_id,o.artifact_ref,o.output_digest
+            FROM orchestration.engineering_stage_outputs o JOIN orchestration.engineering_runs r ON r.run_id=o.run_id
+            JOIN orchestration.engineering_run_intents i ON i.run_id=r.run_id
+            WHERE o.run_id=$1 AND r.policy_digest=$2 AND o.stage=$3 AND o.ordinal=$4
+                AND i.workspace_id=$5 AND i.principal_id=$6 AND i.operation_id=$7
+            """, Uuid(intent.Run), Text(policyDigest), Small((short)stage), Int(ordinal), Uuid(intent.Workspace),
+                Uuid(intent.Principal), Uuid(intent.Operation));
+        await using var rows = await command.ExecuteReaderAsync(token);
+        if (!await rows.ReadAsync(token)) return null;
+        if (!Guid.TryParseExact(rows.GetString(3), "N", out var dispatch) || dispatch == Guid.Empty)
+            throw new InvalidDataException("Invalid Build stage artifact identity.");
+        return new(new(intent.Run, stage, ordinal, rows.GetInt32(0), rows.GetString(1)), rows.GetGuid(2), dispatch, rows.GetString(4));
+    }
+
+    public Task<bool> AcceptBuildStageOutputAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        BuildStageOutput output, BuildRunEventKind completion, Func<bool> currentIdentity, CancellationToken token)
+    {
+        var intent = binding.Intent;
+        var attempt = output.Attempt;
+        var review = attempt.Stage is BuildStage.Review or BuildStage.ReviewRevision;
+        if (intent.Policy.BuildPolicy is not { } policy || attempt.Run != intent.Run ||
+            output.Digest is not { Length: 64 } || !output.Digest.All(char.IsAsciiHexDigitLower) ||
+            !(review ? completion is BuildRunEventKind.ReviewAccepted or BuildRunEventKind.RevisionRequested or BuildRunEventKind.ReviewRejected
+                : attempt.Stage is BuildStage.Author or BuildStage.AuthorRevision && completion == BuildRunEventKind.StageSucceeded))
+            return Task.FromResult(false);
+
+        return UseAsync(async (connection, committing, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, ct);
+            var now = await DirectoryClockAsync(db, ct);
+            var digest = policy.Digest();
+            var saved = await ReadRunIntentAsync(db, intent.Workspace, intent.Principal, intent.Operation, intent.Policy, ct);
+            if (!currentIdentity() || saved != (intent with { AcceptedProjection = null }) ||
+                await IsRunSupersededAsync(db, intent.Run, ct)) return false;
+            if (review)
+            {
+                var decision = await ReadReviewDecisionAsync(db, intent, output.Dispatch, ct);
+                var recordedCompletion = decision?.Disposition switch
+                {
+                    "accept" => BuildRunEventKind.ReviewAccepted,
+                    "revise" => BuildRunEventKind.RevisionRequested,
+                    "reject" or "invalid" => BuildRunEventKind.ReviewRejected,
+                    _ => (BuildRunEventKind?)null
+                };
+                if (recordedCompletion != completion) return false;
+            }
+            // The scheduler-state lock precedes the per-run lock in all writers.
+            if (await ReadBuildStageOutputAsync(db, intent, digest, attempt.Stage, attempt.Ordinal, ct) is { } existing)
+                return existing == output;
+            if (await db.ScalarAsync("""
+                SELECT state FROM orchestration.engineering_runs
+                WHERE run_id=$1 AND policy_digest=$2 AND stage=$3 AND stage_ordinal=$4 FOR UPDATE
+                """, ct, Uuid(intent.Run), Text(digest), Small((short)attempt.Stage), Int(attempt.Ordinal)) is not short state)
+                return false;
+            var next = BuildRunMachine.Next(new((BuildRunState)state, attempt.Stage, attempt.Ordinal),
+                new(completion, attempt.Stage), policy, now, DateTimeOffset.MaxValue);
+            if (next is not { } position) return false;
+            var parentJob = await ReadAuthorityJobAsync(db, intent.Run, ct);
+            var parent = await ReadCheckpointEventAsync(db, intent.Run, false, ct);
+            var child = await ReadEngineeringRunAsync(db, output.Job, ct);
+            if (parentJob is not { State: ScheduledState.Queued } || parent is null || parent.Id != checkpoint ||
+                parent.Inputs.EngineeringIntent != binding || child.Current?.Inputs.BuildAttempt != attempt ||
+                child.Job is not { Work: var work } ||
+                !SchedulingTransaction.TryGeneratedStage(work.WorkReference, out _, out _, out var role) ||
+                !child.HasExactReceipt || !child.ConfirmsGeneratedStage(parentJob, parent, role, output.Dispatch) ||
+                !currentIdentity()) return false;
+
+            await RequireOneAsync(db, """
+                INSERT INTO orchestration.engineering_stage_outputs
+                    (run_id,stage,ordinal,attempt,job_id,input_digest,output_digest,artifact_ref)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                """, ct, Uuid(attempt.Run), Small((short)attempt.Stage), Int(attempt.Ordinal), Int(attempt.Number),
+                Uuid(output.Job), Text(attempt.InputDigest), Text(output.Digest), Text(output.Dispatch.ToString("N")));
+            await RequireOneAsync(db, """
+                UPDATE orchestration.engineering_runs SET state=$2,stage=$3,stage_ordinal=$4,
+                    version=version+1,updated_at=GREATEST(updated_at,$5) WHERE run_id=$1 AND state=$6
+                """, ct, Uuid(intent.Run), Small((short)position.State), Small((short)position.Stage),
+                Int(position.Ordinal), Time(now), Small(state));
+            if (!currentIdentity()) return false;
+            committing();
+            await transaction.CommitAsync(ct);
+            return true;
+        }, token);
+    }
+
     public Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token)
     {
         if (intent is not { Mode: WorkflowMode.Build, Policy.BuildPolicy: { } policy } ||
@@ -80,5 +176,32 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             WHERE run_id=$5 AND state=$6 AND stage=$7 AND stage_ordinal=$8 AND policy_digest=$9 AND version=1
             """, token, Small((short)sealedSource.State), Small((short)sealedSource.Stage), Int(sealedSource.Ordinal), Time(now),
             Uuid(run), Small((short)initial.State), Small((short)initial.Stage), Int(initial.Ordinal), Text(policy.Digest())) == 1;
+    }
+
+    private static async Task RegisterBuildStageAttemptAsync(Session db, ScheduledJob job, BuildStageAttempt attempt,
+        CancellationToken token)
+    {
+        if (!job.Governed || !SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var run, out _, out var role) ||
+            BuildStageAttempt.First(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]) != attempt)
+            throw new InvalidDataException("The Build attempt does not match its stage registration.");
+
+        if (await db.ScalarAsync("""
+            SELECT state FROM orchestration.engineering_runs
+            WHERE run_id=$1 AND stage=$2 AND stage_ordinal=$3 AND policy_digest IS NOT NULL FOR UPDATE
+            """, token, Uuid(run), Small((short)attempt.Stage), Int(attempt.Ordinal)) is not short state ||
+            (BuildRunState)state != (attempt.Stage switch
+            {
+                BuildStage.Author => BuildRunState.SourceSealed,
+                BuildStage.AuthorRevision => BuildRunState.Revising,
+                _ => BuildRunState.Reviewing
+            }))
+            throw new InvalidOperationException("The Build stage was not eligible under its durable position.");
+
+        if (attempt.Stage == BuildStage.Author)
+            await RequireOneAsync(db, """
+                UPDATE orchestration.engineering_runs SET state=$2, version=version+1, updated_at=GREATEST(updated_at,$3)
+                WHERE run_id=$1 AND state=$4
+                """, token, Uuid(run), Small((short)BuildRunState.Authoring), Time(job.EnqueuedAt),
+                Small((short)BuildRunState.SourceSealed));
     }
 }

@@ -34,6 +34,9 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EngineeringIntentExecution? EngineeringIntent { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildStageAttempt? BuildAttempt { get; init; }
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
@@ -377,7 +380,7 @@ public sealed partial class SchedulingTransaction
     internal bool MatchesEngineeringCheckpoint(Guid jobId, ScheduledStepInputs inputs) =>
         !jobs.ContainsKey(jobId) ||
         clarifications.LastOrDefault(item => item.JobId == jobId) is { Inputs: var existing } &&
-        existing.EngineeringIntent == inputs.EngineeringIntent &&
+        existing.EngineeringIntent == inputs.EngineeringIntent && existing.BuildAttempt == inputs.BuildAttempt &&
         existing.Checkpoint == inputs.Checkpoint && existing.FallbackFrom == inputs.FallbackFrom && existing.Capacity == inputs.Capacity && existing.EngineeringPolicyDigest == inputs.EngineeringPolicyDigest &&
         SameDefinition(existing.Definition, inputs.Definition);
 
@@ -408,6 +411,7 @@ public sealed partial class SchedulingTransaction
             UsageQuote = checkpoint.Inputs.UsageQuote,
             EngineeringPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest,
             EngineeringIntent = checkpoint.Inputs.EngineeringIntent,
+            BuildAttempt = checkpoint.Inputs.BuildAttempt,
             StageGraph = checkpoint.Inputs.StageGraph,
             Capacity = checkpoint.Inputs.Capacity,
             FallbackFrom = checkpoint.Inputs.FallbackFrom,

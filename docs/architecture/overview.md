@@ -747,3 +747,10 @@ records in the existing orchestration and accounting schemas. The legacy
 execution path remains the active path until the new state machine and
 authority gates are integrated and qualified. The [Phase 0 contract](../verification/build-lifecycle-phase0.md)
 records the schema and historical accounting invariants.
+
+For a policy-bound Build, the engine records the input digest and attempt
+number on the existing scheduler job. It binds an accepted output digest to
+the exact settled dispatch before advancing the run. A subsequent poll
+validates the stored bytes against that digest before reusing the result.
+The [Phase 1A verification record](../verification/build-lifecycle-phase1a.md)
+describes the offline coverage and the remaining lifecycle boundaries.

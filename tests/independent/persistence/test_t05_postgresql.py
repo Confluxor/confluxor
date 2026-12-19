@@ -378,11 +378,13 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
 
 SOURCE = r'''
 using System.Reflection;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
 using NpgsqlTypes;
 using Confluxor.Core;
+using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Persistence.PostgreSql;
@@ -517,6 +519,96 @@ if (action == "build-lifecycle-intake")
     var readback = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor, imported.Operation,
         (_, requested) => ResolveImported(requested), () => true, default);
     Check(readback?.Intent == imported, "The same content-bound intent remains authorized after re-projection");
+
+    var intact = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command with { Operation = Guid.NewGuid() },
+        Resolve, () => true, default)).Intent ?? throw new Exception("Stage output intake");
+    var sourceSeal = baseline with { Run = intact.Run };
+    Check(await store.SealEngineeringSourceAsync(intact, sourceSeal, (_, requested) => Resolve(requested),
+        () => true, default) == sourceSeal, "Stage output source seal");
+    var route = new RouteIdentity("fixture", "fixture-model");
+    var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route, "fixture-route", "fixture-grant", 0);
+    var stamp = DateTimeOffset.UtcNow.AddSeconds(-2);
+    var outputTokens = new ResourceKey(ResourceKind.OutputTokens);
+    var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
+    var work = new ScheduledWork(intact.Run, route.ProviderId, intact.Task.ToString("D"), intact.Project.ToString("D"),
+        "fixture-parent", intact.TaskRevision, ExecutionFunding.Local, [new(outputTokens, 64), new(concurrency, 1)], stamp);
+    await store.TransactAsync(tx =>
+    {
+        Check(tx.ChangeMemberCredit(workspace, actor, actor, new(Guid.NewGuid(), MemberCreditChange.EnrolPilot,
+            1, "Disposable Build acceptance")) == SchedulingStatus.Applied, "Synthetic member allowance");
+        Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, outputTokens, 256)).Status == SchedulingStatus.Applied &&
+            tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, concurrency, 1)).Status == SchedulingStatus.Applied &&
+            tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, concurrency, 1)).Status == SchedulingStatus.Applied,
+            "Synthetic Build capacity");
+        return true;
+    });
+    var allowance = new MemberUsageQuote("fixture", stamp, stamp.AddMinutes(5), 0, true);
+    var prerequisite = new StepInputRequirement("fixture", "Fixture source?", TimeSpan.FromMinutes(5),
+        [new(ContextOrigin.Repository, "fixture-source")], ["fixture-version"]);
+    ImmutableArray<StepInputEvidence> facts = [new(intact.DirectAuthority().Scope, prerequisite.Key, "fixture-version",
+        new(ContextOrigin.Repository, "fixture-source", stamp, "fixture-version"))];
+    var parentDefinition = new StepInputDefinition(1, "fixture-definition", "build", WorkflowMode.Build,
+        [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch], [prerequisite]);
+    var registrationType = typeof(SchedulingMutation).GetNestedType("RegisterEngineering", BindingFlags.NonPublic)!;
+    SchedulingMutation Register(ScheduledWork value, StepInputDefinition definition) =>
+        (SchedulingMutation)Activator.CreateInstance(registrationType, [value, workspace, intact.Task, actor, definition,
+            facts, allowance, new string('f', 64), null, null, null, null, null, (Func<bool>)(() => true)])!;
+    var admission = (SchedulingMutation.RegisterEngineeringIntent)Activator.CreateInstance(
+        typeof(SchedulingMutation.RegisterEngineeringIntent), BindingFlags.Instance | BindingFlags.NonPublic, null,
+        [Register(work, parentDefinition), executionBinding, (Func<EngineeringProfileBinding, EngineeringProfilePolicy?>)Resolve], null)!;
+    Check((await ((IEngineeringIntentScheduling)store).RegisterEngineeringIntentAsync(admission, default)).Status ==
+        SchedulingStatus.Applied, "Register the exact verified parent");
+    var checkpoint = (await store.ReadEngineeringRunAsync(intact.Run, default)).Current ?? throw new Exception("Build checkpoint");
+    var promptDigest = new string('a', 64);
+    var child = work with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:author:{promptDigest}" };
+    var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author" };
+    Check((await store.ApplyAsync(Register(child, definition), default)).Status == SchedulingStatus.Applied,
+        "Durable generated author registration");
+    Check((await store.ApplyAsync(Register(child with { Id = Guid.NewGuid() }, definition), default)).Status ==
+        SchedulingStatus.Conflict, "Distinct author job cannot claim the existing attempt");
+    var expected = BuildStageAttempt.First(intact.Run, "author", promptDigest)!;
+    var registered = (await store.ReadEngineeringRunAsync(child.Id, default)).Current!.Inputs;
+    Check(registered.BuildAttempt == expected, "Durable exact stage-attempt readback");
+    var scheduler = new DurableScheduling(store);
+    var acquisition = await scheduler.AcquireAsync(child.Id, "fixture-worker", Guid.NewGuid(), TimeSpan.FromMinutes(2));
+    var leased = acquisition is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Leased } job }
+        ? job : throw new Exception("Synthetic stage lease");
+    var dispatch = Guid.NewGuid();
+    Check((await scheduler.DispatchGovernedAsync(leased, dispatch, registered with
+    {
+        ContextReceipt = new(1, sourceSeal.Digest, registered.EngineeringPolicyDigest!, route.Model, route.ProviderId,
+            "author", new(1024, 1024, 64, 0), [], promptDigest),
+        BuildAttempt = null
+    })).Status == SchedulingStatus.Applied, "Synthetic dispatch preserves the durable registration identity");
+    var output = new BuildStageOutput(expected, child.Id, dispatch, new string('e', 64));
+    Check(!await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
+        BuildRunEventKind.StageSucceeded, () => true, default), "An unsettled dispatch cannot advance the run");
+    Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
+        is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");
+    using var held = new NpgsqlCommand("""
+        SELECT count(*) FILTER (WHERE reservation_class=1 AND held_amount=0 AND released_at IS NOT NULL)=2
+            AND count(*) FILTER (WHERE reservation_class=2 AND held_amount=64 AND actual_amount IS NULL AND settlement_basis=3)=1
+        FROM accounting.resource_reservations WHERE job_id=$1
+        """, connection);
+    held.Parameters.AddWithValue(child.Id);
+    Check(await held.ExecuteScalarAsync() is true, "Occupancy release and unknown consumption are persisted together");
+    var settlement = new SettlementEvidence(Guid.NewGuid(), child.Id, true,
+        [new(outputTokens, 12), new(new(ResourceKind.MemberAllowanceUsd), 0)], $"execution:{dispatch:N}");
+    Check((await scheduler.ReconcileAsync(settlement)).Job is { State: ScheduledState.Completed },
+        "Exact synthetic settlement");
+    Check(!await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
+        BuildRunEventKind.StageSucceeded, () => false, default), "Withdrawn identity cannot advance the run");
+    Check(await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
+        BuildRunEventKind.StageSucceeded, () => true, default), "Author output and next stage commit atomically");
+    var reopened = new PostgreSqlOrchestrationPersistence(source);
+    Check(await reopened.ReadBuildStageOutputAsync(executionBinding, BuildStage.Author, 0, default) == output &&
+        await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
+            BuildRunEventKind.StageSucceeded, () => true, default) &&
+        !await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output with { Digest = new string('c', 64) },
+            BuildRunEventKind.StageSucceeded, () => true, default), "A reopened store reuses exact output and rejects replacement");
+    using var position = new NpgsqlCommand("SELECT concat_ws(':',state,stage,version) FROM orchestration.engineering_runs WHERE run_id=$1", connection);
+    position.Parameters.AddWithValue(intact.Run);
+    Check((string?)await position.ExecuteScalarAsync() == "4:3:4", "Settlement advances exactly once to independent review");
     return;
 }
 if (action.StartsWith("outbox-", StringComparison.Ordinal))
