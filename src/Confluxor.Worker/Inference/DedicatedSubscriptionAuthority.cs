@@ -109,8 +109,12 @@ internal sealed class DedicatedSubscriptionAuthority(
         var valid = result.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&
             !string.IsNullOrWhiteSpace(result.FinalResponse) && System.Text.Encoding.UTF8.GetByteCount(result.FinalResponse) <= gateway.OutputBytes;
         var status = result.Status == ExecutionStatus.Succeeded && !valid ? ExecutionStatus.InvalidOutput : result.Status;
-        return new(scope.Dispatch, DedicatedProviderSender.Digest(exactBody), status,
+        var receipt = new DedicatedSubscriptionHandoff.Receipt(scope.Dispatch, DedicatedProviderSender.Digest(exactBody), status,
             valid ? result.FinalResponse : null, usage);
+        if (binding.PersonalProviderManagedSubscription && usage is not null)
+            ExclusiveProviderDispatch.RecordSubscriptionOutcome(configuration, binding, intent.RequestSha256, receipt,
+                PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes);
+        return receipt;
 
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
         {

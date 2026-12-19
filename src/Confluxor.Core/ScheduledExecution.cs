@@ -227,12 +227,12 @@ public sealed class ScheduledExecution(
             }
         }
 
-        var noDispatch = result.Consumption.Attempts == 0;
+        var noDispatch = CanSettleWithoutProviderReceipt(inputs?.BuildAttempt, job.Work.Funding, result.Consumption.Attempts);
         // A final, attributable charge receipt can settle the billed resource even when
         // the provider rejected its generated output. Unobserved dimensions stay held.
         var finalCharge = reserved is not null && (result.Consumption.MeteredSpend ?? result.Consumption.PrepaidCreditDebit) is not null ||
             creditLimit is not null && result.Consumption.AdditionalUsageCredits.HasValue;
-        var terminal = noDispatch || result.ProviderStatus == ExecutionStatus.Succeeded || finalCharge;
+        var terminal = noDispatch || result.Consumption.Attempts > 0 && result.ProviderStatus == ExecutionStatus.Succeeded || finalCharge;
         var observations = job.Work.Resources.Where(r => r.Resource.Kind is not
                 (ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots))
             .Select(r => new ResourceObservation(r.Resource, noDispatch ? 0 : Observed(r.Resource, result.Consumption))).ToImmutableArray();
@@ -343,6 +343,11 @@ public sealed class ScheduledExecution(
         }
 
     }
+
+    // The Worker counts starts it acknowledged locally. After durable remote dispatch,
+    // a zero counter cannot prove that the separate sender wrote nothing upstream.
+    private static bool CanSettleWithoutProviderReceipt(Workflows.BuildStageAttempt? attempt, ExecutionFunding funding,
+        int? acknowledgedStarts) => acknowledgedStarts == 0 && (attempt is null || funding == ExecutionFunding.Local);
 
     private bool MatchesQualification(PersonalProviderQualification scope, ScheduledWork work, CoordinatedExecutionRequest request) =>
         registry.FindRegistration(work.ProviderId) is

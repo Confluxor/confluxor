@@ -1,11 +1,96 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Management;
+using Microsoft.Win32.SafeHandles;
 
 namespace Confluxor.Worker.Inference;
 
 /// <summary>A durable, non-reclaimable permit for a single sender and its private state directory.</summary>
 internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider clock)
 {
+    private const string TerminalSubscriptionReceipt = "subscription-outcome.json";
+    private sealed record SubscriptionOutcome(int Version, ProviderDispatchBinding Binding,
+        string RequestSha256, DedicatedSubscriptionHandoff.Receipt Receipt);
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static void RecordSubscriptionOutcome(DedicatedProviderSender.Configuration sender,
+        ProviderDispatchBinding binding, string requestSha256, DedicatedSubscriptionHandoff.Receipt receipt, int maximumBytes)
+    {
+        if (maximumBytes <= 0 ||
+            !DedicatedSubscriptionHandoff.ValidUsage(receipt.Usage) || receipt.Dispatch != binding.Dispatch ||
+            !QualifiedGateway.ValidDigest(requestSha256) || !QualifiedGateway.ValidDigest(receipt.PermitSha256))
+            throw new InvalidDataException("The observed subscription outcome has no exact durable permit.");
+        using var claim = OpenSubscriptionClaim(sender, binding);
+        if (ReadRequestDigest(claim) != requestSha256)
+            throw new InvalidDataException("The subscription outcome request differs from the consumed permit.");
+        var contents = JsonSerializer.SerializeToUtf8Bytes(new SubscriptionOutcome(1, binding, requestSha256, receipt), QualifiedGateway.Json);
+        if (contents.Length > maximumBytes)
+            throw new InvalidDataException("The subscription outcome exceeds its approved receipt size.");
+        using var existing = PosixPrivateStorage.OpenReceipt(claim, TerminalSubscriptionReceipt);
+        if (existing is null) PosixPrivateStorage.PublishReceipt(claim, TerminalSubscriptionReceipt, contents);
+        if (!DedicatedProviderSender.Read(claim, TerminalSubscriptionReceipt, maximumBytes).AsSpan().SequenceEqual(contents))
+            throw new InvalidDataException("The saved subscription outcome differs from the observed receipt.");
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static DedicatedSubscriptionHandoff.Receipt? ReadSubscriptionOutcome(DedicatedProviderSender.Configuration sender,
+        ProviderDispatchBinding binding, int maximumBytes)
+    {
+        if (maximumBytes <= 0) return null;
+        try
+        {
+            using var claim = OpenSubscriptionClaim(sender, binding);
+            var value = JsonSerializer.Deserialize<SubscriptionOutcome>(
+                DedicatedProviderSender.Read(claim, TerminalSubscriptionReceipt, maximumBytes), QualifiedGateway.Json);
+            return value is { Version: 1, Receipt: { } receipt } && value.Binding == binding &&
+                value.RequestSha256 == ReadRequestDigest(claim) && receipt.Dispatch == binding.Dispatch &&
+                QualifiedGateway.ValidDigest(receipt.PermitSha256) && Enum.IsDefined(receipt.Status) &&
+                DedicatedSubscriptionHandoff.ValidUsage(receipt.Usage) ? receipt : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static SafeFileHandle OpenSubscriptionClaim(
+        DedicatedProviderSender.Configuration sender, ProviderDispatchBinding binding)
+    {
+        if (sender.PermitLedgerDirectory is not { } directory || sender.PermitLedgerIdentity is not { } identity ||
+            sender.PersonalInstallation is null || !sender.RequireCommittedHandoff ||
+            sender.Route.Protocol != NativeInferenceRoute.ChatGpt || sender.Route.SubscriptionInputLimits is null ||
+            binding.Job == Guid.Empty || binding.Dispatch == Guid.Empty || binding.LeaseEpoch <= 0 ||
+            binding.Funding != ExecutionFunding.Subscription || !binding.PersonalProviderManagedSubscription ||
+            binding.Provider != sender.Route.Id || binding.Model != sender.Route.Model)
+            throw new InvalidDataException("The subscription outcome cannot be bound to the sender.");
+        using var ledger = PosixPrivateStorage.OpenDirectory(directory);
+        PosixPrivateStorage.RequireExclusiveAcl(ledger);
+        if (PosixPrivateStorage.Identity(ledger) != identity)
+            throw new InvalidDataException("The subscription outcome ledger no longer has its approved identity.");
+        var claim = PosixPrivateStorage.OpenChildDirectory(ledger, $"{binding.Job:N}.inference-permit", requirePrivate: true);
+        try
+        {
+            PosixPrivateStorage.RequireExclusiveAcl(claim);
+            return claim;
+        }
+        catch
+        {
+            claim.Dispose();
+            throw;
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static string ReadRequestDigest(SafeFileHandle claim)
+    {
+        var digest = DedicatedProviderSender.Read(claim, "request.sha256", 32);
+        return digest.Length == 32 ? Convert.ToHexString(digest)
+            : throw new InvalidDataException("The consumed subscription permit digest is invalid.");
+    }
+
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static bool ConfirmsConsumedWorkPermit(DedicatedProviderSender.Configuration sender,
         Confluxor.Core.Scheduling.AcceptedAuthorRecovery recovery)

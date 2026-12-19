@@ -14,6 +14,8 @@ internal static class DedicatedSubscriptionHandoff
         gateway.PersonalBuildBudget is not null && gateway.LocalSubscriptionLimits is { } limits
             ? PersonalBuildTechnicalBounds.PermitBytes(limits.MaximumSerializedBytes) : MaximumPermitBytes;
     internal const int MaximumPermitBytes = 2 * SubscriptionInputLimits.MaximumSupportedSerializedBytes + 8192;
+    // Bound for the journal's exact dispatch metadata, in addition to its ordinary wire receipt.
+    internal const int OutcomeBindingBytes = 4096;
 
     internal sealed record Receipt(Guid Dispatch, string PermitSha256, ExecutionStatus Status, string? Text, TokenUsage? Usage);
 

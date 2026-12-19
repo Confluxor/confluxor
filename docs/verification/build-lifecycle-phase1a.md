@@ -64,6 +64,15 @@ remains readable after a revocation. Separate sender and in-flight authority,
 genuine route and credential revocation, and catalogue and credential
 renewal remain part of Phase 1B integration.
 
+The dedicated personal subscription sender retains a known-usage outcome in
+its existing private, non-reclaimable permit directory before acknowledging it.
+The journal binds the exact dispatch, lease epoch, reservation digest, request
+digest and permit digest. Local readback rejects an altered binding, missing
+receipt or conflicting replacement. The Worker keeps an unacknowledged remote
+Build dispatch uncertain when its local attempt counter reports zero. Trusted
+remote readback and sender-attested no-send classification remain part of the
+Phase 1B integration.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

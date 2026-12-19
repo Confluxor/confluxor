@@ -5,6 +5,7 @@ using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
+using Confluxor.Worker.Inference;
 
 internal static class BuildLifecycleChecks
 {
@@ -20,7 +21,11 @@ internal static class BuildLifecycleChecks
         var oversized = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 301 }) };
         Require(oversized.Validate().Contains("Stages.Author.StartToCloseSeconds"), "transport ceiling");
         Require((policy with { MaximumStreamBytes = 1 }).Validate().Contains("MaximumStreamBytes"), "envelope bound");
-        if (!OperatingSystem.IsWindows()) CheckConfiguredPolicy(policy);
+        if (!OperatingSystem.IsWindows())
+        {
+            CheckConfiguredPolicy(policy);
+            CheckSenderOutcomeCustody();
+        }
         var now = DateTimeOffset.UnixEpoch.AddYears(1);
         var end = now.AddHours(1);
         var deadlines = BuildAttemptDeadlines.Create(limits, now, now.AddSeconds(3), end);
@@ -80,6 +85,55 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static void CheckSenderOutcomeCustody()
+    {
+        var directory = Path.Combine(Environment.CurrentDirectory, "diagnostics", "v02", $"build-outcome-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            using var root = PosixPrivateStorage.OpenDirectory(directory);
+            var route = new NativeInferenceRoute("fixture", NativeInferenceRoute.ChatGpt, "fixture-model", "registered-oauth",
+                4096, 1024, 30) { SubscriptionInputLimits = new(1024, 4096) };
+            var digest = new string('a', 64);
+            var config = new DedicatedProviderSender.Configuration(1, 1, 2, route, digest, 1024, null, "fixture",
+                null, null, PermitLedgerDirectory: directory, PermitLedgerIdentity: PosixPrivateStorage.Identity(root),
+                RequireCommittedHandoff: true) { PersonalInstallation = new(Guid.NewGuid(), "fixture") };
+            var scope = new ScheduledProviderScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "fixture", digest);
+            var binding = new ProviderDispatchBinding(scope.Workspace, scope.Member, scope.WorkId, scope.Dispatch, 1,
+                route.Id, route.Model, ExecutionFunding.Subscription, digest, null, scope.Revision, digest)
+                { PersonalProviderManagedSubscription = true };
+            var request = System.Text.Encoding.UTF8.GetBytes("synthetic provider request");
+            var requestDigest = DedicatedProviderSender.Digest(request);
+            var permitDigest = DedicatedProviderSender.Digest("synthetic handoff permit"u8.ToArray());
+            var known = new DedicatedSubscriptionHandoff.Receipt(scope.Dispatch, permitDigest, ExecutionStatus.Succeeded,
+                "synthetic provider output", new(5, 0, null, 8, null));
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+            var claim = new ExclusiveProviderDispatch(directory, TimeProvider.System);
+            Require(claim.SendAsync(scope.WorkId, deadline, request, () => true, _ => Task.FromResult(true), default)
+                .IsCompletedSuccessfully, "synthetic sender created an exact consumed permit without contacting a provider");
+            Require(ExclusiveProviderDispatch.ReadSubscriptionOutcome(config, binding, 8192) is null,
+                "consumption of a permit alone does not attest a terminal outcome");
+            ExclusiveProviderDispatch.RecordSubscriptionOutcome(config, binding, requestDigest, known, 8192);
+            ExclusiveProviderDispatch.RecordSubscriptionOutcome(config, binding, requestDigest, known, 8192);
+            Require(ExclusiveProviderDispatch.ReadSubscriptionOutcome(config, binding, 8192) == known &&
+                ExclusiveProviderDispatch.ReadSubscriptionOutcome(config, binding with { LeaseEpoch = 2 }, 8192) is null,
+                "the original dispatch can recover the saved outcome; a different attempt cannot");
+            try
+            {
+                ExclusiveProviderDispatch.RecordSubscriptionOutcome(config, binding, requestDigest,
+                    known with { Text = "replacement" }, 8192);
+            }
+            catch (InvalidDataException)
+            {
+                ExclusiveProviderDispatch.RecordSubscriptionOutcome(config, binding, requestDigest, known, 8192);
+                return;
+            }
+            Require(false, "a conflicting sender result cannot replace the exact terminal receipt");
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 
     private static void CheckVerificationSlot(BuildExecutionPolicy execution, DateTimeOffset now)
@@ -235,6 +289,17 @@ internal static class BuildLifecycleChecks
         };
         var uncertain = new SettlementEvidence(Guid.NewGuid(), jobId, false, [], "fixture-uncertain");
         var attempt = BuildStageAttempt.First(run, "review", digest)!;
+        var zeroUsage = typeof(ScheduledExecution).GetMethod("CanSettleWithoutProviderReceipt",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        bool ZeroUsageProven(BuildStageAttempt? stage, ExecutionFunding funding, int localStarts) =>
+            (bool)zeroUsage.Invoke(null, [stage, funding, localStarts])!;
+        Require(!ZeroUsageProven(attempt, ExecutionFunding.Subscription, 0) &&
+            !ZeroUsageProven(attempt, ExecutionFunding.MeteredMonetary, 0) &&
+            !ZeroUsageProven(attempt, ExecutionFunding.PrepaidMonetaryCredit, 0) &&
+            ZeroUsageProven(attempt, ExecutionFunding.Local, 0) &&
+            ZeroUsageProven(null, ExecutionFunding.Subscription, 0) &&
+            !ZeroUsageProven(attempt, ExecutionFunding.Local, 1),
+            "zero Worker acknowledgements cannot establish zero use for a durable remote Build attempt");
         var modern = new SchedulingTransaction(WithAttempt(attempt), now);
         Require(modern.Settle(lease, uncertain).Job?.State == ScheduledState.ReconciliationRequired, "unknown review stays unsettled");
         Require(modern.Snapshot.Reservations.Single(row => row.AccountId == slot.Id).Held == 0 &&
