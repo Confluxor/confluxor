@@ -853,3 +853,10 @@ stage shows unknown consumption, reconcile its original dispatch and
 retained output before continuing the parent. A subscription stage needs
 fresh signed entitlement for the duration of its request.
 [Managed engineering guide](deployment/personal-managed-engineering.md#reconcile-a-stage-before-continuing)
+
+### Imported Build task execution conflict
+
+Inspect the task’s run graph for its head and any outstanding work. A new
+operation for that task must explicitly name the head and use a different
+profile ID. Reconcile unresolved dispatches with their original identities
+and holds. A capacity adjustment cannot change execution ownership.

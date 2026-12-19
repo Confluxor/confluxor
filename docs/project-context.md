@@ -70,6 +70,8 @@ existing 30-second deadline remains at all execution boundaries. Live
 qualification still needs provider framing, billing and actual role
 session evidence.
 
+The Issue #50 runtime prerequisite adds explicit imported Build successors and durable task ownership. The [V08 operating procedure](implementation/milestone-v08.md#imported-build-successors) describes the authorization and accounting boundary. Exact-candidate verification and pending protected corrections remain in the private milestone checkpoint.
+
 ## Historical implementation and verification notes
 
 ### Earlier status notes (historical checkpoint)

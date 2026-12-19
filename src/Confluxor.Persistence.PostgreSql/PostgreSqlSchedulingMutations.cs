@@ -38,17 +38,27 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                     await MayUseLegacyRunIdAsync(db, registration.Work.Id, ct) &&
                     await GeneratedStageAuthorityCurrentAsync(db, registration.Work.WorkReference, ct),
                 SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
-                    (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                    async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
+                        await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
                 SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } =>
-                    (db, ct) => IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                    async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
+                        await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
                 SchedulingMutation.Acquire acquire => async (db, ct) =>
-                    await ReadAuthorityJobAsync(db, acquire.Job, ct) is not { } job ||
-                    await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct),
+                    !await IsRunSupersededAsync(db, acquire.Job, ct) &&
+                    (await ReadAuthorityJobAsync(db, acquire.Job, ct) is not { } job ||
+                     await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct)),
+                SchedulingMutation.ResumeGeneratedBuild resume =>
+                    async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct),
+                SchedulingMutation.ApproveDraft approve =>
+                    async (db, ct) => !await IsRunSupersededAsync(db, approve.Manifest.Run, ct),
+                SchedulingMutation.ClaimDraft claim =>
+                    async (db, ct) => !await IsRunSupersededAsync(db, claim.Run, ct),
                 SchedulingMutation.GovernedDispatch stage =>
                     (db, ct) => GeneratedStageAuthorityCurrentAsync(db, stage.Job.Work.WorkReference, ct),
                 SchedulingMutation.CompleteIntentBuild complete => async (db, ct) =>
                     await ReadCheckpointEventAsync(db, complete.Job.Work.Id, false, ct) is { } latest &&
                     latest.Id == complete.Checkpoint && latest.Inputs.EngineeringIntent == complete.Binding &&
+                    !await IsRunSupersededAsync(db, complete.Binding.Intent.Run, ct) &&
                     await IntentBindingIsCurrentAsync(db, complete.Binding.Intent, complete.Binding.Source, ct),
                 SchedulingMutation.CancelEngineering cancellation =>
                     (db, ct) => MayCancelEngineeringIntentAsync(db, cancellation, ct),
@@ -62,6 +72,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
     {
         if (!reference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
         if (!SchedulingTransaction.TryGeneratedStage(reference, out var parent, out var checkpoint, out var role)) return false;
+        if (await IsRunSupersededAsync(db, parent, token)) return false;
         var current = await ReadCheckpointEventAsync(db, parent, false, token);
         if (current?.Id != checkpoint || current.Inputs.EngineeringIntent is { } binding &&
             !await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token)) return false;

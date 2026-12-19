@@ -12,10 +12,11 @@ internal static partial class EngineeringWorkflowApi
 {
     private sealed record IntentCommand([property: JsonRequired] Guid Operation, [property: JsonRequired] Guid Project,
         [property: JsonRequired] Guid Profile, [property: JsonRequired] long ProfileRevision,
-        [property: JsonRequired] string Mode, Guid? ImportedTask, string? ExpectedTaskRevision, string? Prompt);
+        [property: JsonRequired] string Mode, Guid? ImportedTask, string? ExpectedTaskRevision, string? Prompt, Guid? Supersedes);
 
     private sealed record IntentResponse(Guid Project, Guid Profile, long ProfileRevision,
-        Guid Task, string TaskRevision, Guid Run, string Mode, string State);
+        Guid Task, string TaskRevision, Guid Run, string Mode, string State,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? Supersedes);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -55,7 +56,7 @@ internal static partial class EngineeringWorkflowApi
             if (body is null || !Enum.TryParse<WorkflowMode>(body.Mode, ignoreCase: false, out var mode) ||
                 mode.ToString() != body.Mode || !Enum.IsDefined(mode)) return Results.BadRequest();
             var command = new EngineeringRunIntentRequest(body.Operation, body.Project, body.Profile, body.ProfileRevision,
-                mode, body.ImportedTask, body.ExpectedTaskRevision, body.Prompt);
+                mode, body.ImportedTask, body.ExpectedTaskRevision, body.Prompt) { Supersedes = body.Supersedes };
             if (!command.Valid) return Results.BadRequest();
 
             bool Current() => controls.AdmissionEnabled && Actor() == actor;
@@ -66,6 +67,8 @@ internal static partial class EngineeringWorkflowApi
             var result = await store.CreateEngineeringRunIntentAsync(workspace, actor.PrincipalId, command, Resolve,
                 Current, context.RequestAborted);
             if (!Current()) return Results.NotFound();
+            if (result.Reason == SchedulingReason.TaskExecutionConflict)
+                return Results.Conflict(new { reason = nameof(SchedulingReason.TaskExecutionConflict) });
             if (result.Intent is not { } intent)
                 return result.Status == SchedulingStatus.Conflict ? Results.Conflict() : Results.NotFound();
 
@@ -74,7 +77,7 @@ internal static partial class EngineeringWorkflowApi
                 new WorkspaceProjection.EngineeringIntentCreated(intent),
                 () => Current() && Resolve(intent.Policy.Binding) == intent.Policy,
                 new IntentResponse(intent.Project, intent.Profile, intent.ProfileRevision, intent.Task,
-                    intent.TaskRevision, intent.Run, intent.Mode.ToString(), "AwaitingSourceAndAuthority"),
+                    intent.TaskRevision, intent.Run, intent.Mode.ToString(), "AwaitingSourceAndAuthority", intent.Supersedes),
                 EngineeringIntentWire.Default.IntentResponse);
 
             ApiActor? Actor() => identity.Authorize(context.Request.Headers.Authorization, "workflow:run",

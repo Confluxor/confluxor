@@ -249,6 +249,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const [profileKey, setProfileKey] = useState('');
   const [mode, setMode] = useState<Mode>('Analyze');
   const [prompt, setPrompt] = useState('');
+  const [supersedes, setSupersedes] = useState('');
   const action = useAction<IntentReceipt>(false);
   const source = useAction<SourceReceipt>(false);
   const [accepted, setAccepted] = useState<{ operation: string; remote: boolean }>();
@@ -271,8 +272,10 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const validPrompt = !!prompt.trim() && !prompt.includes('\0') && !/[\uD800-\uDFFF]/u.test(prompt) &&
     new TextEncoder().encode(prompt).byteLength <= promptLimit;
   const validSource = imported ? uuid(imported.task) && validRevision(imported.revision) : validPrompt;
-  const command = project && profile && validSource ? {
+  const predecessor = imported && mode === 'Build' ? supersedes.trim() : '';
+  const command = project && profile && validSource && (!predecessor || uuid(predecessor)) ? {
     project: project.id, profile: profile.id, profileRevision: profile.revision, mode,
+    ...(predecessor ? { supersedes: id(predecessor) } : {}),
     ...(imported ? { importedTask: id(imported.task), expectedTaskRevision: imported.revision } : { prompt }),
   } : undefined;
   const key = JSON.stringify(command);
@@ -294,10 +297,11 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     pendingOperations.set(scope, pending);
     void action.run(async (request, signal) => {
       const receipt = await request(base + '/engineering/intents', raw => {
-        const { project, profile, profileRevision, task, taskRevision, run, mode, state } = record(raw);
+        const { project, profile, profileRevision, task, taskRevision, run, mode, state, supersedes: previous } = record(raw);
         if (!uuid(project) || !sameId(project, command.project) || !uuid(profile) || !sameId(profile, command.profile) ||
             profileRevision !== command.profileRevision ||
             !uuid(task) || !validRevision(taskRevision) || !uuid(run) || mode !== command.mode || state !== provisionalState ||
+            (predecessor ? !uuid(previous) || !sameId(previous, predecessor) : previous !== undefined) ||
             (imported && (!sameId(task, imported.task) || taskRevision !== imported.revision))) {
           throw new ApiError(0, 'The intent receipt could not be verified against the request.');
         }
@@ -345,6 +349,9 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
         const next = modes.find(candidate => candidate === event.target.value);
         if (next) setMode(next);
       }}>{modes.map(value => <option key={value}>{value}</option>)}</select></label>
+      {imported && mode === 'Build' && <label>Predecessor run ID (required for a successor)
+        <input value={supersedes} onChange={event => setSupersedes(event.target.value)} maxLength={36}/>
+      </label>}
       <div className="actions"><Confirm label={retry ? 'Retry intent request' : 'Record provisional intent'} disabled={!canSubmit} action={submit}>
         <p>Record a {mode} intent for {project?.name} using {profile?.name}, revision {profile?.revision}. Execution awaits source and authority.</p>
       </Confirm></div>

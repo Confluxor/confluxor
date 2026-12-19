@@ -226,6 +226,11 @@ public interface IEngineeringIntentScheduling
     Task<SchedulingResult> RegisterEngineeringIntentAsync(SchedulingMutation.RegisterEngineeringIntent mutation,
         CancellationToken token);
 
+    Task<bool> IsEngineeringRunSupersededAsync(Guid run, CancellationToken token) => Task.FromResult(false);
+
+    Task<SchedulingResult?> ReadEngineeringAdmissionAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        Task.FromResult<SchedulingResult?>(null);
+
     Task<bool> IsEngineeringIntentCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
         CancellationToken token);
 }

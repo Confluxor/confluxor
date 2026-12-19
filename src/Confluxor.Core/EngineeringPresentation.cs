@@ -54,7 +54,12 @@ public sealed record EngineeringPresentationBinding(Guid Workspace, Guid TaskId,
 }
 
 public sealed record EngineeringPresentationRows(EngineeringPresentationBinding Binding, StepInputAuthority Authority,
-    SchedulingSnapshot Snapshot);
+    SchedulingSnapshot Snapshot)
+{
+    public EngineeringRunLineage? Lineage { get; init; }
+}
+
+public sealed record EngineeringRunLineage(Guid Head, Guid? Predecessor, Guid? Successor);
 
 public interface IEngineeringPresentationReader
 {

@@ -109,6 +109,9 @@ private request envelope, installed rehearsal and independent evidence of
 bounded subscription usage before live qualification.
 [Personal sender lifecycle](docs/deployment/dedicated-provider-sender.md#personal-macos-receivers)
 
+The Issue #50 runtime prerequisite includes imported Build successor fencing.
+Targeted acceptance and protected fixture approval are tracked independently from the issue implementation.
+
 ## Historical progress snapshots (retained)
 
 All eleven V08 deterministic native acceptance journeys passed at their

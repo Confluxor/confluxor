@@ -60,7 +60,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                     if (job.Work.WorkReference == PersonalProviderQualification.WorkReference) continue;
                     var checkpoint = job.Governed ? await ReadCheckpointEventAsync(db, job.Work.Id, false, ct) : null;
                     if (checkpoint?.Inputs.EngineeringIntent is { } intent &&
-                        (!engineering || !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct))) continue;
+                        (!engineering || await IsRunSupersededAsync(db, intent.Intent.Run, ct) || !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct))) continue;
                     var authority = await ReadJobAuthorityAsync(db, job, checkpoint, ct);
                     if (!engineering && authority.ParentCheckpoint?.Inputs.EngineeringIntent is not null) continue;
                     if (job.State == ScheduledState.Completed

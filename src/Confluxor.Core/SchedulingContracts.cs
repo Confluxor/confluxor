@@ -18,7 +18,7 @@ public enum SchedulingReason
 {
     None, InvalidInput, MissingCapacity, MissingEstimate, CapacityExhausted, NotEligible,
     LeaseExpired, StaleLease, AttemptLimit, UnknownConsumption, UncertainDispatch,
-    ResourceOverrun, PolicyDenied, PolicyDeferred, WorkUnavailable, Replay, Cancelled
+    ResourceOverrun, PolicyDenied, PolicyDeferred, WorkUnavailable, Replay, Cancelled, TaskExecutionConflict
 }
 
 /// <summary>Currency, usage credits and provider quota windows are distinct resource identities.</summary>

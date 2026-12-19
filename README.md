@@ -81,6 +81,8 @@ The qualified private Qwen route can show verified computation while its full
 debit remains held. Imported Build progression still requires final settlement.
 [Pending debit evidence](docs/deployment/metered-local-token-accounting.md#pending-debit-evidence)
 
+Imported Builds can name an explicit predecessor. See the [successor workflow](docs/implementation/milestone-v08.md#imported-build-successors).
+
 ## Architecture
 
 Confluxor keeps one authority boundary for admission, policy, execution,

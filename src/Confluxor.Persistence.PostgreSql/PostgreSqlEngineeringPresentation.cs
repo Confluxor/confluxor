@@ -44,7 +44,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             if (snapshot.Jobs.Length!=ids.Count || snapshot.Jobs.Any(j =>
                 snapshot.Clarifications.LastOrDefault(c=>c.JobId==j.Work.Id)?.Inputs is not { } inputs ||
                 inputs.Authority.Scope!=authority.Scope || inputs.Authority.Requester!=actor)) return null;
-            return new(binding,authority,snapshot);
+            return new(binding, authority, snapshot)
+            {
+                Lineage = kind == EngineeringPresentationKind.Graph ? await ReadRunLineageAsync(db, run, ct) : null
+            };
         },token);
 
     private static async Task<(StepInputAuthority Authority, DateTimeOffset Until)?> ReadEngineeringPresentationWindowAsync(
@@ -57,8 +60,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         var sourceKind = intent.Policy.SourceKind;
         if (intent.Mode != WorkflowMode.Build ||
             (sourceKind != "remote-git" && !(allowLocalBuild && sourceKind is ("local-directory" or "local-git"))) ||
-            intent.Workspace != workspace || intent.Task != task || intent.Principal != actor || intent.Run != run ||
-            !await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)) return null;
+            intent.Workspace != workspace || intent.Task != task || intent.Principal != actor || intent.Run != run) return null;
+        if (allowLocalBuild && intent.Imported && await IsRunSupersededAsync(db, run, token))
+        {
+            // Check current project and task access before presenting the sealed historical revision.
+            if (await ReadEngineeringProjectAsync(db, workspace, actor, intent.Project, token) is null ||
+                (await ReadAuthoritySourceAsync(db, task, token))?.Registration.Key != intent.Policy.WorkSource ||
+                await ReadBacklogWindowAsync(db, workspace, task, actor, token) is not { } current ||
+                !current.Authority.MayAnswer(current.Authority.Scope, actor) || !MatchesSource(intent, binding.Source) ||
+                await ReadEngineeringSourceBaselineAsync(db, workspace, run, token) != binding.Source) return null;
+            return (checkpoint.Inputs.Authority, current.Until);
+        }
+        if (!await IntentBindingIsCurrentAsync(db, intent, binding.Source, token)) return null;
         return intent.Imported ? await ReadBacklogWindowAsync(db, workspace, task, actor, token, intent)
             : (intent.DirectAuthority(), DateTimeOffset.MaxValue);
     }

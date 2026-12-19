@@ -5,6 +5,8 @@
 
 - Add an opt-in installation budget for qualified personal ChatGPT imported Build. See [dedicated sender configuration](docs/deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
 
+- Add explicit imported Build successors and transactional task ownership. The run graph exposes durable lineage and preserves access to superseded history under current workspace and task authorization.
+
 ## V12.1 production qualification
 
 Source acquisition for a sealed personal Build recognizes an equivalent local

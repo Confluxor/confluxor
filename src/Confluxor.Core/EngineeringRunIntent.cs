@@ -18,7 +18,10 @@ public sealed record EngineeringImportedTaskPin([property: JsonRequired] Guid Ta
 public sealed record EngineeringRunIntentRequest(Guid Operation, Guid Project, Guid Profile, long ProfileRevision,
     WorkflowMode Mode, Guid? ImportedTask, string? ExpectedTaskRevision, string? Prompt)
 {
+    public Guid? Supersedes { get; init; }
+
     public bool Valid =>
+        (Supersedes is null || Supersedes != Guid.Empty && ImportedTask.HasValue && Mode == WorkflowMode.Build) &&
         Operation != Guid.Empty && Project != Guid.Empty && Profile != Guid.Empty && ProfileRevision > 0 &&
         Enum.IsDefined(Mode) &&
         (ImportedTask is null
@@ -35,6 +38,9 @@ public sealed record EngineeringRunIntent(Guid Workspace, Guid Principal, Guid O
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AcceptedTaskProjection? AcceptedProjection { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? Supersedes { get; init; }
 
     public bool MatchesProfileTask() => Policy.AllowsIntent(Mode, Imported ? Task : null, TaskRevision);
 
@@ -80,7 +86,10 @@ public sealed record AcceptedTaskProjection(string CurrentTaskRevision, string P
     }
 }
 
-public sealed record EngineeringRunIntentResult(SchedulingStatus Status, EngineeringRunIntent? Intent = null);
+public sealed record EngineeringRunIntentResult(SchedulingStatus Status, EngineeringRunIntent? Intent = null)
+{
+    public SchedulingReason Reason { get; init; }
+}
 
 public interface IEngineeringRunIntentStore : IWorkspaceResponseDelivery
 {

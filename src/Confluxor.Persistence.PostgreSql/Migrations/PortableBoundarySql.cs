@@ -151,6 +151,8 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','engineering_projects' FROM projects WHERE project_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_project_membership_events' FROM projects WHERE member_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_code_profiles' FROM projects WHERE profile_table IS NOT NULL
+            UNION ALL SELECT 'orchestration','engineering_task_heads' WHERE to_regclass('orchestration.engineering_task_heads') IS NOT NULL
+            UNION ALL SELECT 'orchestration','engineering_run_supersessions' WHERE to_regclass('orchestration.engineering_run_supersessions') IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_run_intents' FROM projects WHERE intent_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_source_baselines' FROM projects WHERE baseline_table IS NOT NULL
             UNION ALL SELECT 'orchestration','remote_build_verification' FROM projects WHERE verification_table IS NOT NULL
@@ -186,6 +188,8 @@ internal static class PortableBoundarySql
                 ('scheduler_state', 'version'), ('scheduler_state', 'last_transition_at')
             ) scheduling_columns(table_name, name) WHERE $6
             UNION ALL SELECT 'work_sources', 'payload', 'UPDATE' WHERE $9
+            UNION ALL SELECT 'engineering_task_heads', name, 'UPDATE' FROM (VALUES ('run_id'), ('version')) head(name)
+                WHERE to_regclass('orchestration.engineering_task_heads') IS NOT NULL
             UNION ALL SELECT 'scheduled_jobs', 'governed', 'SELECT' WHERE $7
             UNION ALL SELECT 'scheduled_jobs', 'governed', 'INSERT' WHERE $7
             UNION ALL SELECT table_name, name, 'UPDATE' FROM (VALUES
@@ -784,6 +788,8 @@ internal static class PortableBoundarySql
                - CASE WHEN to_regclass('orchestration.team_workspace_creation') IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.project_table IS NOT NULL THEN 2 ELSE 0 END
                - CASE WHEN projects.profile_table IS NOT NULL THEN 1 ELSE 0 END
+               - (to_regclass('orchestration.engineering_task_heads') IS NOT NULL)::integer
+               - (to_regclass('orchestration.engineering_run_supersessions') IS NOT NULL)::integer
                - CASE WHEN projects.intent_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.baseline_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.verification_table IS NOT NULL THEN 1 ELSE 0 END

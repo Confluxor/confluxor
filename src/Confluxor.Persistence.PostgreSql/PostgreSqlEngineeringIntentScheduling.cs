@@ -12,6 +12,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
     {
         var binding = mutation.Binding;
         var intent = binding.Intent;
+        SchedulingResult? admission = null;
         var denied = new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         try
         {
@@ -23,9 +24,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
                     if (result.Job is not null && (!await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct) ||
                         !mutation.AuthorityIsCurrent()))
                         throw new EngineeringIntentAuthorityWithdrawn();
+                    if (result.Job is not null && result.Status is SchedulingStatus.Applied or SchedulingStatus.Deferred &&
+                        intent is { Imported: true, Mode: WorkflowMode.Build })
+                        await RecordTaskExecutionHeadAsync(db, intent, ct);
                 },
-                mayApply: async (db, ct) => mutation.AuthorityIsCurrent() && await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct),
-                deny: () => denied);
+                mayApply: async (db, ct) => mutation.AuthorityIsCurrent() &&
+                    await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct) &&
+                    (admission = await ReadEngineeringAdmissionDecisionAsync(db, intent, ct)) is null,
+                deny: () => admission ?? denied);
+        }
+        catch (EngineeringTaskExecutionConflict)
+        {
+            await AppendGovernanceAsync(IntentAdmissionDecision(intent, TaskExecutionConflict, default), token);
+            return TaskExecutionConflict;
         }
         catch (EngineeringIntentAuthorityWithdrawn)
         {

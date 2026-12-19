@@ -106,6 +106,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
             !scoped.IsIntentCurrent(intent) || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        if (storage is IEngineeringIntentScheduling execution && await execution.IsEngineeringRunSupersededAsync(run, token))
+            return await Refuse(SchedulingStatus.Denied, SchedulingReason.TaskExecutionConflict);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);

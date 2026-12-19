@@ -24,8 +24,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         if (workspace == Guid.Empty || principal == Guid.Empty || request is not { Valid: true })
             return Task.FromResult(new EngineeringRunIntentResult(SchedulingStatus.Denied));
 
-        var digest = HashPersonal(FormattableString.Invariant(
-            $"engineering-intent/v1/{workspace:N}/{principal:N}/{request.Operation:N}/{request.Project:N}/{request.Profile:N}/{request.ProfileRevision}/{(int)request.Mode}/{request.ImportedTask:N}/{request.ExpectedTaskRevision?.Length}:{request.ExpectedTaskRevision}/{request.Prompt?.Length}:{request.Prompt}"));
+        var requestIdentity = FormattableString.Invariant(
+            $"engineering-intent/v1/{workspace:N}/{principal:N}/{request.Operation:N}/{request.Project:N}/{request.Profile:N}/{request.ProfileRevision}/{(int)request.Mode}/{request.ImportedTask:N}/{request.ExpectedTaskRevision?.Length}:{request.ExpectedTaskRevision}/{request.Prompt?.Length}:{request.Prompt}");
+        var digest = HashPersonal(request.Supersedes is { } predecessor
+            ? $"engineering-successor/v1/{predecessor:N}/{requestIdentity}" : requestIdentity);
         return UseAsync<EngineeringRunIntentResult>(async (connection, committing, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -75,22 +77,33 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                 saved.ProfileRevision == request.ProfileRevision && saved.Policy == policy
                 ? new(SchedulingStatus.AlreadyApplied, saved) : new(SchedulingStatus.Conflict);
 
+        if (request.Supersedes is { } predecessor &&
+            (!await TaskExecutionSchemaAvailableAsync(db, ct) ||
+             !await IsEligiblePredecessorIdentityAsync(db, workspace, request.Project, request.ImportedTask!.Value,
+                 request.Profile, predecessor, ct)))
+            return new(SchedulingStatus.Denied) { Reason = SchedulingReason.TaskExecutionConflict };
+
         var intent = new EngineeringRunIntent(workspace, principal, request.Operation, request.Project, request.Profile,
             request.ProfileRevision, request.ImportedTask ?? Guid.NewGuid(), request.ExpectedTaskRevision ?? digest,
-            request.ImportedTask.HasValue, Guid.NewGuid(), request.Mode, policy, digest);
+            request.ImportedTask.HasValue, Guid.NewGuid(), request.Mode, policy, digest) { Supersedes = request.Supersedes };
         if (await db.ScalarAsync("SELECT EXISTS(SELECT FROM orchestration.scheduled_jobs WHERE job_id=$1)", ct,
                 Uuid(intent.Run)) is true)
             return new(SchedulingStatus.Conflict);
-        await RequireOneAsync(db, """
+        var insert = """
             INSERT INTO orchestration.engineering_run_intents
                 (workspace_id, principal_id, operation_id, project_id, profile_id, profile_revision, task_id,
                  task_revision, run_id, mode, repository_id, source_kind, source_policy, execution_policy,
                  request_digest, prompt, created_at)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-            """, ct, Uuid(workspace), Uuid(principal), Uuid(request.Operation), Uuid(intent.Project), Uuid(intent.Profile),
+            """;
+        if (intent.Supersedes.HasValue)
+            insert = insert.Replace("prompt, created_at)", "prompt, created_at, supersedes_run)", StringComparison.Ordinal)
+                .Replace("$16,$17)", "$16,$17,$18)", StringComparison.Ordinal);
+        var parameters = new[] { Uuid(workspace), Uuid(principal), Uuid(request.Operation), Uuid(intent.Project), Uuid(intent.Profile),
             Big(intent.ProfileRevision), Uuid(intent.Task), Text(intent.TaskRevision), Uuid(intent.Run),
             Small((short)intent.Mode), Uuid(policy.Repository), Text(policy.SourceKind), Text(policy.SourcePolicy),
-            Text(policy.ExecutionPolicy), Text(digest), Text(request.Prompt), Time(now));
+            Text(policy.ExecutionPolicy), Text(digest), Text(request.Prompt), Time(now) };
+        await RequireOneAsync(db, insert, ct, intent.Supersedes.HasValue ? [.. parameters, Uuid(intent.Supersedes)] : parameters);
         return new(SchedulingStatus.Applied, intent);
     }
 
@@ -108,8 +121,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
     {
         using var command = db.Command("""
             SELECT project_id, profile_id, profile_revision, task_id, task_revision, run_id, mode,
-                   repository_id, source_kind, source_policy, execution_policy, request_digest, prompt IS NULL
-            FROM orchestration.engineering_run_intents
+                   repository_id, source_kind, source_policy, execution_policy, request_digest, prompt IS NULL,
+                   (to_jsonb(i)->>'supersedes_run')::uuid
+            FROM orchestration.engineering_run_intents i
             WHERE workspace_id=$1 AND principal_id=$2 AND operation_id=$3
             """, Uuid(workspace), Uuid(principal), Uuid(operation));
         await using var row = await command.ExecuteReaderAsync(ct);
@@ -119,7 +133,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             {
                 Repository = row.GetGuid(7), SourceKind = row.GetString(8), SourcePolicy = row.GetString(9),
                 ExecutionPolicy = row.GetString(10)
-            }, row.GetString(11));
+            }, row.GetString(11)) { Supersedes = row.IsDBNull(13) ? null : row.GetGuid(13) };
     }
 
     private static Task RecordRunIntentAsync(Session db, Guid workspace, Guid principal, Guid operation,

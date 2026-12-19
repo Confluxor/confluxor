@@ -47,6 +47,9 @@ public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision,
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public EngineeringStageStatus? RetainedAuthorAttempt { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EngineeringRunLineage? Lineage { get; init; }
 }
 
 public sealed partial class EngineeringWorkflowService
@@ -73,8 +76,9 @@ public sealed partial class EngineeringWorkflowService
         return rows != null && await DescribeGraphAsync(rows, token) is { } graph ? new(rows.Binding,graph) : null;
     }
 
-    private Task<EngineeringRunGraph?> DescribeGraphAsync(EngineeringPresentationRows rows, CancellationToken token) =>
-        DescribeGraphAsync(rows.Snapshot,rows.Authority,rows.Binding.Actor,rows.Binding.Run,token);
+    private async Task<EngineeringRunGraph?> DescribeGraphAsync(EngineeringPresentationRows rows, CancellationToken token) =>
+        await DescribeGraphAsync(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, token) is { } graph
+            ? graph with { Lineage = rows.Lineage } : null;
 
     public EngineeringRunGraph? DescribeGraph(SchedulingTransaction tx, Guid workspace, Guid task, Guid principal, Guid run)
         => DescribeGraph(tx.Snapshot,tx.ResolveBacklogAuthority(workspace,task,principal),principal,run);

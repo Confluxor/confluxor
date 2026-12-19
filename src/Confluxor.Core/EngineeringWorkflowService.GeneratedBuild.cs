@@ -165,7 +165,8 @@ public sealed partial class EngineeringWorkflowService
         {
             if (intent is null) return await catalog!.ResolveBuildPolicyAsync(authority, work.Id, ct);
             if (storage is not IEngineeringIntentScheduling intents ||
-                !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct)) return null;
+                (await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct) ||
+                 !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct))) return null;
             return await intentPlans!.ResolveIntentBuildPolicyAsync(intent, ct);
         }
 
@@ -232,6 +233,7 @@ public sealed partial class EngineeringWorkflowService
             qualifiedStages is null || intent is not null &&
             (invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) &&
             storage is IEngineeringIntentScheduling intents &&
+            !await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct) &&
             await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct) &&
             await qualifiedStages.EnsureImportedBuildStageWindowAsync(intent, role, ct);
 

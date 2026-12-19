@@ -723,3 +723,22 @@ Native verification and resume retain their explicit environment receipt.
 Desktop and mobile website rendering remain environment-blocked. The
 explicitly selectable V07 installer fixture retains its missing
 `dpkg-deb` prerequisite disposition.
+
+## Imported Build successors
+
+Use a new code profile ID and include `--supersedes RUN` after `task TASK REVISION`
+in `run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION task TASK REVISION`.
+The portal’s imported Build intent form accepts the predecessor run ID. Capture
+and seal the successor through the existing source workflow, then submit it.
+The operation digest binds the predecessor. Reuse the same operation ID and
+predecessor for an exact replay.
+
+A task has one durable execution head across revisions. Admission commits the
+head, lineage, scheduling and capacity decisions in one transaction. A
+superseded run keeps its checkpoints, accounting and reconciliation. View the
+head and lineage in the run graph. A predecessor with active work or a draft
+claim without a receipt must reach a safe state before supersession.
+
+The original subscription-first default and deployment-configured limits
+remain applicable. The fence is independent of inference provider, funding
+model and host platform.

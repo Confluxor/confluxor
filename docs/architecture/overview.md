@@ -238,6 +238,8 @@ focused build evidence; AT11's complete native restore and observation case
 remains open. [V08 flow](diagrams.md#v08-source-bound-build-and-observation)
 [Configuration and evidence](../implementation/milestone-v08.md#local-git-capture)
 
+An imported Build owns its task through a durable PostgreSQL head keyed independently of task revision. Admission commits the head, predecessor link, job and accounting together. Execution consults the fence, while the graph uses current read authorization to present historical checkpoints.
+
 ## V08 execution architecture target
 
 Private direct loopback can export the exact accepted remote Build diff

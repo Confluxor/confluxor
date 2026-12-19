@@ -149,7 +149,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             return null;
         var intent = registration.Inputs.EngineeringIntent;
         if (!await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct) || latest.Inputs.EngineeringIntent != intent ||
-            intent is not null && !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct))
+            intent is not null && (await IsRunSupersededAsync(db, intent.Intent.Run, ct) ||
+                !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct)))
             return null;
         var principal = registration.Inputs.Authority.Requester;
         var authority = await ReadJobAuthorityAsync(db, job, latest, ct);

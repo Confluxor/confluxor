@@ -598,6 +598,13 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     Guid? importedTask = null;
                     string? taskRevision = null;
                     string? prompt = null;
+                    Guid? supersedes = null;
+                    if (intentMode == "Build" && intentInput is ["task", _, _, "--supersedes", var predecessor] &&
+                        Id(predecessor, out var precedingRun))
+                    {
+                        supersedes = precedingRun;
+                        intentInput = intentInput[..3];
+                    }
                     if (intentInput is ["prompt", var promptPath])
                         prompt = await ReadIntentPromptAsync(promptPath, cancellationToken);
                     else if (intentInput is ["task", var importedArg, var expectedRevision] &&
@@ -623,6 +630,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                         {
                             writer.WriteString("importedTask", taskId);
                             writer.WriteString("expectedTaskRevision", taskRevision);
+                            if (supersedes is { } previous) writer.WriteString("supersedes", previous);
                         }
                         else writer.WriteString("prompt", prompt);
                     });
