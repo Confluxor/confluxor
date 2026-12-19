@@ -22,7 +22,8 @@ internal sealed partial class LocalDirectorySourceCapture
         string RootIdentity, DateTimeOffset CapturedAt, Entry[] Files,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GitSource? Git = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? AbsentPaths = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RemoteSource? Remote = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RemoteSource? Remote = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BuildSourceInstruction? Instruction = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -117,6 +118,7 @@ internal sealed partial class LocalDirectorySourceCapture
                     file.Content is not { Length: <= MaxFileBytes } || Digest(file.Content) != file.Digest) ||
                 value.Files.Sum(file => file.Content.Length) > MaxSourceBytes ||
                 !ValidSelection(value.Files.Select(file => file.Path).Concat(value.AbsentPaths ?? [])) ||
+                value.Instruction is { } instruction && (value.Remote is null || !instruction.Valid) ||
                 value.Git is { } git && !GitSnapshotValid(git, value.Files) ||
                 value.Remote is { } remote && (value.Git is not null || !RemoteSnapshotValid(remote, value.Files)))
                 return null;

@@ -134,7 +134,7 @@ internal sealed partial class GitHubIssueLabelTrigger
                         operation.CancelAfter(captureBudget);
                     }
                     var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture,
-                        async check => Current() && (await Read(check))?.Intent == intent, ct);
+                        async check => Current() && (await Read(check))?.Intent == intent, ct, acquisition.Instruction);
                     if (captured is null) return Results.Conflict();
                     baseline = await store.SealEngineeringSourceAsync(intent, captured, Resolve, Current, ct);
                     if (baseline is null) return Results.Conflict();

@@ -1,5 +1,9 @@
 # Changelog
 
+- Seal the exact GitHub issue instruction with the Build source artifact.
+  Derive stage and successor queue deadlines from durable timestamps, and
+  check scoped revocation before starting stages or accepting new outputs.
+
 - Give policy-bound inference-free verification its own local scheduler slot.
   An occupied verification slot defers the run without reserving inference
   concurrency or tokens.

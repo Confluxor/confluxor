@@ -31,6 +31,17 @@ internal static class BuildLifecycleChecks
         Require(policy.SourceCaptureBudget(now, now.AddSeconds(59)) == TimeSpan.FromSeconds(240) &&
             policy.SourceCaptureBudget(now, now.AddSeconds(60)) == TimeSpan.Zero &&
             policy.SourceCaptureCloseBy(now) == now.AddSeconds(600), "source capture uses the persisted stage and run horizons");
+        var clock = new BuildStageClock(BuildRunState.Reviewing, BuildStage.Review, now, now.AddSeconds(10), now.AddSeconds(69));
+        Require(clock.Deadlines(policy, BuildStage.Review)?.FinishBy == now.AddSeconds(309) &&
+            clock.Deadlines(policy, BuildStage.Author) is null &&
+            (clock with { ObservedAt = now.AddSeconds(70) }).Deadlines(policy, BuildStage.Review) is null &&
+            (clock with { Revoked = true }).Deadlines(policy, BuildStage.Review) is null &&
+            (clock with { State = BuildRunState.Blocked }).Deadlines(policy, BuildStage.Review) is null,
+            "a persisted stage starts within its own window and only from an eligible run position");
+        Require((clock with { ObservedAt = now.AddSeconds(110) }).Deadlines(policy, BuildStage.Review, now.AddSeconds(100))
+                is { FinishBy: var finish, CloseBy: var close } && finish == now.AddSeconds(350) && close == now.AddSeconds(610) &&
+            (clock with { ObservedAt = now.AddSeconds(400) }).Deadlines(policy, BuildStage.Review, now.AddSeconds(390)) is null,
+            "an authorized successor gets a new queue window without extending the original stage deadline");
 
         var run = BuildRunMachine.Initial;
         Advance(BuildRunEventKind.SourceCaptured, BuildRunState.SourceSealed, BuildStage.Author);

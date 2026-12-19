@@ -53,6 +53,17 @@ waits for local capacity. The inference accounts are outside that lease.
 Provider-catalogue independence at the verification entry point and Docker
 recovery still require integrated Phase 1C acceptance.
 
+The initial Phase 1B policy binding seals the exact issue instruction with
+the remote source. The scheduler derives each eligible attempt window from
+the database clock, the original run admission and the durable stage start.
+An explicitly approved successor receives its own queue window within the
+original stage and run deadlines. The runtime rechecks the launch boundary
+inside the scheduler transaction. Installation, project, actor and run
+revocation records deny new starts and output acceptance. Durable evidence
+remains readable after a revocation. Separate sender and in-flight authority,
+genuine route and credential revocation, and catalogue and credential
+renewal remain part of Phase 1B integration.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

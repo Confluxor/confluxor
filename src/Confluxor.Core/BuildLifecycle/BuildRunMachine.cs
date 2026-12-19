@@ -84,8 +84,25 @@ public interface IBuildRunFaultStore
 
 public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid Dispatch, string Digest);
 
+public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,
+    DateTimeOffset StageAvailableAt, DateTimeOffset ObservedAt, bool Revoked = false)
+{
+    public BuildAttemptDeadlines? Deadlines(BuildExecutionPolicy policy, BuildStage requested, DateTimeOffset? queuedAt = null)
+    {
+        if (Revoked || requested != Stage || State is not (BuildRunState.SourceSealed or BuildRunState.Authoring or BuildRunState.Reviewing or
+            BuildRunState.Revising or BuildRunState.Verifying) || queuedAt < StageAvailableAt) return null;
+        var limits = policy.Stage(requested);
+        var runCloseBy = AdmittedAt.AddSeconds(policy.RunSeconds);
+        var stageCloseBy = StageAvailableAt.AddSeconds(limits.ScheduleToCloseSeconds);
+        return BuildAttemptDeadlines.Create(limits, queuedAt ?? StageAvailableAt, ObservedAt,
+            runCloseBy < stageCloseBy ? runCloseBy : stageCloseBy);
+    }
+}
+
 public interface IBuildStageOutputStore
 {
+    Task<BuildStageClock?> ReadBuildStageClockAsync(EngineeringRunIntent intent, CancellationToken token);
+
     Task<BuildStageOutput?> ReadBuildStageOutputAsync(EngineeringIntentExecution binding, BuildStage stage,
         int ordinal, CancellationToken token);
 

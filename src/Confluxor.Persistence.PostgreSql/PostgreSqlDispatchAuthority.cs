@@ -89,7 +89,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             // Membership, workspace policy, and source/parent/job mutations share this lock.
             // The existing durable intent survives failure or loss of the transient handoff.
             await CheckSchedulingFormatAsync(db, true, ct);
-            var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
+            var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct, starting: true);
             if (evidence?.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery is { } recovery &&
                 (!await OriginalAuthorStillUnresolvedAsync(db, recovery, ct) ||
                  recovery.PreviousQualification is { } previous &&
@@ -136,7 +136,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
     }
 
     private static async Task<DispatchAuthorityEvidence?> ReadDispatchAuthorityAsync(Session db, LeaseIdentity lease,
-        Guid dispatch, CancellationToken ct)
+        Guid dispatch, CancellationToken ct, bool starting = false)
     {
         var job = await ReadAuthorityJobAsync(db, lease.JobId, ct);
         if (job is not { State: ScheduledState.Dispatching, Governed: true } || job.Lease != lease || job.DispatchId != dispatch)
@@ -148,7 +148,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             !Guid.TryParse(registration.Inputs.Authority.Scope.Workspace, out var workspace))
             return null;
         var intent = registration.Inputs.EngineeringIntent;
-        if (!await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct) || latest.Inputs.EngineeringIntent != intent ||
+        if (!await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct, job.Work.Id, starting: starting) ||
+            latest.Inputs.EngineeringIntent != intent ||
             intent is not null && (await IsRunSupersededAsync(db, intent.Intent.Run, ct) ||
                 !await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct)))
             return null;

@@ -36,7 +36,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             {
                 { Registration: { } registration } => async (db, ct) =>
                     await MayUseLegacyRunIdAsync(db, registration.Work.Id, ct) &&
-                    await GeneratedStageAuthorityCurrentAsync(db, registration.Work.WorkReference, ct) &&
+                    await GeneratedStageAuthorityCurrentAsync(db, registration.Work.WorkReference, ct, registration.Work.Id,
+                        recoveryRegistration: mutation.StageRecovery is not null) &&
                     (mutation.StageRecovery is not { } recovery ||
                         await db.ScalarAsync("""
                             SELECT NOT EXISTS (SELECT FROM orchestration.clarification_events
@@ -45,16 +46,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct) &&
-                        (intent.Intent.Policy.BuildPolicy is null || await db.ScalarAsync("""
-                            SELECT state=$2 AND stage=$3 FROM orchestration.engineering_runs WHERE run_id=$1
-                            """, ct, Uuid(intent.Intent.Run), Small((short)BuildRunState.Verifying), Small((short)BuildStage.Verify)) is true),
+                        (intent.Intent.Policy.BuildPolicy is null || await BuildStageStartCurrentAsync(db, intent.Intent, BuildStage.Verify, ct)),
                 SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
                 SchedulingMutation.Acquire acquire => async (db, ct) =>
                     !await IsRunSupersededAsync(db, acquire.Job, ct) &&
                     (await ReadAuthorityJobAsync(db, acquire.Job, ct) is not { } job ||
-                     await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct)),
+                     await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct, job.Work.Id)),
                 SchedulingMutation.ResumeGeneratedBuild resume =>
                     async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct),
                 SchedulingMutation.ApproveDraft approve =>
@@ -62,7 +61,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 SchedulingMutation.ClaimDraft claim =>
                     async (db, ct) => !await IsRunSupersededAsync(db, claim.Run, ct),
                 SchedulingMutation.GovernedDispatch stage =>
-                    (db, ct) => GeneratedStageAuthorityCurrentAsync(db, stage.Job.Work.WorkReference, ct),
+                    (db, ct) => GeneratedStageAuthorityCurrentAsync(db, stage.Job.Work.WorkReference, ct, stage.Job.Work.Id),
                 SchedulingMutation.CompleteIntentBuild complete => async (db, ct) =>
                     await ReadCheckpointEventAsync(db, complete.Job.Work.Id, false, ct) is { } latest &&
                     latest.Id == complete.Checkpoint && latest.Inputs.EngineeringIntent == complete.Binding &&
@@ -76,7 +75,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 ? new SchedulingResult(SchedulingStatus.NotFound)
                 : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
 
-    private static async Task<bool> GeneratedStageAuthorityCurrentAsync(Session db, string reference, CancellationToken token)
+    private static async Task<bool> GeneratedStageAuthorityCurrentAsync(Session db, string reference, CancellationToken token,
+        Guid? job = null, bool recoveryRegistration = false, bool starting = true)
     {
         if (!reference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
         if (!SchedulingTransaction.TryGeneratedStage(reference, out var parent, out var checkpoint, out var role)) return false;
@@ -84,6 +84,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         var current = await ReadCheckpointEventAsync(db, parent, false, token);
         if (current?.Id != checkpoint || current.Inputs.EngineeringIntent is { } binding &&
             !await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token)) return false;
+        if (current.Inputs.EngineeringIntent?.Intent is { Policy.BuildPolicy: { } policy } build)
+        {
+            if (starting)
+            {
+                if (BuildStageAttempt.First(parent, role, reference[(reference.LastIndexOf(':') + 1)..]) is not { } attempt ||
+                    !await BuildStageStartCurrentAsync(db, build, attempt.Stage, token, job, recoveryRegistration)) return false;
+            }
+            else if (await ReadBuildStageClockAsync(db, build, policy.Digest(), token) is not { Revoked: false }) return false;
+        }
         var prerequisites = EngineeringStageGraph.RequiredSettlements(role, current.Inputs.StageGraph?.ParallelAuthors == true).ToArray();
         if (prerequisites.Length == 0) return true;
         if (await ReadAuthorityJobAsync(db, parent, token) is not { } parentJob) return false;
@@ -94,6 +103,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 return false;
         }
         return true;
+    }
+
+    private static async Task<bool> BuildStageStartCurrentAsync(Session db, EngineeringRunIntent intent, BuildStage stage,
+        CancellationToken token, Guid? job = null, bool recoveryRegistration = false)
+    {
+        if (intent.Policy.BuildPolicy is not { } policy ||
+            await ReadBuildStageClockAsync(db, intent, policy.Digest(), token) is not { } clock) return false;
+        var queuedAt = job is { } id ? (await ReadAuthorityJobAsync(db, id, token))?.EnqueuedAt : null;
+        return clock.Deadlines(policy, stage, queuedAt ?? (recoveryRegistration ? clock.ObservedAt : null)) is not null;
     }
 
     private static async Task<bool> MayCancelEngineeringIntentAsync(Session db,

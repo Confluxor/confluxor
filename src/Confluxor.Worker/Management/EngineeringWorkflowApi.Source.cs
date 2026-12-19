@@ -58,7 +58,7 @@ internal static partial class EngineeringWorkflowApi
                 try
                 {
                     var captured = remote && !OperatingSystem.IsWindows()
-                        ? await capture.CaptureRemoteAsync(intent, allowLoopbackFixture, Authorized, ct)
+                        ? await capture.CaptureRemoteAsync(intent, allowLoopbackFixture, Authorized, ct, acquisition.Instruction)
                         : await capture.CaptureAsync(intent, Authorized, ct);
                     if (captured is null) return Results.Conflict();
                     baseline = await store.SealEngineeringSourceAsync(intent, captured, Resolve, ScopedCurrent, ct);

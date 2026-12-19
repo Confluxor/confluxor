@@ -212,11 +212,23 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         }
         if (intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct)) return null;
         if (baseline is null && intent.Mode == WorkflowMode.Build && policy.BuildPolicy is { } build)
+        {
+            BuildSourceInstruction? instruction = null;
+            if (intent.Imported)
+            {
+                if (intent.TaskContentRevision is not { } contentRevision ||
+                    await ReadAuthoritySourceAsync(db, intent.Task, ct) is not { Tasks: [var task] } source ||
+                    source.Registration.Key != intent.Policy.WorkSource || task.Issue.ContentRevision != contentRevision) return null;
+                instruction = new(contentRevision, string.IsNullOrWhiteSpace(task.Issue.Description) ? task.Issue.Title : task.Issue.Description);
+                if (!instruction.Valid) return null;
+            }
             return new(intent, null)
             {
                 CaptureTimeRemaining = build.SourceCaptureBudget(admittedAt, await DirectoryClockAsync(db, ct)),
-                CaptureCloseBy = build.SourceCaptureCloseBy(admittedAt)
+                CaptureCloseBy = build.SourceCaptureCloseBy(admittedAt),
+                Instruction = instruction
             };
+        }
         return new(intent, baseline);
     }
 

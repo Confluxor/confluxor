@@ -449,7 +449,14 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private static async Task<string?> ReadIntentInstructionAsync(LocalExecution selected, EngineeringRunIntent intent,
         EngineeringSourceBaseline source, CancellationToken token)
     {
-        var instruction = await selected.Sources.ReadEngineeringIntentPromptAsync(intent, source, token);
+        string? instruction;
+        if (intent is { Imported: true, Mode: WorkflowMode.Build, Policy.BuildPolicy: not null })
+        {
+            if (await selected.Capture.ReadAsync(source, token) is not { Instruction: { Valid: true } admitted } ||
+                admitted.ContentRevision != intent.TaskContentRevision) return null;
+            instruction = admitted.Text;
+        }
+        else instruction = await selected.Sources.ReadEngineeringIntentPromptAsync(intent, source, token);
         return intent.Imported && ContextDisclosure.ContainsCredential(instruction) ? null : instruction;
     }
 

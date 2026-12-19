@@ -199,7 +199,15 @@ public sealed partial class EngineeringWorkflowService
         }
 
         if (stageRecovery is not null || !await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
-        var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), tree.Timeout + TimeSpan.FromSeconds(20), intent, token);
+        var verificationLease = tree.Timeout + TimeSpan.FromSeconds(20);
+        if (intent?.Intent.Policy.BuildPolicy is { } buildPolicy)
+        {
+            var duration = TimeSpan.FromSeconds(buildPolicy.Stage(BuildStage.Verify).StartToCloseSeconds);
+            if (tree.Timeout > duration || await ReadDeadlinesAsync(BuildStage.Verify, token) is not { } verificationWindow)
+                return Unavailable();
+            verificationLease = duration + (verificationWindow.GrantExpiresAt - verificationWindow.FinishBy);
+        }
+        var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), verificationLease, intent, token);
         if (lease is not { Status: SchedulingStatus.Applied, Job: { } leased }) return lease;
         var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, token);
         if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
@@ -269,6 +277,8 @@ public sealed partial class EngineeringWorkflowService
             CancellationToken ct)
         {
             var refPrefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
+            var lifecyclePolicy = intent?.Intent.Policy.BuildPolicy;
+            var stageKind = stageOutputs is null ? null : BuildStageAttempt.First(work.Id, role, "")?.Stage;
             if (stageOutputs is not null && BuildStageAttempt.First(work.Id, role, "") is { } stageIdentity &&
                 await stageOutputs.ReadBuildStageOutputAsync(intent!, stageIdentity.Stage, stageIdentity.Ordinal, ct) is { } acceptedOutput)
             {
@@ -287,6 +297,7 @@ public sealed partial class EngineeringWorkflowService
             // enforces one stage per parent/role and returns the recorded work on replay.
             var prior = await scheduler.ReadPriorStageAsync(refPrefix, ct);
             BuildStageRecovery? priorRecovery = null;
+            DateTimeOffset? queuedAt = null;
             var registeringSuccessor = false;
             if (stageOutputs is not null && prior is not null)
             {
@@ -296,6 +307,7 @@ public sealed partial class EngineeringWorkflowService
                     !recorded.MatchesReference(work.Id, role, prior.Reference[refPrefix.Length..]))
                     return (Unavailable(), default, null);
                 priorRecovery = recorded.Recovery;
+                queuedAt = earlier.EnqueuedAt;
                 if (earlier.State == ScheduledState.ReconciliationRequired &&
                     hasCurrentIdentity?.Invoke() != false &&
                     await scheduler.ReconcileRetainedEngineeringOutcomeAsync(workspace, earlier, registry, ct)
@@ -326,6 +338,8 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stageRecovery is not null && !registeringSuccessor)
                 return (priorRecovery == stageRecovery ? new(SchedulingStatus.AlreadyApplied, Job: parent) : Unavailable(), default, null);
+            if (stageKind is { } nextStage && await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor) is null)
+                return (Unavailable(), default, null);
             if (!await EnsureStageWindowAsync(role, ct))
                 return (Unavailable(), default, null);
             var stageId = registeringSuccessor ? priorRecovery!.SuccessorJob : prior?.Job ?? Guid.NewGuid();
@@ -426,16 +440,25 @@ public sealed partial class EngineeringWorkflowService
                     return sourceRequest is null || current?.Execution.Prompt == sourceRequest.Execution.Prompt ? current : null;
                 });
                 var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
-                    (id, result, cancel) => result.FinalResponse is { } response && policy.AcceptsResponse(response)
+                    (id, result, cancel) => result.FinalResponse is { } response && policy.AcceptsResponse(response) &&
+                        (lifecyclePolicy is null || Encoding.UTF8.GetByteCount(response) <= lifecyclePolicy.MaximumFinalOutputBytes)
                         ? outputs.StageAsync(id, response, cancel) : Task.CompletedTask, hasCurrentIdentity: hasCurrentIdentity)
                 {
                     CheckSourceAuthority = intent is null ? null : SourceCurrentAsync,
                     InvocationCurrent = invocationCurrent
                 };
-                var lease = TimeSpan.FromMinutes(6);
-                if (sourceRequest?.Execution.ContextReceipt?.SubscriptionBudget is { } personal)
-                    lease = TimeSpan.FromSeconds(Math.Max(lease.TotalSeconds,
+                TimeSpan lease;
+                if (stageKind is { } dispatchStage)
+                {
+                    if (await ReadDeadlinesAsync(dispatchStage, ct, stored.EnqueuedAt) is not { } dispatchWindow)
+                        return (Unavailable(), default, null);
+                    lease = dispatchWindow.GrantExpiresAt - dispatchWindow.FinishBy +
+                        TimeSpan.FromSeconds(lifecyclePolicy!.Stage(dispatchStage).StartToCloseSeconds);
+                }
+                else if (sourceRequest?.Execution.ContextReceipt?.SubscriptionBudget is { } personal)
+                    lease = TimeSpan.FromSeconds(Math.Max(TimeSpan.FromMinutes(6).TotalSeconds,
                         personal.CoordinationSeconds + PersonalBuildTechnicalBounds.SettlementMarginSeconds));
+                else lease = TimeSpan.FromMinutes(6);
                 var done = await execution.RunAsync(stageId, Worker, lease, ct);
                 if (stageOutputs is null && done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
                     role is "author" or "author-revision" && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
@@ -454,8 +477,8 @@ public sealed partial class EngineeringWorkflowService
             async Task<CoordinatedExecutionRequest?> ResolveRequestAsync(CancellationToken cancel)
             {
                 if (qualifiedStages is not null)
-                    return await baseResolver.ResolveAsync(original.Work, inputs, cancel,
-                        ct => qualifiedStages.ResolveImportedStageAsync(intent!, original.Work, inputs, role, payload, ct));
+                    return ApplyBuildBudget(await baseResolver.ResolveAsync(original.Work, inputs, cancel,
+                        ct => qualifiedStages.ResolveImportedStageAsync(intent!, original.Work, inputs, role, payload, ct)));
 
                 var request = intent is null ? await baseResolver.ResolveAsync(original.Work, inputs, cancel)
                     : await baseResolver.ResolveAsync(work, checkpoint.Inputs, cancel);
@@ -485,10 +508,39 @@ public sealed partial class EngineeringWorkflowService
                         text = resolvedPayload.ToJsonString();
                     }
                 }
-                if (Encoding.UTF8.GetByteCount(text) > 98304 || budget?.Fits(text) == false ||
+                if (Encoding.UTF8.GetByteCount(text) > (lifecyclePolicy?.MaximumInputBytes ?? 98304) || budget?.Fits(text) == false ||
                     budget is not null && ContextDisclosure.ContainsCredential(text)) return null;
-                return request with { Execution = request.Execution with { Prompt = text, ContextReceipt = receipt } };
+                return ApplyBuildBudget(request with { Execution = request.Execution with { Prompt = text, ContextReceipt = receipt } });
             }
+
+            CoordinatedExecutionRequest? ApplyBuildBudget(CoordinatedExecutionRequest? request)
+            {
+                if (request is null || lifecyclePolicy is null || stageKind is not { } stage) return request;
+                if (Encoding.UTF8.GetByteCount(request.Execution.Prompt) > lifecyclePolicy.MaximumInputBytes ||
+                    request.Budget.MaximumOutputTokens is not { } maximumOutput ||
+                    maximumOutput > lifecyclePolicy.MaximumOutputTokensPerAttempt) return null;
+                var timeout = TimeSpan.FromSeconds(lifecyclePolicy.Stage(stage).StartToCloseSeconds);
+                return request with
+                {
+                    CoordinationTimeout = request.CoordinationTimeout < timeout ? request.CoordinationTimeout : timeout,
+                    Execution = request.Execution with { Timeout = request.Execution.Timeout is { } existing && existing < timeout ? existing : timeout }
+                };
+            }
+        }
+
+        async Task<BuildAttemptDeadlines?> ReadDeadlinesAsync(BuildStage stage, CancellationToken ct,
+            DateTimeOffset? queuedAt = null, bool registeringSuccessor = false)
+        {
+            if (stageOutputs is null || intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
+                await stageOutputs.ReadBuildStageClockAsync(intent.Intent, ct) is not { } stageClock) return null;
+            if (stageClock.Deadlines(lifecycle, stage, registeringSuccessor ? stageClock.ObservedAt : queuedAt) is { } deadlines)
+                return deadlines;
+            if (stageClock.Stage == stage && storage is IBuildRunFaultStore faults)
+                await faults.RecordBuildRunFaultAsync(intent.Intent,
+                    stageClock.Revoked ? BuildReasonCode.AuthorityRevoked :
+                    stageClock.ObservedAt >= stageClock.AdmittedAt.AddSeconds(lifecycle.RunSeconds)
+                        ? BuildReasonCode.RunDeadlineExceeded : BuildReasonCode.ExecutionDeadlineExceeded, ct);
+            return null;
         }
         static SchedulingResult Unavailable() => new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
     }

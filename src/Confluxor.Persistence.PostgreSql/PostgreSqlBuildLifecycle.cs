@@ -8,6 +8,30 @@ namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore
 {
+    public Task<BuildStageClock?> ReadBuildStageClockAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        intent.Policy.BuildPolicy is { } policy
+        ? ReadEngineeringAsync((db, ct) => ReadBuildStageClockAsync(db, intent, policy.Digest(), ct), token)
+        : Task.FromResult<BuildStageClock?>(null);
+
+    private static async Task<BuildStageClock?> ReadBuildStageClockAsync(Session db, EngineeringRunIntent intent,
+        string digest, CancellationToken token)
+    {
+        using var command = db.Command("""
+            SELECT r.state,r.stage,i.created_at,r.updated_at,clock_timestamp(),
+                EXISTS (SELECT FROM orchestration.engineering_revocations e WHERE e.revoked_at<=clock_timestamp() AND (
+                    (e.scope_kind=1 AND e.scope_id='installation') OR
+                    (e.scope_kind=4 AND e.scope_id=i.project_id::text) OR
+                    (e.scope_kind=5 AND e.scope_id=i.principal_id::text) OR
+                    (e.scope_kind=6 AND e.scope_id=i.run_id::text)))
+            FROM orchestration.engineering_runs r JOIN orchestration.engineering_run_intents i USING (run_id)
+            WHERE r.run_id=$1 AND r.policy_digest=$2 AND i.workspace_id=$3 AND i.principal_id=$4 AND i.operation_id=$5
+            """, Uuid(intent.Run), Text(digest), Uuid(intent.Workspace), Uuid(intent.Principal), Uuid(intent.Operation));
+        await using var row = await command.ExecuteReaderAsync(token);
+        return await row.ReadAsync(token) ? new((BuildRunState)row.GetInt16(0), (BuildStage)row.GetInt16(1),
+            row.GetFieldValue<DateTimeOffset>(2), row.GetFieldValue<DateTimeOffset>(3), row.GetFieldValue<DateTimeOffset>(4),
+            row.GetBoolean(5)) : null;
+    }
+
     public Task<BuildStageOutput?> ReadBuildStageOutputAsync(EngineeringIntentExecution binding, BuildStage stage,
         int ordinal, CancellationToken token) => binding.Intent.Policy.BuildPolicy is { } policy
         ? ReadEngineeringAsync((db, ct) => ReadBuildStageOutputAsync(db, binding.Intent, policy.Digest(), stage, ordinal, ct), token)
@@ -59,7 +83,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             var digest = policy.Digest();
             var saved = await ReadRunIntentAsync(db, intent.Workspace, intent.Principal, intent.Operation, intent.Policy, ct);
             if (!currentIdentity() || saved != (intent with { AcceptedProjection = null }) ||
-                await IsRunSupersededAsync(db, intent.Run, ct)) return false;
+                await IsRunSupersededAsync(db, intent.Run, ct) ||
+                await ReadBuildStageClockAsync(db, intent, digest, ct) is not { Revoked: false }) return false;
             if (review)
             {
                 var decision = await ReadReviewDecisionAsync(db, intent, output.Dispatch, ct);
@@ -114,7 +139,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
     public Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token)
     {
         if (intent is not { Mode: WorkflowMode.Build, Policy.BuildPolicy: { } policy } ||
-            reason is not (BuildReasonCode.ArtifactIntegrityError or BuildReasonCode.CoordinationDeadlineExceeded or
+            reason is not (BuildReasonCode.AuthorityRevoked or BuildReasonCode.RunDeadlineExceeded or BuildReasonCode.ExecutionDeadlineExceeded or
+                BuildReasonCode.ArtifactIntegrityError or BuildReasonCode.CoordinationDeadlineExceeded or
                 BuildReasonCode.AwaitingOperator)) return Task.FromResult(false);
         return UseAsync(async (connection, committing, ct) =>
         {
@@ -207,9 +233,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
 
         if (attempt.Stage == BuildStage.Author && attempt.Number == 1)
             await RequireOneAsync(db, """
-                UPDATE orchestration.engineering_runs SET state=$2, version=version+1, updated_at=GREATEST(updated_at,$3)
-                WHERE run_id=$1 AND state=$4
-                """, token, Uuid(run), Small((short)BuildRunState.Authoring), Time(job.EnqueuedAt),
+                UPDATE orchestration.engineering_runs SET state=$2, version=version+1 WHERE run_id=$1 AND state=$3
+                """, token, Uuid(run), Small((short)BuildRunState.Authoring),
                 Small((short)BuildRunState.SourceSealed));
     }
 }

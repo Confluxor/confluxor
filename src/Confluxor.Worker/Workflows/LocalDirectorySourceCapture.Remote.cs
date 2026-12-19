@@ -36,9 +36,11 @@ internal sealed partial class LocalDirectorySourceCapture
 
     [UnsupportedOSPlatform("windows")]
     internal async Task<EngineeringSourceBaseline?> CaptureRemoteAsync(EngineeringRunIntent intent, bool allowLoopbackFixture,
-        Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token)
+        Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token, BuildSourceInstruction? instruction = null)
     {
         if (intent.Policy.SourceKind != "remote-git") return null;
+        if (intent is { Imported: true, Mode: WorkflowMode.Build, Policy.BuildPolicy: not null } &&
+            (instruction is not { Valid: true } || instruction.ContentRevision != intent.TaskContentRevision)) return null;
         try
         {
             if (!HasCaptureCapacity()) return null;
@@ -47,7 +49,8 @@ internal sealed partial class LocalDirectorySourceCapture
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             if (intent.Mode != WorkflowMode.Build || intent.Policy.BuildPolicy is null)
                 deadline.CancelAfter(TimeSpan.FromMinutes(2));
-            return await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
+            return await new GitFetchAuthorizedCommit(policy.GitExecutable,
+                useCallerDeadline: intent.Mode == WorkflowMode.Build && intent.Policy.BuildPolicy is not null).WithFetchedCommitAsync(
                 Target(policy), new(intent.Workspace, intent.Run, "acquire-remote-source", intent.Policy.SourcePolicy),
                 (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
                 async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
@@ -76,7 +79,8 @@ internal sealed partial class LocalDirectorySourceCapture
                     var provenance = Digest(Encoding.UTF8.GetBytes($"{policy.RepositoryId.ToString(CultureInfo.InvariantCulture)}\n{remote.Commit}\n{remote.Tree}"));
                     var artifact = new Snapshot(1, intent.Workspace, intent.Run, policy.Repository,
                         intent.Policy.SourcePolicy, provenance, DateTimeOffset.UtcNow, entries.ToArray(),
-                        AbsentPaths: policy.AbsentPaths?.Order(StringComparer.Ordinal).ToArray(), Remote: remote);
+                        AbsentPaths: policy.AbsentPaths?.Order(StringComparer.Ordinal).ToArray(), Remote: remote,
+                        Instruction: instruction);
                     return await WriteSnapshotAsync(artifact, "stage-remote-source-baseline", Current, ct);
                 }, deadline.Token);
 

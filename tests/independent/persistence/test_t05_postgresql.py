@@ -539,12 +539,18 @@ if (action == "build-lifecycle-intake")
         "Projection churn preserves exact issue content");
     var readback = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor, imported.Operation,
         (_, requested) => ResolveImported(requested), () => true, default);
-    Check(readback?.Intent == imported, "The same content-bound intent remains authorized after re-projection");
+    Check(readback?.Intent == imported && readback.Instruction is { Valid: true, Text: "Fixture instruction" } pinned &&
+        pinned.ContentRevision == imported.TaskContentRevision,
+        "The same content-bound intent and instruction remain authorized after re-projection");
 
+    var stagePolicy = execution with { Stages = execution.Stages.SetItem((int)BuildStage.Author - 1,
+        stage with { ScheduleToStartSeconds = 2 }) };
+    var intactPolicy = policy with { BuildPolicy = stagePolicy };
+    EngineeringProfilePolicy? ResolveIntact(EngineeringProfileBinding requested) => requested == binding ? intactPolicy : null;
     var intact = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command with { Operation = Guid.NewGuid() },
-        Resolve, () => true, default)).Intent ?? throw new Exception("Stage output intake");
+        ResolveIntact, () => true, default)).Intent ?? throw new Exception("Stage output intake");
     var sourceSeal = baseline with { Run = intact.Run };
-    Check(await store.SealEngineeringSourceAsync(intact, sourceSeal, (_, requested) => Resolve(requested),
+    Check(await store.SealEngineeringSourceAsync(intact, sourceSeal, (_, requested) => ResolveIntact(requested),
         () => true, default) == sourceSeal, "Stage output source seal");
     var route = new RouteIdentity("fixture", "fixture-model");
     var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route, "fixture-route", "fixture-grant", 0);
@@ -576,10 +582,15 @@ if (action == "build-lifecycle-intake")
             facts, allowance, new string('f', 64), null, null, null, null, null, (Func<bool>)(() => true)])!;
     var admission = (SchedulingMutation.RegisterEngineeringIntent)Activator.CreateInstance(
         typeof(SchedulingMutation.RegisterEngineeringIntent), BindingFlags.Instance | BindingFlags.NonPublic, null,
-        [Register(work, parentDefinition), executionBinding, (Func<EngineeringProfileBinding, EngineeringProfilePolicy?>)Resolve], null)!;
+        [Register(work, parentDefinition), executionBinding, (Func<EngineeringProfileBinding, EngineeringProfilePolicy?>)ResolveIntact], null)!;
     Check((await ((IEngineeringIntentScheduling)store).RegisterEngineeringIntentAsync(admission, default)).Status ==
         SchedulingStatus.Applied, "Register the exact verified parent");
     var checkpoint = (await store.ReadEngineeringRunAsync(intact.Run, default)).Current ?? throw new Exception("Build checkpoint");
+    var readyClock = await store.ReadBuildStageClockAsync(intact, default);
+    Check(readyClock is { State: BuildRunState.SourceSealed, Stage: BuildStage.Author } &&
+        readyClock.Value.Deadlines(stagePolicy, BuildStage.Author) is { } sourceWindow &&
+        sourceWindow.FinishBy - readyClock.Value.ObservedAt == TimeSpan.FromSeconds(stage.StartToCloseSeconds),
+        "The durable position yields the exact stage horizon");
     var promptDigest = new string('a', 64);
     var child = work with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:author:{promptDigest}" };
     var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author" };
@@ -590,6 +601,9 @@ if (action == "build-lifecycle-intake")
     var expected = BuildStageAttempt.First(intact.Run, "author", promptDigest)!;
     var registered = (await store.ReadEngineeringRunAsync(child.Id, default)).Current!.Inputs;
     Check(registered.BuildAttempt == expected, "Durable exact stage-attempt readback");
+    Check(await store.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Authoring } started &&
+        started.StageAvailableAt == readyClock!.Value.StageAvailableAt,
+        "Registering work cannot renew the stage deadline");
     var scheduler = new DurableScheduling(store);
     var acquisition = await scheduler.AcquireAsync(child.Id, "fixture-worker", Guid.NewGuid(), TimeSpan.FromMinutes(2));
     var leased = acquisition is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Leased } job }
@@ -604,6 +618,11 @@ if (action == "build-lifecycle-intake")
     var output = new BuildStageOutput(expected, child.Id, dispatch, new string('e', 64));
     Check(!await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
         BuildRunEventKind.StageSucceeded, () => true, default), "An unsettled dispatch cannot advance the run");
+    await Task.Delay(TimeSpan.FromSeconds(2.1));
+    Check(await store.ReadBuildStageClockAsync(intact, default) is { } afterStart &&
+        afterStart.Deadlines(stagePolicy, BuildStage.Author, leased.EnqueuedAt) is null &&
+        await store.ReadDispatchAuthorityAsync(leased.Lease!, dispatch, default) is not null,
+        "Passing the launch deadline cannot withdraw an admitted in-flight dispatch");
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
         is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");
     var uncertain = (await store.ReadEngineeringRunAsync(child.Id, default)).Job!;
@@ -710,6 +729,21 @@ if (action == "build-lifecycle-intake")
     Check(await reopened.ReadBuildStageOutputAsync(executionBinding, BuildStage.Review, 0, default) == reviewOutput &&
         await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, reviewOutput,
             BuildRunEventKind.ReviewAccepted, () => true, default), "Exact reviewer successor approval survives output replay");
+    using var revoke = new NpgsqlCommand("""
+        INSERT INTO orchestration.engineering_revocations (revocation_id,scope_kind,scope_id,reason,revoked_at,revoked_by)
+        VALUES ($1,6,$2,4,clock_timestamp(),$3)
+        """, connection);
+    revoke.Parameters.AddWithValue(Guid.NewGuid());
+    revoke.Parameters.AddWithValue(intact.Run.ToString("D"));
+    revoke.Parameters.AddWithValue(actor);
+    await revoke.ExecuteNonQueryAsync();
+    Check(await reopened.ReadBuildStageClockAsync(intact, default) is { Revoked: true } revoked &&
+        revoked.Deadlines(execution, BuildStage.Verify) is null &&
+        await reopened.ReadBuildStageClockAsync(build, default) is { Revoked: false } &&
+        await reopened.ReadBuildStageOutputAsync(executionBinding, BuildStage.Author, 0, default) == output &&
+        !await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, reviewOutput,
+            BuildRunEventKind.ReviewAccepted, () => true, default),
+        "A genuine run revocation fences effects without hiding committed evidence or affecting unrelated runs");
 
     async Task<(LeaseIdentity Lease, Guid Dispatch)> DispatchReviewer(ScheduledWork candidate)
     {

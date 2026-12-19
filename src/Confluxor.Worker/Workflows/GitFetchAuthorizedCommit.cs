@@ -17,7 +17,7 @@ internal sealed record GitAcquisitionLoopback(Uri Origin, string CertificatePath
 internal sealed record GitAcquiredCommit(string Commit, string Tree, IsolatedGitRepository Repository);
 
 /// <summary>Fetch one exact authorized branch tip in disposable bare custody, then consume it locally.</summary>
-internal sealed class GitFetchAuthorizedCommit(string gitExecutable)
+internal sealed class GitFetchAuthorizedCommit(string gitExecutable, bool useCallerDeadline = false)
 {
     internal async Task<T?> WithFetchedCommitAsync<T>(GitCommitAcquisitionTarget target, GitOperation operation,
         Func<GitCommitAcquisitionTarget, CancellationToken, Task<bool>> authorize,
@@ -46,7 +46,7 @@ internal sealed class GitFetchAuthorizedCommit(string gitExecutable)
         Func<GitAcquiredCommit, CancellationToken, Task<T?>> consume, CancellationToken token) where T : class
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        if (!useCallerDeadline) timeout.CancelAfter(TimeSpan.FromSeconds(45));
         var ct = timeout.Token;
         try
         {

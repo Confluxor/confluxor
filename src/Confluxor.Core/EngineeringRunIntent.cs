@@ -119,6 +119,15 @@ public sealed record EngineeringSourceAcquisition(EngineeringRunIntent Intent, E
 {
     public TimeSpan? CaptureTimeRemaining { get; init; }
     public DateTimeOffset? CaptureCloseBy { get; init; }
+    [JsonIgnore]
+    public BuildSourceInstruction? Instruction { get; init; }
+}
+
+public sealed record BuildSourceInstruction(string ContentRevision, string Text)
+{
+    [JsonIgnore]
+    public bool Valid => ContentRevision is { Length: 64 } && ContentRevision.All(char.IsAsciiHexDigitLower) &&
+        !string.IsNullOrWhiteSpace(Text) && !Text.Contains('\0') && Encoding.UTF8.GetByteCount(Text) <= 8192;
 }
 
 public interface IEngineeringRunSourceStore : IEngineeringRunIntentStore
