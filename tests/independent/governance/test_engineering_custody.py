@@ -1,4 +1,5 @@
 from pathlib import Path
+from hashlib import sha256
 import json
 import os
 import subprocess
@@ -79,6 +80,39 @@ class EngineeringCustody(unittest.TestCase):
         path.write_text(json.dumps(checkpoint))
         with self.assertRaisesRegex(CustodyError, "Reconcile interrupted operations"):
             module["read_checkpoint"](path, self.root)
+
+    def test_offline_engineering_retains_exact_interruption_and_evidence(self):
+        import runpy
+
+        module = runpy.run_path(str(CHECKOUT / "scripts/initialize-session.py"))
+        evidence = self.root / "review.json"
+        evidence.write_text('{"terminalConfirmed": false, "held": 45056}')
+        checkpoint = {key: None for key in module["REQUIRED"]}
+        checkpoint.update(schema=1, state="ready", milestone="Build", approvedScope="offline",
+                          nextActions=["verify"], interruptedOperations=[{"evidence": str(evidence)}])
+        path = self.root / "checkpoint.json"
+        path.write_text(json.dumps(checkpoint))
+        original = path.read_bytes()
+        scope = self.root / "scope.json"
+        record = {"schema": 1, "scope": "repository-engineering-only",
+                  "checkpointSha256": sha256(original).hexdigest(),
+                  "interruptedEvidence": {str(evidence): sha256(evidence.read_bytes()).hexdigest()}}
+        scope.write_text(json.dumps(record))
+
+        self.assertEqual(module["read_checkpoint"](path, self.root, scope), checkpoint)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaisesRegex(CustodyError, "Reconcile interrupted operations"):
+            module["read_checkpoint"](path, self.root)
+        scope.write_text(json.dumps({**record, "checkpointSha256": "0" * 64}))
+        with self.assertRaisesRegex(CustodyError, "checkpoint binding differs"):
+            module["read_checkpoint"](path, self.root, scope)
+        scope.write_text(json.dumps({**record, "interruptedEvidence": {}}))
+        with self.assertRaisesRegex(CustodyError, "evidence does not match"):
+            module["read_checkpoint"](path, self.root, scope)
+        scope.write_text(json.dumps(record))
+        evidence.write_text('{"terminalConfirmed": true, "held": 0}')
+        with self.assertRaisesRegex(CustodyError, "evidence digest differs"):
+            module["read_checkpoint"](path, self.root, scope)
 
     def test_native_child_preserves_custody_and_filters_unrelated_secrets(self):
         from unittest.mock import patch

@@ -33,17 +33,43 @@ def command(root, *args):
     return subprocess.run(args, cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
 
 
-def read_checkpoint(path, root):
+def read_checkpoint(path, root, offline_engineering=None):
     verify(root, [path])
     require(path.is_file(), "The durable milestone checkpoint is absent.")
-    document = json.loads(path.read_bytes())
+    checkpoint_bytes = path.read_bytes()
+    document = json.loads(checkpoint_bytes)
     require(isinstance(document, dict) and document.get("schema") == 1 and all(key in document for key in REQUIRED),
             "The checkpoint is missing required context fields.")
     require(document.get("state") == "ready", "The checkpoint is recovery-only or otherwise blocked.")
-    require(document["interruptedOperations"] == [], "Reconcile interrupted operations before engineering.")
+    interrupted = document["interruptedOperations"]
+    require(isinstance(interrupted, list), "Invalid interrupted-operation inventory.")
+    if offline_engineering is None:
+        require(interrupted == [], "Reconcile interrupted operations before engineering.")
+    else:
+        verify_offline_scope(root, offline_engineering, checkpoint_bytes, interrupted)
     require(bool(document["milestone"]) and bool(document["approvedScope"]) and bool(document["nextActions"]),
             "The milestone scope or next actions are unspecified.")
     return document
+
+
+def verify_offline_scope(root, record_path, checkpoint_bytes, interrupted):
+    verify(root, [record_path])
+    record = json.loads(record_path.read_bytes())
+    require(isinstance(record, dict) and record.get("schema") == 1 and
+            record.get("scope") == "repository-engineering-only" and
+            record.get("checkpointSha256") == sha256(checkpoint_bytes).hexdigest(),
+            "Offline engineering scope or checkpoint binding differs.")
+    pins = record.get("interruptedEvidence")
+    require(isinstance(pins, dict) and all(isinstance(operation, dict) and
+            isinstance(operation.get("evidence"), str) for operation in interrupted),
+            "Offline engineering requires evidence for every interrupted operation.")
+    require(set(pins) == {operation["evidence"] for operation in interrupted},
+            "Offline engineering evidence does not match the interrupted operations.")
+    for location, digest in pins.items():
+        evidence = Path(location)
+        verify(root, [evidence])
+        require(evidence.is_file() and sha256(evidence.read_bytes()).hexdigest() == digest,
+                "Interrupted-operation evidence digest differs.")
 
 
 def read_instructions(repo, target):
@@ -174,6 +200,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--offline-engineering", type=Path,
+                        help="Owner-approved repository-only scope record. Confers no live authority.")
     parser.add_argument("--target-directory", type=Path, help="Instruction target if starting outside the checkout.")
     args = parser.parse_args()
     try:
@@ -181,7 +209,7 @@ def main():
         require(custody is not None, "CONFLUXOR_ENGINEERING_CUSTODY is missing.")
         repo = args.checkout.resolve(strict=True)
         verification_checkout(repo)
-        checkpoint = read_checkpoint(args.checkpoint, custody)
+        checkpoint = read_checkpoint(args.checkpoint, custody, args.offline_engineering)
         cwd = Path.cwd().resolve()
         target = args.target_directory.resolve(strict=True) if args.target_directory else (cwd if cwd.is_relative_to(repo) else repo)
         instructions = read_instructions(repo, target)
@@ -206,6 +234,8 @@ def main():
         return 1
     print(json.dumps({"ready": True, "instructions": instructions, "checkpoint": str(args.checkpoint.resolve()),
                       "milestone": checkpoint["milestone"], "candidate": expected,
+                      "scope": "repository-engineering-only" if args.offline_engineering else "standard",
+                      "interruptedOperations": len(checkpoint["interruptedOperations"]),
                       "outstanding": checkpoint["outstandingRequirements"], "nextActions": checkpoint["nextActions"]}, indent=2))
     return 0
 

@@ -14,6 +14,19 @@ checkpoint lists runtime listeners it compares those observations read-only.
 A stopped service, interrupted execution or uncertain charge requires separate
 effect reconciliation. A passing source check cannot clear an effect hold.
 
+Owner-approved repository-only engineering can use the same initializer with
+`--offline-engineering ABSOLUTE_SCOPE_RECORD`. This is for source changes and
+disposable offline verification. Use the current checkpoint with its original
+`interruptedOperations` entries. The scope record is owner-private JSON with
+`schema: 1`, `scope: "repository-engineering-only"`, the exact
+`checkpointSha256`, and `interruptedEvidence` mapping each recorded absolute
+evidence path to its SHA-256. Keep the owner approval with the scope record.
+The initializer checks every evidence digest and continues to verify the exact
+Git tree and independently restored private backup. It makes no changes to the
+checkpoint, service, provider credentials or accounting. The standard invocation
+still refuses interrupted operations. Operational maintenance, live effects and
+release each retain their existing authority gates.
+
 The version 1 JSON checkpoint fields are `schema`, `state`, `milestone`,
 `approvedScope`, `candidate` (commit/tree), `worktree`, `backups` (bundle,
 bundle SHA-256 and private ref), `completedRequirements`,
