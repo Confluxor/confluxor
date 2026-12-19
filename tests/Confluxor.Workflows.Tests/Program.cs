@@ -8,6 +8,12 @@ using Confluxor.Core.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Workflows;
 
+if (args is ["--build-lifecycle"])
+{
+    BuildLifecycleChecks.Run();
+    return;
+}
+
 if (args is ["--reject-https-peer", var evidenceFile, var rootKey, var address])
 {
     await QualifiedTlsJourney.RejectPeerAsync(evidenceFile, rootKey, address);
@@ -72,6 +78,7 @@ if (args is ["--local-manifest-delivery"] && OperatingSystem.IsMacOS())
 Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
 if (OperatingSystem.IsMacOS()) await LocalManifestDeliveryChecks.RunAsync();
 await DockerContainment.SyntheticLauncherAsync();
+BuildLifecycleChecks.Run();
 GeneratedBuildChecks.Run();
 OperationalDriftChecks.Run();
 await AppleFoundationModelsChecks.RunAsync();

@@ -1,5 +1,25 @@
 # ADR 0041 · Recover uncertain effects from attributable evidence
 
+## V1 Build capacity amendment
+
+The owner authorizes separating occupancy from consumption in the V1 Build
+ledger. Release occupancy when an attempt exits its live lease, including when
+it enters reconciliation. A replacement attempt requires its own authorization,
+capacity reservation and duplicate-execution fence.
+
+An authorized closure of new uncertain subscription consumption may charge
+the reserved ceiling to internal capacity with basis `assumed_ceiling`. Actual
+provider usage remains unknown and `actual_amount` stays null. Report confirmed
+consumption, assumed ceiling exposure, effective committed capacity and unknown
+actual usage separately. Count active holds separately in available capacity.
+Preserve historical unresolved holds until a separate authorized transition.
+Migration, restart and credential rotation never release them automatically.
+
+Uncertain metered exposure remains held pending attributable terminal evidence.
+Settling a receipt records the actual once against the original reservation.
+An internal assumed ceiling confers no authority to revise confirmed usage,
+replay an operation or accept a later output.
+
 A lost acknowledgement can follow a committed charge, branch or draft. The scheduler retains the original lease epoch, dispatch identity and reservation. A worker that presents a different fence cannot recover or learn another worker’s settlement result. A newly attempted dispatch checks the active funding period. Settlement of an acknowledged dispatch retains its original accounts across period changes.
 
 Management recovery binds the workspace, job, dispatch UUID and expected version before consulting the coordinator’s durable completion. Domain reconciliation verifies current workspace authority again when committing. A repeated exact request can recover the result. Evidence of use without an attributable monetary amount leaves that amount reserved. The evidence issuer, operator identity and effect identity have distinct roles.

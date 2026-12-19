@@ -8,6 +8,7 @@ import { checkDispatchAuthoritySql } from './v04-1-authority-sql.mjs';
 import { checkEngineeringReadSql } from './v04-1-engineering-read-sql.mjs';
 import { checkMutationDependencies } from './v04-1-mutation-sql.mjs';
 import { checkIncidentSql } from './v04-incident-sql.mjs';
+import { checkBuildLifecycleSchema } from './build-lifecycle-schema.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -246,9 +247,11 @@ async function healthAndReviewSql(db) {
 }
 
 const stages = readdirSync(sqlDirectory).filter(f => f.startsWith('portable.')).sort();
-assert.equal(stages.length, 51);
-assert.deepEqual(stages.slice(-16), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql', 'portable.1042__subscription_sender_authority.sql', 'portable.1043__subscription_sender_engineering_scope.sql', 'portable.1044__subscription_sender_checkpoint_scalars.sql', 'portable.1045__metered_sender_authority.sql', 'portable.1046__subscription_sender_author_recovery.sql', 'portable.1047__subscription_sender_recovery_continuity.sql', 'portable.1048__subscription_sender_execution_budget.sql', 'portable.1049__stored_subscription_input_limits.sql', 'portable.1050__subscription_sender_checkpoint_flag.sql', 'portable.1051__engineering_task_execution.sql']);
+assert.equal(stages.length, 52);
+assert.deepEqual(stages.slice(-17), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql', 'portable.1042__subscription_sender_authority.sql', 'portable.1043__subscription_sender_engineering_scope.sql', 'portable.1044__subscription_sender_checkpoint_scalars.sql', 'portable.1045__metered_sender_authority.sql', 'portable.1046__subscription_sender_author_recovery.sql', 'portable.1047__subscription_sender_recovery_continuity.sql', 'portable.1048__subscription_sender_execution_budget.sql', 'portable.1049__stored_subscription_input_limits.sql', 'portable.1050__subscription_sender_checkpoint_flag.sql', 'portable.1051__engineering_task_execution.sql', 'portable.1052__build_execution_lifecycle.sql']);
 const historicalStages = stages.filter(file => file < "portable.1039__");
+await checkBuildLifecycleSchema(PGlite, stages, file => readFileSync(`${sqlDirectory}/${file}`, 'utf8'),
+    rawLiteral(boundary, 'internal const string BuildLifecycleStage'));
 const db = new PGlite();
 try {
     const version = (await db.query('SHOW server_version')).rows[0].server_version;
@@ -278,7 +281,7 @@ try {
         const securityStage = await db.query(`SELECT (SELECT count(*) FROM pg_constraint c
                 WHERE c.conrelid IN (to_regclass('observability.operational_events'), to_regclass('observability.governance_archive'))
                   AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
-                  AND pg_get_constraintdef(c.oid,true)='CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))') = CASE WHEN $1 THEN 2 ELSE 0 END`, [migrations >= 35]);
+                  AND pg_get_constraintdef(c.oid,true)='CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= ' || CASE WHEN $2 THEN '17' ELSE '16' END || '))') = CASE WHEN $1 THEN 2 ELSE 0 END`, [migrations >= 35, migrations >= 52]);
         return Object.values(stageObjects.rows[0])[0] === true && Object.values(personalIndexes.rows[0])[0] === true && Object.values(allocationStage.rows[0])[0] === true && Object.values(securityStage.rows[0])[0] === true &&
             Object.values((await db.query(inspect, parameters)).rows[0])[0];
     }

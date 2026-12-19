@@ -1,5 +1,11 @@
 # Changelog
 
+- Add the reduced V1 Build lifecycle contracts and forward database schema in
+  migrations 52 and 1052. Correct storage of `TaskExecutionConflict` and
+  classify historical reservations without changing their balances or usage.
+- Add an owner-approved repository-only initialization path that verifies the
+  private checkpoint without clearing unresolved live effects.
+
 - Keep the macOS subscription TLS connection open for the installed route's
   qualified execution window, with bounded setup and response overhead.
   Preserve the existing enrollment across an explicitly pinned ingress-only upgrade.

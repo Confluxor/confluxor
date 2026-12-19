@@ -129,7 +129,8 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             """, connection, transaction);
         allocationStage.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = lastMigration >= 1034 });
         if (await allocationStage.ExecuteScalarAsync(token) is not true) return false;
-        if (!await VerifySecurityDecisionStageAsync(connection, transaction, lastMigration >= 1035, token)) return false;
+        if (!await VerifySecurityDecisionStageAsync(connection, transaction, lastMigration >= 1035, lastMigration >= 1052, token) ||
+            !await VerifyBuildLifecycleStageAsync(connection, transaction, lastMigration >= 1052, token)) return false;
         return await VerifySchemaAsync(connection, transaction, metadataExists,
             lastMigration >= 1001, lastMigration >= 1002, lastMigration >= 1003, lastMigration >= 1004,
             lastMigration >= 1005, lastMigration >= 1006, lastMigration >= 1007, lastMigration >= 1008,
@@ -157,7 +158,11 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
             decisionRetentionExists = true;
         if (governanceArchiveExists is null && options.RequireGovernanceArchive)
         {
-            if (!await VerifySecurityDecisionStageAsync(connection, transaction, true, token)) return false;
+            using var lifecycle = PostgreSqlMigrationSession.Command(connection, transaction,
+                "SELECT to_regclass('orchestration.engineering_runs') IS NOT NULL");
+            var buildLifecycle = await lifecycle.ExecuteScalarAsync(token) is true;
+            if (!await VerifySecurityDecisionStageAsync(connection, transaction, true, buildLifecycle, token) ||
+                !await VerifyBuildLifecycleStageAsync(connection, transaction, buildLifecycle, token)) return false;
             governanceArchiveExists = true;
         }
         if (governanceAttributionExists is null && options.RequireGovernanceArchive)
@@ -169,10 +174,19 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
     }
 
     private static async Task<bool> VerifySecurityDecisionStageAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
-        bool authorityAllowed, CancellationToken token)
+        bool authorityAllowed, bool buildLifecycle, CancellationToken token)
     {
         using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.SecurityDecisionStage);
         command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = authorityAllowed });
+        command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = buildLifecycle });
+        return await command.ExecuteScalarAsync(token) is true;
+    }
+
+    private static async Task<bool> VerifyBuildLifecycleStageAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        bool expected, CancellationToken token)
+    {
+        using var command = PostgreSqlMigrationSession.Command(connection, transaction, PortableBoundarySql.BuildLifecycleStage);
+        command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = expected });
         return await command.ExecuteScalarAsync(token) is true;
     }
 

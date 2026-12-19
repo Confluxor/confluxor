@@ -1,0 +1,109 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Confluxor.Core.Workflows;
+
+public enum BuildStage : short
+{
+    SourceCapture = 1, Author, Review, AuthorRevision, ReviewRevision,
+    Verify, CreateCommit, PushBranch, CreateDraft
+}
+
+public sealed record BuildStageLimits(
+    int ScheduleToStartSeconds, int StartToCloseSeconds, int ScheduleToCloseSeconds,
+    int HeartbeatSeconds, int MaximumAttempts);
+
+public sealed record BuildExecutionPolicy(
+    int Version, int RunSeconds, int? ApprovalSeconds, int MaximumInputBytes,
+    int MaximumOutputTokensPerAttempt, int MaximumOutputTokensPerRun,
+    int MaximumFinalOutputBytes, int MaximumStreamBytes, decimal MaximumRunUsd,
+    decimal MaximumDailyUsd, int MaximumRevisionRounds, ImmutableArray<BuildStageLimits> Stages)
+{
+    public const int CurrentVersion = 1;
+
+    public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
+
+    public ImmutableArray<string> Validate()
+    {
+        var violations = ImmutableArray.CreateBuilder<string>();
+        Require(Version == CurrentVersion, nameof(Version));
+        Require(RunSeconds > 0, nameof(RunSeconds));
+        Require(ApprovalSeconds is null or > 0, nameof(ApprovalSeconds));
+        Require(MaximumInputBytes is > 0 and <= PersonalBuildTechnicalBounds.RequestBytes, nameof(MaximumInputBytes));
+        Require(MaximumOutputTokensPerAttempt is > 0 and <= PersonalBuildTechnicalBounds.OutputTokens, nameof(MaximumOutputTokensPerAttempt));
+        Require(MaximumOutputTokensPerRun > 0 && MaximumOutputTokensPerRun >= MaximumOutputTokensPerAttempt, nameof(MaximumOutputTokensPerRun));
+        Require(MaximumFinalOutputBytes is > 0 and <= PersonalBuildTechnicalBounds.ArtifactBytes, nameof(MaximumFinalOutputBytes));
+        Require(MaximumFinalOutputBytes is > 0 and <= PersonalBuildTechnicalBounds.ArtifactBytes &&
+            MaximumStreamBytes >= PersonalBuildTechnicalBounds.ReceiptBytes(MaximumFinalOutputBytes) &&
+            MaximumStreamBytes <= PersonalBuildTechnicalBounds.ParserBufferBytes, nameof(MaximumStreamBytes));
+        Require(MaximumRunUsd >= 0 && MaximumDailyUsd >= MaximumRunUsd, nameof(MaximumRunUsd) + "/" + nameof(MaximumDailyUsd));
+        Require(MaximumRevisionRounds is 0 or 1, nameof(MaximumRevisionRounds));
+        var stages = Enum.GetValues<BuildStage>();
+        Require(!Stages.IsDefault && Stages.Length == stages.Length, nameof(Stages));
+        if (Stages.IsDefault || Stages.Length != stages.Length) return violations.ToImmutable();
+
+        foreach (var stage in stages)
+        {
+            var limits = Stage(stage);
+            if (limits is null)
+            {
+                violations.Add($"Stages.{stage}");
+                continue;
+            }
+
+            var maximum = stage is BuildStage.Author or BuildStage.Review or BuildStage.AuthorRevision or BuildStage.ReviewRevision
+                ? PersonalBuildTechnicalBounds.TransportSeconds
+                : PersonalBuildTechnicalBounds.MaximumLeaseSeconds - PersonalBuildTechnicalBounds.SettlementMarginSeconds;
+            Require(limits.ScheduleToStartSeconds > 0, $"Stages.{stage}.ScheduleToStartSeconds");
+            Require(limits.StartToCloseSeconds > 0 && limits.StartToCloseSeconds <= maximum, $"Stages.{stage}.StartToCloseSeconds");
+            Require(limits.ScheduleToCloseSeconds <= RunSeconds &&
+                limits.ScheduleToCloseSeconds >= (long)limits.ScheduleToStartSeconds + limits.StartToCloseSeconds,
+                $"Stages.{stage}.ScheduleToCloseSeconds");
+            Require(limits.HeartbeatSeconds > 0 && limits.HeartbeatSeconds <= limits.StartToCloseSeconds,
+                $"Stages.{stage}.HeartbeatSeconds");
+            Require(limits.MaximumAttempts is > 0 and <= BuildExecutionPolicyCeilings.MaximumAttemptsPerStage,
+                $"Stages.{stage}.MaximumAttempts");
+        }
+
+        return violations.ToImmutable();
+
+        void Require(bool valid, string property)
+        {
+            if (!valid) violations.Add(property);
+        }
+    }
+
+    public string Digest()
+    {
+        if (!Validate().IsEmpty) throw new InvalidOperationException("Invalid Build execution policy.");
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this,
+            BuildExecutionPolicyJson.Default.BuildExecutionPolicy)));
+    }
+}
+
+public static class BuildExecutionPolicyCeilings
+{
+    // The durable scheduler stores a maximum-claims value in the range 1 through 100.
+    public const int MaximumAttemptsPerStage = 100;
+}
+
+public readonly record struct BuildAttemptDeadlines(DateTimeOffset StartBy, DateTimeOffset FinishBy,
+    DateTimeOffset CloseBy, DateTimeOffset GrantExpiresAt)
+{
+    public static BuildAttemptDeadlines? Create(BuildStageLimits limits, DateTimeOffset queuedAt,
+        DateTimeOffset startedAt, DateTimeOffset runDeadline)
+    {
+        var close = queuedAt.AddSeconds(limits.ScheduleToCloseSeconds);
+        if (runDeadline < close) close = runDeadline;
+        var startBy = queuedAt.AddSeconds(limits.ScheduleToStartSeconds);
+        var finish = startedAt.AddSeconds(limits.StartToCloseSeconds);
+        if (startedAt < queuedAt || startedAt >= startBy || finish > close) return null;
+        return new(startBy, finish, close, finish.AddSeconds(PersonalBuildTechnicalBounds.SettlementMarginSeconds));
+    }
+}
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(BuildExecutionPolicy))]
+internal sealed partial class BuildExecutionPolicyJson : JsonSerializerContext;

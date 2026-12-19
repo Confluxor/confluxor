@@ -1,5 +1,10 @@
 # Confluxor project context
 
+The owner approved the reduced V1 Build lifecycle, with the independent review
+controlling the final scope. Repository-only engineering keeps existing live
+interruptions and accounting immutable. See the [Phase 0 contract](verification/build-lifecycle-phase0.md)
+for the migration and verification boundaries.
+
 The private Mac integration branch supports qualified Local, Subscription
 and MeteredMonetary routes for imported Build. The funded route uses the
 existing dedicated sender contracts. Metered admission commits the combined

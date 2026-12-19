@@ -106,8 +106,14 @@ public sealed partial class EngineeringWorkflowService
         // Direct intents still revalidate their current grant before replaying admission.
         if (intent is { Imported: true, Mode: WorkflowMode.Build } &&
             await intents.ReadEngineeringAdmissionAsync(intent, token) is { } existing)
+        {
+            if (!hasCurrentIdentity() || resolvePolicy(intent.Policy.Binding) != intent.Policy)
+                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            if (existing.Reason == SchedulingReason.TaskExecutionConflict)
+                await intents.RecordEngineeringTaskConflictAsync(intent, token);
             return hasCurrentIdentity() && resolvePolicy(intent.Policy.Binding) == intent.Policy
                 ? existing : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        }
 
         var authority = intent.Imported && intent.AcceptedProjection is null
             ? await scheduler.ReadBacklogAuthorityAsync(intent.Workspace, intent.Task, intent.Principal, token)

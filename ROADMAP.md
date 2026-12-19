@@ -1,5 +1,10 @@
 # Confluxor roadmap
 
+The reduced V1 Build lifecycle uses additive migrations 52 and 1052 and a
+repository-only development gate. Durable stage execution, provider authority,
+review recovery, local verification and native publication qualify as separate
+deliverables before installed pilot execution resumes.
+
 The issue #50 Build prerequisite adds opt-in personal subscription execution budgets. Independent exact-candidate and live-provider qualification remain separate gates. Direct-intent replay revalidates its current qualification. The local runtime also supports a pinned quarantine capacity upgrade and automatic catalogue renewal between Build stages.
 
 ## Current milestone status · 15 December 2026

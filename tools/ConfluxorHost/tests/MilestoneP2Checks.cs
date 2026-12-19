@@ -115,8 +115,8 @@ static async Task PortablePlanRejectsUnknownLegacyAndChangedRows()
 {
     var catalog = MigrationCatalog.LoadEmbedded(PortableV1);
     var first = Row(catalog.Migrations[0]);
-    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L, 1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L]));
-    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L, 1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L]));
+    Check(MigrationPlan.Create(catalog, []).Pending.Select(migration => migration.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L, 1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L]));
+    Check(MigrationPlan.Create(catalog, [first]).Pending.Select(migration => migration.Id).SequenceEqual([1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L, 1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L]));
     foreach (var row in new[]
     {
         Row(MigrationCatalog.LoadEmbedded().Migrations[0]),
@@ -265,7 +265,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
 {
     var session = new FixtureSession(MigrationInfrastructure.Uninitialised);
     var result = await Run(session);
-    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L, 1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L]));
+    Check(result.Error == MigrationError.None && result.Committed.Select(row => row.Id).SequenceEqual([1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L, 1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L, 1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L]));
     Check(session.Events.SequenceEqual(["lock", "read", "rollback", "write", "bootstrap", "commit",
         "write", "sql:1001", "record:1001", "commit", "write", "sql:1002", "record:1002", "commit",
         "write", "sql:1003", "record:1003", "commit", "write", "sql:1004", "record:1004", "commit",
@@ -281,7 +281,7 @@ static async Task PortableApplyRecordsRealResourcesInTheSameTransaction()
         "write", "sql:1047", "record:1047", "commit",
         "write", "sql:1048", "record:1048", "commit",
         "write", "sql:1049", "record:1049", "commit",
-        "write", "sql:1050", "record:1050", "commit", "write", "sql:1051", "record:1051", "commit", "unlock"]));
+        "write", "sql:1050", "record:1050", "commit", "write", "sql:1051", "record:1051", "commit", "write", "sql:1052", "record:1052", "commit", "unlock"]));
 }
 
 static async Task PortableApplyRollsBackUnrecordedMigration()

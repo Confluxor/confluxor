@@ -738,3 +738,12 @@ limits are sealed with the Build policy. The scheduler derives output demand
 from the four stage grants and evaluates existing account commitments at
 admission. The receiver enforces the original permit deadline after handoff.
 See [Personal imported Build budgets](../deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
+
+## V1 Build lifecycle foundation
+
+The Build lifecycle policy and transition contracts separate workflow progress
+from provider attempts and local verification. Migration 1052 adds the durable
+records in the existing orchestration and accounting schemas. The legacy
+execution path remains the active path until the new state machine and
+authority gates are integrated and qualified. The [Phase 0 contract](../verification/build-lifecycle-phase0.md)
+records the schema and historical accounting invariants.

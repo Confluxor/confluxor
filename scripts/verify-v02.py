@@ -881,7 +881,7 @@ def reference_inventory():
     path = Path(ENGINEERING_CUSTODY)
     yield Suite("v1-engineering-custody", PYTHON + ["scripts/platform/v06-focused-suite.py",
                 path.parent.as_posix(), path.name], {}, tools=("git",), unit="test bodies",
-                expected_test_bodies=9)
+                expected_test_bodies=10)
     path = Path(SESSION_BACKUP_REF)
     yield Suite("v1-session-backup-ref", PYTHON + ["scripts/platform/v06-focused-suite.py",
                 path.parent.as_posix(), path.name], {}, tools=("git",), unit="test bodies",

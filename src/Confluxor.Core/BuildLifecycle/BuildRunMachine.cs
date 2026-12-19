@@ -1,0 +1,107 @@
+namespace Confluxor.Core.Workflows;
+
+// Values are persisted by the forward Build lifecycle migration.
+public enum BuildRunState : short
+{
+    Admitted = 1, SourceSealed, Authoring, Reviewing, Revising, Verifying, CandidateReady,
+    AwaitingApproval, Publishing, Published, Blocked, Failed, Cancelled, Superseded
+}
+
+public enum BuildReasonCode : short
+{
+    None, LegacyStateUnclassified, CustodyLost, AuthorityRevoked, BuildCancelled, BuildSuperseded,
+    RunDeadlineExceeded, BudgetExhausted, AuthorityRenewalPending, ResourceBusy, AwaitingOperator,
+    UncertainDispatch, ExecutionDeadlineExceeded, CoordinationDeadlineExceeded, ArtifactIntegrityError,
+    BaseAdvanced, RequiredChecksFailed, ReviewRejected, InvalidTransition, CustodyMaintenance,
+    TaskExecutionConflict, SourceChanged, ApprovalExpired
+}
+
+public enum BuildRunEventKind
+{
+    SourceCaptured, StartStage, StageSucceeded, ReviewAccepted, RevisionRequested, ReviewRejected,
+    VerificationFailed, CommitMaterialized, PublicationApproved, BranchConfirmed, DraftConfirmed,
+    Block, Resume, Cancel, Supersede
+}
+
+public enum BuildAttemptOutcome : short
+{
+    NotSent = 1, ReceivedValid, ReceivedInvalid, ProviderRejected, Uncertain
+}
+
+public enum BuildReservationClass : short { Occupancy = 1, Consumption }
+
+public enum BuildSettlementBasis : short { Reported = 1, AssumedCeiling, ReconciliationPending }
+
+public readonly record struct BuildRunPosition(BuildRunState State, BuildStage Stage, int Ordinal,
+    BuildReasonCode Reason = BuildReasonCode.None, BuildRunState? ResumeTo = null)
+{
+    public bool Terminal => State is BuildRunState.Published or BuildRunState.Failed or
+        BuildRunState.Cancelled or BuildRunState.Superseded;
+}
+
+public readonly record struct BuildRunEvent(BuildRunEventKind Kind, BuildStage Stage,
+    BuildReasonCode Reason = BuildReasonCode.None);
+
+/// <summary>Callers prove authority, artifact custody and effect identity before submitting a lifecycle event.</summary>
+public static class BuildRunMachine
+{
+    public static BuildRunPosition Initial { get; } = new(BuildRunState.Admitted, BuildStage.SourceCapture, 0);
+
+    public static BuildRunPosition? Next(BuildRunPosition run, BuildRunEvent change, BuildExecutionPolicy policy,
+        DateTimeOffset dbNow, DateTimeOffset runDeadline)
+    {
+        if (run.Terminal || run.Stage != change.Stage) return null;
+        if (change.Kind is (BuildRunEventKind.StartStage or BuildRunEventKind.Resume) &&
+            dbNow >= runDeadline)
+            return run.State == BuildRunState.Blocked ? null : Block(run, BuildReasonCode.RunDeadlineExceeded);
+
+        if (change.Kind == BuildRunEventKind.Block)
+            return run.State == BuildRunState.Blocked || change.Reason == BuildReasonCode.None ? null : Block(run, change.Reason);
+        if (change.Kind == BuildRunEventKind.Resume)
+            return run.State == BuildRunState.Blocked && run.ResumeTo is { } resume
+                ? new(resume, run.Stage, run.Ordinal) : null;
+        if (change.Kind == BuildRunEventKind.Cancel)
+            return new(BuildRunState.Cancelled, run.Stage, run.Ordinal, BuildReasonCode.BuildCancelled);
+        if (change.Kind == BuildRunEventKind.Supersede)
+            return new(BuildRunState.Superseded, run.Stage, run.Ordinal, BuildReasonCode.BuildSuperseded);
+
+        return (run.State, run.Stage, change.Kind) switch
+        {
+            (BuildRunState.Admitted, BuildStage.SourceCapture, BuildRunEventKind.SourceCaptured) =>
+                new(BuildRunState.SourceSealed, BuildStage.Author, 0),
+            (BuildRunState.SourceSealed, BuildStage.Author, BuildRunEventKind.StartStage) =>
+                new(BuildRunState.Authoring, BuildStage.Author, 0),
+            (BuildRunState.Authoring, BuildStage.Author, BuildRunEventKind.StartStage) or
+            (BuildRunState.Reviewing, BuildStage.Review or BuildStage.ReviewRevision, BuildRunEventKind.StartStage) or
+            (BuildRunState.Revising, BuildStage.AuthorRevision, BuildRunEventKind.StartStage) or
+            (BuildRunState.Verifying, BuildStage.Verify, BuildRunEventKind.StartStage) => run,
+            (BuildRunState.Authoring, BuildStage.Author, BuildRunEventKind.StageSucceeded) =>
+                new(BuildRunState.Reviewing, BuildStage.Review, 0),
+            (BuildRunState.Reviewing, BuildStage.Review, BuildRunEventKind.RevisionRequested) when policy.MaximumRevisionRounds == 1 =>
+                new(BuildRunState.Revising, BuildStage.AuthorRevision, 1),
+            (BuildRunState.Reviewing, BuildStage.Review or BuildStage.ReviewRevision,
+                BuildRunEventKind.RevisionRequested or BuildRunEventKind.ReviewRejected) =>
+                new(BuildRunState.Failed, run.Stage, run.Ordinal, BuildReasonCode.ReviewRejected),
+            (BuildRunState.Revising, BuildStage.AuthorRevision, BuildRunEventKind.StageSucceeded) =>
+                new(BuildRunState.Reviewing, BuildStage.ReviewRevision, run.Ordinal),
+            (BuildRunState.Reviewing, BuildStage.Review or BuildStage.ReviewRevision, BuildRunEventKind.ReviewAccepted) =>
+                new(BuildRunState.Verifying, BuildStage.Verify, run.Ordinal),
+            (BuildRunState.Verifying, BuildStage.Verify, BuildRunEventKind.StageSucceeded) =>
+                new(BuildRunState.CandidateReady, BuildStage.CreateCommit, run.Ordinal),
+            (BuildRunState.Verifying, BuildStage.Verify, BuildRunEventKind.VerificationFailed) =>
+                new(BuildRunState.Failed, run.Stage, run.Ordinal, BuildReasonCode.RequiredChecksFailed),
+            (BuildRunState.CandidateReady, BuildStage.CreateCommit, BuildRunEventKind.CommitMaterialized) =>
+                new(BuildRunState.AwaitingApproval, BuildStage.PushBranch, run.Ordinal),
+            (BuildRunState.AwaitingApproval, BuildStage.PushBranch, BuildRunEventKind.PublicationApproved) =>
+                new(BuildRunState.Publishing, BuildStage.PushBranch, run.Ordinal),
+            (BuildRunState.Publishing, BuildStage.PushBranch, BuildRunEventKind.BranchConfirmed) =>
+                new(BuildRunState.Publishing, BuildStage.CreateDraft, run.Ordinal),
+            (BuildRunState.Publishing, BuildStage.CreateDraft, BuildRunEventKind.DraftConfirmed) =>
+                new(BuildRunState.Published, run.Stage, run.Ordinal),
+            _ => null
+        };
+    }
+
+    private static BuildRunPosition Block(BuildRunPosition run, BuildReasonCode reason) =>
+        new(BuildRunState.Blocked, run.Stage, run.Ordinal, reason, run.State);
+}

@@ -231,6 +231,8 @@ public interface IEngineeringIntentScheduling
     Task<SchedulingResult?> ReadEngineeringAdmissionAsync(EngineeringRunIntent intent, CancellationToken token) =>
         Task.FromResult<SchedulingResult?>(null);
 
+    Task RecordEngineeringTaskConflictAsync(EngineeringRunIntent intent, CancellationToken token) => Task.CompletedTask;
+
     Task<bool> IsEngineeringIntentCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
         CancellationToken token);
 }

@@ -198,6 +198,11 @@ LAUNCH = r'''
     var second = await SuccessorProfile("Second successor profile");
     await SuccessorAttempt("second-successor",
         SuccessorRequest(Guid.NewGuid(), second.Id, second.Revision, task.Id, task.Revision, original));
+    Require(await SuccessorRead("""
+        SELECT EXISTS (SELECT FROM observability.operational_events
+            WHERE kind = 'security-decision' AND reason = 17 AND governance->>'request' = $1)
+        """, racers.First(request => request != winner).Operation.ToString("D")) == "True",
+        "a losing successor persists its exact TaskExecutionConflict governance reason");
     await SuccessorContinue("fenced-original", original, task.Id);
     File.WriteAllText(Env("FIXTURE_SUCCESSOR_STATE"), JsonSerializer.Serialize(new Dictionary<string, string>
     {

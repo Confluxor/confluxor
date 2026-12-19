@@ -90,7 +90,7 @@ async function securityFixture(migrationCount = 35) {
         `);
         await db.exec(bootstrap);
         const stages = readdirSync(sqlDirectory).filter(name => name.startsWith('portable.')).sort();
-        assert.equal(stages.length, 51);
+        assert.equal(stages.length, 52);
         assert.deepEqual(stages.slice(-16), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql', 'portable.1042__subscription_sender_authority.sql', 'portable.1043__subscription_sender_engineering_scope.sql', 'portable.1044__subscription_sender_checkpoint_scalars.sql', 'portable.1045__metered_sender_authority.sql', 'portable.1046__subscription_sender_author_recovery.sql', 'portable.1047__subscription_sender_recovery_continuity.sql', 'portable.1048__subscription_sender_execution_budget.sql', 'portable.1049__stored_subscription_input_limits.sql', 'portable.1050__subscription_sender_checkpoint_flag.sql', 'portable.1051__engineering_task_execution.sql']);
         for (const stage of stages.slice(0, migrationCount)) {
             await db.exec(readFileSync(sqlDirectory + '/' + stage, 'utf8'));

@@ -388,3 +388,14 @@ cancel/replay, reopening and reuse of exactly released holds, and complete
 accounting conservation with no dispatch or settlement. The installed
 service interruption and separately reconciled retained live holds remain
 independent acceptance predicates.
+
+## Build lifecycle foundation
+
+The Build lifecycle contracts run in `sdk-Workflows`. The existing
+`v04-historical-sql-structure` fixture also exercises the 1051→1052 upgrade
+with seeded uncertainty, checks independent occupancy and consumption
+classification, and proves that the reason 17 predicate advances without
+accepting 18. `v08-imported-build-successor-safety` retains the original
+race, restart and hold assertions and additionally requires a losing
+successor's exact reason-17 audit record. `v1-engineering-custody` tests the
+new repository-only scope and the unchanged default refusal.

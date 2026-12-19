@@ -179,3 +179,7 @@ Apache License, Version 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE),
 [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
 For recovery of a sealed personal Build after source registration changes, see the [personal deployment guide](docs/deployment/personal-managed-engineering.md#recovering-a-sealed-build-after-source-registration-changes).
+
+The [V1 Build lifecycle foundation](docs/verification/build-lifecycle-phase0.md)
+describes forward migrations 52 and 1052 and the offline engineering custody
+procedure. Installed continuation and publication have separate acceptance gates.

@@ -100,7 +100,70 @@ internal static class PortableBoundarySql
         SELECT (SELECT count(*) FROM pg_constraint c
                 WHERE c.conrelid IN (to_regclass('observability.operational_events'), to_regclass('observability.governance_archive'))
                   AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
-                  AND pg_get_constraintdef(c.oid,true)='CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))') = CASE WHEN $1 THEN 2 ELSE 0 END
+                  AND pg_get_constraintdef(c.oid,true)='CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= ' || CASE WHEN $2 THEN '17' ELSE '16' END || '))') = CASE WHEN $1 THEN 2 ELSE 0 END
+        """;
+
+    internal const string BuildLifecycleStage = """
+        WITH expected_tables(name, columns, primary_key) AS (VALUES
+            ('engineering_runs', ARRAY['run_id','state','stage','stage_ordinal','blocked_reason','resume_to',
+                'policy_digest','version','updated_at'], 'PRIMARY KEY (run_id)'),
+            ('engineering_stage_outputs', ARRAY['run_id','stage','ordinal','attempt','job_id','input_digest',
+                'output_digest','artifact_ref'], 'PRIMARY KEY (run_id, stage, ordinal)'),
+            ('execution_policies', ARRAY['digest','version','body','created_at'], 'PRIMARY KEY (digest)'),
+            ('engineering_revocations', ARRAY['revocation_id','scope_kind','scope_id','reason','revoked_at','revoked_by'],
+                'PRIMARY KEY (revocation_id)')),
+        expected_columns(relation, name, type) AS (VALUES
+            ('orchestration.scheduler_state', 'maintenance_mode', 'boolean'),
+            ('orchestration.scheduler_state', 'maintenance_epoch', 'bigint'),
+            ('orchestration.scheduled_jobs', 'attempt', 'integer'),
+            ('orchestration.scheduled_jobs', 'step_key', 'text'),
+            ('orchestration.scheduled_jobs', 'outcome_class', 'smallint'),
+            ('orchestration.scheduled_jobs', 'dispatched_at', 'timestamptz'),
+            ('orchestration.scheduled_jobs', 'grant_id', 'uuid'),
+            ('orchestration.scheduled_jobs', 'credential_generation', 'uuid'),
+            ('orchestration.scheduled_jobs', 'reason_code', 'smallint'),
+            ('orchestration.work_sources', 'content_revision', 'text'),
+            ('orchestration.engineering_run_intents', 'task_content_revision', 'text'),
+            ('accounting.resource_reservations', 'reservation_class', 'smallint'),
+            ('accounting.resource_reservations', 'settlement_basis', 'smallint'),
+            ('accounting.resource_reservations', 'released_at', 'timestamptz')),
+        expected_indexes(relation, name, unique_index, keys, predicate) AS (VALUES
+            ('orchestration.scheduled_jobs', 'orchestration.scheduled_jobs_build_live_step', true, ARRAY['step_key'],
+                '((step_key IS NOT NULL) AND (state = ANY (ARRAY[0, 1, 2, 3])))'),
+            ('orchestration.scheduled_jobs', 'orchestration.scheduled_jobs_build_attempt', true, ARRAY['step_key', 'attempt'],
+                '(step_key IS NOT NULL)'),
+            ('accounting.resource_reservations', 'accounting.resource_reservations_build_live_occupancy', false,
+                ARRAY['account_id', 'job_id', 'lease_epoch'], '((reservation_class = 1) AND (held_amount > (0)::numeric))'),
+            ('orchestration.engineering_revocations', 'orchestration.engineering_revocations_scope', false,
+                ARRAY['scope_kind', 'scope_id', 'revoked_at'], NULL))
+        SELECT NOT EXISTS (SELECT FROM expected_tables WHERE (to_regclass('orchestration.' || name) IS NOT NULL) <> $1)
+           AND (NOT $1 OR NOT EXISTS (SELECT FROM expected_tables e
+               WHERE (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_attribute a
+                     WHERE a.attrelid=to_regclass('orchestration.' || e.name) AND a.attnum > 0 AND NOT a.attisdropped)
+                     IS DISTINCT FROM e.columns
+                  OR NOT EXISTS (SELECT FROM pg_constraint c WHERE c.conrelid=to_regclass('orchestration.' || e.name)
+                      AND c.contype='p' AND pg_get_constraintdef(c.oid,true)=e.primary_key)))
+           AND NOT EXISTS (SELECT FROM expected_columns e WHERE EXISTS (SELECT FROM pg_attribute a
+               WHERE a.attrelid=to_regclass(e.relation) AND a.attname=e.name AND NOT a.attisdropped
+                   AND a.atttypid=to_regtype(e.type)) <> $1)
+           AND NOT EXISTS (SELECT FROM expected_indexes e WHERE EXISTS (SELECT FROM pg_index i
+               WHERE i.indexrelid=to_regclass(e.name) AND i.indrelid=to_regclass(e.relation)
+                   AND i.indisunique=e.unique_index AND i.indisvalid AND i.indisready AND i.indislive
+                   AND i.indexprs IS NULL AND i.indnatts=cardinality(e.keys)
+                   AND ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, false) FROM generate_series(1, i.indnkeyatts) k)=e.keys
+                   AND pg_get_expr(i.indpred, i.indrelid) IS NOT DISTINCT FROM e.predicate) <> $1)
+           AND ($1 = EXISTS (SELECT FROM pg_proc p
+               WHERE p.oid=to_regprocedure('orchestration.notify_engineering_revocation()')
+                   AND p.pronargs=0 AND NOT p.prosecdef AND p.prorettype='trigger'::regtype
+                   AND p.proowner=(SELECT nspowner FROM pg_namespace WHERE nspname='orchestration')
+                   AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+                   AND btrim(p.prosrc, E'\n')=concat_ws(E'\n', 'BEGIN',
+                       '    PERFORM pg_notify(''confluxor_revocation'', '''');', '    RETURN NEW;', 'END;')
+                   AND NOT EXISTS (SELECT FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                       WHERE a.grantee <> p.proowner)))
+           AND (NOT $1 OR EXISTS (SELECT FROM pg_constraint c
+               WHERE c.conrelid=to_regclass('orchestration.scheduled_jobs') AND c.conname='scheduled_jobs_reason_check'
+                   AND c.convalidated AND pg_get_constraintdef(c.oid,true)='CHECK (reason >= 0 AND reason <= 17)'))
         """;
 
     // $3: metadata bootstrapped. $4: namespace migration. $5: persistence. $6: scheduling.
@@ -117,7 +180,8 @@ internal static class PortableBoundarySql
                    to_regclass('orchestration.engineering_code_profiles') AS profile_table,
                    to_regclass('orchestration.engineering_run_intents') AS intent_table,
                    to_regclass('orchestration.engineering_source_baselines') AS baseline_table,
-                   to_regclass('orchestration.remote_build_verification') AS verification_table
+                   to_regclass('orchestration.remote_build_verification') AS verification_table,
+                   to_regclass('orchestration.engineering_runs') AS build_run_table
         ), expected_tables(namespace, name) AS (
             VALUES ('orchestration', 'projects'), ('orchestration', 'tasks'),
                    ('orchestration', 'executions'), ('orchestration', 'execution_attempts'),
@@ -156,6 +220,9 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','engineering_run_intents' FROM projects WHERE intent_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_source_baselines' FROM projects WHERE baseline_table IS NOT NULL
             UNION ALL SELECT 'orchestration','remote_build_verification' FROM projects WHERE verification_table IS NOT NULL
+            UNION ALL SELECT 'orchestration', name FROM projects CROSS JOIN (VALUES
+                ('engineering_runs'), ('engineering_stage_outputs'), ('execution_policies'), ('engineering_revocations')
+            ) lifecycle(name) WHERE build_run_table IS NOT NULL
             UNION ALL SELECT 'orchestration', 'bootstrap_owner_fence' WHERE to_regclass('orchestration.bootstrap_owner_fence') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'personal_workspace' WHERE to_regclass('orchestration.personal_workspace') IS NOT NULL
             UNION ALL SELECT 'orchestration', 'draft_publication_continuations'
@@ -187,6 +254,16 @@ internal static class PortableBoundarySql
                 ('resource_reservations', 'held_amount'), ('resource_reservations', 'actual_amount'),
                 ('scheduler_state', 'version'), ('scheduler_state', 'last_transition_at')
             ) scheduling_columns(table_name, name) WHERE $6
+            UNION ALL SELECT table_name, name, 'UPDATE' FROM projects CROSS JOIN (VALUES
+                ('scheduled_jobs', 'outcome_class'), ('scheduled_jobs', 'dispatched_at'), ('scheduled_jobs', 'grant_id'),
+                ('scheduled_jobs', 'credential_generation'), ('scheduled_jobs', 'reason_code'),
+                ('resource_reservations', 'reservation_class'), ('resource_reservations', 'settlement_basis'),
+                ('resource_reservations', 'released_at'), ('scheduler_state', 'maintenance_mode'),
+                ('scheduler_state', 'maintenance_epoch'), ('work_sources', 'content_revision'),
+                ('engineering_runs', 'state'), ('engineering_runs', 'stage'), ('engineering_runs', 'stage_ordinal'),
+                ('engineering_runs', 'blocked_reason'), ('engineering_runs', 'resume_to'), ('engineering_runs', 'policy_digest'),
+                ('engineering_runs', 'version'), ('engineering_runs', 'updated_at')
+            ) lifecycle(table_name, name) WHERE build_run_table IS NOT NULL
             UNION ALL SELECT 'work_sources', 'payload', 'UPDATE' WHERE $9
             UNION ALL SELECT 'engineering_task_heads', name, 'UPDATE' FROM (VALUES ('run_id'), ('version')) head(name)
                 WHERE to_regclass('orchestration.engineering_task_heads') IS NOT NULL
@@ -211,6 +288,7 @@ internal static class PortableBoundarySql
             WHERE p.oid IS DISTINCT FROM to_regprocedure('observability.archive_governance_event()')
               AND p.oid IS DISTINCT FROM to_regprocedure('{{SenderAuthoritySignature}}')
               AND p.oid IS DISTINCT FROM to_regprocedure('{{MeteredSenderAuthoritySignature}}')
+              AND p.oid IS DISTINCT FROM to_regprocedure('orchestration.notify_engineering_revocation()')
         ), sender_function AS (
             SELECT p.* FROM pg_proc p WHERE p.oid IN (to_regprocedure('{{SenderAuthoritySignature}}'),
                 to_regprocedure('{{MeteredSenderAuthoritySignature}}'))
@@ -309,7 +387,7 @@ internal static class PortableBoundarySql
            AND CASE WHEN v05.security_decisions THEN EXISTS (
                SELECT FROM pg_constraint c WHERE c.conrelid=to_regclass('observability.operational_events')
                  AND c.conname='operational_security_decision' AND c.contype='c' AND c.convalidated
-                 AND pg_get_constraintdef(c.oid,true) IN ('CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND state >= 1 AND state <= 12 AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))', 'CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))'))
+                 AND pg_get_constraintdef(c.oid,true) IN ('CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND state >= 1 AND state <= 12 AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= 16))', 'CHECK (kind <> ''security-decision''::text OR state IS NOT NULL AND (state = ANY (ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])) AND source_id IS NULL AND source_version IS NULL AND (reason IS NULL OR reason >= 0 AND reason <= ' || CASE WHEN projects.build_run_table IS NOT NULL THEN '17' ELSE '16' END || '))'))
                ELSE NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('observability.operational_events')
                  AND conname='operational_security_decision') END
            AND NOT EXISTS (
@@ -560,7 +638,7 @@ internal static class PortableBoundarySql
            ))
            AND (projects.intent_table IS NULL OR (
                projects.profile_table IS NOT NULL
-               AND (SELECT bool_and(a.attnotnull=(a.attname NOT IN ('prompt','supersedes_run')) AND NOT a.atthasdef AND a.attidentity=''
+               AND (SELECT bool_and(a.attnotnull=(a.attname NOT IN ('prompt','supersedes_run','task_content_revision')) AND NOT a.atthasdef AND a.attidentity=''
                        AND a.attgenerated='' AND a.atttypmod=-1
                        AND (a.atttypid<>'text'::regtype OR a.attcollation='pg_catalog."C"'::regcollation))
                     AND array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attnum) =
@@ -569,9 +647,11 @@ internal static class PortableBoundarySql
                               'repository_id:uuid','source_kind:text','source_policy:text','execution_policy:text',
                               'request_digest:text','prompt:text','created_at:timestamp with time zone'] ||
                         CASE WHEN to_regclass('orchestration.engineering_task_heads') IS NULL THEN ARRAY[]::text[]
-                             ELSE ARRAY['supersedes_run:uuid'] END
+                             ELSE ARRAY['supersedes_run:uuid'] END ||
+                        CASE WHEN projects.build_run_table IS NULL THEN ARRAY[]::text[] ELSE ARRAY['task_content_revision:text'] END
                     FROM pg_attribute a WHERE a.attrelid=projects.intent_table AND a.attnum>0 AND NOT a.attisdropped)
                AND (SELECT count(*)=10+(to_regclass('orchestration.engineering_task_heads') IS NOT NULL)::integer
+                    +(projects.build_run_table IS NOT NULL)::integer
                     AND count(DISTINCT pg_get_constraintdef(c.oid,true))=count(*)
                     AND bool_and(c.convalidated AND NOT c.condeferrable AND pg_get_constraintdef(c.oid,true)=ANY(ARRAY[
                       'PRIMARY KEY (workspace_id, principal_id, operation_id)', 'UNIQUE (run_id)',
@@ -583,7 +663,9 @@ internal static class PortableBoundarySql
                       'CHECK (request_digest ~ ''^[a-f0-9]{64}$''::text)',
                       'CHECK (octet_length(prompt) >= 1 AND octet_length(prompt) <= 8192)'] ||
                       CASE WHEN to_regclass('orchestration.engineering_task_heads') IS NULL THEN ARRAY[]::text[]
-                           ELSE ARRAY['FOREIGN KEY (supersedes_run) REFERENCES orchestration.engineering_run_intents(run_id) ON DELETE RESTRICT'] END))
+                           ELSE ARRAY['FOREIGN KEY (supersedes_run) REFERENCES orchestration.engineering_run_intents(run_id) ON DELETE RESTRICT'] END ||
+                      CASE WHEN projects.build_run_table IS NULL THEN ARRAY[]::text[]
+                           ELSE ARRAY['CHECK (task_content_revision ~ ''^[a-f0-9]{64}$''::text)'] END))
                     FROM pg_constraint c WHERE c.conrelid=projects.intent_table)
                AND NOT EXISTS (SELECT FROM pg_class c WHERE c.oid=projects.intent_table AND (c.relhasrules OR c.relhassubclass))
                AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid=projects.intent_table)
@@ -795,6 +877,7 @@ internal static class PortableBoundarySql
                - CASE WHEN projects.profile_table IS NOT NULL THEN 1 ELSE 0 END
                - (to_regclass('orchestration.engineering_task_heads') IS NOT NULL)::integer
                - (to_regclass('orchestration.engineering_run_supersessions') IS NOT NULL)::integer
+               - CASE WHEN projects.build_run_table IS NOT NULL THEN 4 ELSE 0 END
                - CASE WHEN projects.intent_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.baseline_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.verification_table IS NOT NULL THEN 1 ELSE 0 END
@@ -887,10 +970,15 @@ internal static class PortableBoundarySql
            AND (SELECT count(*) FROM pg_trigger t
                 JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal)
                 = CASE WHEN $5 THEN 1 ELSE 0 END + CASE WHEN custody.enabled THEN 1 ELSE 0 END
+                    + (projects.build_run_table IS NOT NULL)::integer
            AND NOT EXISTS (
                SELECT FROM pg_trigger t JOIN tables c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal
                AND NOT (custody.enabled AND c.oid=to_regclass('observability.operational_events')
                    AND t.tgname='retain_governance_event')
+               AND NOT (c.oid=to_regclass('orchestration.engineering_revocations')
+                   AND t.tgname='notify_engineering_revocation' AND t.tgtype=5 AND t.tgenabled='O'
+                   AND t.tgfoid=to_regprocedure('orchestration.notify_engineering_revocation()')
+                   AND t.tgnargs=0 AND t.tgqual IS NULL)
                AND (c.relname <> 'executions' OR t.tgname <> 'guard_execution_transition' OR t.tgenabled <> 'O'
                     OR t.tgtype <> 19 OR t.tgfoid NOT IN (SELECT oid FROM application_functions))
            )

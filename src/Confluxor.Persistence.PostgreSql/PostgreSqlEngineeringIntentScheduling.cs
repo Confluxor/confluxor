@@ -7,6 +7,9 @@ namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringIntentScheduling
 {
+    Task IEngineeringIntentScheduling.RecordEngineeringTaskConflictAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        AppendGovernanceAsync(IntentAdmissionDecision(intent, TaskExecutionConflict, default), token);
+
     async Task<SchedulingResult> IEngineeringIntentScheduling.RegisterEngineeringIntentAsync(
         SchedulingMutation.RegisterEngineeringIntent mutation, CancellationToken token)
     {
@@ -35,7 +38,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
         }
         catch (EngineeringTaskExecutionConflict)
         {
-            await AppendGovernanceAsync(IntentAdmissionDecision(intent, TaskExecutionConflict, default), token);
+            await ((IEngineeringIntentScheduling)this).RecordEngineeringTaskConflictAsync(intent, token);
             return TaskExecutionConflict;
         }
         catch (EngineeringIntentAuthorityWithdrawn)

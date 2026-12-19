@@ -31,7 +31,7 @@ await using (var migration = Connect(PostgreSqlConnectionPurpose.TestMigration))
 {
     var applied = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true), token);
-    Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 51).Select(id => (long)id)), "Disposable migration failed.");
+    Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 52).Select(id => (long)id)), "Disposable migration failed.");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
