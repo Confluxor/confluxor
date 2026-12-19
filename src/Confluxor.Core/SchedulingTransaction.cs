@@ -182,12 +182,18 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Rejected, Reason = SchedulingReason.AttemptLimit,
                 Version = job.Version + 1 }, SchedulingStatus.Denied);
 
-        if (RateReconsideration(job.Work.ProviderId, registered?.Capacity) is { } retryAt)
+        var verificationOnly = IsIndependentBuildVerification(job, registered);
+        if (verificationOnly && (clarifications.LastOrDefault(entry => entry.JobId == id) is not { } checkpoint ||
+            !(GeneratedStageSettled(job, checkpoint, "author") && GeneratedStageSettled(job, checkpoint, "review") ||
+              GeneratedStageSettled(job, checkpoint, "author-revision") && GeneratedStageSettled(job, checkpoint, "review-revision"))))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
+
+        if (!verificationOnly && RateReconsideration(job.Work.ProviderId, registered?.Capacity) is { } retryAt)
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = retryAt,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred)
                 with { RefusalScope = CapacityScope.Provider };
         var isolated = QuarantinedLeasesFor(job, registered, qualification);
-        if (!EngineeringCapacityAvailable(job, isolated))
+        if (!verificationOnly && !EngineeringCapacityAvailable(job, isolated))
             return Save(job with { State = ScheduledState.Deferred, EligibleAt = null,
                 Reason = SchedulingReason.CapacityExhausted, Version = job.Version + 1 }, SchedulingStatus.Deferred);
 
@@ -204,10 +210,16 @@ public sealed partial class SchedulingTransaction
             (!relevant.Any(a => a.Definition.Resource == output && a.Definition.Scope == CapacityScope.Global) ||
              !relevant.Any(a => a.Definition.Resource == output && a.Definition.Scope == CapacityScope.Provider)))
             return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = output };
-        quantities[concurrency] = 1;
-        if (!relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Global) ||
-            !relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Provider))
-            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = concurrency };
+        if (!verificationOnly)
+        {
+            quantities[concurrency] = 1;
+            if (!relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Global) ||
+                !relevant.Any(a => a.Definition.Resource == concurrency && a.Definition.Scope == CapacityScope.Provider))
+                return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = concurrency };
+        }
+        else if (!relevant.Any(a => a.Definition.Resource.Kind == ResourceKind.LocalComputeSlots && a.Definition.Scope == CapacityScope.Global))
+            return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job)
+            { RefusedResource = new(ResourceKind.LocalComputeSlots) };
         foreach (var demand in quantities)
             if (!relevant.Any(a => a.Definition.Resource == demand.Key))
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = demand.Key };
@@ -564,6 +576,8 @@ public sealed partial class SchedulingTransaction
     private CapacityAccount[] ApplicableAccounts(ScheduledJob job, ScheduledStepInputs? inputs)
     {
         var scoped = ApplicableAccounts(job.Work, RegisteredWorkspace(inputs));
+        if (IsIndependentBuildVerification(job, inputs))
+            return scoped.Where(account => account.Definition.Resource.Kind == ResourceKind.LocalComputeSlots).ToArray();
         return job.Governed && inputs is { Definition.Mode: WorkflowMode.Build,
                 EngineeringIntent: { Intent: { Imported: true, Policy.SourceKind: "remote-git" } } intent,
                 StageGraph: { QualifiedIntentGrant: not null } graph } &&
@@ -572,6 +586,11 @@ public sealed partial class SchedulingTransaction
             ? scoped.Where(account => account.Definition.Resource.Kind != ResourceKind.OutputTokens).ToArray()
             : scoped;
     }
+
+    private static bool IsIndependentBuildVerification(ScheduledJob job, ScheduledStepInputs? inputs) => job.Governed &&
+        inputs is { Definition.Mode: WorkflowMode.Build, EngineeringIntent: { Intent.Policy.BuildPolicy: not null } intent,
+            StageGraph: { QualifiedIntentGrant: not null } graph } && intent.Intent.Run == job.Work.Id &&
+        intent.GrantRevision == graph.QualifiedIntentGrant && graph.MatchesInferenceFreeVerifier(job.Work);
 
     private bool MissingPeriod(CapacityAccount[] scoped) => scoped.GroupBy(a => (a.Definition.Scope,
         a.Definition.ScopeId, a.Definition.TaskProjectId, a.Definition.Resource)).Any(series => !series.Any(a => Active(a.Definition)));

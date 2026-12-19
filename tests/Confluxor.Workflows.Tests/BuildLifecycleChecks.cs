@@ -60,6 +60,7 @@ internal static class BuildLifecycleChecks
         Require(BuildRunMachine.Next(run, new(BuildRunEventKind.Cancel, run.Stage), policy, now, end) is null,
             "terminal run cannot be reopened");
         CheckUncertainOccupancy(now);
+        CheckVerificationSlot(policy, now);
         Console.WriteLine("PASS Build lifecycle policy and transitions");
 
         void Advance(BuildRunEventKind kind, BuildRunState expected, BuildStage stage, BuildReasonCode reason = BuildReasonCode.None)
@@ -67,6 +68,89 @@ internal static class BuildLifecycleChecks
             run = BuildRunMachine.Next(run, new(kind, run.Stage, reason), policy, now, end)
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
+        }
+    }
+
+    private static void CheckVerificationSlot(BuildExecutionPolicy execution, DateTimeOffset now)
+    {
+        var run = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var task = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        var digest = new string('a', 64);
+        var profile = new EngineeringProfilePolicy(new(Guid.NewGuid(), digest), repository, "local-directory", digest, digest, null)
+            { BuildPolicy = execution };
+        var intent = new EngineeringRunIntent(workspace, actor, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
+            task, digest, false, run, WorkflowMode.Build, profile, digest);
+        var source = new EngineeringSourceBaseline(workspace, run, repository, digest, digest);
+        var route = new RouteIdentity("fixture", "fixture-model");
+        var binding = new EngineeringIntentExecution(intent, source, route, digest, digest, 0);
+        var graph = new EngineeringStageGraph(1, false, [.. EngineeringStageGraph.Roles(false).Select(role =>
+            new EngineeringStageGrant(role, route.ProviderId, route.Model, ExecutionFunding.Subscription, 0, 16))])
+        {
+            QualifiedIntentGrant = digest, QualifiedGrantExpiresAt = now.AddMinutes(2),
+            ProviderManagedSubscriptionCompute = true, LocalVerificationWithoutInference = true
+        };
+        var compute = new ResourceKey(ResourceKind.LocalComputeSlots);
+        var capacity = new CapacityDefinition(Guid.NewGuid(), CapacityScope.Global, null, compute, 1);
+        var work = new ScheduledWork(run, route.ProviderId, task.ToString("D"), null, "build", digest,
+            ExecutionFunding.Local, [new(compute, 1)], now);
+        var parent = new ScheduledJob(work, ScheduledState.Queued, now, now, 0, 1, Governed: true);
+        var inputs = new ScheduledStepInputs(new(1, digest, "build", WorkflowMode.Build, [], []), intent.DirectAuthority(), "build", [])
+            { EngineeringIntent = binding, StageGraph = graph };
+        var checkpoint = new ClarificationEvent(Guid.NewGuid(), run, 1, ClarificationEventKind.Registered, now, actor, inputs, []);
+        var (author, authored, authorReceipt) = SettledStage("author");
+        var (review, reviewed, reviewReceipt) = SettledStage("review");
+        var ready = new SchedulingSnapshot([new(capacity, 0, 0)], [parent, author, review], [], [authorReceipt, reviewReceipt])
+        {
+            Clarifications = [checkpoint, authored, reviewed],
+            AcceptedBuildStageJobs = [author.Work.Id, review.Work.Id]
+        };
+        var unavailable = new SchedulingTransaction(ready with { AcceptedBuildStageJobs = [author.Work.Id] }, now);
+        Require(Acquire(unavailable).Reason == SchedulingReason.PolicyDenied, "verification waits for the accepted independent review");
+        var available = new SchedulingTransaction(ready, now);
+        Require(Acquire(available).Job?.State == ScheduledState.Leased &&
+            available.Snapshot.Reservations is [{ AccountId: var account, Held: 1 }] && account == capacity.Id,
+            "verification leases only its local slot with no inference accounts configured");
+        var busyJob = work with { Id = Guid.NewGuid(), WorkReference = "other-verification" };
+        var busyLease = new LeaseIdentity(busyJob.Id, "other", Guid.NewGuid(), 1);
+        var competing = new SchedulingTransaction(ready with
+        {
+            Accounts = [new(capacity, 0, 1)],
+            Jobs = [.. ready.Jobs, new(busyJob, ScheduledState.Leased, now, now, 1, 2, busyLease, now.AddMinutes(1))],
+            Reservations = [new(busyJob.Id, 1, capacity.Id, 1, 1, null)]
+        }, now);
+        Require(Acquire(competing) is { Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted,
+            RefusedResource.Kind: ResourceKind.LocalComputeSlots }, "occupied verification slots defer another verifier");
+
+        SchedulingResult Acquire(SchedulingTransaction tx)
+        {
+            var command = new SchedulingMutation.Acquire(run, "verification", Guid.NewGuid(), TimeSpan.FromMinutes(1));
+            typeof(SchedulingMutation.Acquire).GetProperty(nameof(SchedulingMutation.Acquire.EngineeringIntent))!
+                .SetValue(command, binding);
+            return command.Apply(tx);
+        }
+
+        (ScheduledJob Job, ClarificationEvent Event, RecordedSettlement Receipt) SettledStage(string role)
+        {
+            var id = Guid.NewGuid();
+            var dispatch = Guid.NewGuid();
+            var stage = work with { Id = id, WorkReference = $"v02-stage:{run:N}:{checkpoint.Id:N}:{role}:{digest}",
+                Funding = ExecutionFunding.Subscription, Resources = [new(new(ResourceKind.OutputTokens), 16)] };
+            var lease = new LeaseIdentity(id, role, Guid.NewGuid(), 1);
+            var stageInputs = new ScheduledStepInputs(new(1, EngineeringStageGraph.QualifiedStageRevision(digest, id, role),
+                role, WorkflowMode.Analyze, [], []), intent.DirectAuthority(), role, [])
+            {
+                BuildAttempt = BuildStageAttempt.First(run, role, digest), EngineeringPolicyDigest = digest,
+                ContextReceipt = new(1, source.Digest, digest, route.Model, route.ProviderId, role, new(1024, 1024, 16, 1), [], digest)
+            };
+            var job = new ScheduledJob(stage, ScheduledState.Completed, now, null, 1, 3, lease, now.AddMinutes(1),
+                dispatch, TerminalConfirmed: true, Governed: true);
+            var recorded = new ClarificationEvent(Guid.NewGuid(), id, 2, ClarificationEventKind.Dispatched, now, actor, stageInputs, [])
+                { ProviderDispatch = new(workspace, actor, id, dispatch, 1, route.ProviderId, route.Model,
+                    ExecutionFunding.Subscription, digest, null, digest, digest) };
+            return (job, recorded, new(new(Guid.NewGuid(), id, true, [], $"execution:{dispatch:N}"), now));
         }
     }
 

@@ -44,7 +44,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                             """, ct, Uuid(registration.Work.Id), Text(recovery.Approval.ToString("D"))) is true),
                 SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
-                        await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
+                        await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct) &&
+                        (intent.Intent.Policy.BuildPolicy is null || await db.ScalarAsync("""
+                            SELECT state=$2 AND stage=$3 FROM orchestration.engineering_runs WHERE run_id=$1
+                            """, ct, Uuid(intent.Intent.Run), Small((short)BuildRunState.Verifying), Small((short)BuildStage.Verify)) is true),
                 SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),
@@ -150,7 +153,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             SchedulingMutation.ClaimDraft c => new(c.Run, Digest: c.Digest),
             SchedulingMutation.AdvanceDraft a => new(a.Run, Digest: a.Digest),
             SchedulingMutation.DraftReceipt r => new(r.Run, Digest: r.Digest),
-            SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true),
+            SchedulingMutation.Acquire a => new(a.Job, Lease: a.Token, Acquire: true,
+                StageParent: a.EngineeringIntent?.Intent.Policy.BuildPolicy is null ? null : a.Job),
             SchedulingMutation.Dispatch d => new(d.Lease.JobId, Dispatch: d.Identity, WakeWaiters: true),
             SchedulingMutation.GovernedDispatch g => new(g.Job.Work.Id, Dispatch: g.Identity, WakeWaiters: true,
                 StageParent: DispatchAuthorityEvidence.ReferencedParent(g.Job.Work)),

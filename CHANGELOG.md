@@ -1,5 +1,9 @@
 # Changelog
 
+- Give policy-bound inference-free verification its own local scheduler slot.
+  An occupied verification slot defers the run without reserving inference
+  concurrency or tokens.
+
 - Allow an explicitly approved, bounded successor for an uncertain Build
   stage. Preserve the original dispatch and accepted earlier outputs. Refuse
   duplicates and block the successor before sending if the original settles.

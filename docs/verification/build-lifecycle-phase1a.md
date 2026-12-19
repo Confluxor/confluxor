@@ -46,6 +46,13 @@ The disposable PostgreSQL fixture exercises duplicate refusal, recovery of
 an uncertain reviewer, preservation of the accepted author, and the need for
 a separate durable review decision before verification.
 
+Policy-bound inference-free verification uses the existing local compute
+slot. The scheduler requires accepted author and reviewer outputs and a
+durable verification position before leasing the slot. A second verifier
+waits for local capacity. The inference accounts are outside that lease.
+Provider-catalogue independence at the verification entry point and Docker
+recovery still require integrated Phase 1C acceptance.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established
