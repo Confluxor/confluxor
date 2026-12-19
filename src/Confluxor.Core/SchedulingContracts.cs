@@ -52,6 +52,12 @@ public sealed record CapacityAccount(CapacityDefinition Definition, decimal Cons
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? ManagedCeiling { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal AssumedCeilingExposure { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal EffectiveCommitted => Consumed + AssumedCeilingExposure;
+
     [System.Text.Json.Serialization.JsonIgnore]
     public decimal EffectiveLimit => ManagedCeiling is {} ceiling ? Math.Min(Definition.Limit,ceiling) : Definition.Limit;
 }
@@ -70,9 +76,16 @@ public sealed record ScheduledJob(ScheduledWork Work, ScheduledState State, Date
     DateTimeOffset? LeaseExpiresAt = null, Guid? DispatchId = null, bool TerminalConfirmed = false,
     SchedulingReason Reason = SchedulingReason.None, bool Governed = false);
 public sealed record ResourceReservation(Guid JobId, long Epoch, Guid AccountId, decimal Reserved,
-    decimal Held, decimal? Actual);
+    decimal Held, decimal? Actual)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Workflows.BuildSettlementBasis? SettlementBasis { get; init; }
 
-/// <summary>Versioned, append-only numerical evidence. Unknown amounts retain their reservations.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal AssumedCeilingExposure => SettlementBasis == Workflows.BuildSettlementBasis.AssumedCeiling ? Reserved : 0;
+}
+
+/// <summary>Versioned, append-only numerical evidence. Unknown amounts never imply an actual observation.</summary>
 public sealed record SettlementEvidence(Guid Id, Guid JobId, bool TerminalConfirmed,
     ImmutableArray<ResourceObservation> Observations, string EvidenceReference, int FormatVersion = 1)
 {

@@ -268,13 +268,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         Guid[] selected, Guid[] accounts, CancellationToken ct)
     {
         using var command = db.Command("""
-            SELECT account_id,sum(held_amount),sum(coalesce(actual_amount,0))
+            SELECT account_id,sum(held_amount),sum(coalesce(actual_amount,0)),
+                COALESCE(SUM(reserved_amount) FILTER (WHERE settlement_basis=2),0)
             FROM accounting.resource_reservations WHERE account_id=ANY($2) AND NOT (job_id=ANY($1)) GROUP BY account_id
             """, Ids(selected), Ids(accounts));
         await using var reader = await command.ExecuteReaderAsync(ct);
         var totals = ImmutableDictionary.CreateBuilder<Guid, ReservationTotals>();
         while (await reader.ReadAsync(ct))
-            totals.Add(reader.GetGuid(0), new(reader.GetDecimal(1), reader.GetDecimal(2)));
+            totals.Add(reader.GetGuid(0), new(reader.GetDecimal(1), reader.GetDecimal(2), reader.GetDecimal(3)));
         return totals.ToImmutable();
     }
 }

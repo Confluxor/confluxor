@@ -77,13 +77,13 @@ public sealed partial class SchedulingTransaction
         work.Resources.FirstOrDefault(resource => resource.Resource == ImportedOutputTokens)?.Amount ?? 0;
 
     private decimal ImportedFundingAvailable(CapacityAccount account, ScheduledWork claimant) =>
-        account.EffectiveLimit - account.Consumed - account.Reserved - ImportedRunCommitments(account.Definition, claimant);
+        account.EffectiveLimit - account.EffectiveCommitted - account.Reserved - ImportedRunCommitments(account.Definition, claimant);
 
     private decimal ImportedMemberFundingAvailable(CapacityAccount account, MemberCreditEvent[] history, ScheduledWork claimant)
     {
         var ceiling = history.LastOrDefault(entry => entry.Command.Change == MemberCreditChange.SetCeiling)?.Command.Usd;
         var limit = CreditLimit(account, history);
-        return Math.Min(limit, ceiling ?? limit) - account.Consumed - account.Reserved -
+        return Math.Min(limit, ceiling ?? limit) - account.EffectiveCommitted - account.Reserved -
             ImportedRunCommitments(account.Definition, claimant);
     }
 
@@ -114,7 +114,7 @@ public sealed partial class SchedulingTransaction
                     reservations.Values.Where(row => row.AccountId == account.Id && (row.JobId == parent.Id ||
                         jobs.TryGetValue(row.JobId, out var stageJob) &&
                         TryGeneratedStage(stageJob.Work.WorkReference, out var stageParent, out _, out _) && stageParent == parent.Id && row.JobId != binding.AuthorRecovery?.Job))
-                    .Sum(row => row.Held + (row.Actual ?? 0));
+                    .Sum(row => row.Held + (row.Actual ?? 0) + row.AssumedCeilingExposure);
                 if (claimant?.Id == parent.Id)
                     remainingOutput -= OutputDemand(parent);
                 else if (parent.Id == claimantParent && graph.Find(claimantRole) is { } outputStage)

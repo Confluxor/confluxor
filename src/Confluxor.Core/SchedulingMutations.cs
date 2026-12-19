@@ -3,7 +3,7 @@ using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
 
-public readonly record struct ReservationTotals(decimal Held, decimal Actual);
+public readonly record struct ReservationTotals(decimal Held, decimal Actual, decimal AssumedCeiling = 0);
 
 /// <summary>Closed set of transitions with known storage dependencies. Arbitrary callbacks use the complete ledger.</summary>
 public abstract record SchedulingMutation

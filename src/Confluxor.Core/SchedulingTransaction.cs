@@ -325,7 +325,7 @@ public sealed partial class SchedulingTransaction
         if (job.State is ScheduledState.Completed or ScheduledState.Rejected) return new(SchedulingStatus.Conflict, Job: job);
         if (job.DispatchId is not null)
         {
-            ReleaseBuildOccupancy(job);
+            RecordUncertainBuildReservations(job);
             return Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
                 Version = job.Version + 1 }, SchedulingStatus.Applied);
         }
@@ -376,7 +376,7 @@ public sealed partial class SchedulingTransaction
             if (job.State is not (ScheduledState.Leased or ScheduledState.Dispatching) || job.LeaseExpiresAt > now) continue;
             if (job.DispatchId is not null)
             {
-                ReleaseBuildOccupancy(job);
+                RecordUncertainBuildReservations(job);
                 Save(job with { State = ScheduledState.ReconciliationRequired, Reason = SchedulingReason.UncertainDispatch,
                     Version = job.Version + 1 }, SchedulingStatus.Applied);
             }
@@ -434,13 +434,10 @@ public sealed partial class SchedulingTransaction
             var occupancy = Occupancy(key.Kind);
             if (occupancy) { if (terminal || buildAttempt) actual = 0; }
             else if (terminal && observations.TryGetValue(key, out var observed) && observed is not null) actual = observed;
-            // Only local occupancy can be released when a Build attempt stops with unknown consumption.
-            var held = (terminal && actual is not null) || (buildAttempt && occupancy) ? 0 : row.Held;
-            var consumedDelta = (actual ?? 0) - (row.Actual ?? 0);
-            var updated = account with { Reserved = account.Reserved - row.Held + held,
-                Consumed = checked(account.Consumed + consumedDelta) };
-            accounts[row.AccountId] = updated;
-            reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = held, Actual = actual };
+            var revised = terminal && actual is not null
+                ? row with { Held = 0, Actual = actual, SettlementBasis = buildAttempt && !occupancy ? BuildSettlementBasis.Reported : null }
+                : buildAttempt ? UncertainBuildReservation(job, row, key.Kind) : row;
+            var updated = UpdateReservation(account, row, revised);
             var limit = key == MemberAllowanceUsd
                 ? CreditLimit(updated, CreditFor(job).History) : updated.EffectiveLimit;
             // Admission may supplement these exact global/provider output accounts without
@@ -450,7 +447,7 @@ public sealed partial class SchedulingTransaction
                 personalOutput is { PersonalProviderManagedSubscription: true } dispatch &&
                 dispatch.Dispatch == job.DispatchId && dispatch.LeaseEpoch == job.Lease!.Epoch)
                 limit += PersonalOutputIncrement(updated, job.Work, dispatch.Workspace, dispatch.Principal, true, row.Reserved);
-            overrun |= actual > row.Reserved || updated.Consumed > limit;
+            overrun |= actual > row.Reserved || updated.EffectiveCommitted > limit;
         }
         settlements.Add(evidence.Id, new(evidence, now));
         var unresolved = !terminal || active.Any(row => reservations[(row.JobId, row.Epoch, row.AccountId)].Actual is null);
@@ -468,15 +465,40 @@ public sealed partial class SchedulingTransaction
             entry.Kind == ClarificationEventKind.Registered)?.Inputs.BuildAttempt is { } attempt &&
         BuildStageAttempt.First(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]) == attempt;
 
-    private void ReleaseBuildOccupancy(ScheduledJob job)
+    private static bool MayAssumeBuildCeiling(ScheduledJob job, ResourceKind kind) =>
+        job.Work.Funding is ExecutionFunding.Subscription or ExecutionFunding.Local &&
+        kind is ResourceKind.InputTokens or ResourceKind.OutputTokens or ResourceKind.TotalTokens;
+
+    private static ResourceReservation UncertainBuildReservation(ScheduledJob job, ResourceReservation row, ResourceKind kind)
+    {
+        if (Occupancy(kind)) return row with { Held = 0, Actual = 0 };
+        if (row.Actual is not null) return row;
+        return MayAssumeBuildCeiling(job, kind)
+            ? row with { Held = 0, SettlementBasis = BuildSettlementBasis.AssumedCeiling }
+            : row with { SettlementBasis = BuildSettlementBasis.ReconciliationPending };
+    }
+
+    private CapacityAccount UpdateReservation(CapacityAccount account, ResourceReservation prior, ResourceReservation next)
+    {
+        var updated = account with
+        {
+            Reserved = account.Reserved - prior.Held + next.Held,
+            Consumed = checked(account.Consumed + (next.Actual ?? 0) - (prior.Actual ?? 0)),
+            AssumedCeilingExposure = checked(account.AssumedCeilingExposure - prior.AssumedCeilingExposure + next.AssumedCeilingExposure)
+        };
+        reservations[(prior.JobId, prior.Epoch, prior.AccountId)] = next;
+        accounts[prior.AccountId] = updated;
+        return updated;
+    }
+
+    private void RecordUncertainBuildReservations(ScheduledJob job)
     {
         if (job.Lease is not { } lease || !HasBuildStageAttempt(job)) return;
         foreach (var row in reservations.Values.Where(r => r.JobId == job.Work.Id && r.Epoch == lease.Epoch &&
-                     r.Held > 0 && Occupancy(accounts[r.AccountId].Definition.Resource.Kind)).ToArray())
+                     r.Actual is null).ToArray())
         {
             var account = accounts[row.AccountId];
-            accounts[row.AccountId] = account with { Reserved = account.Reserved - row.Held };
-            reservations[(row.JobId, row.Epoch, row.AccountId)] = row with { Held = 0, Actual = 0 };
+            UpdateReservation(account, row, UncertainBuildReservation(job, row, account.Definition.Resource.Kind));
         }
         WakeCapacityWaiters();
     }
@@ -596,7 +618,8 @@ public sealed partial class SchedulingTransaction
         var reservationsByAccount = reservations.Values.ToLookup(r => r.AccountId);
         var reservationsByJob = reservations.Values.ToLookup(r => r.JobId);
 
-        if (outside.Any(pair => !accounts.ContainsKey(pair.Key) || pair.Value.Held < 0 || pair.Value.Actual < 0))
+        if (outside.Any(pair => !accounts.ContainsKey(pair.Key) || pair.Value.Held < 0 || pair.Value.Actual < 0 ||
+            pair.Value.AssumedCeiling < 0))
             throw new InvalidOperationException("Invalid out-of-scope reservation totals.");
         foreach (var account in accounts.Values)
         {
@@ -607,7 +630,8 @@ public sealed partial class SchedulingTransaction
                 throw new InvalidOperationException("Invalid durable financial ceiling.");
             var rows = reservationsByAccount[account.Definition.Id].ToArray();
             if (account.Reserved < 0 || account.Consumed < 0 || prior.Held + rows.Sum(r => r.Held) != account.Reserved ||
-                account.Definition.InitialConsumed + prior.Actual + rows.Sum(r => r.Actual ?? 0) != account.Consumed)
+                account.Definition.InitialConsumed + prior.Actual + rows.Sum(r => r.Actual ?? 0) != account.Consumed ||
+                prior.AssumedCeiling + rows.Sum(r => r.AssumedCeilingExposure) != account.AssumedCeilingExposure)
                 throw new InvalidOperationException("Inconsistent durable resource accounting.");
         }
         foreach (var job in jobs.Values)
@@ -643,6 +667,14 @@ public sealed partial class SchedulingTransaction
             if (!accounts.ContainsKey(row.AccountId) || !jobs.ContainsKey(row.JobId) || row.Epoch < 1 ||
                 row.Epoch > jobs[row.JobId].Claims || row.Reserved < 0 || row.Held < 0 || row.Held > row.Reserved || row.Actual < 0)
                 throw new InvalidOperationException("Invalid durable reservation.");
+            else if (row.SettlementBasis is { } basis && !(basis switch
+            {
+                BuildSettlementBasis.Reported => row is { Held: 0, Actual: not null },
+                BuildSettlementBasis.AssumedCeiling => row is { Held: 0, Actual: null } &&
+                    MayAssumeBuildCeiling(jobs[row.JobId], accounts[row.AccountId].Definition.Resource.Kind),
+                BuildSettlementBasis.ReconciliationPending => row.Actual is null && row.Held == row.Reserved,
+                _ => false
+            })) throw new InvalidOperationException("Invalid durable settlement basis.");
         foreach (var settlement in settlements.Values)
         {
             Validate(settlement.Evidence); Instant(settlement.RecordedAt);

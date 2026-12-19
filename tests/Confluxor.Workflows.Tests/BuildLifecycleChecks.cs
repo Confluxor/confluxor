@@ -112,6 +112,29 @@ internal static class BuildLifecycleChecks
             now.AddSeconds(31));
         Require(mismatched.Recover() == 1 && mismatched.Snapshot.Reservations.All(row => row.Held == row.Reserved),
             "a mismatched attempt cannot release occupancy");
+
+        var tokens = new ResourceKey(ResourceKind.OutputTokens);
+        var tokenCeiling = ceiling with { Resource = tokens };
+        var subscription = WithAttempt(attempt) with
+        {
+            Accounts = [new(slot, 0, 1), new(tokenCeiling, 0, 3)],
+            Jobs = [job with { Work = work with { Funding = ExecutionFunding.Subscription,
+                Resources = [new(occupancy, 1), new(tokens, 3)] } }]
+        };
+        var assumed = new SchedulingTransaction(subscription, now.AddSeconds(31));
+        Require(assumed.Recover() == 1 && assumed.Snapshot.Reservations.Single(row => row.AccountId == slot.Id).Held == 0 &&
+            assumed.Snapshot.Reservations.Single(row => row.AccountId == ceiling.Id) is
+                { Held: 0, Actual: null, SettlementBasis: BuildSettlementBasis.AssumedCeiling } &&
+            assumed.Snapshot.Accounts.Single(account => account.Definition.Id == ceiling.Id) is
+                { Consumed: 0, Reserved: 0, AssumedCeilingExposure: 3, EffectiveCommitted: 3 },
+            "uncertain subscription tokens move into assumed exposure without reporting usage");
+        var reopened = new SchedulingTransaction(assumed.Snapshot, now.AddSeconds(32));
+        var reported = terminal with { Observations = [new(tokens, 2)] };
+        Require(reopened.Reconcile(reported).Job?.State == ScheduledState.Completed &&
+            reopened.Reconcile(reported).Status == SchedulingStatus.AlreadyApplied &&
+            reopened.Snapshot.Accounts.Single(account => account.Definition.Id == ceiling.Id) is
+                { Consumed: 2, Reserved: 0, AssumedCeilingExposure: 0, EffectiveCommitted: 2 },
+            "late reported usage replaces assumed exposure once");
     }
 
     private static void Require(bool valid, string check)

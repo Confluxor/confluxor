@@ -536,7 +536,7 @@ if (action == "build-lifecycle-intake")
     {
         Check(tx.ChangeMemberCredit(workspace, actor, actor, new(Guid.NewGuid(), MemberCreditChange.EnrolPilot,
             1, "Disposable Build acceptance")) == SchedulingStatus.Applied, "Synthetic member allowance");
-        Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, outputTokens, 256)).Status == SchedulingStatus.Applied &&
+        Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, outputTokens, 64)).Status == SchedulingStatus.Applied &&
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, concurrency, 1)).Status == SchedulingStatus.Applied &&
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, concurrency, 1)).Status == SchedulingStatus.Applied,
             "Synthetic Build capacity");
@@ -587,15 +587,29 @@ if (action == "build-lifecycle-intake")
         is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");
     using var held = new NpgsqlCommand("""
         SELECT count(*) FILTER (WHERE reservation_class=1 AND held_amount=0 AND released_at IS NOT NULL)=2
-            AND count(*) FILTER (WHERE reservation_class=2 AND held_amount=64 AND actual_amount IS NULL AND settlement_basis=3)=1
+            AND count(*) FILTER (WHERE reservation_class=2 AND reserved_amount=64 AND held_amount=0
+                AND actual_amount IS NULL AND settlement_basis=2)=1
         FROM accounting.resource_reservations WHERE job_id=$1
         """, connection);
     held.Parameters.AddWithValue(child.Id);
-    Check(await held.ExecuteScalarAsync() is true, "Occupancy release and unknown consumption are persisted together");
+    Check(await held.ExecuteScalarAsync() is true, "Occupancy release and assumed token exposure are persisted together");
+    Check((await store.ReadAsync()).Accounts.Any(account => account.Definition.Resource == outputTokens &&
+        account is { Consumed: 0, Reserved: 0, AssumedCeilingExposure: 64, EffectiveCommitted: 64 }),
+        "Assumed exposure is committed and remains separate from actual usage after reload");
+    var independent = work with { Id = Guid.NewGuid(), WorkReference = "fixture-independent",
+        Resources = [new(outputTokens, 48), new(concurrency, 1)] };
+    Check((await store.TransactAsync(tx => tx.Enqueue(independent))).Status == SchedulingStatus.Applied,
+        "Independent work can queue while token exposure is unresolved");
+    Check(await scheduler.AcquireAsync(independent.Id, "fixture-independent", Guid.NewGuid(), TimeSpan.FromMinutes(1)) is
+        { Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted, RefusedResource.Kind: ResourceKind.OutputTokens },
+        "Scoped lease admission counts assumed token exposure from another job");
     var settlement = new SettlementEvidence(Guid.NewGuid(), child.Id, true,
         [new(outputTokens, 12), new(new(ResourceKind.MemberAllowanceUsd), 0)], $"execution:{dispatch:N}");
     Check((await scheduler.ReconcileAsync(settlement)).Job is { State: ScheduledState.Completed },
         "Exact synthetic settlement");
+    Check((await store.ReadAsync()).Accounts.Any(account => account.Definition.Resource == outputTokens &&
+        account is { Consumed: 12, Reserved: 0, AssumedCeilingExposure: 0, EffectiveCommitted: 12 }),
+        "Exact usage replaces conservative exposure without decreasing confirmed usage");
     Check(!await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
         BuildRunEventKind.StageSucceeded, () => false, default), "Withdrawn identity cannot advance the run");
     Check(await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,

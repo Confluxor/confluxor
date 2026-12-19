@@ -215,13 +215,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
         var reservations = ImmutableArray.CreateBuilder<ResourceReservation>();
         using (var command = JobRows("""
-            SELECT job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount
+            SELECT job_id, lease_epoch, account_id, reserved_amount, held_amount, actual_amount, settlement_basis
             FROM accounting.resource_reservations
             """, "job_id"))
         await using (var reader = await command.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
                 reservations.Add(new(reader.GetGuid(0), reader.GetInt64(1), reader.GetGuid(2), reader.GetDecimal(3),
-                    reader.GetDecimal(4), reader.IsDBNull(5) ? null : reader.GetDecimal(5)));
+                    reader.GetDecimal(4), reader.IsDBNull(5) ? null : reader.GetDecimal(5))
+                    { SettlementBasis = reader.IsDBNull(6) ? null : (BuildSettlementBasis)reader.GetInt16(6) });
 
         var settlements = ImmutableArray.CreateBuilder<RecordedSettlement>();
         const string settlementColumns = "event_id, job_id, format_version, terminal_confirmed, observations::text, evidence_reference, recorded_at";
@@ -325,7 +326,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                      WHERE c.account_id=capacity_accounts.account_id ORDER BY c.version DESC LIMIT 1)
                 WHEN scope=2 AND resource_kind IN (0,1) AND currency='USD' AND scope_id LIKE '@workspace:%' THEN
                     (SELECT p.ceiling FROM accounting.funding_allocation_positions p
-                     WHERE p.account_id=capacity_accounts.account_id ORDER BY p.version DESC LIMIT 1) END
+                     WHERE p.account_id=capacity_accounts.account_id ORDER BY p.version DESC LIMIT 1) END,
+                (SELECT COALESCE(SUM(r.reserved_amount),0) FROM accounting.resource_reservations r
+                 WHERE r.account_id=capacity_accounts.account_id AND r.settlement_basis=2)
                 FROM accounting.capacity_accounts
             """;
         var accountWorkspaces = workspaces.Select(id => id.ToString("N")).ToArray();
@@ -350,7 +353,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     new((ResourceKind)reader.GetInt16(4), OptionalText(reader, 5), OptionalText(reader, 6)),
                     reader.GetDecimal(7), reader.GetDecimal(8), OptionalTime(reader, 11), OptionalTime(reader, 12),
                     OptionalText(reader, 3)), reader.GetDecimal(9), reader.GetDecimal(10))
-                    { ManagedCeiling=reader.IsDBNull(13) ? null : reader.GetDecimal(13) });
+                    {
+                        ManagedCeiling = reader.IsDBNull(13) ? null : reader.GetDecimal(13),
+                        AssumedCeilingExposure = reader.GetDecimal(14)
+                    });
 
         if (presentation.HasValue)
             return new(accounts.ToImmutable(),jobs.ToImmutable(),reservations.ToImmutable(),settlements.ToImmutable())
@@ -584,18 +590,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         var oldRows = before.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
         var buildAttempts = after.Clarifications.Where(entry => entry.Kind == ClarificationEventKind.Registered &&
             entry.Inputs.BuildAttempt is not null).Select(entry => entry.JobId).ToHashSet();
-        var buildJobs = after.Jobs.Where(job => buildAttempts.Contains(job.Work.Id)).ToDictionary(job => job.Work.Id);
         var resourceKinds = after.Accounts.ToDictionary(account => account.Definition.Id, account => account.Definition.Resource.Kind);
         foreach (var row in after.Reservations)
         {
             oldRows.TryGetValue((row.JobId, row.Epoch, row.AccountId), out var old);
-            if (buildJobs.TryGetValue(row.JobId, out var buildJob))
+            if (buildAttempts.Contains(row.JobId))
             {
                 var occupancy = resourceKinds[row.AccountId] is ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots;
-                var enteredReconciliation = !occupancy && buildJob.Lease?.Epoch == row.Epoch &&
-                    buildJob.State == ScheduledState.ReconciliationRequired &&
-                    oldJobs.GetValueOrDefault(row.JobId)?.State != ScheduledState.ReconciliationRequired;
-                if (row == old && !enteredReconciliation) continue;
+                if (row == old) continue;
                 if (old is null)
                     await SaveOneAsync("""
                         INSERT INTO accounting.resource_reservations
@@ -605,17 +607,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                         Number(row.Held), Number(row.Actual), Small((short)(occupancy ? BuildReservationClass.Occupancy : BuildReservationClass.Consumption)));
                 else
                 {
-                    BuildSettlementBasis? basis = occupancy || buildJob.DispatchId is null ? null :
-                        buildJob.TerminalConfirmed && row.Actual is not null ? BuildSettlementBasis.Reported :
-                        buildJob.State == ScheduledState.ReconciliationRequired && row.Actual is null
-                            ? BuildSettlementBasis.ReconciliationPending : null;
                     await SaveOneAsync("""
                         UPDATE accounting.resource_reservations SET held_amount=$4, actual_amount=$5,
-                            settlement_basis=COALESCE($6,settlement_basis),
+                            settlement_basis=$6,
                             released_at=CASE WHEN held_amount>0 AND $4=0 THEN COALESCE(released_at,clock_timestamp()) ELSE released_at END
                         WHERE job_id=$1 AND lease_epoch=$2 AND account_id=$3
                         """, token, Uuid(row.JobId), Big(row.Epoch), Uuid(row.AccountId), Number(row.Held), Number(row.Actual),
-                        Param(NpgsqlDbType.Smallint, (short?)basis));
+                        Small((short?)row.SettlementBasis));
                 }
                 continue;
             }
