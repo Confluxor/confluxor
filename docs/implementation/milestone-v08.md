@@ -726,6 +726,9 @@ explicitly selectable V07 installer fixture retains its missing
 
 ## Imported Build successors
 
+The early durable admission lookup applies to imported Builds. A direct intent
+revalidates the current route qualification before returning an admission replay.
+
 Use a new code profile ID and include `--supersedes RUN` after `task TASK REVISION`
 in `run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION task TASK REVISION`.
 The portal’s imported Build intent form accepts the predecessor run ID. Capture

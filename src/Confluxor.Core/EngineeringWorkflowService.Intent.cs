@@ -102,7 +102,10 @@ public sealed partial class EngineeringWorkflowService
             !hasCurrentIdentity() || resolvePolicy(intent.Policy.Binding) != intent.Policy)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
-        if (await intents.ReadEngineeringAdmissionAsync(intent, token) is { } existing)
+        // Imported Builds must reconcile the durable task head before preparing a replacement.
+        // Direct intents still revalidate their current grant before replaying admission.
+        if (intent is { Imported: true, Mode: WorkflowMode.Build } &&
+            await intents.ReadEngineeringAdmissionAsync(intent, token) is { } existing)
             return hasCurrentIdentity() && resolvePolicy(intent.Policy.Binding) == intent.Policy
                 ? existing : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 

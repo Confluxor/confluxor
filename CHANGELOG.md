@@ -1,5 +1,8 @@
 # Changelog
 
+- Revalidate qualification when replaying a direct engineering intent. Imported Build
+  successors still reconcile their durable task head before preparing a new grant.
+
 - Verify legacy migration 51 and portable migration 1051 against their
   respective immutable checksums.
 
