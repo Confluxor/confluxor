@@ -375,7 +375,7 @@ internal sealed partial class InstallationManagementApi
                     await journal.RecordGovernanceDecisionAsync(disclosure with { Outcome = GovernanceOutcome.Resolved },
                         SecurityDecision.AuthorityAllowed, completion.Token);
                 }
-                await Record(decision, permits);
+                if (!personalCapacity || !permits) await Record(decision, permits);
                 if (!permits)
                 {
                     ManagementGovernanceHttp.AlreadyRecorded(context);
@@ -445,7 +445,13 @@ internal sealed partial class InstallationManagementApi
                 {
                     if (journal is not IPersonalCapacityReader reader) return Results.StatusCode(503);
                     capacity = await reader.ReadPersonalCapacityAsync(deployment, actor.PrincipalId, context.RequestAborted);
-                    if (capacity is null) return Results.StatusCode(403);
+                    await Record(decision with { Outcome = capacity is null ? GovernanceOutcome.Denied : GovernanceOutcome.Allowed },
+                        capacity is not null);
+                    if (capacity is null)
+                    {
+                        ManagementGovernanceHttp.AlreadyRecorded(context);
+                        return Results.StatusCode(403);
+                    }
                 }
                 else if (operation == Finance && journal is not IGlobalFundingReader)
                     return Results.StatusCode(503);

@@ -166,7 +166,10 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
     if (!sameId(row.id, run) || !sameId(row.task, task) || !text(row.revision)) throw new ApiError(0, 'Run identity or revision could not be verified.');
     return row;
   }, { poll: 60_000 });
-  const graph = useRead(tab === 'graph' ? path + '/graph' : null, value => rows(record(value).stages));
+  const graph = useRead(tab === 'graph' ? path + '/graph' : null, value => {
+    const row = record(value);
+    return { stages: rows(row.stages), lineage: object(row.lineage) };
+  });
   const mutation = useAction<Row | null>();
   const binding = status.error ? undefined : status.data;
   const direct = object(binding?.direct);
@@ -200,7 +203,7 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
       {tab === 'provider-evidence' && <PersonalProviderEvidence task={task} run={run}/>}
       {tab === 'governance' && <PersonalGovernance key={[workspace,task,run].join(':')} task={task} run={run}/>}
       {tab === 'overview' && <Investigation task={task} run={run}/>}
-      {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <StageGraph stages={graph.data}/>}</>}
+      {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <>{graph.data.lineage && <Facts data={graph.data.lineage}/>}<StageGraph stages={graph.data.stages}/></>}</>}
       {tab === 'output' && <RecordPanel path={path + '/output'} title="Engineering output"/>}
       {tab === 'history' && <RunHistory key={path} path={path+'/history'}/>}
       {tab === 'review' && <CandidateReview key={[task,run,binding.revision,binding.state].join(':')} task={task} run={run} revision={text(binding.revision)} path={path}/>}</>}

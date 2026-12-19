@@ -635,7 +635,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                         else writer.WriteString("prompt", prompt);
                     });
                     expectedWorkspaceResponse = data => MatchesIntent(data, intentProject, intentProfile, profileVersion,
-                        intentMode, importedTask, taskRevision);
+                        intentMode, importedTask, taskRevision, supersedes);
                     break;
                 }
                 case ["run", "start", var task, var run, var mode] when Id(task, out _) && Id(run, out _) && mode is "Analyze" or "Assist" or "Build":
@@ -806,8 +806,10 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         state.ValueEquals("AwaitingExecutionAuthority");
 
     private static bool MatchesIntent(JsonElement? payload, Guid project, Guid profile, long revision, string mode,
-        Guid? importedTask, string? expectedTaskRevision) =>
-        payload is { ValueKind: JsonValueKind.Object } row && row.EnumerateObject().Count() == 8 &&
+        Guid? importedTask, string? expectedTaskRevision, Guid? supersedes) =>
+        payload is { ValueKind: JsonValueKind.Object } row && row.EnumerateObject().Count() == (supersedes.HasValue ? 9 : 8) &&
+        (!supersedes.HasValue || row.TryGetProperty("supersedes", out var predecessor) &&
+            predecessor.ValueKind == JsonValueKind.String && predecessor.TryGetGuid(out var previous) && previous == supersedes) &&
         row.TryGetProperty("project", out var projectValue) && projectValue.ValueKind == JsonValueKind.String &&
         projectValue.TryGetGuid(out var projectId) && projectId == project &&
         row.TryGetProperty("profile", out var profileValue) && profileValue.ValueKind == JsonValueKind.String &&

@@ -186,7 +186,10 @@ internal static class MacLocalPostgreSql
             IF EXISTS (
                 WITH expected(job, dispatch, qualification) AS (VALUES {{expected}}),
                 verified AS (
-                    SELECT j.job_id AS child, p.job_id AS parent
+                    SELECT j.job_id AS child, p.job_id AS parent, j.dispatch_id, x.qualification,
+                           root.event_kind, root.job_version, split_part(j.work_reference, ':', 5) AS prompt_digest,
+                           root.payload#>>'{Inputs,EngineeringIntent,Route,Model}' AS model,
+                           root.payload#>'{Inputs,EngineeringIntent,AuthorRecovery}' AS recovery
                     FROM expected x
                     JOIN orchestration.scheduled_jobs j ON j.job_id=x.job AND j.dispatch_id=x.dispatch
                     JOIN orchestration.scheduled_jobs p ON
@@ -228,7 +231,11 @@ internal static class MacLocalPostgreSql
                             'Imported',true,'Mode',i.mode)
                         AND root.payload#>>'{Inputs,EngineeringIntent,Source,Digest}'=b.artifact_digest
                         AND root.payload#>>'{Inputs,EngineeringIntent,RouteVersion}'=x.qualification
-                        AND root.payload#>>'{Inputs,EngineeringIntent,AuthorRecovery}' IS NULL
+                        AND (root.event_kind={{(int)ClarificationEventKind.Registered}}
+                                AND root.payload#>'{Inputs,EngineeringIntent,AuthorRecovery}' IS NULL
+                             OR root.event_kind={{(int)ClarificationEventKind.Superseded}}
+                                AND jsonb_typeof(root.payload#>'{Inputs,EngineeringIntent,AuthorRecovery}')='object'
+                                AND root.payload#>>'{Inputs,EngineeringIntent,AuthorRecovery,PermitSha256}' ~ '^[0-9A-F]{64}$')
                         AND j.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:author:[a-fA-F0-9]{64}$'
                         AND j.provider_id=p.provider_id AND j.task_key=p.task_key AND j.work_version=p.work_version
                         AND j.governed AND j.funding=1 AND j.state={{(int)ScheduledState.ReconciliationRequired}}
@@ -250,6 +257,17 @@ internal static class MacLocalPostgreSql
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=p.job_id)
                 )
                 SELECT FROM expected x WHERE NOT EXISTS (SELECT FROM verified v WHERE v.child=x.job)
+                UNION ALL
+                SELECT FROM verified v
+                WHERE v.event_kind={{(int)ClarificationEventKind.Superseded}} AND NOT EXISTS (
+                    SELECT FROM verified prior
+                    WHERE prior.parent=v.parent AND prior.child<>v.child AND prior.dispatch_id<>v.dispatch_id
+                      AND prior.event_kind={{(int)ClarificationEventKind.Registered}} AND prior.job_version<v.job_version
+                      AND prior.prompt_digest=v.prompt_digest AND prior.model=v.model
+                      AND prior.child::text=v.recovery->>'Job' AND prior.dispatch_id::text=v.recovery->>'Dispatch'
+                      AND (NOT (v.recovery ? 'PreviousQualification') AND prior.qualification=v.qualification
+                           OR prior.qualification<>v.qualification
+                              AND prior.qualification=v.recovery->>'PreviousQualification'))
                 UNION ALL
                 SELECT FROM orchestration.scheduled_jobs j
                 WHERE j.provider_id='{{provider}}' AND j.job_id NOT IN ({{qualificationIds}})
