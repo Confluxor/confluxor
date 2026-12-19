@@ -6,6 +6,18 @@ for explicitly selected fresh portable identities. Neither source recovery
 approval nor offline test success authorises a live operation.
 [Current evidence and open gates](../../docs/project-context.md)
 
+## Historical Build exposure preview
+
+Use [the exposure query](preview-stranded-build-exposure.sql) on a verified
+disposable recovery copy after applying migration 52 or 1052. Set
+`confluxor.preview_workspace` in the same connection to the exact workspace
+UUID. The read-only transaction reports each old reservation separately by
+job, dispatch, lease and account. It shows potential occupancy release and
+assumed token exposure for stranded subscription work. Metered, prepaid and
+other consumption remain in the retained column. Preserve the report under
+private recovery custody. A preview cannot change an installed database or
+authorize a historical settlement.
+
 These scripts reproduce the dedicated local cluster configuration recorded in [Phase 8.2](../../docs/implementation/08.2-database-security.md). The reported 46 live checks were run against the earlier manual setup. Repository scripts have offline fixture evidence. [Verification](../../docs/verification/phase-08.2.md)
 
 ## Before running

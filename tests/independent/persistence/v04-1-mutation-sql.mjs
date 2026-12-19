@@ -84,7 +84,8 @@ export async function checkMutationDependencies(db) {
             (account_id,scope,resource_kind,capacity,initial_consumed,consumed,reserved) VALUES($1,0,8,20,0,3,2)`,[account]);
         await db.query('INSERT INTO accounting.resource_reservations VALUES($1,1,$2,2,2,null),($3,1,$2,4,0,3)',[uuid(5),account,uuid(6)]);
         const totals = (await db.query(outside, [[uuid(5)],[account]], {rowMode:'array'})).rows;
-        assert.deepEqual(totals.map(([id,held,actual]) => [id,Number(held),Number(actual)]),[[account,0,3]]);
+        assert.deepEqual(totals.map(([id,held,actual,assumed]) => [id,Number(held),Number(actual),Number(assumed)]),
+            [[account,0,3,0]]);
         assert.equal((await db.query('SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE')).rows.length,1);
         assert.equal((await db.query('SELECT j.job_id FROM orchestration.scheduled_jobs j WHERE job_id=$1 FOR UPDATE OF j',[uuid(5)])).rows.length,1);
         const filter = sql.find(s => s.startsWith('WHERE account_id=ANY($1)'));
