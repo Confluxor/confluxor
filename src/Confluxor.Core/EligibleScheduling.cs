@@ -58,7 +58,7 @@ public sealed partial class SchedulingTransaction
         job.Governed && checkpoint.JobId == job.Work.Id && checkpoint.Id != Guid.Empty && checkpoint.Version >= 1 &&
         checkpoint.Version <= job.Version && Enum.IsDefined(checkpoint.Kind) && MatchesScope(job.Work, checkpoint.Inputs);
 
-    private static bool MembershipAllows(JobAuthorityEvidence evidence, DateTimeOffset now)
+    private static bool MembershipAllows(JobAuthorityEvidence evidence, DateTimeOffset now, bool committedDispatch = false)
     {
         var job = evidence.Job;
         if (!job.Governed) return evidence.TaskSource is null;
@@ -76,12 +76,14 @@ public sealed partial class SchedulingTransaction
             if (!CurrentMembershipAllows(inputs, evidence.Members.SingleOrDefault(m =>
                 m.Workspace == workspace && m.Principal == authority.Requester))) return false;
             if (evidence.TaskSource is not { } source) return true;
+            var intent = inputs.EngineeringIntent?.Intent ?? evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent;
             if (!Guid.TryParse(authority.Scope.Task, out var taskId) ||
                 source.Registration.Key.Workspace != workspace || source.Tasks is not [var task] ||
                 task.Id != taskId || task.Source != source.Registration.Key) return false;
             var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
-                evidence.Members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
-            return MatchesImportedAuthority(authority, item, inputs.EngineeringIntent?.Intent ?? evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent);
+                evidence.Members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active),
+                requireFresh: !committedDispatch || intent is not { Imported: true, Policy.BuildPolicy: not null, TaskContentRevision: not null });
+            return MatchesImportedAuthority(authority, item, intent);
         }
     }
 }

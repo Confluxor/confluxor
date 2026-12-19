@@ -112,6 +112,19 @@ internal static class BuildLifecycleChecks
             !SchedulingTransaction.MatchesImportedAuthority(authority,
                 refreshed with { Owner = null, Issue = null, Ownership = TaskOwnerState.Stale }, intent),
             "a refreshed projection keeps the pinned issue authority only for the same content and current assignment");
+
+        var stale = new WorkSourceState(new(source, "fixture-source", TimeSpan.FromMinutes(1), [actor]),
+            new(FreshUntil: now.AddSeconds(-1), Availability: IssueAvailability.Visible),
+            [new(task, source, issue, 2, 1)], [new("owner", actor)], [], MappingVersion: 1);
+        var member = new WorkspaceMembership(workspace, actor, 1, WorkspaceRole.Engineer, MembershipStatus.Active);
+        Require(SchedulingTransaction.ResolveBacklogAuthority(workspace, task, actor, stale, [member], now, intent) is null &&
+            SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, stale, [member], now)?.Scope == authority.Scope,
+            "projection expiry prevents another launch while preserving the original committed dispatch");
+        Require(SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, stale with { Enabled = false }, [member], now) is null &&
+            SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, stale, [member with { Status = MembershipStatus.Disabled }], now) is null &&
+            SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, stale with
+            { Tasks = [stale.Tasks[0] with { Issue = issue with { Availability = IssueAvailability.Deleted } }] }, [member], now) is null,
+            "disabled source, revoked membership and observed issue deletion revoke admitted source authority");
     }
 
     [UnsupportedOSPlatform("windows")]

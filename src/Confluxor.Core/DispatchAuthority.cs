@@ -151,12 +151,13 @@ public sealed partial class DurableScheduling
             : Task.FromResult<Task<T>?>(null);
 
     public async Task<bool> MayInvokeTeamDispatchAsync(LeaseIdentity lease, Guid dispatch, TimeProvider clock,
-        CancellationToken token = default)
+        CancellationToken token = default, bool committedDispatch = false)
     {
         if (storage is IDispatchAuthorityReader reader)
         {
             var evidence = await reader.ReadDispatchAuthorityAsync(lease, dispatch, token).ConfigureAwait(false);
-            return evidence is not null && SchedulingTransaction.MayInvokeTeamDispatch(evidence, lease, dispatch, clock.GetUtcNow());
+            return evidence is not null && SchedulingTransaction.MayInvokeTeamDispatch(evidence, lease, dispatch,
+                clock.GetUtcNow(), committedDispatch);
         }
         // A store without scoped reads retains the original full integrity and authority checks.
         var snapshot = await storage.ReadAsync(token).ConfigureAwait(false);
@@ -181,7 +182,8 @@ public sealed partial class SchedulingTransaction
         DateTimeOffset now) => MayInvokeTeamDispatch(evidence, lease, dispatch, now) &&
         evidence.Latest.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered;
 
-    internal static bool MayInvokeTeamDispatch(DispatchAuthorityEvidence evidence, LeaseIdentity lease, Guid dispatch, DateTimeOffset now)
+    internal static bool MayInvokeTeamDispatch(DispatchAuthorityEvidence evidence, LeaseIdentity lease, Guid dispatch,
+        DateTimeOffset now, bool committedDispatch = false)
     {
         var job = evidence.Job;
         if (job.State != ScheduledState.Dispatching || !job.Governed || job.Work.Id != lease.JobId ||
@@ -196,7 +198,7 @@ public sealed partial class SchedulingTransaction
             latest.Inputs.Authority.Requester != registered.Inputs.Authority.Requester ||
             latest.Inputs.Authority.Scope != registered.Inputs.Authority.Scope || latest.Inputs.MembershipRevision is null ||
             !MembershipAllows(new(job, latest, evidence.Parent, evidence.ParentCheckpoint, true,
-                evidence.Members, evidence.TaskSource), now))
+                evidence.Members, evidence.TaskSource), now, committedDispatch))
             return false;
 
         var intent = registered.Inputs.EngineeringIntent;

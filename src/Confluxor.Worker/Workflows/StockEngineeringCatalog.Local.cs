@@ -268,7 +268,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         SelectLocal(admission.Intent) is { } configured && ExactIntentGrant(configured, admission);
 
     public bool IsIntentInvocationCurrent(EngineeringIntentExecution admission) =>
-        SelectLocal(admission.Intent) is { } configured && ExactIntentGrant(configured, admission, alreadyInvoking: true);
+        SelectLocal(admission.Intent, historicalActivity: admission.Intent is { Imported: true, Policy.BuildPolicy: not null })
+            is { } configured && ExactIntentGrant(configured, admission, alreadyInvoking: true);
 
     public async Task<bool> CheckIntentSourceAuthorityAsync(EngineeringIntentExecution admission, CancellationToken token)
     {

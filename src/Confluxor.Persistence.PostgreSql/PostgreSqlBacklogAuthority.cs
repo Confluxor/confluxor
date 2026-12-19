@@ -29,4 +29,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBacklogAuthori
             ?? throw new InvalidOperationException("The database clock is unavailable."));
         return SchedulingTransaction.ResolveBacklogAuthority(workspace, task, requester, source, members, new DateTimeOffset(now), intent) is { } authority ? (authority,until) : null;
     }
+
+    private static async Task<bool> ReadAdmittedBuildSourceAuthorityAsync(Session db, EngineeringRunIntent intent, CancellationToken token)
+    {
+        if (await ReadAuthoritySourceAsync(db, intent.Task, token) is not { } source ||
+            source.Registration.Key.Workspace != intent.Workspace) return false;
+        var members = await ReadSourceMembersAsync(db, intent.Workspace, source, intent.Principal, token);
+        return SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, source, members,
+            await DirectoryClockAsync(db, token)) is not null;
+    }
 }

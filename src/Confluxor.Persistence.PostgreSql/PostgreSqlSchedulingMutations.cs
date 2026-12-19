@@ -83,7 +83,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         if (await IsRunSupersededAsync(db, parent, token)) return false;
         var current = await ReadCheckpointEventAsync(db, parent, false, token);
         if (current?.Id != checkpoint || current.Inputs.EngineeringIntent is { } binding &&
-            !await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token)) return false;
+            !await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token, committedDispatch: !starting)) return false;
         if (current.Inputs.EngineeringIntent?.Intent is { Policy.BuildPolicy: { } policy } build)
         {
             if (starting)

@@ -61,12 +61,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
         }, token);
 
     private static async Task<bool> IntentBindingIsCurrentAsync(Session db, EngineeringRunIntent intent,
-        EngineeringSourceBaseline source, CancellationToken token)
+        EngineeringSourceBaseline source, CancellationToken token, bool committedDispatch = false)
     {
         if (intent.Imported && intent.Policy.WorkSource is null || !MatchesSource(intent, source) ||
             intent.AcceptedProjection is { } projection && projection.SourceDigest != source.Digest ||
             await db.ScalarAsync("SELECT to_regclass('orchestration.engineering_source_baselines') IS NOT NULL", token) is not true ||
-            await ValidateEngineeringIntentProjectionAsync(db, intent.Principal, intent, token) != SchedulingStatus.Applied)
+            await ValidateEngineeringIntentProjectionAsync(db, intent.Principal, intent, token, committedDispatch) != SchedulingStatus.Applied)
             return false;
         return await ReadEngineeringSourceBaselineAsync(db, intent.Workspace, intent.Run, token) == source;
     }

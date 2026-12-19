@@ -288,7 +288,7 @@ GRANT CONNECT ON DATABASE {database} TO {migrator}, {runtime};
                 print("Fixture diagnostics:", receipt.relative_to(ROOT), flush=True)
 
 
-class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
+class _T05BuildDatabaseFixture(DisposablePostgreSqlFixture):
     @classmethod
     def prepare_databases(cls):
         cls.create_database('engineering_orchestrator_test', 'orchestrator_test_owner',
@@ -307,6 +307,8 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
         for lineage in ('legacy', 'portable'):
             cls.probe(lineage, 'apply')
 
+
+class T05PostgreSqlAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
     def test_01_runtime_grants_and_cross_database_isolation(self):
         for database, runtime, other in (
             ('engineering_orchestrator_test', 'orchestrator_test', 't05_portable_test'),
@@ -376,6 +378,13 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
             self.probe(lineage, "outbox-retention")
 
 
+class T05BuildSourceAuthorityAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
+    def test_build_invocation_survives_expired_source_projection(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "build-lifecycle-source-authority")
+
+
 SOURCE = r'''
 using System.Reflection;
 using System.Collections.Immutable;
@@ -431,8 +440,9 @@ if (action == "apply")
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
-if (action == "build-lifecycle-intake")
+if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
 {
+    var sourceAuthority = action == "build-lifecycle-source-authority";
     var workspace = Guid.NewGuid();
     var actor = Guid.NewGuid();
     Check(await store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, actor)) == SchedulingStatus.Applied,
@@ -545,9 +555,10 @@ if (action == "build-lifecycle-intake")
 
     var stagePolicy = execution with { Stages = execution.Stages.SetItem((int)BuildStage.Author - 1,
         stage with { ScheduleToStartSeconds = 2 }) };
-    var intactPolicy = policy with { BuildPolicy = stagePolicy };
+    var intactPolicy = (sourceAuthority ? importedProfile : policy) with { BuildPolicy = stagePolicy };
     EngineeringProfilePolicy? ResolveIntact(EngineeringProfileBinding requested) => requested == binding ? intactPolicy : null;
-    var intact = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command with { Operation = Guid.NewGuid() },
+    var stageCommand = (sourceAuthority ? importedCommand : command) with { Operation = Guid.NewGuid() };
+    var intact = (await store.CreateEngineeringRunIntentAsync(workspace, actor, stageCommand,
         ResolveIntact, () => true, default)).Intent ?? throw new Exception("Stage output intake");
     var sourceSeal = baseline with { Run = intact.Run };
     Check(await store.SealEngineeringSourceAsync(intact, sourceSeal, (_, requested) => ResolveIntact(requested),
@@ -623,6 +634,34 @@ if (action == "build-lifecycle-intake")
         afterStart.Deadlines(stagePolicy, BuildStage.Author, leased.EnqueuedAt) is null &&
         await store.ReadDispatchAuthorityAsync(leased.Lease!, dispatch, default) is not null,
         "Passing the launch deadline cannot withdraw an admitted in-flight dispatch");
+    async Task SetFixtureSourceFreshness(DateTimeOffset freshUntil, bool enabled)
+    {
+        using var update = new NpgsqlCommand("""
+            UPDATE orchestration.work_sources SET payload=jsonb_set(jsonb_set(payload,'{Checkpoint,FreshUntil}',to_jsonb($1::timestamptz)),
+                '{Enabled}',to_jsonb($2::boolean)) WHERE workspace_id=$3 AND connection_id=$4 AND container_id=$5
+            """, connection);
+        update.Parameters.AddWithValue(freshUntil);
+        update.Parameters.AddWithValue(enabled);
+        update.Parameters.AddWithValue(workSource.Workspace);
+        update.Parameters.AddWithValue(workSource.Connection);
+        update.Parameters.AddWithValue(workSource.Container);
+        Check(await update.ExecuteNonQueryAsync() == 1, "Change only the disposable fixture source observation");
+    }
+    if (sourceAuthority)
+    {
+        await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: true);
+        Check(await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true) &&
+            !await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System),
+            "Expired source projection preserves invocation but denies fresh handoff under the same scheduler identity");
+        await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: false);
+        Check(!await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true),
+            "Withdrawing the configured source revokes the original in-flight authorization");
+        Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
+            is { State: ScheduledState.ReconciliationRequired, DispatchId: var retained } && retained == dispatch,
+            "Revocation preserves the original uncertain dispatch");
+        Console.WriteLine("PASS source expiry, strict launch, genuine revocation and preserved uncertain dispatch");
+        return;
+    }
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
         is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");
     var uncertain = (await store.ReadEngineeringRunAsync(child.Id, default)).Job!;

@@ -338,7 +338,8 @@ public sealed class ScheduledExecution(
         {
             if (!MayInvoke(starting)) return false;
             if (inputs?.MembershipRevision is null) return true;
-            return await scheduling.MayInvokeTeamDispatchAsync(job.Lease!, dispatchId, clock, token).ConfigureAwait(false) &&
+            return await scheduling.MayInvokeTeamDispatchAsync(job.Lease!, dispatchId, clock, token,
+                committedDispatch: !starting).ConfigureAwait(false) &&
                 MayInvoke(starting);
         }
 

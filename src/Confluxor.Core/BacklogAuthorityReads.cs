@@ -12,12 +12,25 @@ public sealed partial class SchedulingTransaction
 {
     public static StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
         WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now,
-        EngineeringRunIntent? intent = null)
+        EngineeringRunIntent? intent = null) => ResolveBacklogAuthority(workspace, taskId, requester, source, members, now,
+            intent, committedDispatch: false);
+
+    public static StepInputAuthority? ResolveAdmittedBuildSourceAuthority(EngineeringRunIntent intent,
+        WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now) =>
+        intent is { Imported: true, Policy.BuildPolicy: not null, TaskContentRevision: not null }
+            ? ResolveBacklogAuthority(intent.Workspace, intent.Task, intent.Principal, source, members, now, intent,
+                committedDispatch: true)
+            : null;
+
+    private static StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
+        WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now,
+        EngineeringRunIntent? intent, bool committedDispatch)
     {
         if (source.Registration.Key.Workspace != workspace || source.Tasks is not [var task] ||
             task.Id != taskId || task.Source != source.Registration.Key) return null;
         var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
-            members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
+            members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active),
+            requireFresh: !committedDispatch);
         return ResolveProjectedBacklogAuthority(workspace, taskId, requester, item, intent);
     }
 

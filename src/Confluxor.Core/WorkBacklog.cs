@@ -309,7 +309,8 @@ public sealed partial class SchedulingTransaction
     private BacklogItem Project(WorkSourceState source, ImportedTask task) =>
         Project(source, task, now, id => IsSourceReader(source, id));
 
-    private static BacklogItem Project(WorkSourceState source, ImportedTask task, DateTimeOffset now, Func<Guid, bool> isReader)
+    private static BacklogItem Project(WorkSourceState source, ImportedTask task, DateTimeOffset now, Func<Guid, bool> isReader,
+        bool requireFresh = true)
     {
         var checkpoint = source.Checkpoint;
         var availability = !source.Enabled ? IssueAvailability.Inaccessible :
@@ -318,7 +319,7 @@ public sealed partial class SchedulingTransaction
         var revision = FormattableString.Invariant($"{task.Version}:{source.MappingVersion}");
         if (availability != IssueAvailability.Visible)
             return new(task.Id, task.Source, availability, TaskOwnerState.SourceUnavailable, null, null, revision, null);
-        if (checkpoint.Cursor is not null || checkpoint.FreshUntil is not { } until || until <= now)
+        if (requireFresh && (checkpoint.Cursor is not null || checkpoint.FreshUntil is not { } until || until <= now))
             return new(task.Id, task.Source, availability, TaskOwnerState.Stale, null, null, revision, null);
 
         if (task.ConflictingRevision)

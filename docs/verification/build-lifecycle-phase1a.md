@@ -92,6 +92,13 @@ The focused contract verifies the digest of the reconstructed plan, including
 its egress scope. Full continuation and local verification acceptance remain
 pending.
 
+The in-flight watcher checks the recorded imported issue, workspace membership,
+project and source enablement against the original dispatch. Expiry of the
+projection observation alone cannot revoke an already committed dispatch.
+The registration, lease and sender handoff paths still need fresh source
+authority. An observed content or assignment change, source withdrawal,
+membership withdrawal or explicit run revocation still stops the invocation.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established
