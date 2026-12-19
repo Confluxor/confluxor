@@ -1353,7 +1353,7 @@
       "id": "127efb18936a-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 175,
+      "line": 178,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'tasks',task)}>",
       "capabilityIds": [
@@ -1376,7 +1376,7 @@
       "id": "e5cfc2d79c95-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 177,
+      "line": 180,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void status.refetch()}>",
       "capabilityIds": [
@@ -1399,7 +1399,7 @@
       "id": "987f9d542398-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 181,
+      "line": 184,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Continue run\" disabled={mutation.busy || binding.stale === true || /^(completed|cancelled|reconciliationrequired)$/i.test(text(binding",
       "capabilityIds": [
@@ -1422,7 +1422,7 @@
       "id": "ff5780bb096d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 184,
+      "line": 187,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Cancel run\" disabled={mutation.busy || /^(completed|cancelled)$/i.test(text(binding.state))} action={() => { void mutation.run(request",
       "capabilityIds": [
@@ -1445,7 +1445,7 @@
       "id": "c377a2d22cc7-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 187,
+      "line": 190,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'clarifications')}>",
       "capabilityIds": [
@@ -1468,7 +1468,7 @@
       "id": "c19c1fdac50d-1",
       "component": "Run",
       "source": "pages/engineer.tsx",
-      "line": 197,
+      "line": 200,
       "element": "button",
       "labelHint": "<button key={key} type=\"button\" className={tab === key ? 'primary' : ''} aria-pressed={tab === key} onClick={() => setTab(key!)}>",
       "capabilityIds": [
@@ -1491,7 +1491,7 @@
       "id": "4c2187789e0d-1",
       "component": "Clarifications",
       "source": "pages/engineer.tsx",
-      "line": 215,
+      "line": 218,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setSelected(row)}>",
       "capabilityIds": [
@@ -1506,7 +1506,7 @@
       "id": "f9185942a7ee-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 235,
+      "line": 238,
       "element": "textarea",
       "labelHint": "<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/>",
       "capabilityIds": [
@@ -1521,7 +1521,7 @@
       "id": "5d90ac967816-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 236,
+      "line": 239,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={attempted || !questions.length}>",
       "capabilityIds": [
@@ -1536,7 +1536,7 @@
       "id": "1757a19aac73-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 237,
+      "line": 240,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={close}>",
       "capabilityIds": [
@@ -1551,7 +1551,7 @@
       "id": "3ad59b4a1dec-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 237,
+      "line": 240,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',item.task,item.run)}>",
       "capabilityIds": [
@@ -1566,7 +1566,7 @@
       "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
-      "line": 269,
+      "line": 272,
       "element": "Link",
       "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
@@ -1793,7 +1793,7 @@
       "id": "e7ca72438320-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 317,
+      "line": 321,
       "element": "textarea",
       "labelHint": "<textarea value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={promptLimit} required/>",
       "capabilityIds": [
@@ -1808,7 +1808,7 @@
       "id": "15e1bf793987-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 320,
+      "line": 324,
       "element": "select",
       "labelHint": "<select aria-label=\"Project\" style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetchin",
       "capabilityIds": [
@@ -1823,7 +1823,7 @@
       "id": "aff0c809b364-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 325,
+      "line": 329,
       "element": "Refresh",
       "labelHint": "<Refresh query={projects}>",
       "capabilityIds": [
@@ -1838,7 +1838,7 @@
       "id": "cd86d02dbbf2-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 332,
+      "line": 336,
       "element": "select",
       "labelHint": "<select style={{ maxWidth: '100%' }} value={profile ? selectionKey(profile) : ''} disabled={!profiles.data || !!profiles.error || profiles.isFetching}",
       "capabilityIds": [
@@ -1853,7 +1853,7 @@
       "id": "de8c88797e55-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 337,
+      "line": 341,
       "element": "Refresh",
       "labelHint": "<Refresh query={profiles}>",
       "capabilityIds": [
@@ -1868,9 +1868,24 @@
       "id": "79fcc567b2de-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 344,
+      "line": 348,
       "element": "select",
       "labelHint": "<select value={mode} onChange={event => { const next = modes.find(candidate => candidate === event.target.value); if (next) setMode(next); }}>",
+      "capabilityIds": [
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "37b4fc512a2f-1",
+      "component": "IntentForm",
+      "source": "pages/engineering-intent.tsx",
+      "line": 353,
+      "element": "input",
+      "labelHint": "<input value={supersedes} onChange={event => setSupersedes(event.target.value)} maxLength={36}/>",
       "capabilityIds": [
         "engineer.intent-record"
       ],
@@ -1883,7 +1898,7 @@
       "id": "20f9d998ec20-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 348,
+      "line": 355,
       "element": "Confirm",
       "labelHint": "<Confirm label={retry ? 'Retry intent request' : 'Record provisional intent'} disabled={!canSubmit} action={submit}>",
       "capabilityIds": [
@@ -1898,7 +1913,7 @@
       "id": "c6d5cd614680-1",
       "component": "IntentForm",
       "source": "pages/engineering-intent.tsx",
-      "line": 358,
+      "line": 365,
       "element": "Confirm",
       "labelHint": "<Confirm label={acquireLabel} disabled={source.busy} action={() => { const run = action.result?.run; if (!uuid(run)) return; void source.run(request =",
       "capabilityIds": [

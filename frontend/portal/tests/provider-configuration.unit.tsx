@@ -194,7 +194,7 @@ it('shows effective subscription input limits and verifies the revision and save
   expect(screen.getByText('Default')).toBeTruthy();
   const words = screen.getByLabelText('Maximum input words');
   const save = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save installation input limits' });
-  fireEvent.change(words, { target: { value: '65537' } });
+  fireEvent.change(words, { target: { value: '262145' } });
   expect(save().disabled).toBe(true);
   fireEvent.change(words, { target: { value: '1500' } });
   confirm('Save installation input limits');

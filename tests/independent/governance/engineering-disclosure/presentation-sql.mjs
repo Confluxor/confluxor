@@ -9,9 +9,9 @@ const db=new PGlite();
 const base=new URL('../../../../src/Confluxor.Persistence.PostgreSql/',import.meta.url);
 const presentation=await readFile(new URL('PostgreSqlEngineeringPresentation.cs',base),'utf8');
 const scheduling=await readFile(new URL('PostgreSqlSchedulingStorage.cs',base),'utf8');
-function query(source,marker) {
+function query(source,marker,clause="") {
   const pieces=[...source.matchAll(/"""\s*([\s\S]+?)\s*"""/g)].map(match=>match[1]);
-  const selected=pieces.filter(sql=>sql.startsWith(marker));
+  const selected=pieces.filter(sql=>sql.startsWith(marker) && sql.includes(clause));
   assert.equal(selected.length,1,marker);
   return selected[0];
 }
@@ -19,7 +19,7 @@ const stages=query(presentation,'SELECT job_id FROM orchestration.scheduled_jobs
 const accepted=query(presentation,'SELECT evidence_reference');
 const current=query(scheduling,'SELECT current.payload');
 const columns=scheduling.match(/const string settlementColumns = "([^"]+)"/)[1];
-const settlement=query(scheduling,'SELECT event.* FROM unnest').replace('{settlementQuery}',`SELECT ${columns} FROM accounting.settlement_events`);
+const settlement=query(scheduling,'SELECT event.* FROM unnest','AND ($2 OR terminal_confirmed').replace('{settlementQuery}',`SELECT ${columns} FROM accounting.settlement_events`);
 const root=randomUUID(), foreign=randomUUID(), prefix='v02-stage:'+root.replaceAll('-','');
 try {
   await db.exec(`CREATE SCHEMA orchestration; CREATE SCHEMA accounting;
