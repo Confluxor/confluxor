@@ -1,5 +1,8 @@
 # Changelog
 
+- Verify legacy migration 51 and portable migration 1051 against their
+  respective immutable checksums.
+
 - Accept canonical lowercase author recovery permit digests when validating
   mixed history for a disabled personal subscription sender rebind.
 

@@ -53,6 +53,8 @@ public sealed partial class MigrationCatalog
 {
     internal const string ResourcePrefix = "Orchestrix.Persistence.PostgreSql.Migrations.Sql.";
     private const string PortableResourcePrefix = ResourcePrefix + "portable.";
+    // Migration 51 declares its runtime role inline. The portable version assigns it in the block body.
+    private const string LegacyEngineeringTaskExecutionChecksum = "5e6db70af00869c818b20ab8dff4db56b39b192b584b344020f1badcd6417f61";
     private static readonly Dictionary<long, (string Name, string Checksum)> PortableBaseline = new()
     {
         [1001] = ("initial_schemas", "66a6824688eb62456c9aa3edb289a3bf0a6a84839e62d81681c4b059e2d9964e"),
@@ -148,7 +150,8 @@ public sealed partial class MigrationCatalog
             (!catalog.Migrations.Select(m => m.Id).SequenceEqual(Enumerable.Range(1, PortableBaseline.Count).Select(id => (long)id)) ||
                 catalog.Migrations.Where(m => m.Id >= 36).Any(m =>
                     !PortableBaseline.TryGetValue(m.Id + 1000, out var expected) ||
-                    (m.Name, m.Checksum) != expected)))
+                    m.Name != expected.Name ||
+                    m.Checksum != (m.Id == 51 ? LegacyEngineeringTaskExecutionChecksum : expected.Checksum))))
             throw new MigrationValidationException(MigrationError.InvalidCatalog, "The embedded project migration lineage is invalid.");
         return catalog;
     }
