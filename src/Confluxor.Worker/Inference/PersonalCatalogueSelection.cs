@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using System.Text.Json;
 using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
@@ -5,14 +7,19 @@ namespace Confluxor.Worker.Inference;
 /// <summary>Installed launch selection for one personal catalogue-backed receiver.</summary>
 internal sealed record PersonalCatalogueSelection(string Directory, string SettingsPin, PersonalSenderInstallation Installation)
 {
+    internal const string IngressPredecessorFile = "native-receiver.ingress-predecessor.json";
+    internal string? IngressPredecessorPin { get; init; }
+
     internal static PersonalCatalogueSelection? ReadLaunch(Func<string, string?> environment, Guid? enrolledPrincipal)
     {
         var directory = environment("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_DIRECTORY");
         var pin = environment("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256");
-        if (directory is null && pin is null) return null;
+        var predecessor = environment("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_INGRESS_PREDECESSOR_SHA256");
+        if (directory is null && pin is null && predecessor is null) return null;
         var identity = environment("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY");
         if (!OperatingSystem.IsMacOS() || enrolledPrincipal is not { } principal || principal == Guid.Empty ||
             identity is null || !QualifiedGateway.ValidDigest(pin) ||
+            (predecessor is not null && (!QualifiedGateway.ValidDigest(predecessor) || predecessor == pin)) ||
             directory != Path.Combine(identity, "engineering", "senders", "subscription"))
             throw Invalid();
         var root = Path.GetDirectoryName(identity);
@@ -21,8 +28,39 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         var installation = new PersonalSenderInstallation(principal, profile);
         if (identity != Path.Combine(root ?? "", "profile") || !installation.MatchesInstallation(home, directory))
             throw Invalid();
-        return new(directory, pin!, installation);
+        return new(directory, pin!, installation) { IngressPredecessorPin = predecessor };
     }
+
+    [SupportedOSPlatform("macos")]
+    internal bool MatchesEnrolledReceiver(string enrolledPin)
+    {
+        if (IngressPredecessorPin is null) return enrolledPin == SettingsPin;
+        if (IngressPredecessorPin != enrolledPin || enrolledPin == SettingsPin) return false;
+        using var receiver = PosixPrivateStorage.OpenDirectory(Directory);
+        PosixPrivateStorage.RequireExclusiveAcl(receiver);
+        var enrolled = Read(IngressPredecessorFile, enrolledPin);
+        var selected = Read("native-receiver.json", SettingsPin);
+        if (enrolled is not { Version: 1, MacTlsIngressPath: not null, MacTlsIngressSha256: not null } ||
+            selected is not { MacTlsIngressPath: { } executable, MacTlsIngressSha256: { } digest } ||
+            !QualifiedGateway.ValidDigest(enrolled.MacTlsIngressSha256) || enrolled.MacTlsIngressSha256 == digest ||
+            enrolled.PersonalInstallation != Installation ||
+            enrolled.QualificationMode != PersonalSubscriptionQualification.EvidenceKind || enrolled.MeteredWorkspace is not null ||
+            (enrolled with { MacTlsIngressPath = executable, MacTlsIngressSha256 = digest }) != selected)
+            return false;
+        _ = DedicatedSubscriptionNativeHost.VerifyMacIngressFile(executable, digest);
+        return true;
+
+        DedicatedSubscriptionNativeHost.Settings? Read(string file, string pin)
+        {
+            var bytes = DedicatedProviderSender.Read(receiver, file, 8192);
+            if (DedicatedProviderSender.Digest(bytes) != pin) return null;
+            return JsonSerializer.Deserialize<DedicatedSubscriptionNativeHost.Settings>(bytes, QualifiedGateway.Json);
+        }
+    }
+
+    internal bool CurrentIngressPredecessor() => IngressPredecessorPin is null ||
+        EngineeringGenerations.FileMatches(Path.Combine(Directory, IngressPredecessorFile),
+            IngressPredecessorPin.ToLowerInvariant(), 8192);
 
     private readonly SemaphoreSlim renewal = new(1);
     internal Func<Uri, HttpMessageHandler>? CatalogueTransport { get; init; }

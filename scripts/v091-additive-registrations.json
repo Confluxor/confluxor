@@ -302,6 +302,15 @@
     "terminal": "PASS V09.1 exclusive provider dispatch (20 checks)"
   },
   {
+    "id": "v09.1-personal-provider-ingress-transition",
+    "count": 15,
+    "mode": "dotnet",
+    "project": "tests/independent/recovery/personal-provider-enrollment/PersonalProviderEnrollment.csproj",
+    "platform": "darwin-arm64",
+    "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
+    "terminal": "PASS Personal provider epoch (15 checks)"
+  },
+  {
     "id": "v09.1-dedicated-provider-sender",
     "count": 56,
     "mode": "dotnet",

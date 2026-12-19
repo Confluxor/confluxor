@@ -468,6 +468,15 @@ additional seconds for setup and response handoff, within a 310-second hard
 limit. This connection allowance preserves the signed provider deadline.
 The receiver still requires the exact pinned ingress executable.
 
+For an explicitly approved ingress-only upgrade, keep the enrolled settings
+as `native-receiver.ingress-predecessor.json` and pin those exact bytes through
+`subscriptionIngressPredecessorSha256` in the engineering selection. The
+original enrollment marker and journal continue to bind that predecessor.
+The Worker accepts the current settings only when their changes are confined
+to the ingress executable path and digest and the selected binary verifies.
+Refresh catalogue visibility and rebind the disabled sender to the resulting
+qualification before using the upgraded receiver.
+
 The subscription request leaves upstream generation under provider control.
 Confluxor locally enforces response-byte and accepted output-token limits. A
 four-dispatch run at 8,192 tokens needs 32,768 tokens in each applicable account

@@ -11,6 +11,7 @@ internal sealed class CredentialEpochFence
     private readonly byte[] exactDigest;
     private readonly Dictionary<string, byte[]> artifacts = new(StringComparer.Ordinal);
     private readonly HashSet<Guid> retiredProviderVersions = [];
+    private readonly PersonalCatalogueSelection? ingressTransition;
     private int fenced;
     private readonly ManagedListener? listener;
 
@@ -59,7 +60,7 @@ internal sealed class CredentialEpochFence
             var evidence = enrollment.Deserialize<PersonalProviderEnrollment.Evidence>(QualifiedGateway.Json);
             if (evidence is null || evidence.Kind != PersonalProviderEnrollment.Kind ||
                 evidence.Installation != personalCatalogue.Installation.Deployment || evidence.Profile != profile ||
-                evidence.ReceiverSettingsSha256 != personalCatalogue.SettingsPin ||
+                !personalCatalogue.MatchesEnrolledReceiver(evidence.ReceiverSettingsSha256) ||
                 !QualifiedGateway.ValidDigest(evidence.CatalogueObservationSha256) ||
                 !QualifiedGateway.ValidDigest(evidence.ClosedSelectionSha256))
                 throw PersonalProviderEnrollment.Refused();
@@ -69,6 +70,8 @@ internal sealed class CredentialEpochFence
                     DedicatedProviderSender.Read(parent, "personal-enrollment.json", 65536)))
                 throw PersonalProviderEnrollment.Refused();
             PersonalEnrollment = evidence;
+            if (personalCatalogue.IngressPredecessorPin is not null)
+                ingressTransition = personalCatalogue;
         }
         if (value.TryGetProperty("retiredProviderVersions", out var retired))
         {
@@ -204,9 +207,10 @@ internal sealed class CredentialEpochFence
         if (Volatile.Read(ref fenced) != 0) return false;
         try
         {
-            if (Matches(Read())) return Volatile.Read(ref fenced) == 0;
+            if (Matches(Read()) && ingressTransition?.CurrentIngressPredecessor() != false)
+                return Volatile.Read(ref fenced) == 0;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException) { }
         Interlocked.Exchange(ref fenced, 1);
         return false;
     }

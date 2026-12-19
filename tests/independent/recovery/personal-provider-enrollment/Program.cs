@@ -3,11 +3,19 @@ using System.Text.Json;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 
-if (!OperatingSystem.IsMacOS() || args is not [var directory] || !Path.IsPathFullyQualified(directory))
-    return 2;
+if (!OperatingSystem.IsMacOS()) return 77;
 
 const UnixFileMode privateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 const UnixFileMode privateDirectory = privateFile | UnixFileMode.UserExecute;
+var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY");
+var directory = args switch
+{
+    [var selected] when Path.IsPathFullyQualified(selected) => selected,
+    [] when Path.IsPathFullyQualified(custody ?? "") =>
+        Path.Combine(Path.GetFullPath(custody!), $"personal-provider-enrollment-{Guid.NewGuid():N}"),
+    _ => throw new InvalidOperationException("Persistent enrollment verification custody is required.")
+};
+Directory.CreateDirectory(directory, privateDirectory);
 var root = Path.Combine(directory, PersonalProviderEnrollment.RelativeRoot);
 Directory.CreateDirectory(root, privateDirectory);
 var marker = Path.Combine(root, PersonalProviderEnrollment.Marker);
@@ -45,8 +53,52 @@ pin = WriteMarker(enrollment);
 File.WriteAllText(journal, "{}");
 Deny(() => CredentialEpochFence.LoadProviderOnly(marker, pin, catalogue), "published marker must match the durable journal");
 
-Console.WriteLine($"Passed {checks} personal provider epoch checks.");
+Directory.CreateDirectory(catalogue.Directory, privateDirectory);
+var executable = Path.Combine(directory, "synthetic-ingress");
+File.Copy("/usr/bin/true", executable);
+File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+var oldSettings = new DedicatedSubscriptionNativeHost.Settings(1, 12345, principal, null, null, new string('A', 64),
+    DateTimeOffset.UnixEpoch, "localhost", 5432, "synthetic", "synthetic", new string('B', 64), Guid.NewGuid(),
+    Path.Combine(directory, "previous-ingress"), new string('C', 64), directory)
+{
+    PersonalInstallation = installation,
+    QualificationMode = PersonalSubscriptionQualification.EvidenceKind
+};
+var settingsPath = Path.Combine(catalogue.Directory, "native-receiver.json");
+var predecessorPath = Path.Combine(catalogue.Directory, PersonalCatalogueSelection.IngressPredecessorFile);
+var enrolledSettingsPin = WriteSettings(predecessorPath, oldSettings);
+var activeSettings = oldSettings with
+{
+    MacTlsIngressPath = executable,
+    MacTlsIngressSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(executable)))
+};
+var activeSettingsPin = WriteSettings(settingsPath, activeSettings);
+pin = WriteMarker(enrollment with { ReceiverSettingsSha256 = enrolledSettingsPin });
+var transition = catalogue with { SettingsPin = activeSettingsPin, IngressPredecessorPin = enrolledSettingsPin };
+Deny(() => CredentialEpochFence.LoadProviderOnly(marker, pin, transition with { IngressPredecessorPin = null }),
+    "a new ingress keeps the original enrollment pin unless a predecessor is explicitly selected");
+var transitioned = CredentialEpochFence.LoadProviderOnly(marker, pin, transition);
+Require(transitioned.Current() && transitioned.PersonalEnrollment?.ReceiverSettingsSha256 == enrolledSettingsPin,
+    "a selected ingress-only transition reuses the exact enrolled credential and historical settings");
+var otherAuthorityPin = WriteSettings(settingsPath, activeSettings with { AuthorityEpoch = Guid.NewGuid() });
+Deny(() => CredentialEpochFence.LoadProviderOnly(marker, pin, transition with { SettingsPin = otherAuthorityPin }),
+    "the ingress transition cannot change the sender authority epoch");
+WriteSettings(settingsPath, activeSettings);
+var wrongPredecessor = WriteSettings(predecessorPath, oldSettings with { Port = 12346 });
+Deny(() => CredentialEpochFence.LoadProviderOnly(marker, pin, transition with { IngressPredecessorPin = wrongPredecessor }),
+    "the predecessor must bind the original enrolled receiver");
+Require(!transitioned.Current(), "an altered predecessor fences the active transition");
+
+Console.WriteLine($"PASS Personal provider epoch ({checks} checks)");
 return 0;
+
+string WriteSettings(string path, DedicatedSubscriptionNativeHost.Settings settings)
+{
+    var bytes = JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json);
+    File.WriteAllBytes(path, bytes);
+    File.SetUnixFileMode(path, privateFile);
+    return Convert.ToHexString(SHA256.HashData(bytes));
+}
 
 string WriteMarker(PersonalProviderEnrollment.Evidence evidence, int generation = 1, string? approval = null)
 {

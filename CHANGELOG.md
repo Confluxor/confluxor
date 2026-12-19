@@ -2,6 +2,7 @@
 
 - Keep the macOS subscription TLS connection open for the installed route's
   qualified execution window, with bounded setup and response overhead.
+  Preserve the existing enrollment across an explicitly pinned ingress-only upgrade.
 
 - Revalidate qualification when replaying a direct engineering intent. Imported Build
   successors still reconcile their durable task head before preparing a new grant.

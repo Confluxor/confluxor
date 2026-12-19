@@ -872,7 +872,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
                 "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "fifthQualificationQuarantineSha256" or "personalOutputSha256" or "subscriptionTransportSha256" or
-                "managedSha256" or "personalSenders")) ||
+                "managedSha256" or "personalSenders" or "subscriptionIngressPredecessorSha256")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -923,6 +923,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         if (configuration.TryGetProperty("subscriptionTransportSha256", out _) &&
             personalSenders is not [{ Kind: "subscription", TransportPin: not null }])
             throw new LocalSetupException("Pinned subscription transport requires the single personal catalogue receiver.");
+        if (configuration.TryGetProperty("subscriptionIngressPredecessorSha256", out _))
+        {
+            if (personalSenders is not [{ Kind: "subscription", TransportPin: not null } sender])
+                throw new LocalSetupException("An ingress transition requires the single pinned personal catalogue receiver.");
+            var predecessor = RequiredPin("subscriptionIngressPredecessorSha256");
+            if (predecessor == sender.Pin)
+                throw new LocalSetupException("The previous receiver settings must differ from the selected settings.");
+            _ = ReadPinnedEngineeringFile(Path.Combine(sender.Directory, "native-receiver.ingress-predecessor.json"), predecessor, 8192);
+            settings["LOCAL_PERSONAL_CATALOGUE_INGRESS_PREDECESSOR_SHA256"] = predecessor.ToUpperInvariant();
+        }
         if (configuration.TryGetProperty("qualificationQuarantineSha256", out _))
         {
             if (profileName is null || personalSenders is not [{ Kind: "subscription", TransportPin: not null }])

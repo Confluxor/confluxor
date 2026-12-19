@@ -267,6 +267,17 @@ internal static class DedicatedSubscriptionNativeHost
         }
     }
 
+    internal static string VerifyMacIngressFile(string executable, string digest)
+    {
+        if (PosixPrivateStorage.VerifyTool(executable) != executable)
+            throw Refused();
+        using var input = PosixPrivateStorage.OpenDeploymentFile(executable);
+        if (input.Length is < 1 or > 16 * 1024 * 1024 ||
+            Convert.ToHexString(SHA256.HashData(input)) != digest)
+            throw Refused();
+        return executable;
+    }
+
     internal sealed class Selection : IDisposable
     {
         internal string Directory { get; }
@@ -471,13 +482,9 @@ internal static class DedicatedSubscriptionNativeHost
         internal string VerifyMacIngress()
         {
             if (MacSocket is null || Configuration.MacTlsIngressPath is not { } executable ||
-                PosixPrivateStorage.VerifyTool(executable) != executable)
+                Configuration.MacTlsIngressSha256 is not { } digest)
                 throw Refused();
-            using var input = PosixPrivateStorage.OpenDeploymentFile(executable);
-            if (input.Length is < 1 or > 16 * 1024 * 1024 ||
-                Convert.ToHexString(SHA256.HashData(input)) != Configuration.MacTlsIngressSha256)
-                throw Refused();
-            return executable;
+            return VerifyMacIngressFile(executable, digest);
         }
 
         internal void RequireUnusedSocket()
