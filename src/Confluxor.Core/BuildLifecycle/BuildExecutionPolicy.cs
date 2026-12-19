@@ -25,6 +25,18 @@ public sealed record BuildExecutionPolicy(
 
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
+    // A policy read back from a durable checkpoint has a different immutable array instance.
+    public bool Equals(BuildExecutionPolicy? other) => ReferenceEquals(this, other) || other is not null &&
+        Version == other.Version && RunSeconds == other.RunSeconds && ApprovalSeconds == other.ApprovalSeconds &&
+        MaximumInputBytes == other.MaximumInputBytes && MaximumOutputTokensPerAttempt == other.MaximumOutputTokensPerAttempt &&
+        MaximumOutputTokensPerRun == other.MaximumOutputTokensPerRun && MaximumFinalOutputBytes == other.MaximumFinalOutputBytes &&
+        MaximumStreamBytes == other.MaximumStreamBytes && MaximumRunUsd == other.MaximumRunUsd &&
+        MaximumDailyUsd == other.MaximumDailyUsd && MaximumRevisionRounds == other.MaximumRevisionRounds &&
+        Stages.IsDefault == other.Stages.IsDefault && (Stages.IsDefault || Stages.SequenceEqual(other.Stages));
+
+    public override int GetHashCode() => HashCode.Combine(Version, RunSeconds, ApprovalSeconds,
+        MaximumInputBytes, MaximumOutputTokensPerRun, MaximumRunUsd, MaximumDailyUsd, MaximumRevisionRounds);
+
     public ImmutableArray<string> Validate()
     {
         var violations = ImmutableArray.CreateBuilder<string>();
@@ -76,10 +88,12 @@ public sealed record BuildExecutionPolicy(
     }
 
     public string Digest()
+        => Convert.ToHexStringLower(SHA256.HashData(CanonicalBytes()));
+
+    public byte[] CanonicalBytes()
     {
         if (!Validate().IsEmpty) throw new InvalidOperationException("Invalid Build execution policy.");
-        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this,
-            BuildExecutionPolicyJson.Default.BuildExecutionPolicy)));
+        return JsonSerializer.SerializeToUtf8Bytes(this, BuildExecutionPolicyJson.Default.BuildExecutionPolicy);
     }
 }
 

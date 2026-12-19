@@ -18,7 +18,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
     }
 
     private static async Task<bool> AuthorizesSavedImportedIntentAsync(Session db, EngineeringRunIntent intent,
-        CancellationToken ct) => intent.AcceptedProjection is null
+        CancellationToken ct) => intent.AcceptedProjection is null &&
+        (intent.Policy.BuildPolicy is null || intent.TaskContentRevision is null)
         ? await AuthorizesImportedIntentAsync(db, intent.Workspace, intent.Principal, intent.Task, intent.TaskRevision,
             intent.Policy.WorkSource, ct)
         : await ReadBacklogWindowAsync(db, intent.Workspace, intent.Task, intent.Principal, ct, intent) is not null;
@@ -81,11 +82,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                 """, ct, Uuid(captured.Workspace), Uuid(captured.Run), Uuid(captured.Repository),
                 Text(captured.SourcePolicy), Text(captured.Digest));
             var now = await DirectoryClockAsync(db, ct);
+            if (intent.Mode == WorkflowMode.Build && intent.Policy.BuildPolicy is { } lifecycle &&
+                !await RecordBuildSourceSealAsync(db, intent.Run, lifecycle, now, ct)) return null;
             await AppendOperationalEventsAsync(db, [SecurityEvent(SecurityDecision.AuthorityAllowed, null, null, null, null, null, now)
                 with { Governance = new GovernanceAttribution(GovernanceRule.SourceAuthority, GovernanceOutcome.Changed,
                     intent.Operation, intent.Principal, captured.Digest, captured.SourcePolicy) { Workspace = intent.Workspace } }], ct);
-            if (intent.Imported && !await AuthorizesImportedIntentAsync(db, intent.Workspace, intent.Principal, intent.Task,
-                    intent.TaskRevision, intent.Policy.WorkSource, ct) ||
+            if (intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct) ||
                 !currentAuthority() || resolvePolicy(intent.Project, intent.Policy.Binding) != intent.Policy)
                 return null;
             committing();

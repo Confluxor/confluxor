@@ -286,6 +286,10 @@ public sealed class JiraIssueSource(HttpClient http, AuthenticationHeaderValue c
 internal sealed record GitHubLabelIssue(string Repository, long RepositoryId, long Number, long IssueId,
     string Actor, long ActorId, long LabelId, string Label, JsonElement Issue);
 
+internal sealed record GitHubIssueContent(int Format, string RepositoryId, string Number, string Title, string? Body,
+    string State, ImmutableArray<GitHubContentLabel> Labels, ImmutableArray<string> Assignees, DateTimeOffset UpdatedAtUtc);
+internal sealed record GitHubContentLabel(string Id, string Name);
+
 public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue credential, TimeProvider clock,
     string owner, string repository, string repositoryId) : HttpIssueSource(http, credential, clock)
 {
@@ -379,11 +383,20 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
     private SourceIssue ReadIssue(JsonElement issue)
     {
         var number = NumericId(issue.GetProperty("number"));
-        return Version(new(NumericId(issue.GetProperty("id")), number, $"https://github.com/{path}/issues/{number}",
+        var observed = Version(new(NumericId(issue.GetProperty("id")), number, $"https://github.com/{path}/issues/{number}",
             issue.GetProperty("created_at").GetDateTimeOffset(), issue.GetProperty("updated_at").GetDateTimeOffset(),
             "", Required(issue.GetProperty("title")), issue.GetProperty("body").GetString(),
             Required(issue.GetProperty("state")), issue.GetProperty("assignees").EnumerateArray()
                 .Select(account => NumericId(account.GetProperty("id"))).Distinct().Order(StringComparer.Ordinal).ToImmutableArray()));
+        if (!issue.TryGetProperty("labels", out var labels)) return observed;
+        var contentLabels = labels.EnumerateArray().Select(label => new GitHubContentLabel(
+                NumericId(label.GetProperty("id")), Required(label.GetProperty("name"))))
+            .Distinct().OrderBy(label => label.Id, StringComparer.Ordinal)
+            .ThenBy(label => label.Name, StringComparer.Ordinal).ToImmutableArray();
+        var content = new GitHubIssueContent(1, repositoryIdentity, number, observed.Title, observed.Description,
+            observed.Status, contentLabels, observed.Assignees, observed.UpdatedAt.ToUniversalTime());
+        return observed with { ContentRevision = Convert.ToHexStringLower(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(content, IssueSourceJsonContext.Default.GitHubIssueContent))) };
     }
 
 }

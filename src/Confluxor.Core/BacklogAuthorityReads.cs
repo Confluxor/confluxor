@@ -18,6 +18,10 @@ public sealed partial class SchedulingTransaction
             task.Id != taskId || task.Source != source.Registration.Key) return null;
         var item = Project(source, task, now, id => source.Enabled && source.Registration.Readers.Contains(id) &&
             members.Any(m => m.Workspace == workspace && m.Principal == id && m.Status == MembershipStatus.Active));
+        if (intent is { Imported: true, Policy.BuildPolicy: not null, TaskContentRevision: { } content })
+            return intent.Task == taskId && intent.Principal == requester && intent.Policy.WorkSource == item.Source &&
+                item.Issue?.ContentRevision == content && OwnerAuthority(workspace, taskId, requester, item) is { } current
+                    ? current with { Scope = current.Scope with { Revision = intent.TaskRevision } } : null;
         return intent?.AcceptedProjection is { } projection
             ? intent.Principal == requester && projection.Matches(intent, item) ? intent.DirectAuthority() : null
             : OwnerAuthority(workspace, taskId, requester, item);

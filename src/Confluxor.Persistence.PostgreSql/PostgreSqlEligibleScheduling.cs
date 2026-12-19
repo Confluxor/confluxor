@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Data;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
@@ -45,7 +46,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                 "SELECT to_regclass('orchestration.remote_build_verification') IS NOT NULL", ct) is true;
             var due = string.Format(System.Globalization.CultureInfo.InvariantCulture, DueJobs,
                 remoteVerification ? PendingRemoteVerification : "");
-            var query = JobSelect + " " + due + (engineering ? " " + EngineeringParents : "") + QueueOrder;
+            var lifecycle = engineering && await BuildLifecycleSchemaAvailableAsync(db, ct)
+                ? FormattableString.Invariant($" AND NOT EXISTS (SELECT FROM orchestration.engineering_runs r WHERE r.run_id=j.job_id AND r.state={(short)BuildRunState.Blocked})")
+                : "";
+            var query = JobSelect + " " + due + (engineering ? " " + EngineeringParents : "") + lifecycle + QueueOrder;
             while (true)
             {
                 var size = Math.Min(32, limit - eligible.Count ?? 32);

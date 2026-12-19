@@ -105,6 +105,19 @@ public sealed partial class EngineeringWorkflowService
             if (Guid.TryParse(authority.Scope.Workspace, out var workspace) && Guid.TryParse(authority.Scope.Task, out var task))
                 await ContinueAsync(workspace, task, authority.Requester, next.Id, token);
         }
+        catch (Exception error) when (!token.IsCancellationRequested &&
+            error is (IOException or InvalidDataException or TimeoutException) &&
+            next.Inputs.EngineeringIntent?.Intent is { Policy.BuildPolicy: not null } intent &&
+            storage is IBuildRunFaultStore faults)
+        {
+            var reason = error switch
+            {
+                InvalidDataException => BuildReasonCode.ArtifactIntegrityError,
+                TimeoutException => BuildReasonCode.CoordinationDeadlineExceeded,
+                _ => BuildReasonCode.AwaitingOperator
+            };
+            if (!await faults.RecordBuildRunFaultAsync(intent, reason, token)) throw;
+        }
         finally { lock (pumpSelection) inspecting.Remove(next.Id); }
     }
 }

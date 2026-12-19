@@ -1,5 +1,10 @@
 # Changelog
 
+- Capture a stable GitHub issue content revision separately from its local
+  assignment and reader projection. Persist Build policy snapshots and source
+  seals in the scheduler's transactions. Preserve exact position when a
+  recorded run encounters an isolated artifact or coordination fault.
+
 - Add the reduced V1 Build lifecycle contracts and forward database schema in
   migrations 52 and 1052. Correct storage of `TaskExecutionConflict` and
   classify historical reservations without changing their balances or usage.

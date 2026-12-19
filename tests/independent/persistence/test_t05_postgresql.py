@@ -348,6 +348,11 @@ class T05PostgreSqlAcceptance(DisposablePostgreSqlFixture, unittest.TestCase):
     def test_04_migration_bytes_unchanged(self):
         self.assertEqual(self.hashes, {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in MIGRATIONS.glob('*.sql')})
 
+    def test_05_build_policy_intake_and_source_seal(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "build-lifecycle-intake")
+
 
     def test_07_operational_outbox_cursor_rollback_and_retention(self):
         scope = "64ad9109-f34e-4fb6-a4cb-d108ee9bfa31"
@@ -424,6 +429,96 @@ if (action == "apply")
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
+if (action == "build-lifecycle-intake")
+{
+    var workspace = Guid.NewGuid();
+    var actor = Guid.NewGuid();
+    Check(await store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, actor)) == SchedulingStatus.Applied,
+        "Build workspace fixture");
+    var project = (await store.CreateEngineeringProjectAsync(workspace, actor, Guid.NewGuid(), "Build fixture",
+        EngineeringProjectVisibility.Personal, () => true, default)).Project ?? throw new Exception("Build project fixture");
+    var binding = new EngineeringProfileBinding(Guid.NewGuid(), new('a', 64));
+    var profile = (await store.SaveEngineeringCodeProfileAsync(workspace, project.Id, actor, null, Guid.NewGuid(), 0,
+        "Build fixture", binding, false, () => true, default)).Profile ?? throw new Exception("Build profile fixture");
+    var stage = new BuildStageLimits(60, 120, 300, 2, 2);
+    var execution = new BuildExecutionPolicy(1, 3600, 3600, 4096, 1024, 4096, 4096, 65536, 0, 0, 1,
+        [.. Enumerable.Repeat(stage, Enum.GetValues<BuildStage>().Length)]);
+    var policy = new EngineeringProfilePolicy(binding, Guid.NewGuid(), "local-directory", new('b', 64),
+        new('c', 64), null) { BuildPolicy = execution };
+    EngineeringProfilePolicy? Resolve(EngineeringProfileBinding requested) => requested == binding ? policy : null;
+    var command = new EngineeringRunIntentRequest(Guid.NewGuid(), project.Id, profile.Id, profile.Revision,
+        WorkflowMode.Build, null, null, "Fixture source instruction");
+    var build = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command, Resolve, () => true, default)).Intent
+        ?? throw new Exception("Durable Build intake");
+    Check((await store.CreateEngineeringRunIntentAsync(workspace, actor, command, Resolve, () => true, default)) is
+        { Status: SchedulingStatus.AlreadyApplied, Intent: { } replay } && replay == build, "Exact Build intake replay");
+    await using var connection = await source.OpenConnectionAsync();
+    async Task<string> ReadPosition()
+    {
+        using var read = new NpgsqlCommand("""
+            SELECT concat_ws(':', r.state, r.stage, r.version, r.policy_digest, p.version,
+                (SELECT count(*) FROM orchestration.scheduled_jobs WHERE job_id=r.run_id))
+            FROM orchestration.engineering_runs r JOIN orchestration.execution_policies p ON r.policy_digest=p.digest
+            WHERE r.run_id=$1
+            """, connection);
+        read.Parameters.AddWithValue(build.Run);
+        return (string)(await read.ExecuteScalarAsync() ?? throw new Exception("Durable Build state is absent"));
+    }
+    Check(await ReadPosition() == $"1:1:1:{execution.Digest()}:1:0", "Admission pins policy without creating a job");
+    var baseline = new EngineeringSourceBaseline(workspace, build.Run, policy.Repository, policy.SourcePolicy, new('d', 64));
+    Check(await store.SealEngineeringSourceAsync(build, baseline, (_, requested) => Resolve(requested), () => false, default)
+        is null && await ReadPosition() == $"1:1:1:{execution.Digest()}:1:0", "Denied source seal has no lifecycle transition");
+    for (var index = 0; index < 2; index++)
+        Check(await store.SealEngineeringSourceAsync(build, baseline, (_, requested) => Resolve(requested), () => true, default)
+            == baseline, "Source seal and replay");
+    Check(await ReadPosition() == $"2:2:2:{execution.Digest()}:1:0", "Source seal advances the exact run once");
+    Check(!await store.RecordBuildRunFaultAsync(build with { Principal = Guid.NewGuid() },
+        BuildReasonCode.ArtifactIntegrityError, default), "Only the exact recorded intent can be blocked");
+    for (var index = 0; index < 2; index++)
+        Check(await store.RecordBuildRunFaultAsync(build, BuildReasonCode.ArtifactIntegrityError, default),
+            "A per-run artifact fault is recorded idempotently");
+    Check(await ReadPosition() == $"11:2:3:{execution.Digest()}:1:0", "The fault preserves the stage and creates no job");
+
+    var workSource = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture-repository");
+    var sourcePolicy = new WorkSourceRegistration(workSource, "fixture", TimeSpan.FromMinutes(5), [actor]);
+    var observedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+    var issue = new SourceIssue("42", "42", "https://github.com/fixture/project/issues/42", observedAt,
+        observedAt, "fixture-provider-revision", "Independent content pin", "Fixture instruction", "open", ["owner-account"])
+        { ContentRevision = new string('e', 64) };
+    await store.TransactAsync(tx =>
+    {
+        tx.ConfigureWorkSources([sourcePolicy]);
+        Check(tx.ApplyWorkSourcePage(workSource, actor, 0, new([issue]), DateTimeOffset.UtcNow, null) ==
+            SchedulingStatus.Applied, "Import exact fixture issue");
+        Check(tx.SetSourceMapping(workSource, actor, "owner-account", actor, 1) == SchedulingStatus.Applied,
+            "Map exact fixture source owner");
+        return true;
+    });
+    var projection = (await store.TransactAsync(tx => tx.ReadBacklog(workspace, actor, Guid.Empty, 10)))!.Value.Single();
+    var importedProfile = policy with { SourceKind = "remote-git", WorkSource = workSource };
+    EngineeringProfilePolicy? ResolveImported(EngineeringProfileBinding requested) => requested == binding ? importedProfile : null;
+    var importedCommand = command with { Operation = Guid.NewGuid(), ImportedTask = projection.Id,
+        ExpectedTaskRevision = issue.ContentRevision, Prompt = null };
+    var imported = (await store.CreateEngineeringRunIntentAsync(workspace, actor, importedCommand, ResolveImported, () => true, default)).Intent
+        ?? throw new Exception("Content-bound Build intake");
+    Check(imported.TaskContentRevision == issue.ContentRevision, "Persist the exact content revision on intake");
+
+    await store.TransactAsync(tx =>
+    {
+        tx.ConfigureWorkSources([sourcePolicy with { Freshness = TimeSpan.FromMinutes(6) }]);
+        var cursor = tx.ReadWorkSource(workSource, actor) ?? throw new Exception("Fixture source cursor missing");
+        Check(tx.ApplyWorkSourcePage(workSource, actor, cursor.Version, new([issue]), DateTimeOffset.UtcNow, null) ==
+            SchedulingStatus.Applied, "Renew the equivalent fixture projection");
+        return true;
+    });
+    var refreshed = (await store.TransactAsync(tx => tx.ReadBacklog(workspace, actor, Guid.Empty, 10)))!.Value.Single();
+    Check(projection.Revision != refreshed.Revision && refreshed.Issue?.ContentRevision == issue.ContentRevision,
+        "Projection churn preserves exact issue content");
+    var readback = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor, imported.Operation,
+        (_, requested) => ResolveImported(requested), () => true, default);
+    Check(readback?.Intent == imported, "The same content-bound intent remains authorized after re-projection");
+    return;
+}
 if (action.StartsWith("outbox-", StringComparison.Ordinal))
 {
     var workspace = Guid.Parse("64ad9109-f34e-4fb6-a4cb-d108ee9bfa31");

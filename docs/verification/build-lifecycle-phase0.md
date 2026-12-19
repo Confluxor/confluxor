@@ -27,3 +27,12 @@ disposable native PostgreSQL fixture checks both migration lineages, replay,
 runtime privilege and schema rejection. The D3 successor fixture checks the
 persisted conflict reason at the existing effect fence. These checks contain no
 live provider work and confer no authority to start the installed pilot.
+
+The Phase 1A intake increment persists a Build policy snapshot and the initial
+run row in the same transaction as intent creation. An exact replay preserves
+the run and policy. The source seal advances the run once under the scheduler
+writer lock. GitHub content revisions pin normalized provider data separately
+from local projection counters. An equivalent source re-projection can retain
+the original intent while current reader and owner scope still govern access.
+The native fixture exercises the two lineages, stable intake, source-seal
+replay, and per-run fault blocking without creating a scheduled job.

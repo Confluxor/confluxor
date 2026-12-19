@@ -467,16 +467,31 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 VALUES ($1, $2, $3)
                 """, token, Text(item.Digest), Bool(item.Receipt is not null), Json(JsonSerializer.Serialize(item, SchedulingTypes.DraftPublicationEvent)));
         var oldSources = before.WorkSources.ToDictionary(source => source.Registration.Key);
+        bool? lifecycleAvailable = null;
         foreach (var source in after.WorkSources)
         {
             var key = source.Registration.Key;
             if (ReferenceEquals(source, oldSources.GetValueOrDefault(key))) continue;
-            await SaveOneAsync("""
-                INSERT INTO orchestration.work_sources (workspace_id, connection_id, container_id, payload)
-                VALUES ($1, $2, $3, $4)
-                ON CONFLICT (workspace_id, connection_id, container_id) DO UPDATE SET payload = EXCLUDED.payload
-                """, token, Uuid(key.Workspace), Uuid(key.Connection), Text(key.Container),
-                Json(JsonSerializer.Serialize(source, SchedulingTypes.WorkSourceState)));
+            var parameters = new[] { Uuid(key.Workspace), Uuid(key.Connection), Text(key.Container),
+                Json(JsonSerializer.Serialize(source, SchedulingTypes.WorkSourceState)) };
+            if (lifecycleAvailable ??= await BuildLifecycleSchemaAvailableAsync(db, token))
+            {
+                var revision = source.Tasks.Length != 0 && source.Tasks.All(task => task.Issue.ContentRevision is not null)
+                    ? HashPersonal("work-source-content/v1\n" + string.Join('\n', source.Tasks.OrderBy(task => task.Id)
+                        .Select(task => $"{task.Id:N}:{task.Issue.ContentRevision}"))) : null;
+                await SaveOneAsync("""
+                    INSERT INTO orchestration.work_sources (workspace_id, connection_id, container_id, payload, content_revision)
+                    VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT (workspace_id, connection_id, container_id) DO UPDATE
+                    SET payload = EXCLUDED.payload, content_revision = EXCLUDED.content_revision
+                    """, token, [.. parameters, Text(revision)]);
+            }
+            else
+                await SaveOneAsync("""
+                    INSERT INTO orchestration.work_sources (workspace_id, connection_id, container_id, payload)
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (workspace_id, connection_id, container_id) DO UPDATE SET payload = EXCLUDED.payload
+                    """, token, parameters);
         }
         foreach (var item in after.MembershipEvents.Skip(before.MembershipEvents.Length))
         {

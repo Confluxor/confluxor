@@ -8,7 +8,9 @@ internal static class BuildLifecycleChecks
         var policy = new BuildExecutionPolicy(1, 3600, 3600, 229376, 45056, 180224,
             76800, 1024 * 1024, 0, 0, 1, [.. Enumerable.Repeat(limits, Enum.GetValues<BuildStage>().Length)]);
         Require(policy.Validate().IsEmpty, "supported policy");
-        Require(policy.Digest() == (policy with { Stages = [.. policy.Stages] }).Digest(), "stable policy digest");
+        var equivalent = policy with { Stages = [.. policy.Stages] };
+        Require(policy == equivalent && policy.GetHashCode() == equivalent.GetHashCode() &&
+            policy.Digest() == equivalent.Digest(), "stable policy identity across durable copies");
         var oversized = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 301 }) };
         Require(oversized.Validate().Contains("Stages.Author.StartToCloseSeconds"), "transport ceiling");
         Require((policy with { MaximumStreamBytes = 1 }).Validate().Contains("MaximumStreamBytes"), "envelope bound");

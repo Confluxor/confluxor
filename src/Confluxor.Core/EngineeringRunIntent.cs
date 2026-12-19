@@ -8,6 +8,9 @@ public sealed record EngineeringProfilePolicy(EngineeringProfileBinding Binding,
     string SourcePolicy, string ExecutionPolicy, WorkSourceKey? WorkSource,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EngineeringImportedTaskPin? ImportedTask = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildExecutionPolicy? BuildPolicy { get; init; }
+
     public bool AllowsIntent(WorkflowMode mode, Guid? task, string? revision) => ImportedTask is null ||
         mode == WorkflowMode.Build && task == ImportedTask.Task &&
         StringComparer.Ordinal.Equals(revision, ImportedTask.Revision);
@@ -41,6 +44,9 @@ public sealed record EngineeringRunIntent(Guid Workspace, Guid Principal, Guid O
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? Supersedes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TaskContentRevision { get; init; }
 
     public bool MatchesProfileTask() => Policy.AllowsIntent(Mode, Imported ? Task : null, TaskRevision);
 

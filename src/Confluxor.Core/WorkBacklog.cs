@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
@@ -12,7 +13,11 @@ public enum TaskOwnerState { Verified, Assigned, Unassigned, Ambiguous, Unmapped
 /// <summary>Provider observations are data only. There are deliberately no executable fields or attachment grants.</summary>
 public sealed record SourceIssue(string Id, string Key, string Url, DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt, string Revision, string Title, string? Description, string Status,
-    ImmutableArray<string> Assignees, IssueAvailability Availability = IssueAvailability.Visible);
+    ImmutableArray<string> Assignees, IssueAvailability Availability = IssueAvailability.Visible)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContentRevision { get; init; }
+}
 
 public sealed record ImportedTask(Guid Id, WorkSourceKey Source, SourceIssue Issue, long Version, long Seen,
     LocalTaskAssignment? Assignment = null)
@@ -140,7 +145,8 @@ public sealed partial class SchedulingTransaction
                     continue;
                 }
                 var unchanged = !task.ConflictingRevision && SameIssue(task.Issue, issue);
-                var updated = unchanged ? task with { Seen = cycle }
+                var updated = unchanged ? task with { Seen = cycle, Issue = task.Issue with
+                    { ContentRevision = issue.ContentRevision ?? task.Issue.ContentRevision } }
                     : task with { Issue = issue, Seen = cycle, Version = checked(task.Version + 1), ConflictingRevision = false };
                 tasks[issue.Id] = updated;
                 if (!unchanged) RecordObservation(updated);
@@ -179,6 +185,7 @@ public sealed partial class SchedulingTransaction
     private static bool Valid(SourceIssue issue) =>
         !string.IsNullOrWhiteSpace(issue.Id) && issue.Id.Length <= 256 &&
         !string.IsNullOrWhiteSpace(issue.Revision) && issue.Revision.Length <= 256 &&
+        (issue.ContentRevision is null || issue.ContentRevision is { Length: 64 } && issue.ContentRevision.All(char.IsAsciiHexDigitLower)) &&
         issue.Key.Length <= 256 && issue.Title.Length <= 2048 && (issue.Description?.Length is null or <= 65536) &&
         issue.Status.Length <= 256 && issue.Url.Length <= 2048 &&
         !issue.Title.Contains('\0') && !issue.Key.Contains('\0') && !issue.Status.Contains('\0') &&
@@ -190,7 +197,8 @@ public sealed partial class SchedulingTransaction
         issue.Assignees.All(id => !string.IsNullOrWhiteSpace(id) && id.Length <= 256 && !id.Contains('\0'));
 
     private static bool SameIssue(SourceIssue left, SourceIssue right) =>
-        (left with { Assignees = right.Assignees }) == right &&
+        (left.ContentRevision is null || right.ContentRevision is null || left.ContentRevision == right.ContentRevision) &&
+        (left with { Assignees = right.Assignees, ContentRevision = right.ContentRevision }) == right &&
         left.Assignees.SequenceEqual(right.Assignees, StringComparer.Ordinal);
 
     public SchedulingStatus SetSourceMapping(WorkSourceKey key, Guid actor, string account, Guid? principal,

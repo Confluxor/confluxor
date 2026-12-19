@@ -45,8 +45,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
 
             await RecordRunIntentAsync(db, workspace, principal, request.Operation, result.Status, now, ct);
             if (result.Intent is { } intent &&
-                (intent.Imported && !await AuthorizesImportedIntentAsync(db, workspace, principal, intent.Task,
-                    intent.TaskRevision, intent.Policy.WorkSource, ct) ||
+                (intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct) ||
                  !currentAuthority() || resolvePolicy(intent.Policy.Binding) != intent.Policy))
             {
                 await transaction.RollbackAsync(ct);
@@ -68,7 +67,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
     {
         if (!policy.AllowsIntent(request.Mode, request.ImportedTask, request.ExpectedTaskRevision) ||
             request.ImportedTask is { } imported &&
-            !await AuthorizesImportedIntentAsync(db, workspace, principal, imported, request.ExpectedTaskRevision!, policy.WorkSource, ct))
+            !await AuthorizesImportedIntentAsync(db, workspace, principal, imported, request.ExpectedTaskRevision!,
+                policy.WorkSource, ct, allowContentRevision: policy.BuildPolicy is not null))
             return new(SchedulingStatus.Denied);
 
         var saved = await ReadRunIntentAsync(db, workspace, principal, request.Operation, policy, ct);
@@ -83,9 +83,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                  request.Profile, predecessor, ct)))
             return new(SchedulingStatus.Denied) { Reason = SchedulingReason.TaskExecutionConflict };
 
+        var lifecyclePolicy = request.Mode == WorkflowMode.Build ? policy.BuildPolicy : null;
+        if (lifecyclePolicy is not null && (!lifecyclePolicy.Validate().IsEmpty || !await BuildLifecycleSchemaAvailableAsync(db, ct)))
+            return new(SchedulingStatus.Denied) { Reason = SchedulingReason.PolicyDenied };
+        var contentRevision = request.ImportedTask is { } task && request.Mode == WorkflowMode.Build &&
+            await BuildLifecycleSchemaAvailableAsync(db, ct) && await ReadAuthoritySourceAsync(db, task, ct) is { Tasks: [var importedTask] }
+            ? importedTask.Issue.ContentRevision : null;
         var intent = new EngineeringRunIntent(workspace, principal, request.Operation, request.Project, request.Profile,
             request.ProfileRevision, request.ImportedTask ?? Guid.NewGuid(), request.ExpectedTaskRevision ?? digest,
-            request.ImportedTask.HasValue, Guid.NewGuid(), request.Mode, policy, digest) { Supersedes = request.Supersedes };
+            request.ImportedTask.HasValue, Guid.NewGuid(), request.Mode, policy, digest)
+            { Supersedes = request.Supersedes, TaskContentRevision = contentRevision };
         if (await db.ScalarAsync("SELECT EXISTS(SELECT FROM orchestration.scheduled_jobs WHERE job_id=$1)", ct,
                 Uuid(intent.Run)) is true)
             return new(SchedulingStatus.Conflict);
@@ -103,17 +110,27 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             Big(intent.ProfileRevision), Uuid(intent.Task), Text(intent.TaskRevision), Uuid(intent.Run),
             Small((short)intent.Mode), Uuid(policy.Repository), Text(policy.SourceKind), Text(policy.SourcePolicy),
             Text(policy.ExecutionPolicy), Text(digest), Text(request.Prompt), Time(now) };
-        await RequireOneAsync(db, insert, ct, intent.Supersedes.HasValue ? [.. parameters, Uuid(intent.Supersedes)] : parameters);
+        if (intent.Supersedes.HasValue) parameters = [.. parameters, Uuid(intent.Supersedes)];
+        if (intent.TaskContentRevision is { } content)
+        {
+            insert = insert.Replace("request_digest, prompt", "request_digest, task_content_revision, prompt", StringComparison.Ordinal)
+                .Replace("$15,$16", FormattableString.Invariant($"$15,${parameters.Length + 1},$16"), StringComparison.Ordinal);
+            parameters = [.. parameters, Text(content)];
+        }
+        await RequireOneAsync(db, insert, ct, parameters);
+        if (lifecyclePolicy is not null) await RecordBuildAdmissionAsync(db, intent.Run, lifecyclePolicy, now, ct);
         return new(SchedulingStatus.Applied, intent);
     }
 
     private static async Task<bool> AuthorizesImportedIntentAsync(Session db, Guid workspace, Guid principal, Guid task,
-        string expectedRevision, WorkSourceKey? source, CancellationToken ct)
+        string expectedRevision, WorkSourceKey? source, CancellationToken ct, bool allowContentRevision = false)
     {
-        if (source is null || (await ReadAuthoritySourceAsync(db, task, ct))?.Registration.Key != source)
+        if (source is null || await ReadAuthoritySourceAsync(db, task, ct) is not { } imported || imported.Registration.Key != source)
             return false;
         var authority = await ReadBacklogAuthorityAsync(db, workspace, task, principal, ct);
-        return authority?.Scope.Revision == expectedRevision && authority.MayAnswer(authority.Scope, principal);
+        return authority is not null && authority.MayAnswer(authority.Scope, principal) &&
+            (authority.Scope.Revision == expectedRevision || allowContentRevision && imported.Tasks is [var item] &&
+                item.Issue.ContentRevision == expectedRevision);
     }
 
     private static async Task<EngineeringRunIntent?> ReadRunIntentAsync(Session db, Guid workspace, Guid principal,
@@ -122,7 +139,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         using var command = db.Command("""
             SELECT project_id, profile_id, profile_revision, task_id, task_revision, run_id, mode,
                    repository_id, source_kind, source_policy, execution_policy, request_digest, prompt IS NULL,
-                   (to_jsonb(i)->>'supersedes_run')::uuid
+                   (to_jsonb(i)->>'supersedes_run')::uuid, to_jsonb(i)->>'task_content_revision'
             FROM orchestration.engineering_run_intents i
             WHERE workspace_id=$1 AND principal_id=$2 AND operation_id=$3
             """, Uuid(workspace), Uuid(principal), Uuid(operation));
@@ -133,8 +150,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             {
                 Repository = row.GetGuid(7), SourceKind = row.GetString(8), SourcePolicy = row.GetString(9),
                 ExecutionPolicy = row.GetString(10)
-            }, row.GetString(11)) { Supersedes = row.IsDBNull(13) ? null : row.GetGuid(13) };
+            }, row.GetString(11)) { Supersedes = row.IsDBNull(13) ? null : row.GetGuid(13),
+                TaskContentRevision = row.IsDBNull(14) ? null : row.GetString(14) };
     }
+
+    private static async Task<bool> BuildLifecycleSchemaAvailableAsync(Session db, CancellationToken token) =>
+        await db.ScalarAsync("SELECT to_regclass('orchestration.engineering_runs') IS NOT NULL", token) is true;
 
     private static Task RecordRunIntentAsync(Session db, Guid workspace, Guid principal, Guid operation,
         SchedulingStatus status, DateTimeOffset now, CancellationToken ct)

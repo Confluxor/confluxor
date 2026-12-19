@@ -42,6 +42,11 @@ public readonly record struct BuildRunPosition(BuildRunState State, BuildStage S
 public readonly record struct BuildRunEvent(BuildRunEventKind Kind, BuildStage Stage,
     BuildReasonCode Reason = BuildReasonCode.None);
 
+public interface IBuildRunFaultStore
+{
+    Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token);
+}
+
 /// <summary>Callers prove authority, artifact custody and effect identity before submitting a lifecycle event.</summary>
 public static class BuildRunMachine
 {
