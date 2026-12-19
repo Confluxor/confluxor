@@ -800,7 +800,7 @@ class _StockRemoteJourney:
     def start(self, op, subject):
         self.cli("run", "execute-intent", op, subject=subject, expected=202)
 
-    def review(self, op, sealed, subject, check="python-boundaries"):
+    def review(self, op, sealed, subject, check="python-boundaries", *, assert_ledger=None):
         def candidate():
             status, result, _ = self.result("run", "review-intent", op, subject=subject)
             self.assertIn(status, (200, 404))
@@ -810,7 +810,8 @@ class _StockRemoteJourney:
         self.assertEqual({self.subject_repositories.get(subject, self.repo): sealed["digest"]}, checked["evidence"]["baseRevisions"])
         self.assertEqual([{"name": check, "exitCode": 0, "outcome": 0}], checked["evidence"]["checks"])
         self.assertEqual("    return lower <= value < upper\n", checked["changes"][0]["after"]["content"].splitlines(keepends=True)[1])
-        self.assert_ledger(sealed, checked)
+        ledger_check = self.assert_ledger if assert_ledger is None else assert_ledger
+        ledger_check(sealed, checked)
         return checked
 
     def draft(self, intent, subject):
@@ -1076,10 +1077,16 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         peer = self.peer
         prefix = "CONFLUXOR_MANAGEMENT_"
         connection = str(uuid.uuid4())
+        build = json.loads((self.local / "build.json").read_bytes())
+        build.pop("writablePath")
+        build.update(version=2, reviewImportedBuild=True, writablePaths=["src/range.py"])
+        build_path = self.local / "trigger-reviewed-build.json"
+        build_pin = _local_policy(build_path, build)
         policy_path = self.local / "trigger-profile.json"
         rows = json.loads((self.local / "profiles.json").read_bytes())
         policy = rows["policies"][0]
-        policy.update(id=str(uuid.uuid4()), workSourceConnection=connection, workSourceContainer=str(peer["repositoryId"]))
+        policy.update(id=str(uuid.uuid4()), executionPolicy=build_pin,
+                      workSourceConnection=connection, workSourceContainer=str(peer["repositoryId"]))
         policy_pin = _local_policy(policy_path, rows)
         fixture_path = self.local / "work-source-fixture.json"
         fixture_pin = _local_policy(fixture_path, {"version": 1, "origin": peer["uri"],
@@ -1089,6 +1096,7 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
                   "kind": "github", "owner": owner, "repository": repo, "readers": [f.owner], "freshnessMinutes": 60,
                   "credential": "CONFLUXOR_WORK_SOURCE_TOKEN_AT05"}
         env = self.config | {prefix + "PROFILE_POLICY_FILE": str(policy_path), prefix + "PROFILE_POLICY_SHA256": policy_pin,
+            prefix + "LOCAL_BUILD_FILE": str(build_path), prefix + "LOCAL_BUILD_SHA256": build_pin,
             prefix + "WORK_SOURCE_FIXTURE_FILE": str(fixture_path), prefix + "WORK_SOURCE_FIXTURE_SHA256": fixture_pin,
             prefix + "WORK_SOURCES": json.dumps([source]),
             "CONFLUXOR_WORK_SOURCE_TOKEN_AT05": Path(peer["workSourceCredential"]).read_text().strip()}
@@ -1202,7 +1210,43 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
             SELECT json_build_object('run', run_id, 'digest', artifact_digest) FROM orchestration.engineering_source_baselines
         """).stdout)
         self.sealed_source(source)
-        accepted = self.review(operation, source, "owner")
+        def reviewed_ledger(sealed, candidate):
+            run = uuid.UUID(sealed["run"])
+            author = uuid.UUID(candidate["evidence"]["authorDispatch"])
+            reviewer = uuid.UUID(candidate["evidence"]["reviewDispatch"])
+            self.assertNotEqual(author, reviewer)
+            prefix = f"v02-stage:{run.hex}:"
+            data = f.sql("orchestrix_test", f"""
+                WITH scopes(role, dispatch) AS (
+                    VALUES ('author', '{author}'::uuid), ('review', '{reviewer}'::uuid)
+                ), stages AS (
+                    SELECT s.role, s.dispatch, j.job_id, j.terminal_confirmed, j.provider_id
+                    FROM scopes s JOIN orchestration.scheduled_jobs j ON j.dispatch_id=s.dispatch
+                    WHERE starts_with(j.work_reference, '{prefix}')
+                      AND split_part(j.work_reference, ':', 4)=s.role
+                )
+                SELECT json_build_array(
+                    (SELECT count(*) FROM orchestration.engineering_source_baselines
+                     WHERE run_id='{run}' AND artifact_digest='{sealed["digest"]}'),
+                    (SELECT count(*) FROM orchestration.scheduled_jobs
+                     WHERE job_id='{run}' AND terminal_confirmed AND provider_id='offline-rehearsal'),
+                    (SELECT count(*) FROM stages WHERE terminal_confirmed AND provider_id='offline-rehearsal'),
+                    (SELECT count(*) FROM stages s
+                     JOIN orchestration.execution_attempts a ON a.execution_id=s.dispatch),
+                    (SELECT count(*) FROM stages s
+                     JOIN accounting.execution_consumption c ON c.execution_id=s.dispatch
+                     WHERE c.attempts=1 AND COALESCE(c.additional_usage_credits,0)=0
+                       AND COALESCE(c.prepaid_amount,0)=0 AND COALESCE(c.metered_amount,0)=0 AND c.output_tokens>0),
+                    (SELECT count(*) FROM stages s
+                     JOIN accounting.settlement_events e ON e.job_id=s.job_id
+                     WHERE e.terminal_confirmed AND e.evidence_reference='execution:'||replace(s.dispatch::text,'-','')),
+                    (SELECT count(*) FROM accounting.resource_reservations r
+                     JOIN orchestration.scheduled_jobs j ON j.job_id=r.job_id
+                     WHERE r.held_amount<>0 AND (j.job_id='{run}' OR starts_with(j.work_reference, '{prefix}'))));
+            """).stdout
+            self.assertEqual([1, 1, 2, 2, 2, 2, 0], json.loads(data))
+
+        accepted = self.review(operation, source, "owner", assert_ledger=reviewed_ledger)
         binding = json.loads(f.sql("orchestrix_test", """
             SELECT json_build_array(i.workspace_id, i.principal_id, i.project_id, i.profile_id, i.profile_revision,
                 i.mode, i.repository_id, i.source_kind, i.source_policy, i.execution_policy,
@@ -1214,7 +1258,7 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
         f.stop()
         f.start_worker(engineering_env=trigger_env)
         expect_status("restart-replay", 202, body, delivery=delivery)
-        self.assertEqual(accepted, self.review(operation, source, "owner"))
+        self.assertEqual(accepted, self.review(operation, source, "owner", assert_ledger=reviewed_ledger))
         self.state(issuePermission="read")
         expect_status("restart-read-only", 409, body)
         trigger_path.write_text("{}")

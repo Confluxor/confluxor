@@ -19,6 +19,11 @@ class RemoteCandidateExport(fixture._StockRemoteJourney, unittest.TestCase):
     runtime_log_directory = "v02/v08-remote-candidate-export"
 
     def test_exact_export_and_unauthorized_reads(self):
+        runtime = self.runtime
+        # The CLI checks membership before it can exercise the export route.
+        # Join the workspace without granting access to the owner's personal project.
+        runtime.command("dotnet", str(runtime.seed), "v08-developer", *runtime.seed_args,
+                        runtime.outsider, data=runtime.password + "\n")
         profiles, project = self.select()
         operation, intent = self.submit(profiles["owner"], project)
         command = ("run", "export-intent", operation)
