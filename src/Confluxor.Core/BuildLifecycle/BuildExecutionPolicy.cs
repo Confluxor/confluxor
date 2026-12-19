@@ -25,6 +25,13 @@ public sealed record BuildExecutionPolicy(
 
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
+    public DateTimeOffset SourceCaptureCloseBy(DateTimeOffset admittedAt) =>
+        admittedAt.AddSeconds(Math.Min(RunSeconds, Stage(BuildStage.SourceCapture).ScheduleToCloseSeconds));
+
+    public TimeSpan SourceCaptureBudget(DateTimeOffset admittedAt, DateTimeOffset databaseNow) =>
+        BuildAttemptDeadlines.Create(Stage(BuildStage.SourceCapture), admittedAt, databaseNow, admittedAt.AddSeconds(RunSeconds))
+            is { } deadlines ? deadlines.FinishBy - databaseNow : TimeSpan.Zero;
+
     // A policy read back from a durable checkpoint has a different immutable array instance.
     public bool Equals(BuildExecutionPolicy? other) => ReferenceEquals(this, other) || other is not null &&
         Version == other.Version && RunSeconds == other.RunSeconds && ApprovalSeconds == other.ApprovalSeconds &&

@@ -287,6 +287,34 @@ public sealed partial class EngineeringWorkflowService
             // An external run UUID cannot pre-claim this identity. The scheduler atomically
             // enforces one stage per parent/role and returns the recorded work on replay.
             var prior = await scheduler.ReadPriorStageAsync(refPrefix, ct);
+            if (stageOutputs is not null && prior is not null)
+            {
+                var settled = await scheduler.ReadEngineeringRunAsync(prior.Job, ct);
+                if (settled.Job is not { } earlier || earlier.Work.WorkReference != prior.Reference ||
+                    settled.Current?.Inputs.BuildAttempt is not { } recorded ||
+                    BuildStageAttempt.First(work.Id, role, prior.Reference[refPrefix.Length..]) != recorded)
+                    return (Unavailable(), default, null);
+                if (earlier.State == ScheduledState.ReconciliationRequired &&
+                    hasCurrentIdentity?.Invoke() != false &&
+                    await scheduler.ReconcileRetainedEngineeringOutcomeAsync(workspace, earlier, registry, ct)
+                        is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
+                    settled = await scheduler.ReadEngineeringRunAsync(prior.Job, ct);
+
+                if (settled.Job is { State: ScheduledState.Completed, DispatchId: { } priorDispatch })
+                {
+                    if (!settled.HasExactReceipt || !settled.ConfirmsGeneratedStage(parent, checkpoint, role, priorDispatch) ||
+                        hasCurrentIdentity?.Invoke() == false) return (Unavailable(), default, null);
+                    var settledResponse = await ReadPersistedOutputAsync(settled, priorDispatch, ct);
+                    if (policy.AcceptsResponse(settledResponse))
+                        return (new(SchedulingStatus.AlreadyApplied, Job: settled.Job), priorDispatch, settledResponse);
+
+                    if (storage is IBuildRunFaultStore faults)
+                        await faults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);
+                    return (Unavailable(), default, null);
+                }
+                if (settled.Job is { State: ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired } pending)
+                    return (new(SchedulingStatus.Deferred, pending.Reason, parent), default, null);
+            }
             if (!await EnsureStageWindowAsync(role, ct))
                 return (Unavailable(), default, null);
             var stageId = prior?.Job ?? Guid.NewGuid();

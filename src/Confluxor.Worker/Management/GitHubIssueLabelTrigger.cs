@@ -128,6 +128,11 @@ internal sealed partial class GitHubIssueLabelTrigger
                 var baseline = acquisition.Baseline;
                 if (baseline is null)
                 {
+                    if (acquisition.CaptureTimeRemaining is { } captureBudget)
+                    {
+                        if (captureBudget <= TimeSpan.Zero) return Results.Conflict();
+                        operation.CancelAfter(captureBudget);
+                    }
                     var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture,
                         async check => Current() && (await Read(check))?.Intent == intent, ct);
                     if (captured is null) return Results.Conflict();

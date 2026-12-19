@@ -1,5 +1,10 @@
 # Changelog
 
+- Bound policy-enabled source capture to the original admission time and
+  reject late sealing while preserving exact sealed-source replay.
+- Validate the optional versioned `buildPolicy` in pinned engineering profile
+  configuration and include the policy in the profile identity.
+
 - Persist exact generated Build attempts and accepted output digests for
   policy-bound runs. Reuse verified stage output on continuation. Release
   local occupancy on uncertainty while retaining the metered consumption hold.

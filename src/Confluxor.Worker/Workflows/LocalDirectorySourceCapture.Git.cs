@@ -28,7 +28,8 @@ internal sealed partial class LocalDirectorySourceCapture
         if (policy.GitExecutable is not { } executable) return null;
         executable = PosixPrivateStorage.VerifyTool(executable);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        if (intent.Mode != WorkflowMode.Build || intent.Policy.BuildPolicy is null)
+            deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var ct = deadline.Token;
         try
         {

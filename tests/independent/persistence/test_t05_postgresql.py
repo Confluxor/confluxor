@@ -468,6 +468,10 @@ if (action == "build-lifecycle-intake")
     }
     Check(await ReadPosition() == $"1:1:1:{execution.Digest()}:1:0", "Admission pins policy without creating a job");
     var baseline = new EngineeringSourceBaseline(workspace, build.Run, policy.Repository, policy.SourcePolicy, new('d', 64));
+    var open = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor, build.Operation,
+        (_, requested) => Resolve(requested), () => true, default);
+    Check(open is { Baseline: null, CaptureTimeRemaining: { } remaining, CaptureCloseBy: not null } &&
+        remaining == TimeSpan.FromSeconds(stage.StartToCloseSeconds), "Source capture receives its pinned deadline before starting");
     Check(await store.SealEngineeringSourceAsync(build, baseline, (_, requested) => Resolve(requested), () => false, default)
         is null && await ReadPosition() == $"1:1:1:{execution.Digest()}:1:0", "Denied source seal has no lifecycle transition");
     for (var index = 0; index < 2; index++)
@@ -480,6 +484,23 @@ if (action == "build-lifecycle-intake")
         Check(await store.RecordBuildRunFaultAsync(build, BuildReasonCode.ArtifactIntegrityError, default),
             "A per-run artifact fault is recorded idempotently");
     Check(await ReadPosition() == $"11:2:3:{execution.Digest()}:1:0", "The fault preserves the stage and creates no job");
+
+    var brief = policy with { BuildPolicy = execution with
+        { Stages = execution.Stages.SetItem(0, new(1, 1, 2, 1, 2)) } };
+    EngineeringProfilePolicy? ResolveBrief(EngineeringProfileBinding requested) => requested == binding ? brief : null;
+    var expired = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command with { Operation = Guid.NewGuid() },
+        ResolveBrief, () => true, default)).Intent ?? throw new Exception("Short source capture fixture");
+    var initialCapture = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor, expired.Operation,
+        (_, requested) => ResolveBrief(requested), () => true, default);
+    Check(initialCapture?.CaptureCloseBy is not null, "The source deadline is pinned to durable intake");
+    await Task.Delay(TimeSpan.FromSeconds(2.1));
+    var expiredCapture = await store.ReadEngineeringSourceAcquisitionAsync(workspace, actor, expired.Operation,
+        (_, requested) => ResolveBrief(requested), () => true, default);
+    Check(expiredCapture is { Baseline: null, CaptureTimeRemaining: { Ticks: 0 } } &&
+        expiredCapture.CaptureCloseBy == initialCapture!.CaptureCloseBy &&
+        await store.SealEngineeringSourceAsync(expired, baseline with { Run = expired.Run },
+            (_, requested) => ResolveBrief(requested), () => true, default) is null,
+        "Reopening cannot move a source deadline or seal an expired capture");
 
     var workSource = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture-repository");
     var sourcePolicy = new WorkSourceRegistration(workSource, "fixture", TimeSpan.FromMinutes(5), [actor]);

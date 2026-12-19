@@ -1,6 +1,10 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 
 internal static class BuildLifecycleChecks
 {
@@ -16,6 +20,7 @@ internal static class BuildLifecycleChecks
         var oversized = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 301 }) };
         Require(oversized.Validate().Contains("Stages.Author.StartToCloseSeconds"), "transport ceiling");
         Require((policy with { MaximumStreamBytes = 1 }).Validate().Contains("MaximumStreamBytes"), "envelope bound");
+        if (!OperatingSystem.IsWindows()) CheckConfiguredPolicy(policy);
         var now = DateTimeOffset.UnixEpoch.AddYears(1);
         var end = now.AddHours(1);
         var deadlines = BuildAttemptDeadlines.Create(limits, now, now.AddSeconds(3), end);
@@ -23,6 +28,9 @@ internal static class BuildLifecycleChecks
             "derived execution and settlement deadlines");
         Require(BuildAttemptDeadlines.Create(limits, now, now.AddSeconds(60), end) is null, "exclusive lease start boundary");
         Require(BuildAttemptDeadlines.Create(limits, now, now, now.AddSeconds(239)) is null, "insufficient run horizon");
+        Require(policy.SourceCaptureBudget(now, now.AddSeconds(59)) == TimeSpan.FromSeconds(240) &&
+            policy.SourceCaptureBudget(now, now.AddSeconds(60)) == TimeSpan.Zero &&
+            policy.SourceCaptureCloseBy(now) == now.AddSeconds(600), "source capture uses the persisted stage and run horizons");
 
         var run = BuildRunMachine.Initial;
         Advance(BuildRunEventKind.SourceCaptured, BuildRunState.SourceSealed, BuildStage.Author);
@@ -60,6 +68,48 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static void CheckConfiguredPolicy(BuildExecutionPolicy execution)
+    {
+        var directory = Path.Combine(Environment.CurrentDirectory, "diagnostics", "v02", $"build-policy-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            var workspace = Guid.NewGuid();
+            var project = Guid.NewGuid();
+            var actor = Guid.NewGuid();
+            var id = Guid.NewGuid();
+            var profile = new JsonObject
+            {
+                ["id"] = id.ToString(), ["workspace"] = workspace.ToString(), ["project"] = project.ToString(),
+                ["repository"] = Guid.NewGuid().ToString(), ["sourceKind"] = "local-directory",
+                ["sourcePolicy"] = new string('b', 64), ["executionPolicy"] = new string('c', 64),
+                ["principals"] = new JsonArray(actor.ToString())
+            };
+            var pin = new JsonObject { ["version"] = 1, ["policies"] = new JsonArray(profile) };
+            var path = Path.Combine(directory, "profiles.json");
+            var legacy = Load();
+            profile["buildPolicy"] = JsonNode.Parse(execution.CanonicalBytes());
+            var configured = Load();
+            Require(legacy.BuildPolicy is null && configured.BuildPolicy == execution && configured.Binding != legacy.Binding,
+                "versioned Build configuration is bound to the operator profile digest");
+            profile["buildPolicy"]!["maximumOutputTokensPerAttempt"] = int.MaxValue;
+            try { Load(); }
+            catch (InvalidDataException) { return; }
+            Require(false, "profile loading must reject an unsupported operational ceiling");
+
+            EngineeringProfilePolicy Load()
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(pin.ToJsonString());
+                File.WriteAllBytes(path, bytes);
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                return EngineeringProfilePolicies.Load(path, Convert.ToHexStringLower(SHA256.HashData(bytes)))
+                    .ResolvePolicy(workspace, project, actor, id) ?? throw new InvalidOperationException("Fixture profile unavailable.");
+            }
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 
     private static void CheckUncertainOccupancy(DateTimeOffset now)

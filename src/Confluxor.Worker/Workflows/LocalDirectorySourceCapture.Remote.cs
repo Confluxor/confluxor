@@ -45,7 +45,8 @@ internal sealed partial class LocalDirectorySourceCapture
             var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             if (!await Current(token)) return null;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromMinutes(2));
+            if (intent.Mode != WorkflowMode.Build || intent.Policy.BuildPolicy is null)
+                deadline.CancelAfter(TimeSpan.FromMinutes(2));
             return await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
                 Target(policy), new(intent.Workspace, intent.Run, "acquire-remote-source", intent.Policy.SourcePolicy),
                 (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),

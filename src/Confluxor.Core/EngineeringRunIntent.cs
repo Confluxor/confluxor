@@ -115,7 +115,11 @@ public sealed record EngineeringSourceBaseline(Guid Workspace, Guid Run, Guid Re
     private static bool DigestFormat(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 }
 
-public sealed record EngineeringSourceAcquisition(EngineeringRunIntent Intent, EngineeringSourceBaseline? Baseline);
+public sealed record EngineeringSourceAcquisition(EngineeringRunIntent Intent, EngineeringSourceBaseline? Baseline)
+{
+    public TimeSpan? CaptureTimeRemaining { get; init; }
+    public DateTimeOffset? CaptureCloseBy { get; init; }
+}
 
 public interface IEngineeringRunSourceStore : IEngineeringRunIntentStore
 {

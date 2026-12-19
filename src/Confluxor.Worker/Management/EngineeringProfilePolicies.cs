@@ -23,7 +23,8 @@ internal sealed partial class EngineeringProfilePolicies
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WorkSourceConnection = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkSourceContainer = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreSubmit = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EngineeringImportedTaskPin? ImportedTask = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EngineeringImportedTaskPin? ImportedTask = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BuildExecutionPolicy? BuildPolicy = null);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -71,6 +72,7 @@ internal sealed partial class EngineeringProfilePolicies
                 policy.ImportedTask is { } imported && (!allowPersonalTaskPin || policy.PreSubmit ||
                     policy.SourceKind != "remote-git" || policy.WorkSourceConnection is null || imported.Task == Guid.Empty ||
                     imported.Revision is not { Length: > 0 and <= 256 } || imported.Revision.Any(char.IsControl)) ||
+                policy.BuildPolicy is { } build && (policy.PreSubmit || !build.Validate().IsEmpty) ||
                 policy.Principals is not { Length: > 0 and <= 128 } || Array.Exists(policy.Principals, id => id == Guid.Empty) ||
                 policy.Principals.Distinct().Count() != policy.Principals.Length ||
                 (policy.WorkSourceConnection is null) != (policy.WorkSourceContainer is null) ||
@@ -99,7 +101,8 @@ internal sealed partial class EngineeringProfilePolicies
             return null;
         var source = picked.WorkSourceConnection is { } connection && picked.WorkSourceContainer is { } container
             ? new WorkSourceKey(workspace, connection, container) : null;
-        return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, execution, source, picked.ImportedTask);
+        return new(entry.Binding, picked.Repository, picked.SourceKind, picked.SourcePolicy, execution, source, picked.ImportedTask)
+            { BuildPolicy = picked.BuildPolicy };
     }
 
     private (EngineeringProfileBinding Binding, Policy Policy)? Find(Guid workspace, Guid project, Guid actor, Guid policy)

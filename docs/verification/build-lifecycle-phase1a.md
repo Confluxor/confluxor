@@ -1,7 +1,9 @@
 # V1 Build lifecycle Phase 1A verification
 
 Policy-bound Build intake records the exact policy and source position under
-the scheduler-state lock. Generated inference jobs bind `(run, stage,
+the scheduler-state lock. Source capture uses its original database admission
+time and the policy's schedule and execution deadlines. A repeated request
+cannot extend that window or replace a sealed source. Generated inference jobs bind `(run, stage,
 ordinal, attempt)` and the input digest to the existing queue. Output
 acceptance is serialized under the scheduler-state lock and the run row.
 It requires the exact settled dispatch and, for review, the recorded
@@ -28,8 +30,15 @@ distinguished missing provider occupancy and an incorrect internal allowance
 resource key from a product failure. Both fixtures were corrected using the
 existing scheduler contract.
 
-The policy-bound path is still opt-in through the internal Build policy
-binding. Installed activation, explicit stage successors, historical exposure
+The short-window source fixture independently verifies that an expired
+capture cannot seal after reopening, while the existing exact sealed source
+replays without another capture. This covers the durable deadline boundary.
+The installed GitHub transport and renewal scenarios remain separate gates.
+
+An operator-pinned engineering profile can supply a versioned `buildPolicy`.
+The policy is included in the profile identity, and invalid ceilings fail
+profile loading. Existing profiles without that field retain their established
+identity. Installed activation, explicit stage successors, historical exposure
 maintenance and complete restart acceptance remain open.
 The AT-01 through AT-32 and A0 results are tracked for the integrated
 candidate. No installed pilot or live requests were used for this increment.

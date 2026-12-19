@@ -74,6 +74,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                 resolvePolicy, currentAuthority, ct);
             if (current?.Intent != intent) return null;
             if (current.Baseline is { } previous) return currentAuthority() ? previous : null;
+            var lifecycle = intent.Mode == WorkflowMode.Build ? intent.Policy.BuildPolicy : null;
+            var now = await DirectoryClockAsync(db, ct);
+            if (lifecycle is not null && (current.CaptureCloseBy is not { } closeBy || now >= closeBy)) return null;
 
             await RequireOneAsync(db, """
                 INSERT INTO orchestration.engineering_source_baselines
@@ -81,9 +84,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                 VALUES ($1,$2,$3,$4,$5)
                 """, ct, Uuid(captured.Workspace), Uuid(captured.Run), Uuid(captured.Repository),
                 Text(captured.SourcePolicy), Text(captured.Digest));
-            var now = await DirectoryClockAsync(db, ct);
-            if (intent.Mode == WorkflowMode.Build && intent.Policy.BuildPolicy is { } lifecycle &&
-                !await RecordBuildSourceSealAsync(db, intent.Run, lifecycle, now, ct)) return null;
+            if (lifecycle is not null && !await RecordBuildSourceSealAsync(db, intent.Run, lifecycle, now, ct)) return null;
             await AppendOperationalEventsAsync(db, [SecurityEvent(SecurityDecision.AuthorityAllowed, null, null, null, null, null, now)
                 with { Governance = new GovernanceAttribution(GovernanceRule.SourceAuthority, GovernanceOutcome.Changed,
                     intent.Operation, intent.Principal, captured.Digest, captured.SourcePolicy) { Workspace = intent.Workspace } }], ct);
@@ -180,8 +181,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
         Guid project;
         Guid profile;
         long revision;
+        DateTimeOffset admittedAt;
         using (var lookup = db.Command("""
-            SELECT project_id,profile_id,profile_revision FROM orchestration.engineering_run_intents
+            SELECT project_id,profile_id,profile_revision,created_at FROM orchestration.engineering_run_intents
             WHERE workspace_id=$1 AND principal_id=$2 AND operation_id=$3
             """, Uuid(workspace), Uuid(principal), Uuid(operation)))
         await using (var row = await lookup.ExecuteReaderAsync(ct))
@@ -190,6 +192,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             project = row.GetGuid(0);
             profile = row.GetGuid(1);
             revision = row.GetInt64(2);
+            admittedAt = row.GetFieldValue<DateTimeOffset>(3);
         }
         if (await ReadEngineeringProjectAsync(db, workspace, principal, project, ct) is null) return null;
         var current = await ReadLatestCodeProfileAsync(db, workspace, project, profile, ct);
@@ -208,6 +211,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
                     original.Source != baseline || !intent.MatchesAcceptedSource(original.Intent, baseline))) return null;
         }
         if (intent.Imported && !await AuthorizesSavedImportedIntentAsync(db, intent, ct)) return null;
+        if (baseline is null && intent.Mode == WorkflowMode.Build && policy.BuildPolicy is { } build)
+            return new(intent, null)
+            {
+                CaptureTimeRemaining = build.SourceCaptureBudget(admittedAt, await DirectoryClockAsync(db, ct)),
+                CaptureCloseBy = build.SourceCaptureCloseBy(admittedAt)
+            };
         return new(intent, baseline);
     }
 

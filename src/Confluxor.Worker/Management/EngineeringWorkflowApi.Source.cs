@@ -42,21 +42,32 @@ internal static partial class EngineeringWorkflowApi
             if (!remote && (!allowLocal || !Loopback() || !LocalDirectorySourceCapture.Supports(intent.Policy.SourceKind)))
                 return Results.NotFound();
             bool ScopedCurrent() => Current() && (remote || Loopback());
+            var captureBudget = acquisition.CaptureTimeRemaining;
+            if (acquisition.Baseline is null && captureBudget is { Ticks: <= 0 }) return Results.Conflict();
             // The authorized remote capture belongs to the server. A lost client
             // connection cannot stop sealing, while shutdown and expiry still can.
             using var captureLifetime = remote
-                ? CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping) : null;
-            captureLifetime?.CancelAfter(TimeSpan.FromMinutes(2));
+                ? CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping)
+                : captureBudget.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted) : null;
+            captureLifetime?.CancelAfter(captureBudget ?? TimeSpan.FromMinutes(2));
             var ct = captureLifetime?.Token ?? context.RequestAborted;
             var baseline = acquisition.Baseline;
             if (baseline is null)
             {
                 async Task<bool> Authorized(CancellationToken token) => ScopedCurrent() && (await Read(token))?.Intent == intent;
-                var captured = remote && !OperatingSystem.IsWindows()
-                    ? await capture.CaptureRemoteAsync(intent, allowLoopbackFixture, Authorized, ct)
-                    : await capture.CaptureAsync(intent, Authorized, ct);
-                if (captured is null) return Results.Conflict();
-                baseline = await store.SealEngineeringSourceAsync(intent, captured, Resolve, ScopedCurrent, ct);
+                try
+                {
+                    var captured = remote && !OperatingSystem.IsWindows()
+                        ? await capture.CaptureRemoteAsync(intent, allowLoopbackFixture, Authorized, ct)
+                        : await capture.CaptureAsync(intent, Authorized, ct);
+                    if (captured is null) return Results.Conflict();
+                    baseline = await store.SealEngineeringSourceAsync(intent, captured, Resolve, ScopedCurrent, ct);
+                }
+                catch (OperationCanceledException) when (captureBudget.HasValue && ct.IsCancellationRequested &&
+                    !context.RequestAborted.IsCancellationRequested && !app.Lifetime.ApplicationStopping.IsCancellationRequested)
+                {
+                    return Results.Conflict();
+                }
                 if (baseline is null) return Results.NotFound();
             }
 
