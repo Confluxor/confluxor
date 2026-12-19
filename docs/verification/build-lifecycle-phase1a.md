@@ -35,10 +35,21 @@ capture cannot seal after reopening, while the existing exact sealed source
 replays without another capture. This covers the durable deadline boundary.
 The installed GitHub transport and renewal scenarios remain separate gates.
 
+The existing run API has a `POST /continue/recovery` action. The operator
+identifies the approval, original job, dispatch and version, successor job,
+attempt number, and UTC expiry. The action requires current workflow and
+workspace-administrator authority, checks the same stage input and queues at
+most one successor. Admission reserves capacity at lease acquisition. The
+durable predecessor checks run again before dispatch. A late exact result
+can advance the original stage without consuming the successor authority.
+The disposable PostgreSQL fixture exercises duplicate refusal, recovery of
+an uncertain reviewer, preservation of the accepted author, and the need for
+a separate durable review decision before verification.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established
-identity. Installed activation, explicit stage successors, historical exposure
-maintenance and complete restart acceptance remain open.
+identity. Installed activation, end-to-end recovery through the native sender,
+historical exposure maintenance and complete restart acceptance remain open.
 The AT-01 through AT-32 and A0 results are tracked for the integrated
 candidate. No installed pilot or live requests were used for this increment.

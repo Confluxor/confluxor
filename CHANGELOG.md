@@ -1,5 +1,9 @@
 # Changelog
 
+- Allow an explicitly approved, bounded successor for an uncertain Build
+  stage. Preserve the original dispatch and accepted earlier outputs. Refuse
+  duplicates and block the successor before sending if the original settles.
+
 - Bound policy-enabled source capture to the original admission time and
   reject late sealing while preserving exact sealed-source replay.
 - Validate the optional versioned `buildPolicy` in pinned engineering profile

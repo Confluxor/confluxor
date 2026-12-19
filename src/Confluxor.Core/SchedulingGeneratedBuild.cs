@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using Confluxor.Core.Workflows;
 
 namespace Confluxor.Core.Scheduling;
 
 public sealed partial class SchedulingTransaction
 {
+    private readonly ImmutableHashSet<Guid> acceptedBuildStageJobs;
     internal SchedulingResult ResumeEligibleGeneratedBuild(ScheduledJob expected)
     {
         if (!jobs.TryGetValue(expected.Work.Id, out var job) || expected.Version != job.Version ||
@@ -57,7 +59,9 @@ public sealed partial class SchedulingTransaction
     private bool GeneratedStageSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role, Guid? dispatch = null)
     {
         var prefix = $"v02-stage:{parent.Work.Id:N}:{checkpoint.Id:N}:{role}:";
-        var matches = jobs.Values.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal)).Take(2).ToArray();
+        var matches = jobs.Values.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) &&
+            (checkpoint.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is null || acceptedBuildStageJobs.Contains(j.Work.Id)))
+            .Take(2).ToArray();
         if (matches is not [var stage]) return false;
         var current = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id);
         var evidence = EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id));
@@ -121,14 +125,30 @@ public sealed partial class SchedulingTransaction
         // Even after an uncertain external effect or a changed question, no second
         // dispatch identity may replace the same stage. Resolve a conflicting history explicitly.
         var parentPrefix = $"v02-stage:{parentId:N}:";
-        var old = jobs.Values.FirstOrDefault(j => j.Work.WorkReference.StartsWith(parentPrefix, StringComparison.Ordinal) &&
-            j.Work.WorkReference.Split(':') is [_, _, _, var earlierRole, _] && earlierRole == role);
+        var roleJobs = jobs.Values.Where(j => j.Work.WorkReference.StartsWith(parentPrefix, StringComparison.Ordinal) &&
+            j.Work.WorkReference.Split(':') is [_, _, _, var earlierRole, _] && earlierRole == role).ToArray();
+        if (inputs.BuildAttempt is { Recovery: { } recovery } attempt)
+        {
+            var predecessor = roleJobs.FirstOrDefault(job => job.Work.Id == recovery.PredecessorJob);
+            var previous = predecessor is null ? null : RegisteredInputs(predecessor)?.BuildAttempt;
+            if (bound.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not { } policy ||
+                !Guid.TryParseExact(bound.Inputs.Authority.Scope.Workspace, "D", out var workspace) ||
+                !IsWorkspaceAdministrator(workspace, recovery.Operator) || predecessor is null || previous is null ||
+                predecessor.Work.WorkReference != work.WorkReference || previous.StepKey != attempt.StepKey ||
+                !recovery.Matches(predecessor, work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now) ||
+                roleJobs.Where(job => job.Work.Id != work.Id).Any(job =>
+                    RegisteredInputs(job)?.BuildAttempt is not { } registered || registered.StepKey != attempt.StepKey ||
+                    registered.Number >= attempt.Number || job.State != ScheduledState.ReconciliationRequired))
+                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            return null;
+        }
+        var old = roleJobs.FirstOrDefault(j => j.Work.Id != work.Id) ?? roleJobs.FirstOrDefault();
         if (old is null || old.Work.Id == work.Id) return null;
-        if (role == "author" && bound.Inputs.EngineeringIntent is { AuthorRecovery: { } recovery } binding &&
-            old.Work.Id == recovery.Job &&
-            UnresolvedAuthorLease(parent, recovery, binding) is not null &&
+        if (role == "author" && bound.Inputs.EngineeringIntent is { AuthorRecovery: { } priorRecovery } binding &&
+            old.Work.Id == priorRecovery.Job &&
+            UnresolvedAuthorLease(parent, priorRecovery, binding) is not null &&
             old.Work.WorkReference.Split(':')[^1] == work.WorkReference.Split(':')[^1] &&
-            jobs.Values.All(stage => stage.Work.Id == recovery.Job ||
+            jobs.Values.All(stage => stage.Work.Id == priorRecovery.Job ||
                 !stage.Work.WorkReference.StartsWith($"v02-stage:{parentId:N}:{checkpointId:N}:author:", StringComparison.Ordinal) ||
                 stage.Work.Id == work.Id))
             return null;
@@ -137,6 +157,7 @@ public sealed partial class SchedulingTransaction
 
     private bool GeneratedParentAllows(ScheduledJob child)
     {
+        if (RegisteredInputs(child)?.BuildAttempt?.Recovery is not null && !BuildRecoveryCurrent(child)) return false;
         if (TryGeneratedStage(child.Work.WorkReference, out var parentId, out _, out _) &&
             clarifications.LastOrDefault(e => e.JobId == parentId)?.Inputs.EngineeringIntent is
                 { AuthorRecovery: { } recovery } binding &&
@@ -144,6 +165,17 @@ public sealed partial class SchedulingTransaction
             return false;
         return GeneratedParentAllows(child, id => jobs.GetValueOrDefault(id),
             id => clarifications.LastOrDefault(e => e.JobId == id), MembershipAllows, now);
+    }
+
+    private bool BuildRecoveryCurrent(ScheduledJob child)
+    {
+        if (RegisteredInputs(child)?.BuildAttempt is not { Recovery: { } recovery } attempt ||
+            !jobs.TryGetValue(recovery.PredecessorJob, out var predecessor) ||
+            RegisteredInputs(predecessor)?.BuildAttempt is not { } previous || previous.StepKey != attempt.StepKey ||
+            GeneratedStageIntent(child.Work.WorkReference)?.Intent is not { Policy.BuildPolicy: { } policy } intent)
+            return false;
+        return IsWorkspaceAdministrator(intent.Workspace, recovery.Operator) &&
+            recovery.Matches(predecessor, child.Work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now);
     }
 
     private static bool GeneratedParentAllows(ScheduledJob child, Func<Guid, ScheduledJob?> findJob,

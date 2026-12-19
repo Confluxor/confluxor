@@ -254,6 +254,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             while (await reader.ReadAsync(token))
                 clarifications.Add(JsonSerializer.Deserialize(reader.GetString(0), SchedulingTypes.ClarificationEvent)
                     ?? throw new InvalidOperationException("Invalid clarification event."));
+        var acceptedBuildStageJobs = ImmutableHashSet.CreateBuilder<Guid>();
+        var buildStageIds = clarifications.Where(entry => entry.Inputs.BuildAttempt is not null)
+            .Select(entry => entry.JobId).Distinct().ToArray();
+        if (buildStageIds.Length > 0)
+        {
+            using var command = db.Command("SELECT job_id FROM orchestration.engineering_stage_outputs WHERE job_id=ANY($1)",
+                Ids(buildStageIds));
+            await using var rows = await command.ExecuteReaderAsync(token);
+            while (await rows.ReadAsync(token)) acceptedBuildStageJobs.Add(rows.GetGuid(0));
+        }
         if (presentation == EngineeringPresentationKind.Graph)
         {
             // The child pins the original parent checkpoint. It can differ from the current
@@ -360,7 +370,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
         if (presentation.HasValue)
             return new(accounts.ToImmutable(),jobs.ToImmutable(),reservations.ToImmutable(),settlements.ToImmutable())
-            { Clarifications = clarifications.ToImmutable() };
+            { Clarifications = clarifications.ToImmutable(), AcceptedBuildStageJobs = acceptedBuildStageJobs.ToImmutable() };
 
         var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
         using (var command = ScopeRows("""
@@ -434,7 +444,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     remoteDraftEvidence.Add(run, reference);
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
         {
-            Clarifications = clarifications.ToImmutable(), MembershipEvents = memberships.ToImmutable(),
+            Clarifications = clarifications.ToImmutable(), AcceptedBuildStageJobs = acceptedBuildStageJobs.ToImmutable(),
+            MembershipEvents = memberships.ToImmutable(),
             WorkSources = sources.ToImmutable(),
             CurrentRemoteDraftEvidence = remoteDraftEvidence.ToImmutable(),
             DraftEvents = drafts.Events,

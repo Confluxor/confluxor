@@ -84,13 +84,17 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     }
 
     public async Task<(SchedulingResult Status, EngineeringModeOutput? Output)> ContinueAsync(Guid workspace,
-        Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity = null)
+        Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity = null,
+        BuildStageRecovery? stageRecovery = null)
     {
-        var request = Guid.NewGuid();
+        var request = stageRecovery?.Approval ?? Guid.NewGuid();
         if (hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
         var intent = checkpoint?.Inputs.EngineeringIntent;
+        if (stageRecovery is not null && (intent?.Intent.Policy.BuildPolicy is null ||
+            checkpoint?.Inputs.StageGraph is null || stageRecovery.Operator != principal || stageRecovery.Approval == Guid.Empty ||
+            hasCurrentIdentity is null)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), null);
         var direct = intent?.Intent is { Imported: false };
         var boundProjection = intent?.Intent.AcceptedProjection is not null;
         var authority = direct || boundProjection
@@ -209,7 +213,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 if (checkpoint.Inputs.StageGraph is not null)
                     return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, CurrentIdentity,
                         () => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false &&
-                            scoped?.IsIntentInvocationCurrent(intent) == true), null);
+                            scoped?.IsIntentInvocationCurrent(intent) == true, stageRecovery), null);
                 if (outputs is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
                 if (job.State != ScheduledState.Completed)
                 {

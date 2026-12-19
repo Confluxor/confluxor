@@ -99,6 +99,8 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
     ImmutableArray<RecordedSettlement> Settlements)
 {
     public ImmutableArray<ClarificationEvent> Clarifications { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImmutableHashSet<Guid> AcceptedBuildStageJobs { get; init; } = [];
 
     public ImmutableArray<MembershipEvent> MembershipEvents { get; init; } = [];
 
@@ -159,9 +161,10 @@ public sealed partial class DurableScheduling(IAtomicSchedulingStorage storage)
         ImmutableArray<Workflows.StepInputEvidence> evidence, MemberUsageQuote quote, string policyDigest, CancellationToken token,
         Workflows.EngineeringOperationalControls? controls = null, Workflows.EngineeringStageGraph? stageGraph = null,
         EngineeringConcurrency? capacity = null, Guid? fallbackFrom = null, RoutingDecision? routingEvidence = null,
-        Func<bool>? hasCurrentIdentity = null) =>
+        Func<bool>? hasCurrentIdentity = null, Workflows.BuildStageRecovery? buildRecovery = null) =>
         ApplyAsync(new SchedulingMutation.RegisterEngineering(work, workspace, task, requester, definition, evidence,
-            quote, policyDigest, controls, stageGraph, capacity, fallbackFrom, routingEvidence, hasCurrentIdentity), token);
+            quote, policyDigest, controls, stageGraph, capacity, fallbackFrom, routingEvidence, hasCurrentIdentity)
+            { BuildRecovery = buildRecovery }, token);
 
     internal static SchedulingResult Enqueue(SchedulingTransaction tx, ScheduledWork work,
         ScheduledStepInputs inputs, bool requireWorkspace)

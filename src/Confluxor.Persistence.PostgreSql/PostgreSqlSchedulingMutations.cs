@@ -36,7 +36,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             {
                 { Registration: { } registration } => async (db, ct) =>
                     await MayUseLegacyRunIdAsync(db, registration.Work.Id, ct) &&
-                    await GeneratedStageAuthorityCurrentAsync(db, registration.Work.WorkReference, ct),
+                    await GeneratedStageAuthorityCurrentAsync(db, registration.Work.WorkReference, ct) &&
+                    (mutation.StageRecovery is not { } recovery ||
+                        await db.ScalarAsync("""
+                            SELECT NOT EXISTS (SELECT FROM orchestration.clarification_events
+                            WHERE event_kind=5 AND job_id<>$1 AND payload#>>'{Inputs,BuildAttempt,Recovery,Approval}'=$2)
+                            """, ct, Uuid(registration.Work.Id), Text(recovery.Approval.ToString("D"))) is true),
                 SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct),

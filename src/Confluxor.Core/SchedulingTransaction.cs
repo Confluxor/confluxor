@@ -36,6 +36,7 @@ public sealed partial class SchedulingTransaction
         reservations = snapshot.Reservations.ToDictionary(x => (x.JobId, x.Epoch, x.AccountId));
         settlements = snapshot.Settlements.ToDictionary(x => x.Evidence.Id);
         clarifications = snapshot.Clarifications.OrderBy(item => item.Version).ToList();
+        acceptedBuildStageJobs = snapshot.AcceptedBuildStageJobs;
         membershipEvents = snapshot.MembershipEvents.ToList();
         memberships = membershipEvents.GroupBy(e => (e.Membership.Workspace, e.Membership.Principal))
             .ToDictionary(group => group.Key, group => group.MaxBy(e => e.Membership.Revision)!.Membership);
@@ -63,6 +64,7 @@ public sealed partial class SchedulingTransaction
         settlements.Values.OrderBy(x => x.Evidence.Id).ToImmutableArray())
         {
             Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray(),
+            AcceptedBuildStageJobs = acceptedBuildStageJobs,
             MembershipEvents = membershipEvents.ToImmutableArray(),
             WorkSources = workSources.Values.ToImmutableArray(),
             CurrentRemoteDraftEvidence = currentRemoteDraftEvidence,
@@ -168,6 +170,8 @@ public sealed partial class SchedulingTransaction
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         }
         if (engineeringIntent != registered?.EngineeringIntent || !MembershipAllows(job) || !ProviderPolicyAllows(job))
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (registered?.BuildAttempt?.Recovery is not null && !BuildRecoveryCurrent(job))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (job.Lease is { } previous && previous.WorkerId == worker && previous.Token == leaseToken)
             return new(SchedulingStatus.AlreadyApplied, SchedulingReason.Replay, job);
@@ -463,7 +467,7 @@ public sealed partial class SchedulingTransaction
         TryGeneratedStage(job.Work.WorkReference, out var run, out _, out var role) &&
         clarifications.LastOrDefault(entry => entry.JobId == job.Work.Id &&
             entry.Kind == ClarificationEventKind.Registered)?.Inputs.BuildAttempt is { } attempt &&
-        BuildStageAttempt.First(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]) == attempt;
+        attempt.MatchesReference(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]);
 
     private static bool MayAssumeBuildCeiling(ScheduledJob job, ResourceKind kind) =>
         job.Work.Funding is ExecutionFunding.Subscription or ExecutionFunding.Local &&

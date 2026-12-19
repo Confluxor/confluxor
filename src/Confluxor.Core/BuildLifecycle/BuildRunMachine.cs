@@ -32,8 +32,24 @@ public enum BuildReservationClass : short { Occupancy = 1, Consumption }
 
 public enum BuildSettlementBasis : short { Reported = 1, AssumedCeiling, ReconciliationPending }
 
+public sealed record BuildStageRecovery(Guid Approval, Guid Operator, Guid PredecessorJob, Guid PredecessorDispatch,
+    long PredecessorVersion, Guid SuccessorJob, int Attempt, DateTimeOffset ExpiresAt)
+{
+    public bool Matches(Scheduling.ScheduledJob predecessor, Guid successor, int lastAttempt, int maximumAttempts,
+        DateTimeOffset now) => Approval != Guid.Empty && Operator != Guid.Empty &&
+        PredecessorJob == predecessor.Work.Id && PredecessorDispatch != Guid.Empty &&
+        PredecessorDispatch == predecessor.DispatchId && predecessor.Version == PredecessorVersion &&
+        predecessor is { State: Scheduling.ScheduledState.ReconciliationRequired, TerminalConfirmed: false } &&
+        SuccessorJob == successor && SuccessorJob != Guid.Empty && SuccessorJob != PredecessorJob &&
+        lastAttempt > 0 && Attempt > lastAttempt && Attempt - lastAttempt == 1 && Attempt <= maximumAttempts &&
+        ExpiresAt.Offset == TimeSpan.Zero && ExpiresAt > now;
+}
+
 public sealed record BuildStageAttempt(Guid Run, BuildStage Stage, int Ordinal, int Number, string InputDigest)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BuildStageRecovery? Recovery { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string StepKey => FormattableString.Invariant($"{Run:N}:{(short)Stage}:{Ordinal}");
 
@@ -45,6 +61,10 @@ public sealed record BuildStageAttempt(Guid Run, BuildStage Stage, int Ordinal, 
         "review-revision" => new(run, BuildStage.ReviewRevision, 1, 1, inputDigest),
         _ => null
     };
+
+    public bool MatchesReference(Guid run, string role, string inputDigest) =>
+        First(run, role, inputDigest) == (this with { Number = 1, Recovery = null }) &&
+        (Number == 1 ? Recovery is null : Recovery is { } recovery && Number > 1 && recovery.Attempt == Number);
 }
 
 public readonly record struct BuildRunPosition(BuildRunState State, BuildStage Stage, int Ordinal,

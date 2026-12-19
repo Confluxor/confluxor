@@ -60,14 +60,23 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         // work_reference has C collation. The next ASCII byte after ':' bounds this whole role prefix.
         if (!referencePrefix.EndsWith(':')) throw new ArgumentException("Invalid stage reference prefix.", nameof(referencePrefix));
         using var command = db.Command("""
-            SELECT job_id,work_reference FROM orchestration.scheduled_jobs
-            WHERE work_reference >= $1 AND work_reference < $2 LIMIT 2
+            SELECT j.job_id,j.work_reference,j.step_key,j.attempt FROM orchestration.scheduled_jobs j
+            LEFT JOIN orchestration.engineering_stage_outputs o ON o.job_id=j.job_id
+            WHERE j.work_reference >= $1 AND j.work_reference < $2
+            ORDER BY (o.job_id IS NOT NULL) DESC, (j.state=5 AND j.terminal_confirmed AND j.reason=0) DESC,
+                j.attempt DESC NULLS LAST, j.job_id LIMIT 2
             """, Text(referencePrefix), Text(referencePrefix[..^1] + ";"));
         await using var rows = await command.ExecuteReaderAsync(token);
         if (!await rows.ReadAsync(token)) return null;
         var stage = new PriorEngineeringStage(rows.GetGuid(0), rows.GetString(1));
+        var key = OptionalText(rows, 2);
+        int? attempt = rows.IsDBNull(3) ? null : rows.GetInt32(3);
         if (await rows.ReadAsync(token))
-            return denyAmbiguity ? null : throw new InvalidOperationException("Ambiguous generated stage identity.");
+        {
+            if (key is null || key != OptionalText(rows, 2) || stage.Reference != rows.GetString(1) ||
+                attempt is null || rows.IsDBNull(3) || attempt == rows.GetInt32(3))
+                return denyAmbiguity ? null : throw new InvalidOperationException("Ambiguous generated stage identity.");
+        }
         return stage;
     }
 

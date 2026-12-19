@@ -606,6 +606,26 @@ if (action == "build-lifecycle-intake")
         BuildRunEventKind.StageSucceeded, () => true, default), "An unsettled dispatch cannot advance the run");
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
         is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");
+    var uncertain = (await store.ReadEngineeringRunAsync(child.Id, default)).Job!;
+    var replacement = child with { Id = Guid.NewGuid() };
+    var proposedRecovery = new BuildStageRecovery(Guid.NewGuid(), actor, child.Id, dispatch, uncertain.Version,
+        replacement.Id, 2, stamp.AddMinutes(2));
+    async Task<SchedulingResult> RegisterRecovery(ScheduledWork candidate, BuildStageRecovery recovery, StepInputDefinition stageDefinition)
+    {
+        var registration = Register(candidate, stageDefinition);
+        registrationType.GetProperty("BuildRecovery", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(registration, recovery);
+        return await store.ApplyAsync(registration, default);
+    }
+    Check((await RegisterRecovery(replacement, proposedRecovery with { PredecessorDispatch = Guid.NewGuid() }, definition)).Status ==
+        SchedulingStatus.Denied, "A mismatched predecessor dispatch cannot authorize recovery");
+    Check((await RegisterRecovery(replacement, proposedRecovery, definition)).Status == SchedulingStatus.Applied &&
+        (await store.ReadEngineeringRunAsync(replacement.Id, default)).Current?.Inputs.BuildAttempt is
+            { Number: 2, Recovery: { } recovery } && recovery == proposedRecovery,
+        "The authorized successor has an explicit durable attempt identity");
+    var duplicate = replacement with { Id = Guid.NewGuid() };
+    Check((await RegisterRecovery(duplicate, proposedRecovery with { SuccessorJob = duplicate.Id }, definition)).Status ==
+        SchedulingStatus.Denied, "Two successors cannot replace the same stage attempt");
     using var held = new NpgsqlCommand("""
         SELECT count(*) FILTER (WHERE reservation_class=1 AND held_amount=0 AND released_at IS NOT NULL)=2
             AND count(*) FILTER (WHERE reservation_class=2 AND reserved_amount=64 AND held_amount=0
@@ -628,6 +648,10 @@ if (action == "build-lifecycle-intake")
         [new(outputTokens, 12), new(new(ResourceKind.MemberAllowanceUsd), 0)], $"execution:{dispatch:N}");
     Check((await scheduler.ReconcileAsync(settlement)).Job is { State: ScheduledState.Completed },
         "Exact synthetic settlement");
+    Check((await scheduler.AcquireAsync(replacement.Id, "fixture-successor", Guid.NewGuid(), TimeSpan.FromMinutes(1))) is
+        { Status: SchedulingStatus.Denied, Reason: SchedulingReason.PolicyDenied } &&
+        (await store.ReadPriorStageAsync(child.WorkReference[..^promptDigest.Length], default))?.Job == child.Id,
+        "A late exact predecessor result fences a queued successor before dispatch");
     Check((await store.ReadAsync()).Accounts.Any(account => account.Definition.Resource == outputTokens &&
         account is { Consumed: 12, Reserved: 0, AssumedCeilingExposure: 0, EffectiveCommitted: 12 }),
         "Exact usage replaces conservative exposure without decreasing confirmed usage");
@@ -644,6 +668,63 @@ if (action == "build-lifecycle-intake")
     using var position = new NpgsqlCommand("SELECT concat_ws(':',state,stage,version) FROM orchestration.engineering_runs WHERE run_id=$1", connection);
     position.Parameters.AddWithValue(intact.Run);
     Check((string?)await position.ExecuteScalarAsync() == "4:3:4", "Settlement advances exactly once to independent review");
+
+    var reviewDefinition = definition with { Step = "review" };
+    var review = child with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:review:{promptDigest}",
+        Resources = [new(outputTokens, 16), new(concurrency, 1)] };
+    Check((await reopened.ApplyAsync(Register(review, reviewDefinition), default)).Status == SchedulingStatus.Applied,
+        "The accepted author unlocks review after reopening storage");
+    var (reviewLease, reviewDispatch) = await DispatchReviewer(review);
+    Check((await scheduler.SettleAsync(reviewLease, new(Guid.NewGuid(), review.Id, false, [], "fixture-uncertain-review"))).Job
+        is { State: ScheduledState.ReconciliationRequired }, "Original review is uncertain");
+    var reviewPredecessor = (await reopened.ReadEngineeringRunAsync(review.Id, default)).Job!;
+    var replacementReview = review with { Id = Guid.NewGuid() };
+    var reviewRecovery = proposedRecovery with { PredecessorJob = review.Id, PredecessorDispatch = reviewDispatch,
+        PredecessorVersion = reviewPredecessor.Version, SuccessorJob = replacementReview.Id };
+    Check((await RegisterRecovery(replacementReview, reviewRecovery, reviewDefinition)).Status == SchedulingStatus.Denied,
+        "An approval identity cannot be re-used for another stage");
+    Check((await RegisterRecovery(replacementReview, reviewRecovery with { Approval = Guid.NewGuid() }, reviewDefinition)).Status ==
+        SchedulingStatus.Applied, "An explicit reviewer successor can be admitted without repeating author work");
+    var (replacementLease, replacementDispatch) = await DispatchReviewer(replacementReview);
+    var reviewReceipt = new SettlementEvidence(Guid.NewGuid(), replacementReview.Id, true,
+        [new(outputTokens, 8), new(new(ResourceKind.MemberAllowanceUsd), 0)], $"execution:{replacementDispatch:N}");
+    Check((await scheduler.SettleAsync(replacementLease, reviewReceipt)).Job is { State: ScheduledState.Completed },
+        "The distinct reviewer successor settles once");
+    var replacementEvidence = await reopened.ReadEngineeringRunAsync(replacementReview.Id, default);
+    var reviewOutput = new BuildStageOutput(replacementEvidence.Current!.Inputs.BuildAttempt!, replacementReview.Id,
+        replacementDispatch, new string('b', 64));
+    Check(!await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, reviewOutput,
+        BuildRunEventKind.ReviewAccepted, () => true, default), "Review requires an independent durable decision");
+    Check(await reopened.RecordReviewAsync(new(workspace, intact.Task, intact.Run, replacementDispatch, new string('c', 64),
+        "accept", 0, 0, 0), default) && await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, reviewOutput,
+        BuildRunEventKind.ReviewAccepted, () => true, default), "The exact reviewer successor advances to local verification");
+    var originalReview = (await reopened.ReadEngineeringRunAsync(review.Id, default)).Job;
+    Check(originalReview is { State: ScheduledState.ReconciliationRequired } && originalReview.DispatchId == reviewDispatch &&
+        originalReview.Version == reviewPredecessor.Version && originalReview.Lease == reviewPredecessor.Lease,
+        "Original reviewer identity and version remain in custody");
+    Check((await reopened.ReadAsync()).Accounts.Any(account => account.Definition.Resource == outputTokens &&
+        account is { Consumed: 20, AssumedCeilingExposure: 16, EffectiveCommitted: 36 }),
+        "The original reviewer exposure remains after accepting the successor");
+    Check(await reopened.ReadBuildStageOutputAsync(executionBinding, BuildStage.Author, 0, default) == output &&
+        (string?)await position.ExecuteScalarAsync() == "6:6:5", "The accepted author remains bound and verification is ready");
+    Check(await reopened.ReadBuildStageOutputAsync(executionBinding, BuildStage.Review, 0, default) == reviewOutput &&
+        await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, reviewOutput,
+            BuildRunEventKind.ReviewAccepted, () => true, default), "Exact reviewer successor approval survives output replay");
+
+    async Task<(LeaseIdentity Lease, Guid Dispatch)> DispatchReviewer(ScheduledWork candidate)
+    {
+        var inputs = (await reopened.ReadEngineeringRunAsync(candidate.Id, default)).Current!.Inputs;
+        var selected = await scheduler.AcquireAsync(candidate.Id, "fixture-reviewer", Guid.NewGuid(), TimeSpan.FromMinutes(2));
+        var reviewer = selected is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Leased } leasedReview }
+            ? leasedReview : throw new Exception("Synthetic reviewer lease");
+        var id = Guid.NewGuid();
+        Check((await scheduler.DispatchGovernedAsync(reviewer, id, inputs with
+        {
+            ContextReceipt = new(1, sourceSeal.Digest, inputs.EngineeringPolicyDigest!, route.Model, route.ProviderId,
+                "review", new(1024, 1024, 16, 0), [], promptDigest)
+        })).Status == SchedulingStatus.Applied, "Exact reviewer dispatch");
+        return (reviewer.Lease!, id);
+    }
     return;
 }
 if (action.StartsWith("outbox-", StringComparison.Ordinal))

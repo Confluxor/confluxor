@@ -26,6 +26,8 @@ public abstract record SchedulingMutation
         _ => null
     };
 
+    public BuildStageRecovery? StageRecovery => (this as RegisterEngineering)?.BuildRecovery;
+
     internal sealed record RegisterPlain(ScheduledWork Work) : SchedulingMutation;
     internal sealed record RegisterGoverned(ScheduledWork Work, ScheduledStepInputs Inputs, bool RequireWorkspace) : SchedulingMutation;
     internal sealed record RegisterPersonalQualification(PersonalProviderQualification Qualification, ScheduledWork Work,
@@ -36,6 +38,8 @@ public abstract record SchedulingMutation
         EngineeringConcurrency? Capacity, Guid? FallbackFrom, RoutingDecision? RoutingEvidence,
         Func<bool>? HasCurrentIdentity) : SchedulingMutation
     {
+        internal BuildStageRecovery? BuildRecovery { get; init; }
+
         internal SchedulingResult Register(SchedulingTransaction tx, EngineeringIntentExecution? intent = null)
         {
             if (Capacity is { Valid: false } || Work.WorkReference == PersonalProviderQualification.WorkReference)
@@ -61,8 +65,10 @@ public abstract record SchedulingMutation
                 if (run != binding.Intent.Run ||
                     BuildStageAttempt.First(run, role, Work.WorkReference[(Work.WorkReference.LastIndexOf(':') + 1)..]) is not { } attempt)
                     return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
-                buildAttempt = attempt;
+                buildAttempt = BuildRecovery is { } recovery ? attempt with { Number = recovery.Attempt, Recovery = recovery } : attempt;
             }
+            if (BuildRecovery is not null && buildAttempt is null)
+                return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             // A caller can only target the current imported task revision. Owner answers enter
             // exclusively through the scheduler's question operation.
             var inputs = new ScheduledStepInputs(Definition, authority, Work.Id.ToString("N"),

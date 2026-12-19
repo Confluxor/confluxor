@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Confluxor.Core.Observability;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
@@ -16,9 +17,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         BuildStage stage, int ordinal, CancellationToken token)
     {
         using var command = db.Command("""
-            SELECT o.attempt,o.input_digest,o.job_id,o.artifact_ref,o.output_digest
+            SELECT o.attempt,o.input_digest,o.job_id,o.artifact_ref,o.output_digest,c.payload::text
             FROM orchestration.engineering_stage_outputs o JOIN orchestration.engineering_runs r ON r.run_id=o.run_id
             JOIN orchestration.engineering_run_intents i ON i.run_id=r.run_id
+            JOIN orchestration.clarification_events c ON c.job_id=o.job_id AND c.event_kind=5
             WHERE o.run_id=$1 AND r.policy_digest=$2 AND o.stage=$3 AND o.ordinal=$4
                 AND i.workspace_id=$5 AND i.principal_id=$6 AND i.operation_id=$7
             """, Uuid(intent.Run), Text(policyDigest), Small((short)stage), Int(ordinal), Uuid(intent.Workspace),
@@ -27,7 +29,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         if (!await rows.ReadAsync(token)) return null;
         if (!Guid.TryParseExact(rows.GetString(3), "N", out var dispatch) || dispatch == Guid.Empty)
             throw new InvalidDataException("Invalid Build stage artifact identity.");
-        return new(new(intent.Run, stage, ordinal, rows.GetInt32(0), rows.GetString(1)), rows.GetGuid(2), dispatch, rows.GetString(4));
+        var job = rows.GetGuid(2);
+        if (JsonSerializer.Deserialize(rows.GetString(5), SchedulingTypes.ClarificationEvent) is not
+            { JobId: var registeredJob, Inputs.BuildAttempt: { } attempt } || registeredJob != job ||
+            attempt.Run != intent.Run || attempt.Stage != stage || attempt.Ordinal != ordinal ||
+            attempt.Number != rows.GetInt32(0) || attempt.InputDigest != rows.GetString(1))
+            throw new InvalidDataException("Stored Build artifact differs from the registered attempt.");
+        return new(attempt, job, dispatch, rows.GetString(4));
     }
 
     public Task<bool> AcceptBuildStageOutputAsync(EngineeringIntentExecution binding, Guid checkpoint,
@@ -182,7 +190,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         CancellationToken token)
     {
         if (!job.Governed || !SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var run, out _, out var role) ||
-            BuildStageAttempt.First(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]) != attempt)
+            !attempt.MatchesReference(run, role, job.Work.WorkReference[(job.Work.WorkReference.LastIndexOf(':') + 1)..]))
             throw new InvalidDataException("The Build attempt does not match its stage registration.");
 
         if (await db.ScalarAsync("""
@@ -191,13 +199,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             """, token, Uuid(run), Small((short)attempt.Stage), Int(attempt.Ordinal)) is not short state ||
             (BuildRunState)state != (attempt.Stage switch
             {
-                BuildStage.Author => BuildRunState.SourceSealed,
+                BuildStage.Author => attempt.Number == 1 ? BuildRunState.SourceSealed : BuildRunState.Authoring,
                 BuildStage.AuthorRevision => BuildRunState.Revising,
                 _ => BuildRunState.Reviewing
             }))
             throw new InvalidOperationException("The Build stage was not eligible under its durable position.");
 
-        if (attempt.Stage == BuildStage.Author)
+        if (attempt.Stage == BuildStage.Author && attempt.Number == 1)
             await RequireOneAsync(db, """
                 UPDATE orchestration.engineering_runs SET state=$2, version=version+1, updated_at=GREATEST(updated_at,$3)
                 WHERE run_id=$1 AND state=$4
