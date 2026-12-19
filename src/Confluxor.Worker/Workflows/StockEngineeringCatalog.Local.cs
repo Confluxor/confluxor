@@ -479,7 +479,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     }
 
     private async Task<(GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt)?> PlanLocalAsync(LocalExecution local,
-        EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token)
+        EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token, bool useSealedSource = false)
     {
         var snapshot = await local.Capture.ReadAsync(source, token);
         var configuration = local.Configuration;
@@ -489,7 +489,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 configuration.WritablePaths!.Any(path => !GeneratedBuildPolicy.IsWorkspacePath(path)));
         if (snapshot is null || (snapshot.Git is not null) != (intent.Policy.SourceKind == "local-git") ||
             (snapshot.Remote is not null) != (intent.Policy.SourceKind == "remote-git") ||
-            snapshot.Remote is not null && (OperatingSystem.IsWindows() ||
+            snapshot.Remote is not null && !useSealedSource && (OperatingSystem.IsWindows() ||
                 !await local.Capture.RemoteSourceCurrentAsync(intent, snapshot, AllowsLoopbackSourceFixture, token)) ||
             snapshot.Files.Any(file => file.Executable || !AllowedPath(file.Path)))
             return null;
@@ -555,9 +555,15 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     public Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>
         SelectLocal(intent)?.Backend is DockerBuildBackend docker ? docker.ReadyForBuildAsync(token) : Task.FromResult(false);
 
-    public async Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token) =>
-        SelectLocal(binding.Intent) is { } selected && ExactIntentGrant(selected, binding)
-            ? (await PlanLocalAsync(selected, binding.Intent, binding.Source, token))?.Policy : null;
+    public async Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token)
+    {
+        var sealedBuild = binding.Intent is { Imported: true, Policy.BuildPolicy: not null };
+        if (SelectLocal(binding.Intent, historicalActivity: sealedBuild) is not { } selected ||
+            !(sealedBuild && selected.Configuration.ReviewImportedBuild
+                ? MatchesRecordedIntentGrant(selected, binding) : ExactIntentGrant(selected, binding))) return null;
+        return (await PlanLocalAsync(selected, binding.Intent, binding.Source, token,
+            useSealedSource: sealedBuild && selected.Configuration.ReviewImportedBuild))?.Policy;
+    }
 
     public async Task<string?> StageIntentBuildReviewAsync(EngineeringIntentExecution binding, ReviewedBuild review, CancellationToken token) =>
         SelectLocal(binding.Intent) is { } selected && ExactIntentGrant(selected, binding) &&

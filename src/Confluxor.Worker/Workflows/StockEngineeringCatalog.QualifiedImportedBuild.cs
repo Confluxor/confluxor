@@ -185,6 +185,64 @@ public sealed partial class StockEngineeringCatalog
             ? service.EnsureCatalogueLaunchWindowAsync(token) : Task.FromResult(false);
     }
 
+    public bool MatchesAdmittedBuild(EngineeringIntentExecution binding) =>
+        SelectLocal(binding.Intent, historicalActivity: true) is { Configuration.ReviewImportedBuild: true } selected &&
+        MatchesRecordedIntentGrant(selected, binding);
+
+    public Task<EngineeringSubmissionPlan?> ReadAdmittedBuildPlanAsync(EngineeringIntentExecution binding,
+        ScheduledJob parent, ClarificationEvent checkpoint, GeneratedBuildPolicy policy, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var inputs = checkpoint.Inputs;
+        var intent = binding.Intent;
+        if (!MatchesAdmittedBuild(binding) || inputs.EngineeringIntent != binding || parent.Work.Id != intent.Run ||
+            inputs.Definition is not { } definition || inputs.StageGraph is not { } graph ||
+            graph.QualifiedIntentGrant != binding.GrantRevision || graph.Find("author") is not { } author ||
+            policy.Baseline.Run != intent.Run || policy.Baseline.TaskRevision != intent.TaskRevision ||
+            !TryAdmittedEgress(graph, out var egress, out var authorEgress))
+            return Task.FromResult<EngineeringSubmissionPlan?>(null);
+
+        var plan = ReconstructAdmittedBuildPlan(parent.Work, definition, graph, author, binding.Source.Repository,
+            binding.MaximumAllowanceUsd, policy, egress, authorEgress);
+        return Task.FromResult<EngineeringSubmissionPlan?>(plan.ComputePolicyDigest() == inputs.EngineeringPolicyDigest ? plan : null);
+    }
+
+    internal static EngineeringSubmissionPlan ReconstructAdmittedBuildPlan(ScheduledWork work, StepInputDefinition definition,
+        EngineeringStageGraph graph, EngineeringStageGrant author, Guid repository, decimal maximumAllowanceUsd,
+        GeneratedBuildPolicy policy, ImmutableHashSet<string> egress, ImmutableHashSet<string> authorEgress)
+    {
+        var repositories = ImmutableHashSet.Create(repository.ToString("D"));
+        var checks = policy.Baseline.Checks;
+        var step = new EngineeringWorkflowStep(definition, repositories, [],
+            graph.Grants.Select(stage => stage.Provider).ToImmutableHashSet(StringComparer.Ordinal),
+            QualifiedBuildIsolation, graph.Grants.Max(stage => stage.MaximumOutputTokens), maximumAllowanceUsd, checks)
+            { StageGraph = graph, AllowedEgress = egress };
+        var action = new EngineeringWorkflowAction(WorkflowMode.Build, author.Provider, ExecutionMode.PureInference,
+            repositories, [], checks, author.MaximumOutputTokens, true, false)
+            { BuildInputDigest = policy.Digest(), Egress = authorEgress, InferenceFunding = author.Funding };
+        return new(work, step, action, []);
+    }
+
+    private bool TryAdmittedEgress(EngineeringStageGraph graph, out ImmutableHashSet<string> egress,
+        out ImmutableHashSet<string> authorEgress)
+    {
+        var routes = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        egress = authorEgress = ImmutableHashSet<string>.Empty;
+        foreach (var stage in graph.Grants)
+        {
+            var service = gateways?.FindService(stage.Provider);
+            if (service is null || service.Route.Model != stage.Model || service.Funding != stage.Funding ||
+                service.MaximumUsd != stage.MaximumUsd || service.OutputTokens != stage.MaximumOutputTokens ||
+                stage.Qualification is not null && stage.Qualification != service.EvidenceDigest ||
+                stage.Recipient is not null && stage.Recipient != service.Recipient) return false;
+            if (service.Location != InferenceLocation.OutsideDeployment) continue;
+            routes.Add(stage.Provider);
+            if (stage.Role == "author") authorEgress = ImmutableHashSet.Create(stage.Provider);
+        }
+        egress = routes.ToImmutable();
+        return true;
+    }
+
     public async Task<EngineeringSubmissionPlan?> PrepareImportedStageAsync(EngineeringIntentExecution binding,
         StepInputAuthority authority, Guid child, string role, CancellationToken token)
     {

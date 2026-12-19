@@ -359,14 +359,8 @@ public sealed partial class SchedulingTransaction
             ? workSources[source].Checkpoint.FreshUntil : null;
 
     public StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
-        EngineeringRunIntent? intent = null)
-    {
-        var item = ReadBacklogItem(workspace, requester, taskId);
-        return intent?.AcceptedProjection is { } projection
-            ? intent.Principal == requester && item is not null && projection.Matches(intent, item)
-                ? intent.DirectAuthority() : null
-            : OwnerAuthority(workspace, taskId, requester, item);
-    }
+        EngineeringRunIntent? intent = null) =>
+        ResolveProjectedBacklogAuthority(workspace, taskId, requester, ReadBacklogItem(workspace, requester, taskId), intent);
 
     private bool BacklogAllows(StepInputAuthority authority, EngineeringRunIntent? intent = null)
     {
@@ -377,11 +371,13 @@ public sealed partial class SchedulingTransaction
     }
 
     public static bool MatchesImportedAuthority(StepInputAuthority authority, BacklogItem item,
-        EngineeringRunIntent? intent = null) =>
-        intent?.AcceptedProjection is { } projection
-            ? projection.Matches(intent, item) && authority.Scope == intent.DirectAuthority().Scope &&
-                authority.Owner == intent.Principal && authority.Requester == intent.Principal && authority.Delegates.IsEmpty
-            : item.Owner is { } owner && (authority.Requester == owner || authority.Requester == item.Delegate) &&
-                item.Revision == authority.Scope.Revision && owner == authority.Owner && !authority.Delegates.IsDefault &&
-                (item.Delegate is { } delegated ? authority.Delegates is [var only] && only == delegated : authority.Delegates.IsEmpty);
+        EngineeringRunIntent? intent = null)
+    {
+        if (!Guid.TryParse(authority.Scope.Workspace, out var workspace) ||
+            !Guid.TryParse(authority.Scope.Task, out var task) || task != item.Id || item.Source.Workspace != workspace ||
+            ResolveProjectedBacklogAuthority(workspace, task, authority.Requester, item, intent) is not { } current)
+            return false;
+        return current.Scope == authority.Scope && current.Owner == authority.Owner && !authority.Delegates.IsDefault &&
+            current.Delegates.SequenceEqual(authority.Delegates);
+    }
 }

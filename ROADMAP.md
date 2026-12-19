@@ -5,9 +5,12 @@ repository-only development gate. Durable stage execution, provider authority,
 review recovery, local verification and native publication qualify as separate
 deliverables before installed pilot execution resumes.
 
-Policy-bound Build intake, the initial inference stage checkpoint and
-conservative token-capacity accounting have offline verification. Authorized
-successor attempts and historical exposure maintenance remain open in Phase 1A.
+Policy-bound Build intake, stage checkpoints, conservative token-capacity
+accounting and explicit reviewer-successor persistence have focused offline
+verification. A read-only maintenance preview preserves historical exposure.
+Phase 1B has scoped deadline and revocation evidence, private sender outcome
+custody and catalogue renewal checks. Integrated continuation, sender
+reconciliation, operational maintenance and cumulative acceptance remain open.
 
 The issue #50 Build prerequisite adds opt-in personal subscription execution budgets. Independent exact-candidate and live-provider qualification remain separate gates. Direct-intent replay revalidates its current qualification. The local runtime also supports a pinned quarantine capacity upgrade and automatic catalogue renewal between Build stages.
 

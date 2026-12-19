@@ -97,9 +97,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             hasCurrentIdentity is null)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), null);
         var direct = intent?.Intent is { Imported: false };
         var boundProjection = intent?.Intent.AcceptedProjection is not null;
-        var authority = direct || boundProjection
+        var durableImportedBuild = intent?.Intent is { Imported: true, Policy.BuildPolicy: not null } &&
+            checkpoint?.Inputs.StageGraph?.QualifiedIntentGrant is not null && plans is IQualifiedImportedBuildStages;
+        var authority = direct || boundProjection || durableImportedBuild
             ? intent!.Intent.Workspace == workspace && intent.Intent.Task == task && intent.Intent.Principal == principal &&
-                intent.Intent.Run == run ? intent.Intent.DirectAuthority() : null
+                intent.Intent.Run == run ? durableImportedBuild ? checkpoint!.Inputs.Authority : intent.Intent.DirectAuthority() : null
             : await scheduler.ReadBacklogAuthorityAsync(workspace, task, principal, token);
         if (authority is null || context.Job is not { Governed: true } job ||
             job.Work.WorkReference.StartsWith("v02-stage:", StringComparison.Ordinal) ||
@@ -107,16 +109,18 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var scoped = plans as IEngineeringIntentWorkflowPlans;
+        bool MatchesContinuation() => intent is null || (durableImportedBuild
+            ? ((IQualifiedImportedBuildStages)plans).MatchesAdmittedBuild(intent)
+            : scoped?.IsIntentCurrent(intent) == true);
         if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
-            !scoped.IsIntentCurrent(intent) || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
+            !MatchesContinuation() || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         if (storage is IEngineeringIntentScheduling execution && await execution.IsEngineeringRunSupersededAsync(run, token))
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.TaskExecutionConflict);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false &&
-            (intent is null || scoped?.IsIntentCurrent(intent) == true);
+        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false && MatchesContinuation();
         if (!CurrentIdentity())
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var continuation = storage as IEngineeringContinuationAuthority;

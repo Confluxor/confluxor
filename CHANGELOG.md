@@ -1,5 +1,13 @@
 # Changelog
 
+- Reconstruct admitted imported Build plans from their saved stage graph and
+  sealed source. Require the original policy digest and current workspace
+  authority before use. Renew the pinned personal catalogue at child launch
+  and keep dispatch closed if renewal fails.
+- Save exact known subscription outcomes in the sender's private permit
+  ledger. An unacknowledged remote Build dispatch retains uncertain exposure
+  even when the Worker reports zero acknowledged starts.
+
 - Seal the exact GitHub issue instruction with the Build source artifact.
   Derive stage and successor queue deadlines from durable timestamps, and
   check scoped revocation before starting stages or accepting new outputs.

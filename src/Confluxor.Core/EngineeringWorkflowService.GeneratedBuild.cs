@@ -39,9 +39,14 @@ public sealed partial class EngineeringWorkflowService
         var authority = checkpoint.Inputs.Authority;
         if (intent is not null && !await intentPlans!.IsIntentBuildReadyAsync(intent.Intent, token)) return Unavailable();
         var policy = await ReadPolicyAsync(token);
+        var graph = checkpoint.Inputs.StageGraph;
+        var qualifiedStages = graph?.QualifiedIntentGrant is not null ? plans as IQualifiedImportedBuildStages : null;
+        var durableQualifiedBuild = qualifiedStages is not null && intent?.Intent is { Imported: true, Policy.BuildPolicy: not null };
+        if (policy?.Valid != true) return Unavailable();
         var admitted = intent is null ? await plans.PrepareAsync(authority, WorkflowMode.Build, work.Id, token)
+            : durableQualifiedBuild ? await qualifiedStages!.ReadAdmittedBuildPlanAsync(intent, parent, checkpoint, policy, token)
             : (await intentPlans!.PrepareIntentAsync(intent.Intent, intent.Source, authority, token))?.Plan;
-        if (policy?.Valid != true || admitted is null || policy.Baseline.Run != work.Id ||
+        if (admitted is null || policy.Baseline.Run != work.Id ||
             policy.Baseline.TaskRevision != work.WorkVersion ||
             policy.VerificationPolicyDigest != (intent?.Intent.Policy.ExecutionPolicy ?? (verifier as IGeneratedBuildVerifier)?.PolicyDigest) ||
             policy.ExecutableCheckPolicyDigest != supplemental?.PolicyDigest ||
@@ -50,8 +55,6 @@ public sealed partial class EngineeringWorkflowService
             return Unavailable();
         if (supplemental is not null && (!await supplemental.ReadyAsync(token) || !await SourceCurrentAsync(token)))
             return Unavailable();
-        var graph = checkpoint.Inputs.StageGraph;
-        var qualifiedStages = graph?.QualifiedIntentGrant is not null ? plans as IQualifiedImportedBuildStages : null;
         if (graph?.QualifiedIntentGrant is { } qualifiedGrant &&
             (intent?.GrantRevision != qualifiedGrant || qualifiedStages is null)) return Unavailable();
         var parallel = !policy.ParallelAuthorPaths.IsEmpty;
@@ -267,7 +270,8 @@ public sealed partial class EngineeringWorkflowService
 
         async Task<bool> EnsureStageWindowAsync(string role, CancellationToken ct) =>
             qualifiedStages is null || intent is not null &&
-            (invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) &&
+            (durableQualifiedBuild ? hasCurrentIdentity?.Invoke() != false :
+                invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) &&
             storage is IEngineeringIntentScheduling intents &&
             !await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct) &&
             await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct) &&

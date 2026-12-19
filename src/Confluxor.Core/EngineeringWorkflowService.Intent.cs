@@ -72,6 +72,12 @@ public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
 /// <summary>Resolves individual child authority for a qualified imported Build.</summary>
 public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
 {
+    bool MatchesAdmittedBuild(EngineeringIntentExecution binding) => IsIntentCurrent(binding);
+
+    Task<EngineeringSubmissionPlan?> ReadAdmittedBuildPlanAsync(EngineeringIntentExecution binding,
+        ScheduledJob parent, ClarificationEvent checkpoint, GeneratedBuildPolicy policy, CancellationToken token) =>
+        Task.FromResult<EngineeringSubmissionPlan?>(null);
+
     Task<bool> EnsureImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token) =>
         Task.FromResult(true);
 

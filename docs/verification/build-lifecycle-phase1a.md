@@ -80,8 +80,17 @@ window. Renewal uses the existing single-flight lock and requires the original
 installation, route, activated grant and listener identity. The old catalogue
 expiry does not bound renewal. The underlying grant still bounds it, and a
 changed grant or failed catalogue check leaves dispatch closed. This covers
-the Worker and receiver qualification components. Recovery through the
-complete Build continuation entry point remains part of integration.
+the Worker and receiver qualification components.
+
+The policy-bound imported Build continuation reconstructs the admitted local
+parent plan from its saved graph, configured route identities and sealed
+source. It verifies the original policy digest before using the plan. The
+graph and source read require current workspace authority while each new child
+still needs current source and launch authorization. Provider readiness is
+checked at the child launch boundary, where the personal catalogue can renew.
+The focused contract verifies the digest of the reconstructed plan, including
+its egress scope. Full continuation and local verification acceptance remain
+pending.
 
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail

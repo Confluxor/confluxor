@@ -1,11 +1,13 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using System.Collections.Immutable;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
 using Confluxor.Worker.Inference;
+using Confluxor.Worker.Workflows;
 
 internal static class BuildLifecycleChecks
 {
@@ -77,6 +79,7 @@ internal static class BuildLifecycleChecks
             "terminal run cannot be reopened");
         CheckUncertainOccupancy(now);
         CheckVerificationSlot(policy, now);
+        CheckPinnedIssueAuthority(policy, now);
         Console.WriteLine("PASS Build lifecycle policy and transitions");
 
         void Advance(BuildRunEventKind kind, BuildRunState expected, BuildStage stage, BuildReasonCode reason = BuildReasonCode.None)
@@ -85,6 +88,30 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    private static void CheckPinnedIssueAuthority(BuildExecutionPolicy execution, DateTimeOffset now)
+    {
+        var workspace = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var task = Guid.NewGuid();
+        var source = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture");
+        var digest = new string('a', 64);
+        var policy = new EngineeringProfilePolicy(new(Guid.NewGuid(), digest), Guid.NewGuid(), "remote-git", digest, digest, source)
+            { BuildPolicy = execution };
+        var intent = new EngineeringRunIntent(workspace, actor, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
+            task, "1:1", true, Guid.NewGuid(), WorkflowMode.Build, policy, digest) { TaskContentRevision = digest };
+        var authority = intent.DirectAuthority();
+        var issue = new SourceIssue("fixture", "1", "https://fixture.invalid/issue/1", now, now, "provider-revision",
+            "Synthetic issue", "Fixture input", "open", ["owner"]) { ContentRevision = digest };
+        var refreshed = new BacklogItem(task, source, IssueAvailability.Visible, TaskOwnerState.Verified, actor, null, "2:1", issue);
+        Require(SchedulingTransaction.MatchesImportedAuthority(authority, refreshed, intent) &&
+            !SchedulingTransaction.MatchesImportedAuthority(authority, refreshed) &&
+            !SchedulingTransaction.MatchesImportedAuthority(authority, refreshed with { Issue = issue with { ContentRevision = new string('b', 64) } }, intent) &&
+            !SchedulingTransaction.MatchesImportedAuthority(authority, refreshed with { Owner = Guid.NewGuid() }, intent) &&
+            !SchedulingTransaction.MatchesImportedAuthority(authority,
+                refreshed with { Owner = null, Issue = null, Ownership = TaskOwnerState.Stale }, intent),
+            "a refreshed projection keeps the pinned issue authority only for the same content and current assignment");
     }
 
     [UnsupportedOSPlatform("windows")]
@@ -164,6 +191,26 @@ internal static class BuildLifecycleChecks
         var parent = new ScheduledJob(work, ScheduledState.Queued, now, now, 0, 1, Governed: true);
         var inputs = new ScheduledStepInputs(new(1, digest, "build", WorkflowMode.Build, [], []), intent.DirectAuthority(), "build", [])
             { EngineeringIntent = binding, StageGraph = graph };
+        var repositoryScope = ImmutableHashSet.Create(repository.ToString("D"));
+        var egress = ImmutableHashSet.Create(route.ProviderId);
+        var files = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("src/example.cs", [1, 2]);
+        var checks = ImmutableHashSet.Create("build");
+        var tree = new EngineeringBuildJob(run, digest,
+            ImmutableDictionary<string, string>.Empty.Add(repository.ToString("D"), digest), files, files, checks, TimeSpan.FromSeconds(5));
+        var policy = new GeneratedBuildPolicy(tree, ImmutableHashSet.Create("src/example.cs"));
+        var definition = inputs.Definition!;
+        var originalStep = new EngineeringWorkflowStep(definition, repositoryScope, [], egress,
+            [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
+                ToolIsolationGuarantee.BlocksExternalSideEffects], 16, 0, checks) { StageGraph = graph, AllowedEgress = egress };
+        var originalAction = new EngineeringWorkflowAction(WorkflowMode.Build, route.ProviderId, ExecutionMode.PureInference,
+            repositoryScope, [], checks, 16, true, false)
+            { BuildInputDigest = policy.Digest(), Egress = egress, InferenceFunding = ExecutionFunding.Subscription };
+        var admitted = new EngineeringSubmissionPlan(work, originalStep, originalAction, []);
+        var readback = StockEngineeringCatalog.ReconstructAdmittedBuildPlan(work, definition, graph, graph.Find("author")!,
+            repository, 0, policy, egress, egress);
+        Require(readback.ComputePolicyDigest() == admitted.ComputePolicyDigest() &&
+            (readback with { Step = readback.Step with { AllowedEgress = [] } }).ComputePolicyDigest() != admitted.ComputePolicyDigest(),
+            "reading back a durable Build preserves its exact policy seal and rejects a different egress scope");
         var checkpoint = new ClarificationEvent(Guid.NewGuid(), run, 1, ClarificationEventKind.Registered, now, actor, inputs, []);
         var (author, authored, authorReceipt) = SettledStage("author");
         var (review, reviewed, reviewReceipt) = SettledStage("review");

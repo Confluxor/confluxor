@@ -132,8 +132,7 @@ public sealed partial class StockEngineeringCatalog
         var checks = build.Policy.Baseline.Checks;
         ImmutableHashSet<string> egress = service.Location == InferenceLocation.OutsideDeployment ? [service.Route.ProviderId] : [];
         var step = new EngineeringWorkflowStep(definition, [repository], [], [service.Route.ProviderId],
-            [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
-                ToolIsolationGuarantee.BlocksExternalSideEffects], service.OutputTokens, service.MaximumUsd, checks)
+            QualifiedBuildIsolation, service.OutputTokens, service.MaximumUsd, checks)
         {
             RoutingEvidence = decision,
             Capacity = gateways!.Capacity(service.Route.ProviderId),
@@ -148,6 +147,10 @@ public sealed partial class StockEngineeringCatalog
             new(ContextOrigin.Repository, repository, build.CapturedAt, source.Digest));
         return new(new(work, step, action, [input]), grant.Revision, service.MaximumUsd);
     }
+
+    private static readonly ImmutableHashSet<ToolIsolationGuarantee> QualifiedBuildIsolation =
+        [ToolIsolationGuarantee.BlocksAllToolExecution, ToolIsolationGuarantee.BlocksExternalDataDisclosure,
+            ToolIsolationGuarantee.BlocksExternalSideEffects];
 
     private EngineeringInferencePlan? ResolveQualifiedIntent(LocalExecution execution, EngineeringIntentExecution admission,
         ScheduledWork work, EngineeringSubmissionPlan plan, GeneratedBuildPolicy policy, string instruction)
