@@ -273,6 +273,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 if (permit.Code != 0)
                     throw new LocalSetupException("The original personal author permit could not be verified.");
             }
+            PersonalOutputAdmission? mixed = null;
+            if (quarantined && accepted is null && closed.TryGetValue("LOCAL_PERSONAL_OUTPUT_FILE", out var outputFile))
+            {
+                var output = JsonSerializer.Deserialize<PersonalOutputAdmission>(
+                    ReadPinnedEngineeringFile(outputFile, closed["LOCAL_PERSONAL_OUTPUT_SHA256"], 4096),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                    { AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow });
+                if (output is { Version: 2 })
+                    mixed = output;
+            }
             if (quarantined)
             {
                 await MacLocalPostgreSql.RebindQuarantinedSubscriptionSender(bin, Database, rebindBackup, deployment,
@@ -283,7 +293,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_FOURTH_QUALIFICATION_QUARANTINE")]
                         : closed.ContainsKey("LOCAL_THIRD_QUALIFICATION_QUARANTINE_FILE")
                         ? [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_THIRD_QUALIFICATION_QUARANTINE")]
-                        : [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE")], token, accepted);
+                        : [ReadPlan("LOCAL_QUALIFICATION_QUARANTINE"), ReadPlan("LOCAL_ADDITIONAL_QUALIFICATION_QUARANTINE")], token, accepted, mixed);
             }
             else
                 await MacLocalPostgreSql.RebindDisabledSubscriptionSender(bin, Database, rebindBackup, deployment, rebindWorkspaceId,

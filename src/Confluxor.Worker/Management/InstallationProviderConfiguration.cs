@@ -18,7 +18,11 @@ internal sealed partial class InstallationManagementApi
         [property: JsonRequired] int Version, [property: JsonRequired] Guid Operation,
         [property: JsonRequired] long ExpectedRevision, [property: JsonRequired] string Provider,
         [property: JsonRequired] int MaximumWords, [property: JsonRequired] int MaximumSerializedBytes);
-    private sealed record ProviderInputLimitView(string Provider, int MaximumWords, int MaximumSerializedBytes, string Source);
+    private sealed record ProviderInputLimitView(string Provider, int MaximumWords, int MaximumSerializedBytes, string Source)
+    {
+        public SubscriptionInputLimits? StoredOverride { get; init; }
+        public PersonalBuildLimits? QualifiedBuildBudget { get; init; }
+    }
     private sealed record ProviderInputLimitResponse(int Version, long Revision, ProviderInputLimitView[] Routes);
 
     private static async Task<GenerationReply> ProviderInputLimitsLifecycle(HttpContext context, bool change,
@@ -60,7 +64,12 @@ internal sealed partial class InstallationManagementApi
             var stored = state.Ceilings.SingleOrDefault(entry => entry.Provider == route.Route.ProviderId);
             var limits = route.EffectiveDeploymentInput(stored?.Limits);
             return new ProviderInputLimitView(route.Route.ProviderId, limits.MaximumWords, limits.MaximumSerializedBytes,
-                stored is null && route.Evidence.SubscriptionInputLimits is null ? "default" : "route");
+                stored is null && route.Evidence.SubscriptionInputLimits is null ? "default" : "route")
+            {
+                StoredOverride = stored?.Limits,
+                QualifiedBuildBudget = route.PersonalBuildBudget is { } budget
+                    ? budget.Resolve(route.DedicatedSubscriptionRoute) with { Input = limits } : null
+            };
         }).ToArray();
         return Current() ? new(200, JsonSerializer.SerializeToUtf8Bytes(new ProviderInputLimitResponse(1, state.Revision, routes),
             ProviderConfigWire.Default.ProviderInputLimitResponse)) : new(403);

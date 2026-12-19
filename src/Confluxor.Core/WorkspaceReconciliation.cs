@@ -4,7 +4,20 @@ using Confluxor.Core.Observability;
 
 namespace Confluxor.Core.Scheduling;
 
-public sealed record ReconciliationCase(Guid Job, Guid Dispatch, long Version, string Reason);
+public sealed record ReconciliationCase(Guid Job, Guid Dispatch, long Version, string Reason)
+{
+    public DateTimeOffset? LeaseExpiresAtUtc { get; init; }
+    public ReconciliationHeldCapacity? HeldCapacity { get; init; }
+}
+public sealed record ReconciliationHeldCapacity(decimal? GlobalOutputTokens, decimal? ProviderOutputTokens,
+    decimal? GlobalConcurrency, decimal? ProviderConcurrency)
+{
+    public static ReconciliationHeldCapacity? Create(decimal? globalOutput, decimal? providerOutput,
+        decimal? globalConcurrency, decimal? providerConcurrency) =>
+        globalOutput is null && providerOutput is null && globalConcurrency is null && providerConcurrency is null
+            ? null : new(globalOutput, providerOutput, globalConcurrency, providerConcurrency);
+}
+
 public sealed record ReceiptResolution(SchedulingStatus Status, ScheduledState? State = null);
 
 public interface IAuthenticatedWorkspaceReconciliation
@@ -128,8 +141,27 @@ public sealed partial class SchedulingTransaction
         return jobs.Values.Where(j => j.State == ScheduledState.ReconciliationRequired && j.DispatchId.HasValue &&
                 j.Work.Id.CompareTo(after) > 0 && registered.Contains(j.Work.Id))
             .OrderBy(j => j.Work.Id).Take(limit)
-            .Select(j => new ReconciliationCase(j.Work.Id, j.DispatchId!.Value, j.Version, j.Reason.ToString()))
+            .Select(j => new ReconciliationCase(j.Work.Id, j.DispatchId!.Value, j.Version, j.Reason.ToString())
+                { LeaseExpiresAtUtc = j.LeaseExpiresAt, HeldCapacity = HeldCapacity(j) })
             .ToImmutableArray();
+
+        ReconciliationHeldCapacity? HeldCapacity(ScheduledJob job)
+        {
+            var held = reservations.Values.Where(row => row.JobId == job.Work.Id && row.Epoch == job.Lease?.Epoch && row.Held > 0)
+                .Join(accounts.Values, row => row.AccountId, account => account.Definition.Id,
+                    (row, account) => (row.Held, account.Definition))
+                .ToArray();
+            decimal? ScopeTotal(CapacityScope scope, ResourceKind kind)
+            {
+                var total = held.Where(row => row.Definition.Scope == scope && row.Definition.Resource.Kind == kind &&
+                    (scope != CapacityScope.Provider || row.Definition.ScopeId == job.Work.ProviderId)).Sum(row => row.Held);
+                return total > 0 ? total : null;
+            }
+            return ReconciliationHeldCapacity.Create(ScopeTotal(CapacityScope.Global, ResourceKind.OutputTokens),
+                ScopeTotal(CapacityScope.Provider, ResourceKind.OutputTokens),
+                ScopeTotal(CapacityScope.Global, ResourceKind.ConcurrentExecutions),
+                ScopeTotal(CapacityScope.Provider, ResourceKind.ConcurrentExecutions));
+        }
     }
 
     internal ReceiptResolution CheckResolution(Guid workspace, Guid actor, Guid id, Guid dispatch, long version)

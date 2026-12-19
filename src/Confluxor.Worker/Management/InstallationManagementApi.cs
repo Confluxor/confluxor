@@ -84,6 +84,7 @@ internal sealed partial class InstallationManagementApi
     [JsonSerializable(typeof(CeilingRequest))]
     [JsonSerializable(typeof(CeilingReceipt))]
     [JsonSerializable(typeof(FundingPage))]
+    [JsonSerializable(typeof(PersonalCapacityPage))]
     [JsonSerializable(typeof(DiscoveredModels))]
     [JsonSerializable(typeof(VersionedDiscovery))]
     [JsonSerializable(typeof(ProviderModelQualification))]
@@ -222,6 +223,10 @@ internal sealed partial class InstallationManagementApi
         {
             context.Response.Headers.CacheControl = "no-store";
             var verifiesCustody = operation == VerifyCredentialCustody;
+            var personalCapacity = operation == Finance && providerAction == "personal-capacity";
+            if (personalCapacity && (context.Request.Query.Count != 0 ||
+                context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true))
+                return Results.BadRequest();
             var namesCredential = operation is ReadCredentials or ValidateCredentials or VerifyCredentialCustody;
             var providerRegistration = operation is ProviderRegistrationRead or ProviderRegistrationManage;
             var engineeringRouting = operation is RoutingRead or RoutingManage;
@@ -340,8 +345,8 @@ internal sealed partial class InstallationManagementApi
                     (op != RuntimeRead || current.Grants.Contains(new(actor.PrincipalId, Observe))) &&
                     (op is not (ManageFunding or ReconcileBilling) || CanReadFunding()) && (op != ReconcileBilling || billing?.ResponseDelivery != null) && (op != DiscoverModels || CanReadProviders()) &&
                     (op is not (ReadCredentials or ValidateCredentials or VerifyCredentialCustody) || credentials != null && CanReadCredentials());
-                var permits = operation == null || Permits(operation);
-                var target = readModelQualification ? $"{Providers}/model-qualification/{provider}" : foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}{(discoveryReceipt ? "/receipt" : null)}" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
+                var permits = operation == null || (!personalCapacity || actor.PrincipalId == deployment) && Permits(operation);
+                var target = readModelQualification ? $"{Providers}/model-qualification/{provider}" : foundational ? "installation.governance.read/foundational-rules" : namesCredential ? $"{operation}/{provider ?? "list"}" : operation == DiscoverModels ? $"{DiscoverModels}/{provider}{(discoveryReceipt ? "/receipt" : null)}" : personalCapacity ? "installation.finance.read/personal-capacity" : operation == Finance ? FormattableString.Invariant($"{Finance}/{after:D}/{limit}") : operation ?? "session.capabilities";
                 var resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target)));
                 if (operation == ProviderConfigurationRead && providerAction != null)
                     resource = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{ProviderConfigurationRead}/{providerAction}")));
@@ -435,7 +440,14 @@ internal sealed partial class InstallationManagementApi
                     }
                     plan = validation.Plan;
                 }
-                if (operation == Finance && journal is not IGlobalFundingReader)
+                PersonalCapacityPage? capacity = null;
+                if (personalCapacity)
+                {
+                    if (journal is not IPersonalCapacityReader reader) return Results.StatusCode(503);
+                    capacity = await reader.ReadPersonalCapacityAsync(deployment, actor.PrincipalId, context.RequestAborted);
+                    if (capacity is null) return Results.StatusCode(403);
+                }
+                else if (operation == Finance && journal is not IGlobalFundingReader)
                     return Results.StatusCode(503);
                 RecentDecisions? audit = null;
                 if (operation == Audit && !foundational)
@@ -676,6 +688,7 @@ internal sealed partial class InstallationManagementApi
                     Audit when foundational => JsonSerializer.SerializeToUtf8Bytes(new FoundationalRules(GuardrailExceptionApi.PolicyVersion,
                         GuardrailExceptionApi.FoundationalRules()), Wire.Default.FoundationalRules),
                     Audit => JsonSerializer.SerializeToUtf8Bytes(audit!, Wire.Default.RecentDecisions),
+                    Finance when personalCapacity => JsonSerializer.SerializeToUtf8Bytes(capacity!, Wire.Default.PersonalCapacityPage),
                     Finance => JsonSerializer.SerializeToUtf8Bytes(await FundingProjection((IGlobalFundingReader)journal, after, limit, fundingManaged, deployment, context.RequestAborted), Wire.Default.FundingPage),
                     DeliveryRead => JsonSerializer.SerializeToUtf8Bytes(await DeliveryObservation(telemetry, context.RequestAborted),
                         PurposeBoundWire.Default.DeliveryPage),
@@ -817,6 +830,8 @@ internal sealed partial class InstallationManagementApi
         app.MapGet("/api/v1/platform/governance/rules", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit, foundational: true)));
         app.MapGet("/api/v1/platform/governance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Audit)));
         app.MapPost("/api/v1/platform/finance/ceiling", (Func<HttpContext,Task<IResult>>)(c => Handle(c,ManageFunding)));
+        app.MapGet("/api/v1/platform/finance/personal-capacity",
+            (Func<HttpContext, Task<IResult>>)(c => Handle(c, Finance, providerAction: "personal-capacity")));
         app.MapGet("/api/v1/platform/finance", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Finance)));
         app.MapPost("/api/v1/platform/configuration/plan", (Func<HttpContext, Task<IResult>>)(c => Handle(c, PlanConfiguration)));
         app.MapGet("/api/v1/platform/configuration", (Func<HttpContext, Task<IResult>>)(c => Handle(c, Configuration)));

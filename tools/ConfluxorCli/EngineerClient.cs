@@ -35,6 +35,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] or
             ["bootstrap", "status" or "personal-workspace", ..] or
             ["workspace", "list"] or ["observe", "exception-history", ..] or
+            ["platform", "finance", "personal-capacity"] or
             ["platform", "capabilities" or "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or
                 "trust" or "incidents" or "providers" or "finance" or "governance" or "governance-rules" or
                 "governance-decisions" or "governance-exceptions" or "telemetry-deliveries" or "quality" or "drift"];
@@ -345,6 +346,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = "api/v1/platform/governance/rules"; break;
                 case ["platform", "incidents"]:
                     path = "api/v1/platform/observability/incidents"; break;
+                case ["platform", "finance", "personal-capacity"]:
+                    path = "api/v1/platform/finance/personal-capacity";
+                    break;
                 case ["platform", "configuration" or "observability" or "infrastructure" or "runtime" or "queue" or "trust" or "providers" or "finance" or "governance"]:
                     path = $"api/v1/platform/{args[1]}"; break;
                 case ["workspace", "allowance", var allocation, var funding, var limit, var opening]

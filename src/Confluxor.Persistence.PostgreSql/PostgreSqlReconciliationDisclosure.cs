@@ -37,7 +37,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         var version = await SchedulingRevisionAsync(db,ct);
         if (!currentIdentity() || !await IsReconciliationAdminAsync(db,workspace,actor,ct)) return (version,null);
         using var command = db.Command("""
-            SELECT j.job_id,j.dispatch_id,j.version,j.reason FROM orchestration.scheduled_jobs j
+            SELECT j.job_id,j.dispatch_id,j.version,j.reason,j.lease_expires_at,
+                held.global_tokens,held.provider_tokens,held.global_slots,held.provider_slots
+            FROM orchestration.scheduled_jobs j
+            CROSS JOIN LATERAL (
+                SELECT sum(r.held_amount) FILTER (WHERE a.scope=0 AND a.resource_kind=$6) AS global_tokens,
+                    sum(r.held_amount) FILTER (WHERE a.scope=1 AND a.resource_kind=$6) AS provider_tokens,
+                    sum(r.held_amount) FILTER (WHERE a.scope=0 AND a.resource_kind=$7) AS global_slots,
+                    sum(r.held_amount) FILTER (WHERE a.scope=1 AND a.resource_kind=$7) AS provider_slots
+                FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING(account_id)
+                WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch AND r.held_amount>0
+                    AND (a.scope=0 OR a.scope=1 AND a.scope_id=j.provider_id) AND a.resource_kind IN ($6,$7)
+            ) held
             WHERE j.state=$1 AND j.dispatch_id IS NOT NULL AND j.job_id>$2
               AND EXISTS (SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
                 AND c.event_kind=$3 AND c.payload #>> '{Inputs,MembershipRevision}' IS NOT NULL
@@ -45,11 +56,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             ORDER BY j.job_id LIMIT $5
             """,
             Small((short)ScheduledState.ReconciliationRequired),Uuid(after),Small((short)ClarificationEventKind.Registered),
-            Param(NpgsqlDbType.Array | NpgsqlDbType.Text, ScopeForms(workspace)),Int(limit));
+            Param(NpgsqlDbType.Array | NpgsqlDbType.Text, ScopeForms(workspace)),Int(limit),
+            Small((short)ResourceKind.OutputTokens),Small((short)ResourceKind.ConcurrentExecutions));
         var rows = ImmutableArray.CreateBuilder<ReconciliationCase>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetInt64(2),
-            ((SchedulingReason)reader.GetInt16(3)).ToString()));
+            ((SchedulingReason)reader.GetInt16(3)).ToString())
+        {
+            LeaseExpiresAtUtc = OptionalTime(reader, 4),
+            HeldCapacity = ReconciliationHeldCapacity.Create(Amount(5), Amount(6), Amount(7), Amount(8))
+        });
+        decimal? Amount(int column) => reader.IsDBNull(column) ? null : reader.GetDecimal(column);
         return (version,rows.ToImmutable());
     }
 

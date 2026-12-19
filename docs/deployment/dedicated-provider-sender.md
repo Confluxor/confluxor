@@ -618,3 +618,36 @@ ceiling authorizes the selected route limits. Existing deployment and workspace
 input overrides remain active until their authorized revision. Calculate each
 applicable output account from the planned stages, existing reservations and
 usage, and the full output reservation for any concurrent qualification.
+
+For a stopped named profile with mixed history, pin the version 2
+`personal-output.json` in the closed selection before running
+`rebind-disabled-subscription-sender`. Include every retained qualification
+and unresolved author operation. Keep the individually pinned qualification
+plans in the selection. The Host checks each author against its actual parent
+checkpoint, the accepted remote Git intent and its sealed source, and verifies
+the dispatch evidence and reservation digest. Multiple authors can refer to the
+same parent. Extra provider jobs with unsettled effects or an unlisted child of
+a preserved parent cause refusal. The rebind leaves the sender disabled and
+changes only its qualification. The existing
+`--accepted-author-sha256` path still requires its separate proof and consumed
+permit. Retain the exact cold backup for rollback.
+
+### Read-only subscription capacity and budgets
+
+Use `platform finance personal-capacity` in the CLI or
+`GET /api/v1/platform/finance/personal-capacity` from the management API.
+The personal installation owner needs the existing installation finance read
+grant and corresponding session scope. The response reports declared capacity,
+consumption and reserved amounts for global and provider OutputTokens and
+ConcurrentExecutions accounts. A reserved concurrency slot can belong to an
+expired uncertain dispatch. When configured, the response shows the pinned output overlay separately.
+The response does not subtract quarantine occupancy or treat the overlay as
+available capacity. Use workspace recovery to read
+uncertain dispatches, their lease expiries and their retained output and
+concurrency reservations.
+
+The deployment input-limit read includes the stored override and qualified
+route budget when available. The workspace provider read reports workspace
+input overrides. Read the stage context's subscription budget from the run
+graph for the effective limits and origin recorded at dispatch. The graph still
+requires the run's existing workspace and source authority.

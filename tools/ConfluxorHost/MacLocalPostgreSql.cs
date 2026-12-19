@@ -45,9 +45,13 @@ internal static class MacLocalPostgreSql
     [SupportedOSPlatform("macos")]
     internal static Task RebindQuarantinedSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string previousQualification, string qualification, Guid epoch,
-        PersonalQualificationQuarantine[] quarantines, CancellationToken token, AcceptedAuthorRebind? accepted = null)
+        PersonalQualificationQuarantine[] quarantines, CancellationToken token, AcceptedAuthorRebind? accepted = null,
+        PersonalOutputAdmission? mixed = null)
     {
-        if (accepted is not null && (!accepted.Valid || quarantines.Length != 5 ||
+        if (mixed is not null && (accepted is not null || mixed is not { Version: 2, Valid: true, Quarantines: { } plans } ||
+                mixed.Owner != deployment || mixed.Workspace != workspace || mixed.Provider != provider ||
+                !quarantines.All(plans.Contains)) ||
+            accepted is not null && (!accepted.Valid || quarantines.Length != 5 ||
                 quarantines.Any(p => p.Operation == accepted.Run || p.Operation == accepted.Author.Job ||
                     p.Dispatch == accepted.Author.Dispatch)) ||
             quarantines.Length is not (2 or 3 or 4 or 5) ||
@@ -60,7 +64,8 @@ internal static class MacLocalPostgreSql
                 p.EvidenceSha256 is not { Length: 64 } || !p.EvidenceSha256.All(char.IsAsciiHexDigitLower)))
             throw new LocalSetupException("Exact distinct qualification quarantines are required.");
         return ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace,
-            provider, qualification, epoch, false, null, null, token, previousQualification, quarantines, accepted);
+            provider, qualification, epoch, false, null, null, token, previousQualification, quarantines, accepted,
+            mixed?.Quarantines?.Length == quarantines.Length ? null : mixed);
     }
 
     [SupportedOSPlatform("macos")]
@@ -121,19 +126,22 @@ internal static class MacLocalPostgreSql
     }
 
     private static string QuarantinedSubscriptionHistory(string provider, Guid owner,
-        Guid workspace, PersonalQualificationQuarantine[] quarantines, AcceptedAuthorRebind? accepted)
+        Guid workspace, PersonalQualificationQuarantine[] quarantines, AcceptedAuthorRebind? accepted,
+        PersonalOutputAdmission? mixed)
     {
         var expectedRows = quarantines.Length + (accepted is null ? 0 : 2);
         var pairs = string.Join(", ", quarantines.Select(p => $"('{p.Operation:D}'::uuid, '{p.Dispatch:D}'::uuid, '{p.Qualification}')"));
-        return $"""
-            IF (SELECT count(*) FROM orchestration.scheduled_jobs j
+        var coverage = mixed is null ? $"""
+            (SELECT count(*) FROM orchestration.scheduled_jobs j
                 WHERE j.provider_id='{provider}' AND NOT (
                     j.state={(int)ScheduledState.Completed} AND j.terminal_confirmed
                     AND EXISTS (SELECT FROM accounting.settlement_events s
                         WHERE s.job_id=j.job_id AND s.terminal_confirmed)
                     AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
-                        WHERE r.job_id=j.job_id AND r.held_amount<>0))) <> {expectedRows} OR
-               (SELECT count(*)
+                        WHERE r.job_id=j.job_id AND r.held_amount<>0))) <> {expectedRows}
+            """ : "false";
+        return $"""
+            IF {coverage} OR (SELECT count(*)
                 FROM (VALUES {pairs}) AS expected(job, dispatch, qualification)
                 JOIN orchestration.scheduled_jobs j ON j.job_id=expected.job AND j.dispatch_id=expected.dispatch
                 CROSS JOIN LATERAL (
@@ -163,6 +171,99 @@ internal static class MacLocalPostgreSql
                 RAISE EXCEPTION 'Subscription sender history does not match the preserved quarantines';
             END IF;
             {(accepted is null ? string.Empty : AcceptedAuthorHistory(provider, owner, workspace, accepted))}
+            {(mixed is null ? string.Empty : MixedSubscriptionHistory(provider, owner, workspace, quarantines, mixed))}
+            """;
+    }
+
+    private static string MixedSubscriptionHistory(string provider, Guid owner, Guid workspace,
+        PersonalQualificationQuarantine[] qualifications, PersonalOutputAdmission policy)
+    {
+        var authors = policy.Quarantines!.Except(qualifications).ToArray();
+        var expected = string.Join(", ", authors.Select(plan =>
+            $"('{plan.Operation:D}'::uuid, '{plan.Dispatch:D}'::uuid, '{plan.Qualification}')"));
+        var qualificationIds = string.Join(", ", qualifications.Select(plan => $"'{plan.Operation:D}'::uuid"));
+        return $$"""
+            IF EXISTS (
+                WITH expected(job, dispatch, qualification) AS (VALUES {{expected}}),
+                verified AS (
+                    SELECT j.job_id AS child, p.job_id AS parent
+                    FROM expected x
+                    JOIN orchestration.scheduled_jobs j ON j.job_id=x.job AND j.dispatch_id=x.dispatch
+                    JOIN orchestration.scheduled_jobs p ON
+                        split_part(j.work_reference, ':', 2)=replace(p.job_id::text, '-', '')
+                    JOIN orchestration.clarification_events root ON root.job_id=p.job_id AND
+                        split_part(j.work_reference, ':', 3)=replace(root.event_id::text, '-', '')
+                    JOIN orchestration.engineering_run_intents i ON i.run_id=p.job_id
+                    JOIN orchestration.tasks t ON t.task_key=p.task_key AND t.task_id=i.task_id::text
+                        AND t.project_id=i.project_id::text
+                    JOIN orchestration.engineering_source_baselines b USING(workspace_id, run_id)
+                    CROSS JOIN LATERAL (
+                        SELECT payload FROM orchestration.clarification_events
+                        WHERE job_id=j.job_id ORDER BY job_version DESC LIMIT 1
+                    ) author
+                    CROSS JOIN LATERAL (
+                        SELECT bool_and(r.held_amount=r.reserved_amount AND r.actual_amount IS NULL) AS intact,
+                            count(DISTINCT (a.scope,a.resource_kind)) FILTER (
+                                WHERE (a.scope=0 AND a.account_id='{{policy.GlobalAccount:D}}' OR
+                                       a.scope=1 AND a.account_id='{{policy.ProviderAccount:D}}' AND a.scope_id=j.provider_id)
+                                          AND a.resource_kind=5 AND r.held_amount>0
+                                   OR (a.scope=0 OR a.scope=1 AND a.scope_id=j.provider_id)
+                                          AND a.resource_kind=9 AND r.held_amount=1) AS required,
+                            upper(encode(sha256(convert_to('orchestrix-provider-reservations-v1' || chr(10) ||
+                                string_agg(replace(a.account_id::text, '-', '') || ':' || a.resource_kind || ':' ||
+                                    coalesce(a.currency, '') || ':' || coalesce(a.quota_window, '') || ':' ||
+                                    trim_scale(r.reserved_amount)::text || chr(10), '' ORDER BY a.account_id), 'UTF8')), 'hex')) AS digest
+                        FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING (account_id)
+                        WHERE r.job_id=j.job_id AND r.lease_epoch=j.lease_epoch
+                    ) held
+                    WHERE i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                        AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}} AND i.source_kind='remote-git'
+                        AND b.repository_id=i.repository_id AND b.source_policy=i.source_policy
+                        AND p.provider_id='{{provider}}' AND p.governed AND p.state={{(int)ScheduledState.Queued}}
+                        AND p.claims=0 AND p.dispatch_id IS NULL AND p.lease_token IS NULL AND NOT p.terminal_confirmed
+                        AND p.work_version=i.task_revision
+                        AND root.payload#>'{Inputs,EngineeringIntent,Intent}' @> jsonb_build_object(
+                            'Workspace',i.workspace_id,'Principal',i.principal_id,'Operation',i.operation_id,
+                            'Run',i.run_id,'Project',i.project_id,'Task',i.task_id,'TaskRevision',i.task_revision,
+                            'Imported',true,'Mode',i.mode)
+                        AND root.payload#>>'{Inputs,EngineeringIntent,Source,Digest}'=b.artifact_digest
+                        AND root.payload#>>'{Inputs,EngineeringIntent,RouteVersion}'=x.qualification
+                        AND root.payload#>>'{Inputs,EngineeringIntent,AuthorRecovery}' IS NULL
+                        AND j.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:author:[a-fA-F0-9]{64}$'
+                        AND j.provider_id=p.provider_id AND j.task_key=p.task_key AND j.work_version=p.work_version
+                        AND j.governed AND j.funding=1 AND j.state={{(int)ScheduledState.ReconciliationRequired}}
+                        AND j.reason={{(int)SchedulingReason.UncertainDispatch}} AND j.claims=1
+                        AND NOT j.terminal_confirmed AND j.lease_token IS NOT NULL AND j.lease_expires_at <= clock_timestamp()
+                        AND author.payload->'PersonalProviderManagedSubscription'='true'::jsonb
+                        AND coalesce(author.payload->'RetainsEngineeringOutput', 'false'::jsonb)='false'::jsonb
+                        AND author.payload#>>'{ProviderDispatch,Model}'=root.payload#>>'{Inputs,EngineeringIntent,Route,Model}'
+                        AND author.payload#>>'{ProviderDispatch,FundingAuthority}' IS NULL
+                        AND author.payload->'ProviderDispatch' @> jsonb_build_object(
+                            'Workspace','{{workspace:D}}','Principal','{{owner:D}}','Job',j.job_id,'Dispatch',j.dispatch_id,
+                            'LeaseEpoch',j.lease_epoch,'Provider',j.provider_id,'WorkRevision',j.work_version,
+                            'Qualification',x.qualification,'Funding',1)
+                        AND held.intact AND held.required=4 AND held.digest=author.payload#>>'{ProviderDispatch,ReservationDigest}'
+                        AND NOT EXISTS (SELECT FROM accounting.settlement_events e WHERE e.job_id=j.job_id
+                            AND (e.terminal_confirmed OR EXISTS (SELECT FROM jsonb_array_elements(e.observations) observation
+                                WHERE observation->>'Amount' IS NOT NULL
+                                    AND (observation#>>'{Resource,Kind}' IS DISTINCT FROM '11' OR observation->>'Amount'<>'0'))))
+                        AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=p.job_id)
+                )
+                SELECT FROM expected x WHERE NOT EXISTS (SELECT FROM verified v WHERE v.child=x.job)
+                UNION ALL
+                SELECT FROM orchestration.scheduled_jobs j
+                WHERE j.provider_id='{{provider}}' AND j.job_id NOT IN ({{qualificationIds}})
+                    AND NOT EXISTS (SELECT FROM verified v WHERE j.job_id IN (v.child,v.parent))
+                    AND NOT (j.state={{(int)ScheduledState.Completed}} AND j.terminal_confirmed
+                        AND EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id AND s.terminal_confirmed)
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id AND r.held_amount<>0))
+                UNION ALL
+                SELECT FROM orchestration.scheduled_jobs j JOIN verified v ON
+                    starts_with(j.work_reference, 'v02-stage:' || replace(v.parent::text, '-', '') || ':')
+                WHERE NOT EXISTS (SELECT FROM verified child WHERE child.child=j.job_id)
+            ) THEN
+                RAISE EXCEPTION 'Subscription sender history does not match the preserved mixed quarantines';
+            END IF;
             """;
     }
 
@@ -233,7 +334,8 @@ internal static class MacLocalPostgreSql
     private static async Task ConfigureSubscriptionSender(string bin, string databaseDirectory, string backup,
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
         Func<string>? prepareVerifier, bool? authorityEnabled, CancellationToken token,
-        string? previousQualification = null, PersonalQualificationQuarantine[]? quarantines = null, AcceptedAuthorRebind? accepted = null)
+        string? previousQualification = null, PersonalQualificationQuarantine[]? quarantines = null, AcceptedAuthorRebind? accepted = null,
+        PersonalOutputAdmission? mixed = null)
     {
         const string login = SubscriptionSender;
         if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
@@ -315,7 +417,7 @@ internal static class MacLocalPostgreSql
                 IF EXISTS (SELECT FROM orchestration.scheduled_jobs WHERE provider_id='{provider}') THEN
                     RAISE EXCEPTION 'Subscription sender has scheduler history';
                 END IF;
-                """ : QuarantinedSubscriptionHistory(provider, deployment, workspace, quarantines, accepted);
+                """ : QuarantinedSubscriptionHistory(provider, deployment, workspace, quarantines, accepted, mixed);
             change = $"""
                 {historyGuard}
                 UPDATE orchestration.subscription_sender_authority
