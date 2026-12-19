@@ -78,7 +78,8 @@ internal static class ChatGptOAuthTrustChecks
         var bridge = HybridCurlTransport.RequireConfigured();
         using var handler = expected == "legacy-pass"
             ? bridge.Handler(uri => uri == endpoint, File.ReadAllBytes(root))
-            : bridge.HandlerWithRevocation(uri => uri == endpoint, File.ReadAllBytes(root), File.ReadAllBytes(crls));
+            : bridge.HandlerWithRevocation(uri => uri == endpoint, File.ReadAllBytes(root), File.ReadAllBytes(crls),
+                ChatGptRegistration.OAuthDocumentMaximumBytes);
         using var client = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(8) };
         try
         {

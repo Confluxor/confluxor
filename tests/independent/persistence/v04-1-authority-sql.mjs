@@ -97,12 +97,13 @@ export async function checkDispatchAuthoritySql(db) {
 
         const checkpointSource = read('PostgreSqlSchedulingReads');
         const base = [...checkpointSource.matchAll(/"""\s*(SELECT event_id,[\s\S]*?)\s*"""/g)][0][1].trim();
-        const [,registeredClause,latestClause] = checkpointSource.match(/predicate = registered \? "([^"]+)" : "([^"]+)"/);
+        const [,registeredClause,previousClause,latestClause] = checkpointSource.match(/predicate = registered \? "([^"]+)"\s*:\s*previous \? "([^"]+)"\s*:\s*"([^"]+)"/);
         const checkpoints = async (job,clause) => (await db.query(base + clause,[job],{rowMode:'array'})).rows;
         assert.deepEqual(await checkpoints(principal,registeredClause), []);
         await enqueueEvent(unrelated, connection, 2);
         assert.deepEqual((await checkpoints(connection, registeredClause)).map(r => r[0]), [connection, unrelated]);
         assert.deepEqual((await checkpoints(connection, latestClause)).map(r => r[0]), [unrelated]);
+        assert.deepEqual((await checkpoints(connection, previousClause)).map(r => r[0]), [connection]);
         console.log('PASS bounded queue SQL: ordered keyset pagination, engineering roots and missing/duplicate registration visibility.');
         console.log('PASS scoped dispatch SQL: current membership, tenant isolation, allowance enrollment, exact hold, source projection and identity collision.');
     } finally {

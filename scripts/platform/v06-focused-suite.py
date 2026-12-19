@@ -109,7 +109,7 @@ def flatten(suite):
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) < 3:
         return 2
     directory, pattern = sys.argv[1:3]
     out = Observations()
@@ -134,9 +134,17 @@ def main():
             loaded = unittest.defaultTestLoader.loadTestsFromName(source.stem)
         else:
             loaded = unittest.defaultTestLoader.discover(directory, pattern=pattern)
-        if len(sys.argv) == 4:
-            loaded = unittest.TestSuite(case for case in flatten(loaded)
-                                        if type(case).__name__ == sys.argv[3] or case.id().endswith("." + sys.argv[3]))
+        if selectors := sys.argv[3:]:
+            cases = list(flatten(loaded))
+            groups = [[case for case in cases
+                       if type(case).__name__ == selector or case.id().endswith("." + selector)]
+                      for selector in selectors]
+            if not all(groups):
+                return 2
+            chosen = [case for group in groups for case in group]
+            if len({case.id() for case in chosen}) != len(chosen):
+                return 2
+            loaded = unittest.TestSuite(chosen)
         selected = loaded.countTestCases()
         result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=CountedResult).run(loaded)
     for line in (*out.rows, *out.fixtures):

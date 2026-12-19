@@ -249,15 +249,18 @@ class InflightRuntime(funded.FundedRuntime):
 
     @classmethod
     def prepare_databases(cls):
-        # The tracked seed pins 45 migrations; this baseline embeds more. Build a private copy
-        # with the current inventory instead of changing the protected fixture.
+        # Build a private seed copy for the current inventory. The tracked suite
+        # retains its explicit migration assertions.
         count = len(list(MIGRATIONS.glob("portable.*.sql")))
         seed = cls.root / "seed-copy"
         seed.mkdir(mode=0o700)
         for source in SEED_PROJECT.parent.glob("*.cs"):
             text = source.read_text()
             if source.name == "Program.cs":
-                text = _replace_once(text, "Enumerable.Range(1001, 45)", f"Enumerable.Range(1001, {count})")
+                import re
+                text, rewritten = re.subn(r"Enumerable\.Range\(1001, [0-9]+\)", f"Enumerable.Range(1001, {count})", text)
+                if rewritten != 1:
+                    raise AssertionError("Expected exactly one migration inventory assertion in the seed.")
             (seed / source.name).write_text(text)
         (seed / "Seed.csproj").write_text(_replace_once(SEED_PROJECT.read_text(),
             "../../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj",

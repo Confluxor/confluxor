@@ -54,17 +54,34 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
     '''
     if (Env("FIXTURE_FUNDING") == "MeteredMonetary")
     {
-        var competing = await store.CreateEngineeringRunIntentAsync(workspaceId, actor,
-            new(Guid.NewGuid(), project, saved.Id, saved.Revision, WorkflowMode.Build, task.Id, task.Revision, null),
-            Resolve, Current, ct);
-        var other = competing.Intent ?? throw new InvalidOperationException("register competing imported Build");
-        var otherSource = await capture.CaptureRemoteAsync(other, allowLoopbackFixture: true, _ => Task.FromResult(true), ct)
-            ?? throw new InvalidOperationException("capture competing Build source");
-        var sealedOther = await store.SealEngineeringSourceAsync(other, otherSource, ResolveForProject, Current, ct)
-            ?? throw new InvalidOperationException("seal competing Build source");
-        var refused = await workflow.SubmitIntentAsync(other, sealedOther, Resolve, Current, ct);
+        var duplicate = await SubmitCompetingBuild(task, "same-task duplicate");
+        Require(duplicate is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.TaskExecutionConflict,
+            Job: null, RefusedResource: null }, "refuse duplicate execution independently of capacity");
+
+        var issue = task.Issue ?? throw new InvalidOperationException("read imported issue fixture");
+        var secondIssue = issue with { Id = "700002", Key = "700002" };
+        var inserted = await store.TransactAsync(tx => tx.ApplyWorkSourcePage(scope, admin,
+            tx.ReadWorkSource(scope, admin)!.Version, new([issue, secondIssue]), clock.GetUtcNow(), null), ct);
+        Require(inserted == SchedulingStatus.Applied, "import a distinct task in the same funding scope");
+        var secondTask = await store.TransactAsync(tx => tx.ReadBacklog(workspaceId, actor, Guid.Empty, 20)!
+            .Value.Single(item => item.Source == scope && item.Issue?.Id == secondIssue.Id), ct);
+        Require(secondTask.Id != task.Id, "use a distinct imported task");
+        var refused = await SubmitCompetingBuild(secondTask, "distinct-task monetary capacity");
         Require(refused is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.CapacityExhausted,
             RefusedResource.Kind: ResourceKind.MonetarySpend }, "reserve all four paid stages at admission");
+
+        async Task<SchedulingResult> SubmitCompetingBuild(BacklogItem item, string scenario)
+        {
+            var competing = await store.CreateEngineeringRunIntentAsync(workspaceId, actor,
+                new(Guid.NewGuid(), project, saved.Id, saved.Revision, WorkflowMode.Build, item.Id, item.Revision, null),
+                Resolve, Current, ct);
+            var other = competing.Intent ?? throw new InvalidOperationException($"register {scenario}");
+            var otherSource = await capture.CaptureRemoteAsync(other, allowLoopbackFixture: true, _ => Task.FromResult(true), ct)
+                ?? throw new InvalidOperationException($"capture {scenario}");
+            var sealedOther = await store.SealEngineeringSourceAsync(other, otherSource, ResolveForProject, Current, ct)
+                ?? throw new InvalidOperationException($"seal {scenario}");
+            return await workflow.SubmitIntentAsync(other, sealedOther, Resolve, Current, ct);
+        }
     }
     var (returned, _) = await workflow.ContinueAsync''',
 ).replace(

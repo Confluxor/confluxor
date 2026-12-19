@@ -61,8 +61,15 @@ class RegistrationContract(unittest.TestCase):
         def historical_paths(glob, expected):
             if glob == "tests/independent/**/test_*.py":
                 actual = {path.relative_to(ROOT).as_posix() for path in ROOT.glob(glob)}
-                self.assertEqual(LATER_TESTS, actual - set(expected))
-                self.assertEqual(set(expected), actual - LATER_TESTS)
+                later = LATER_TESTS | set(current.v1_reference_extensions.PYTHON_PATHS)
+                self.assertEqual(later, actual - set(expected))
+                self.assertEqual(set(expected), actual - later)
+            elif glob == "tools/ConfluxorHost/tests/*Checks.cs":
+                actual = {path.relative_to(ROOT).as_posix() for path in ROOT.glob(glob)}
+                later = {f"tools/ConfluxorHost/tests/{name}Checks.cs"
+                         for name in current.v1_reference_extensions.HOST}
+                self.assertEqual(later, actual - set(expected))
+                self.assertEqual(set(expected), actual - later)
             else:
                 historical_check(glob, expected)
 
@@ -99,6 +106,24 @@ class RegistrationContract(unittest.TestCase):
         self.assertEqual(list(map(dataclasses.asdict, baseline.retained_v07_inventory())), list(map(dataclasses.asdict, retained)))
         self.assertTrue(set(suite.name for suite in retained).isdisjoint(suite.name for suite in default))
         self.assertEqual(2, len(retained))
+        cumulative = current.cumulative_inventory()
+        extensions = current.v1_reference_extensions
+        added = [suite for suite in cumulative if suite.name.startswith("native-host-")
+                 or suite.name == "v1-cli-export-tls"
+                 or suite.name.removeprefix("v08-").replace("-", "_") in extensions.JOURNEYS]
+        self.assertEqual((22, 15), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
+        self.assertEqual(37, len(added))
+        self.assertTrue(all(suite.command and not suite.withdrawal and not suite.prerequisite for suite in added))
+        self.assertEqual(25, sum(suite.expected_test_bodies or 0 for suite in added))
+        for name, (classes, count) in extensions.JOURNEYS.items():
+            filename = f"test_{name}.py"
+            module = load(f"reference_{name}", ROOT / FIXTURES / filename)
+            bodies = [(selector, test) for selector in classes
+                      for test in unittest.defaultTestLoader.getTestCaseNames(getattr(module, selector))]
+            self.assertEqual(count, len(bodies), filename)
+            suite = next(suite for suite in added if suite.name == "v08-" + name.replace("_", "-"))
+            self.assertEqual([FIXTURES, filename, *classes], suite.command[-(len(classes) + 2):])
+
 
         selected = {suite.name: suite for suite in default if suite.name in APPROVED}
         self.assertEqual(set(APPROVED), set(selected))

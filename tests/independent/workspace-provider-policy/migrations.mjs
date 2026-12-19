@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {verifiedMigrationInventory} from '../persistence/migration-inventory.mjs';
+import {verifiedMigrationInventory, bindSchemaConstants} from '../persistence/migration-inventory.mjs';
 
 const {PGlite} = await import(pathToFileURL(process.argv[2]));
 const directory = new URL('../../../src/Confluxor.Persistence.PostgreSql/Migrations/', import.meta.url);
@@ -18,16 +18,9 @@ const tables = adapter.match(/const string ProviderPolicyTables = "([^"]+)"\s*\+
 const latest = literal(adapter, 'private static async Task<ImmutableArray<WorkspaceProviderPolicy>> ReadProviderPoliciesAsync')
     .replace('{ProviderPolicyColumns}', columns).replace('{ProviderPolicyTables}', tables);
 const metadata = 'orchestrix:portable-v1:migration-metadata', table = 'orchestrix:portable-v1:schema-migrations';
+const technicalLimits = await readFile(new URL('../../../src/Confluxor.Core/PersonalBuildLimits.cs', import.meta.url), 'utf8');
 function bindSenderAuthorityConstants(sql, source) {
-    const names = ['SenderAuthoritySignature', 'MeteredSenderAuthoritySignature', 'MeteredSenderAuthorityBody',
-        'SenderAuthorityStandaloneBody', 'SenderAuthorityEngineeringBody', 'SenderAuthorityScalarBody'];
-    for (const name of names) {
-        const match = source.match(new RegExp('const string ' + name + ' = "([^"]+)";'));
-        assert(match, 'Missing production portable boundary constant ' + name);
-        sql = sql.replaceAll('{{' + name + '}}', match[1]);
-    }
-    assert(!sql.includes('{{'), 'Unresolved production portable boundary interpolation');
-    return sql;
+    return bindSchemaConstants(sql, source, technicalLimits);
 }
 const boundarySource = await readFile(new URL('PortableBoundarySql.cs', directory), 'utf8');
 const boundary = bindSenderAuthorityConstants(literal(boundarySource, 'static string Schema')

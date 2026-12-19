@@ -1,3 +1,4 @@
+import { bindSchemaConstants } from './migration-inventory.mjs';
 // Run with node tests/independent/persistence/v041-relation-checks.mjs /path/to/pglite/dist/index.js
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -27,9 +28,11 @@ function literal(text, declaration) {
 const sql = literal(source, 'using var command = PostgreSqlMigrationSession.Command(connection, transaction, """');
 const bindings = [...source.match(/RuntimeRelationNames\s*=\s*\[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
 const session = literal(boundary, 'const string Session');
-const schema = literal(boundary, 'static string Schema')
+const schema = bindSchemaConstants(literal(boundary, 'static string Schema')
     .replaceAll('{{MigrationHistorySql.PortableMarker}}', 'orchestrix:portable-v1:migration-metadata')
-    .replaceAll('{{MigrationHistorySql.PortableTableMarker}}', 'orchestrix:portable-v1:schema-migrations');
+    .replaceAll('{{MigrationHistorySql.PortableTableMarker}}', 'orchestrix:portable-v1:schema-migrations'),
+    readFileSync("src/Confluxor.Persistence.PostgreSql/Migrations/PortableBoundarySql.cs", "utf8"),
+    readFileSync("src/Confluxor.Core/PersonalBuildLimits.cs", "utf8"));
 const bootstrap = literal(history, 'const string BootstrapSchema') + 'orchestrix:portable-v1:migration-metadata'
     + literal(history, 'const string BootstrapTable') + "orchestrix:portable-v1:schema-migrations';";
 const rows = async (db, query, args = []) => (await db.query(query, args, {rowMode: 'array'})).rows;
@@ -87,8 +90,8 @@ async function securityFixture(migrationCount = 35) {
         `);
         await db.exec(bootstrap);
         const stages = readdirSync(sqlDirectory).filter(name => name.startsWith('portable.')).sort();
-        assert.equal(stages.length, 45);
-        assert.deepEqual(stages.slice(-10), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql', 'portable.1042__subscription_sender_authority.sql', 'portable.1043__subscription_sender_engineering_scope.sql', 'portable.1044__subscription_sender_checkpoint_scalars.sql', 'portable.1045__metered_sender_authority.sql']);
+        assert.equal(stages.length, 51);
+        assert.deepEqual(stages.slice(-16), ['portable.1036__project_execution.sql', 'portable.1037__project_profiles.sql', 'portable.1038__engineering_run_intents.sql', 'portable.1039__engineering_source_baselines.sql', 'portable.1040__remote_build_verification.sql', 'portable.1041__subscription_input_limits.sql', 'portable.1042__subscription_sender_authority.sql', 'portable.1043__subscription_sender_engineering_scope.sql', 'portable.1044__subscription_sender_checkpoint_scalars.sql', 'portable.1045__metered_sender_authority.sql', 'portable.1046__subscription_sender_author_recovery.sql', 'portable.1047__subscription_sender_recovery_continuity.sql', 'portable.1048__subscription_sender_execution_budget.sql', 'portable.1049__stored_subscription_input_limits.sql', 'portable.1050__subscription_sender_checkpoint_flag.sql', 'portable.1051__engineering_task_execution.sql']);
         for (const stage of stages.slice(0, migrationCount)) {
             await db.exec(readFileSync(sqlDirectory + '/' + stage, 'utf8'));
         }

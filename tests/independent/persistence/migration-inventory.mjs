@@ -29,3 +29,18 @@ export async function verifiedMigrationInventory(migrations, names, portable) {
     assert.equal(digest(prefix.join('')), fundingPrefix[Number(portable)]);
     return true;
 }
+
+// SQL copied out of a C# raw interpolated string must resolve the production
+// constants just as the compiled migration boundary does.
+export function bindSchemaConstants(sql, source, limits) {
+    sql = sql.replaceAll(/\{\{(SenderAuthority\w+|MeteredSenderAuthority\w+)\}\}/g, (_, name) => {
+        const match = source.match(new RegExp('const string ' + name + ' = "([^"]+)";'));
+        assert(match, 'Missing production portable boundary constant ' + name);
+        return match[1];
+    });
+    const bytes = limits.match(/const int RequestBytes = ([0-9]+) \* ([0-9]+);/);
+    assert(bytes, 'Missing production request byte bound');
+    sql = sql.replaceAll('{{Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes}}', Number(bytes[1]) * Number(bytes[2]));
+    assert(!sql.includes('{{'), 'Unresolved production portable boundary interpolation');
+    return sql;
+}

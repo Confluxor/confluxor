@@ -16,6 +16,11 @@ Run the two funded regressions through
 Docker database and GitHub fixture. They use synthetic dedicated senders,
 and the metered case exercises reentry after an independently signed fixture
 debit becomes available.
+Run the Issue #50 successor-safety regression through
+`tests/independent/v08/test_imported_build_successor_safety.py` on the same fixture.
+Four concurrent successors admit exactly one, before launch and again after a
+restart. Duplicates are refused with `TaskExecutionConflict` and roll back. Superseded
+runs stay fenced, and their reservations survive restart and stage-grant expiry.
 
 > **Current V1 sequencing.** V09 stays closed. V09.1 provider engineering, V09.2 hosted deployment engineering and V09.3 servicing and integrated local verification are accepted and integrated. V10 prepares documentation and supply-chain evidence, V11 restores strict governance and freezes the exact candidate, and V12 independently assesses it. Actual external provider, deployed credential, hosted, publication and final target acceptance formerly described here are mandatory in [V12.1](../milestones/milestone-v12.1-execution.md) before V13 release. The [transfer matrix](audit/v12.1-acceptance-transfers.csv) preserves original predicates and evidence scopes. The earlier workstream names and receipt scopes below remain traceable.
 

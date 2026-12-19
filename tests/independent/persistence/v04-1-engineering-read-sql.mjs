@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 
 export async function checkEngineeringReadSql(db) {
     const source = readFileSync('src/Confluxor.Persistence.PostgreSql/PostgreSqlEngineeringSchedulingReads.cs', 'utf8');
-    const [prefixSql, receiptSql] = [...source.matchAll(/"""([\s\S]*?)"""/g)].map(m => m[1].trim());
+    const queries = [...source.matchAll(/"""([\s\S]*?)"""/g)].map(m => m[1].trim());
+    const [prefixSql] = queries.filter(sql => sql.startsWith('SELECT job_id,work_reference'));
+    const [receiptSql] = queries.filter(sql => sql.startsWith('SELECT EXISTS(SELECT 1 FROM accounting.settlement_events') ||
+        sql.startsWith('SELECT EXISTS(SELECT FROM accounting.settlement_events'));
+    assert(prefixSql && receiptSql, 'Extract the actual bounded stage and terminal receipt reads');
     const id = n => '04120000-0000-4000-8000-' + String(n).padStart(12, '0');
     const key = n => id(n).replaceAll('-', '');
     const prefix = 'v02-stage:' + key(1) + ':' + key(2) + ':review:';

@@ -154,7 +154,7 @@ Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits", 
     "1500", "8192"], true, true) == 2, "installation mismatched revision refused");
 before = handler.Paths.Count;
 Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits", "set", operation, "0", routeRef,
-    "65537", "8192"], true, true) != 0 && handler.Paths.Count == before, "invalid maximum sends no request");
+    "262145", "8192"], true, true) != 0 && handler.Paths.Count == before, "invalid maximum sends no request");
 var clearOverride = true;
 handler.Reply = _ => (200, $$"""{"version":1,"workspace":"{{w}}","operation":"{{operation}}","revision":4,"installationRevision":"{{installation}}","allowedProviderRefs":null,"subscriptionInputLimitOverrides":[]}""");
 handler.BeforeResponse = async (request, token) =>

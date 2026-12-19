@@ -21,6 +21,7 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import browser_tools
+import v1_reference_extensions
 import postgres_fixture
 
 PYTHON = [sys.executable, "-I", "-B"]
@@ -186,11 +187,11 @@ def inventory():
     projects = {name: f"tests/Confluxor.{name}.Tests/Confluxor.{name}.Tests.csproj" for name in PROJECTS}
     check_registration("tests/Confluxor.*.Tests/*.csproj", projects.values())
     check_registration("tools/ConfluxorHost/tests/*Checks.cs",
-                       [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in PORTABLE])
+                       [f"tools/ConfluxorHost/tests/{n}Checks.cs" for n in (*PORTABLE, *v1_reference_extensions.HOST)])
     for root in ("governance/tests", "tests/independent"):
         check_registration(root + "/**/test_*.py",
                            [p for p in (*PY_SOURCES, *V07_PYTHON, V08_JOURNEYS, V08_REGISTRATION, ENGINEERING_CUSTODY,
-                                        SESSION_BACKUP_REF) if p.startswith(root)])
+                                        SESSION_BACKUP_REF, *v1_reference_extensions.PYTHON_PATHS) if p.startswith(root)])
     check_registration("tests/independent/**/*BrowserChecks.mjs", BROWSERS)
     for file in (*V06_FOCUSED_PYTHON, V06_CLARIFICATION):
         if not (ROOT / file).is_file():
@@ -1058,7 +1059,7 @@ def missing_prerequisites(suite):
             browser_tools.inspect_portal_build()
         except (KeyError, ValueError, OSError) as error:
             return f"{error} Restore the exact portal lock with npm ci --ignore-scripts in frontend/portal."
-    return ""
+    return v1_reference_extensions.missing_prerequisite(suite.name)
 
 
 def observed_command(suite, path, env, progress):
@@ -1121,7 +1122,7 @@ def enforce_cumulative_dispositions(suites):
 def cumulative_inventory(receipts=None):
     import v1_additive
 
-    suites = [*reference_inventory(), *retained_v07_inventory()]
+    suites = [*reference_inventory(), *retained_v07_inventory(), *v1_reference_extensions.inventory(Suite, PYTHON)]
     for name, count, applicability in v09_installed_inventory():
         command = PYTHON + ["scripts/platform/v09-focused-suite.py", name]
         if receipts:

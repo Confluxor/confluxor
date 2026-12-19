@@ -56,7 +56,7 @@ var provider = new OpenAiResponsesProvider(route, _ => new Handler(async (messag
         event: response.completed
         data: {"type":"response.completed","response":{"object":"response","model":"gpt-6.2-sol","status":"completed","usage":{"input_tokens":11234,"input_tokens_details":{"cached_tokens":0},"output_tokens":3,"total_tokens":11237},"output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"ok"}]}]}}
 
-        """) };
+        """ + "\n") };
     response.Content.Headers.ContentType = new("text/event-stream");
     return response;
 }), _ =>
