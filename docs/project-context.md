@@ -72,6 +72,12 @@ session evidence.
 
 The Issue #50 runtime prerequisite adds explicit imported Build successors and durable task ownership. The [V08 operating procedure](implementation/milestone-v08.md#imported-build-successors) describes the authorization and accounting boundary. Exact-candidate verification and pending protected corrections remain in the private milestone checkpoint.
 
+The named Mac Host rebind accepts canonical lowercase author recovery permit
+digests. Offline native checks exercised signed receiver selection, the cold
+rebind and restart on a disposable profile. The valid permit passed, a malformed
+permit was refused, and both runs retained all 35 reservations. The isolated
+pilot's installed qualification remains separate.
+
 ## Historical implementation and verification notes
 
 ### Earlier status notes (historical checkpoint)

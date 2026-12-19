@@ -235,7 +235,7 @@ internal static class MacLocalPostgreSql
                                 AND root.payload#>'{Inputs,EngineeringIntent,AuthorRecovery}' IS NULL
                              OR root.event_kind={{(int)ClarificationEventKind.Superseded}}
                                 AND jsonb_typeof(root.payload#>'{Inputs,EngineeringIntent,AuthorRecovery}')='object'
-                                AND root.payload#>>'{Inputs,EngineeringIntent,AuthorRecovery,PermitSha256}' ~ '^[0-9A-F]{64}$')
+                                AND root.payload#>>'{Inputs,EngineeringIntent,AuthorRecovery,PermitSha256}' COLLATE "C" ~ '^[0-9a-f]{64}$')
                         AND j.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:author:[a-fA-F0-9]{64}$'
                         AND j.provider_id=p.provider_id AND j.task_key=p.task_key AND j.work_version=p.work_version
                         AND j.governed AND j.funding=1 AND j.state={{(int)ScheduledState.ReconciliationRequired}}

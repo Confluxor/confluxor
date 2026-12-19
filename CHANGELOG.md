@@ -1,5 +1,8 @@
 # Changelog
 
+- Accept canonical lowercase author recovery permit digests when validating
+  mixed history for a disabled personal subscription sender rebind.
+
 - Add a separately pinned version 2 quarantine capacity upgrade, bounded catalogue
   renewal between stages, and strict UTF-8 validation for recovered stage responses.
 

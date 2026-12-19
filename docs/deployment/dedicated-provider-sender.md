@@ -625,7 +625,9 @@ For a stopped named profile with mixed history, pin the version 2
 and unresolved author operation. Keep the individually pinned qualification
 plans in the selection. The Host checks each author against its actual parent
 checkpoint, the accepted remote Git intent and its sealed source, and verifies
-the dispatch evidence and reservation digest. Multiple authors can refer to the
+the dispatch evidence and reservation digest. Author recovery permits use the
+canonical lowercase hexadecimal digest emitted by the accepted recovery
+contract. Multiple authors can refer to the
 same parent. Extra provider jobs with unsettled effects or an unlisted child of
 a preserved parent cause refusal. The rebind leaves the sender disabled and
 changes only its qualification. The existing
