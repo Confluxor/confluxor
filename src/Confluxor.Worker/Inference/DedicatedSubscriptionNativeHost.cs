@@ -213,9 +213,16 @@ internal static class DedicatedSubscriptionNativeHost
         }
     }
 
-    internal static async Task<Process> StartMacIngressAsync(Selection state, string socket, CancellationToken token)
+    internal static async Task<Process> StartMacIngressAsync(Selection state, string socket, CancellationToken token,
+        TimeSpan? providerDuration = null)
     {
+        const int compatibilityConnectionSeconds = 40;
+        const int connectionOverheadSeconds = 10;
         var executable = state.VerifyMacIngress();
+        var duration = providerDuration ?? state.LoadQualification().ProviderDuration;
+        if (duration <= TimeSpan.Zero || duration > TimeSpan.FromSeconds(PersonalBuildTechnicalBounds.TransportSeconds))
+            throw Refused();
+        var connectionSeconds = (int)Math.Ceiling(duration.TotalSeconds) + connectionOverheadSeconds;
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = state.Directory, UseShellExecute = false,
@@ -225,6 +232,8 @@ internal static class DedicatedSubscriptionNativeHost
         start.ArgumentList.Add(state.Configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
         start.ArgumentList.Add(socket);
         start.ArgumentList.Add(state.Configuration.ListenerCertificateSha256);
+        if (connectionSeconds > compatibilityConnectionSeconds)
+            start.ArgumentList.Add(connectionSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var process = Process.Start(start) ?? throw Refused();
         try
         {

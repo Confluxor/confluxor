@@ -6,6 +6,11 @@ The issue #50 Build prerequisite adds opt-in personal subscription execution bud
 
 The personal capacity upgrade validates mixed qualification and unresolved author holds, including canonical lowercase author recovery permits. Installed S7 and live feasibility require separate evidence.
 
+The isolated S7 pilot qualified the subscription route. Its first Issue #50
+author dispatch entered reconciliation during the native TLS handoff. The
+dispatch and its reservations remain in custody. Offline ingress verification
+and live Build acceptance are tracked independently.
+
 Stored personal Build input limits can be revised through authorized configuration. Offline S5 and installed acceptance are tracked separately.
 
 

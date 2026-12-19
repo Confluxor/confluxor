@@ -77,6 +77,15 @@ session evidence.
 
 The Issue #50 runtime prerequisite adds explicit imported Build successors and durable task ownership. The [V08 operating procedure](implementation/milestone-v08.md#imported-build-successors) describes the authorization and accounting boundary. Exact-candidate verification and pending protected corrections remain in the private milestone checkpoint.
 
+The isolated Issue #50 pilot renewed its existing subscription, verified both
+management readbacks and passed the source-free S7 qualification. Confluxor
+sealed one imported successor and used one author permit. The macOS ingress
+terminated the longer connection before a verified result reached the Worker.
+Native records retain this dispatch in reconciliation with its full output
+holds. The ingress runtime change follows the already qualified execution
+window and keeps the legacy default. The stopped pilot preserves the original
+runtime and its evidence while the ingress correction is verified offline.
+
 The named Mac Host rebind accepts canonical lowercase author recovery permit
 digests. Offline native checks exercised signed receiver selection, the cold
 rebind and restart on a disposable profile. The valid permit passed, a malformed

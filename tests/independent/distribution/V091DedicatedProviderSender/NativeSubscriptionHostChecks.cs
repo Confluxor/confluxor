@@ -13,6 +13,8 @@ using Confluxor.Core;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 using Confluxor.Worker.Transport;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 
 [UnsupportedOSPlatform("windows")]
 internal static class NativeSubscriptionHostChecks
@@ -132,6 +134,12 @@ internal static class NativeSubscriptionHostChecks
         var authority = new TestHandoffStorage(null, "task");
         await using var nativeHost = DedicatedSubscriptionNativeHost.Build(selected, authority);
         if (selected.MacSocket is not null)
+            nativeHost.MapGet("/synthetic-slow-response", async (HttpContext context) =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(43), context.RequestAborted);
+                return Results.NoContent();
+            });
+        if (selected.MacSocket is not null)
             selected.RequireUnusedSocket();
         await nativeHost.StartAsync();
         Process? frontend = null;
@@ -140,7 +148,8 @@ internal static class NativeSubscriptionHostChecks
             if (selected.MacSocket is { } socket)
             {
                 using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(7));
-                frontend = await DedicatedSubscriptionNativeHost.StartMacIngressAsync(selected, socket, startup.Token);
+                frontend = await DedicatedSubscriptionNativeHost.StartMacIngressAsync(selected, socket, startup.Token,
+                    providerDuration: TimeSpan.FromSeconds(60));
                 Require(nativeHost.Urls.All(url => !url.Contains("127.0.0.1", StringComparison.Ordinal)) &&
                     File.GetUnixFileMode(settings.MacSocketDirectory!) ==
                         (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute),
@@ -180,7 +189,15 @@ internal static class NativeSubscriptionHostChecks
                 }
                 finally { File.SetUnixFileMode(settings.MacSocketDirectory!, ownerOnly); }
             }
-            pass("real pinned TLS 1.3 enforces protocol, peer identity, sender-private socket custody and request authority");
+            if (selected.MacSocket is not null)
+            {
+                using var slow = Client(SslProtocols.Tls13, certPin);
+                slow.Timeout = TimeSpan.FromSeconds(55);
+                using var response = await slow.GetAsync($"https://localhost:{port}/synthetic-slow-response");
+                if (response.StatusCode != HttpStatusCode.NoContent || authority.Attempts != 0)
+                    throw new InvalidOperationException("Native TLS ingress did not preserve the longer response window.");
+            }
+            pass("real pinned TLS 1.3 enforces protocol, peer identity, socket custody, request authority and the selected connection window");
         }
         finally
         {

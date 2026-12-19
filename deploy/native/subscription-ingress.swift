@@ -8,7 +8,8 @@ import Security
 // and forwards bounded chunks only to a private socket of the same service UID.
 private let chunk = 16 * 1024
 private let maximumConnections = 16
-private let lifetime: DispatchTimeInterval = .seconds(40)
+private let compatibilityConnectionSeconds = 40
+private let maximumConnectionSeconds = 310
 private let queue = DispatchQueue(label: "org.confluxor.subscription-ingress")
 
 struct Refused: Error {}
@@ -135,6 +136,7 @@ final class Connection: @unchecked Sendable {
     let network: NWConnection
     let peer: PrivatePeer
     let onClose: (UUID) -> Void
+    let lifetime: DispatchTimeInterval
     let id = UUID()
     private var backend: Int32 = -1
     private var reader: DispatchSourceRead?
@@ -146,9 +148,10 @@ final class Connection: @unchecked Sendable {
     private var ended = false
     private var sourceCount = 0
 
-    init(_ network: NWConnection, _ peer: PrivatePeer, onClose: @escaping (UUID) -> Void) {
+    init(_ network: NWConnection, _ peer: PrivatePeer, lifetime: DispatchTimeInterval, onClose: @escaping (UUID) -> Void) {
         self.network = network
         self.peer = peer
+        self.lifetime = lifetime
         self.onClose = onClose
     }
 
@@ -261,10 +264,12 @@ final class Connection: @unchecked Sendable {
 final class Ingress: @unchecked Sendable {
     let listener: NWListener
     let peer: PrivatePeer
+    let lifetime: DispatchTimeInterval
     private var connections: [UUID: Connection] = [:]
 
-    init(port: NWEndpoint.Port, identity: sec_identity_t, peer: PrivatePeer) throws {
+    init(port: NWEndpoint.Port, identity: sec_identity_t, peer: PrivatePeer, connectionSeconds: Int) throws {
         self.peer = peer
+        lifetime = .seconds(connectionSeconds)
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, identity)
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
@@ -290,7 +295,7 @@ final class Ingress: @unchecked Sendable {
         }
         listener.newConnectionHandler = { [weak self] network in
             guard let self, getppid() == parent, connections.count < maximumConnections else { network.cancel(); return }
-            let connection = Connection(network, peer) { [weak self] id in self?.connections.removeValue(forKey: id) }
+            let connection = Connection(network, peer, lifetime: lifetime) { [weak self] id in self?.connections.removeValue(forKey: id) }
             connections[connection.id] = connection
             connection.start()
         }
@@ -302,14 +307,20 @@ final class Ingress: @unchecked Sendable {
 var phase = StartupPhase.invocation
 do {
     let args = CommandLine.arguments
-    guard args.count == 4, let value = UInt16(args[1]), value >= 1024,
+    guard args.count == 4 || args.count == 5, let value = UInt16(args[1]), value >= 1024,
           let port = NWEndpoint.Port(rawValue: value), args[3].count == 64 else { throw Refused() }
+    var connectionSeconds = compatibilityConnectionSeconds
+    if args.count == 5 {
+        guard let supplied = Int(args[4]), String(supplied) == args[4],
+              supplied > compatibilityConnectionSeconds, supplied <= maximumConnectionSeconds else { throw Refused() }
+        connectionSeconds = supplied
+    }
     phase = .identity
     let tls = try readIdentity(pin: args[3])
     phase = .socketCustody
     let peer = try PrivatePeer(args[2])
     phase = .listener
-    let ingress = try Ingress(port: port, identity: tls, peer: peer)
+    let ingress = try Ingress(port: port, identity: tls, peer: peer, connectionSeconds: connectionSeconds)
     ingress.run()
 } catch {
     let stage = (error as? IdentityRefused)?.stage ?? phase.rawValue

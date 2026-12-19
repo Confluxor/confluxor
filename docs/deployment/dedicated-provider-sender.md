@@ -462,6 +462,12 @@ permit deadline bounds the send. The standalone sender has a 35-second process
 cutoff and the opted-in route requires the committed receiver handoff. The
 receiver shutdown allowance follows the installed execution budget.
 
+The macOS TLS ingress keeps the existing 40-second connection limit for the
+compatibility route. A longer qualified provider window gets up to ten
+additional seconds for setup and response handoff, within a 310-second hard
+limit. This connection allowance preserves the signed provider deadline.
+The receiver still requires the exact pinned ingress executable.
+
 The subscription request leaves upstream generation under provider control.
 Confluxor locally enforces response-byte and accepted output-token limits. A
 four-dispatch run at 8,192 tokens needs 32,768 tokens in each applicable account
