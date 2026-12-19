@@ -69,29 +69,31 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
     {
         if (!OperatingSystem.IsMacOS() || !QualifiedGateway.ValidDigest(expectedEpoch))
             throw Invalid();
-        var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow());
+        var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow(),
+            allowExpiredCatalogue: true);
         if (verified.EpochSha256 != expectedEpoch) throw Invalid();
         return QualifiedGateway.FromPersonalCatalogue(verified, clock, () => credentialEpoch?.Invoke() != false, Current,
             verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync);
 
         async Task<bool> RenewAsync(TimeSpan duration, CancellationToken token)
         {
-            if (!OperatingSystem.IsMacOS() || credentialEpoch?.Invoke() == false || Current() is not { } prior) return false;
-            if (prior.ExpiresUtc >= clock.GetUtcNow() + duration) return true;
-            var remaining = prior.ExpiresUtc - clock.GetUtcNow();
+            if (!OperatingSystem.IsMacOS() || ReadSnapshot(allowExpiredCatalogue: true) is not { } prior) return false;
+            if (prior.Evidence.ExpiresUtc >= clock.GetUtcNow() + duration) return true;
+            var remaining = prior.GrantExpiresAt - clock.GetUtcNow() - duration;
             if (remaining <= TimeSpan.Zero) return false;
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(remaining);
+            using var grantBudget = new CancellationTokenSource(remaining, clock);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, grantBudget.Token);
             try
             {
                 await renewal.WaitAsync(deadline.Token);
                 try
                 {
-                    if (credentialEpoch?.Invoke() == false || Current() is not { } observed) return false;
-                    if (observed.ExpiresUtc >= clock.GetUtcNow() + duration) return true;
+                    if (ReadSnapshot(allowExpiredCatalogue: true) is not { } observed ||
+                        observed.GrantExpiresAt <= clock.GetUtcNow() + duration) return false;
+                    if (observed.Evidence.ExpiresUtc >= clock.GetUtcNow() + duration) return true;
                     var transport = CatalogueTransport ?? ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
                     await PersonalSubscriptionQualification.ObserveAsync(Directory, SettingsPin, clock, transport, deadline.Token,
-                        expectedEpoch, () => credentialEpoch?.Invoke() != false && Current() is not null);
+                        expectedEpoch, () => ReadSnapshot(allowExpiredCatalogue: true) is not null);
                     return credentialEpoch?.Invoke() != false && Current() is { } refreshed &&
                         refreshed.ExpiresUtc >= clock.GetUtcNow() + duration;
                 }
@@ -107,12 +109,17 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         }
 
         (DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)? Current()
+            => OperatingSystem.IsMacOS() && ReadSnapshot(allowExpiredCatalogue: false) is { } proof
+                ? (proof.Evidence.ObservedUtc, proof.Evidence.ExpiresUtc) : null;
+
+        PersonalSubscriptionQualification.Verified? ReadSnapshot(bool allowExpiredCatalogue)
         {
             try
             {
-                if (!OperatingSystem.IsMacOS()) return null;
-                var proof = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow());
-                return proof.EpochSha256 == expectedEpoch ? (proof.Evidence.ObservedUtc, proof.Evidence.ExpiresUtc) : null;
+                if (!OperatingSystem.IsMacOS() || credentialEpoch?.Invoke() == false) return null;
+                var proof = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow(),
+                    allowExpiredCatalogue);
+                return proof.EpochSha256 == expectedEpoch ? proof : null;
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
                 System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)

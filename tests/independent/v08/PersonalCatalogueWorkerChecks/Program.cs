@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -8,6 +9,8 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
+
+[assembly: SupportedOSPlatform("macos")]
 
 if (!OperatingSystem.IsMacOS() || PosixPrivateStorage.User == 0)
     return 2;
@@ -127,6 +130,56 @@ try
     await Observe(pin);
     store.Replace(session with { AccessToken = "rotated-fixture-access" });
     Require(!gateway.ModelQualificationCurrent, "Worker effect-time qualification rejects rotated credentials");
+    store.Replace(session);
+
+    var budgetedSender = sender with { Route = route with { PersonalBuildBudget = new(32768, 8192, 262144, 60, 60) } };
+    Write(receiver, "configuration.json", JsonSerializer.SerializeToUtf8Bytes(budgetedSender, QualifiedGateway.Json));
+    await Observe(pin);
+    using var budgetedNative = new DedicatedSubscriptionNativeHost.Selection(receiver, clock, personalSettingsPin: pin);
+    var budgetedEpoch = budgetedNative.LoadQualification().EvidenceDigest;
+    int catalogueReads = 0;
+    bool rejectCatalogue = false;
+    var enteredCatalogue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releaseCatalogue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var renewSelection = workerSelection with { CatalogueTransport = _ =>
+        new Catalogue(async token =>
+        {
+            if (Interlocked.Increment(ref catalogueReads) == 1)
+            {
+                enteredCatalogue.SetResult();
+                await releaseCatalogue.Task.WaitAsync(token);
+            }
+            return !rejectCatalogue;
+        }) };
+    var renewable = renewSelection.Open(budgetedEpoch, clock, null);
+    clock.Now = clock.Now.AddSeconds(35);
+    var firstRenewal = renewable.EnsureCatalogueLaunchWindowAsync(default);
+    await enteredCatalogue.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    var secondRenewal = renewable.EnsureCatalogueLaunchWindowAsync(default);
+    Require(!secondRenewal.IsCompleted && catalogueReads == 1, "the second launch waits for the in-flight catalogue read");
+    releaseCatalogue.SetResult();
+    var renewed = await Task.WhenAll(firstRenewal, secondRenewal);
+    Require(renewed.All(value => value) && catalogueReads == 1 && renewable.ModelQualificationCurrent,
+        "near expiry, concurrent eligible stages share one catalogue refresh");
+
+    clock.Now = clock.Now.AddSeconds(61);
+    var reopened = renewSelection.Open(budgetedEpoch, clock, null);
+    Require(!reopened.ModelQualificationCurrent &&
+        !budgetedNative.LoadQualification(allowExpiredCatalogue: true).ModelQualificationCurrent,
+        "expired catalogue permits custody startup with dispatch closed");
+    Refuse(() => budgetedNative.LoadQualification(), "expired catalogue cannot authorize a native handoff");
+    Require(await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&
+        budgetedNative.LoadQualification().ModelQualificationCurrent,
+        "both Worker and receiver see the renewal after expiry");
+
+    clock.Now = clock.Now.AddSeconds(61);
+    rejectCatalogue = true;
+    Require(!await reopened.EnsureCatalogueLaunchWindowAsync(default) && !reopened.ModelQualificationCurrent,
+        "failed renewal leaves dispatch closed");
+    rejectCatalogue = false;
+    store.Replace(session with { AccessToken = "rotated-fixture-access" });
+    Require(!await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 3,
+        "Worker refuses a changed credential without even attempting a catalogue read");
     return 0;
 
     string Settings(DedicatedSubscriptionNativeHost.Settings value)
@@ -168,18 +221,19 @@ static void Require(bool passed, string message)
     Console.WriteLine($"PASS {message}");
 }
 
-sealed class Catalogue : HttpMessageHandler
+sealed class Catalogue(Func<CancellationToken, Task<bool>>? visible = null) : HttpMessageHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (request.Method != HttpMethod.Get || request.RequestUri != ChatGptRegistration.ModelsEndpoint ||
             request.Headers.Authorization?.Parameter != "fixture-access")
             throw new InvalidOperationException("Catalogue did not use the activated grant and fixed endpoint.");
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        if (visible is not null && !await visible(cancellationToken)) return new(HttpStatusCode.ServiceUnavailable);
+        return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("""{"models":[{"slug":"fixture-model","visibility":"list"}]}""",
                 Encoding.UTF8, "application/json")
-        });
+        };
     }
 }
 

@@ -180,7 +180,8 @@ public sealed partial class StockEngineeringCatalog
         var recipient = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var service = gateways?.FindService(recipient);
-        return service is { ModelQualificationCurrent: true } && Controls.MayDispatch(recipient)
+        return service is not null && Controls.MayDispatch(recipient) &&
+            (service.ModelQualificationCurrent || service.InstallationCatalogueQualification && service.PersonalBuildBudget is not null)
             ? service.EnsureCatalogueLaunchWindowAsync(token) : Task.FromResult(false);
     }
 

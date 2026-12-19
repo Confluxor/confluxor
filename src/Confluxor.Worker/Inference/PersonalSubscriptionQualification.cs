@@ -96,7 +96,7 @@ internal static class PersonalSubscriptionQualification
     // Both consumers must supply installation identity and settings pin from their approved configuration.
     // The short-lived read may be renewed without changing the selected qualification identity.
     internal static Verified Read(string directory, string receiverSettingsPin, PersonalSenderInstallation installation,
-        TimeProvider clock, DateTimeOffset requiredThrough)
+        TimeProvider clock, DateTimeOffset requiredThrough, bool allowExpiredCatalogue = false)
     {
         using var root = Open(directory, receiverSettingsPin);
         var selection = ReadSelection(root, directory, receiverSettingsPin);
@@ -104,16 +104,17 @@ internal static class PersonalSubscriptionQualification
         var receipt = JsonSerializer.Deserialize<Observation>(
             DedicatedProviderSender.Read(root, EvidenceFile, 8192), QualifiedGateway.Json) ?? throw Refused();
         var now = clock.GetUtcNow();
+        var requireFresh = !allowExpiredCatalogue || selection.Sender.Route.PersonalBuildBudget is null;
         if (selection.Settings.QualificationMode != EvidenceKind || selection.Settings.MinimumVerifiedAt == default ||
             receipt != selection.Bind(receipt.ObservedUtc, receipt.ExpiresUtc) ||
             receipt.ObservedUtc < selection.Settings.MinimumVerifiedAt || receipt.ObservedUtc > now ||
-            receipt.ExpiresUtc <= now || receipt.ExpiresUtc <= receipt.ObservedUtc ||
-            receipt.ExpiresUtc - receipt.ObservedUtc > TimeSpan.FromSeconds(selection.Sender.Route.CatalogueValiditySeconds) ||
-            receipt.ExpiresUtc < requiredThrough)
+            requireFresh && (receipt.ExpiresUtc <= now || receipt.ExpiresUtc < requiredThrough) ||
+            receipt.ExpiresUtc <= receipt.ObservedUtc ||
+            receipt.ExpiresUtc - receipt.ObservedUtc > TimeSpan.FromSeconds(selection.Sender.Route.CatalogueValiditySeconds))
             throw Refused();
 
         var currentGrant = GrantStore(directory, selection).CurrentCatalogueGrant(clock);
-        if (!selection.Matches(currentGrant, receipt.ExpiresUtc)) throw Refused();
+        if (currentGrant.GrantExpiresUtc <= now || !selection.Matches(currentGrant, receipt.ExpiresUtc)) throw Refused();
         using var selected = Open(directory, receiverSettingsPin);
         if (PosixPrivateStorage.Identity(selected) != PosixPrivateStorage.Identity(root) ||
             ReadSelection(selected, directory, receiverSettingsPin).SenderHash != selection.SenderHash)
@@ -125,6 +126,7 @@ internal static class PersonalSubscriptionQualification
             !listener.SubjectName.RawData.AsSpan().SequenceEqual(listener.IssuerName.RawData) ||
             !listener.MatchesHostname("localhost", allowWildcards: false, allowCommonName: false) ||
             listener.NotBefore.ToUniversalTime() > now.UtcDateTime ||
+            listener.NotAfter.ToUniversalTime() <= now.UtcDateTime ||
             listener.NotAfter.ToUniversalTime() < receipt.ExpiresUtc.UtcDateTime)
             throw Refused();
         return new(receipt, selection.EpochSha256, selection.Sender, currentGrant.GrantExpiresUtc,

@@ -73,6 +73,16 @@ Build dispatch uncertain when its local attempt counter reports zero. Trusted
 remote readback and sender-attested no-send classification remain part of the
 Phase 1B integration.
 
+The budgeted personal catalogue path can open a pinned selection after the
+catalogue receipt expires. Sender startup may establish private custody in
+this state. A new handoff still requires a fresh receipt covering the launch
+window. Renewal uses the existing single-flight lock and requires the original
+installation, route, activated grant and listener identity. The old catalogue
+expiry does not bound renewal. The underlying grant still bounds it, and a
+changed grant or failed catalogue check leaves dispatch closed. This covers
+the Worker and receiver qualification components. Recovery through the
+complete Build continuation entry point remains part of integration.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established
