@@ -87,6 +87,27 @@ python3 -I -B tests/independent/governance/test_milestone_branch.py
 
 V02.8 focused verification on the native macOS development host used Git 2.56.1. The command completed 10 unittest cases (exit 0, zero failures or skips). The synthetic remote advanced a ref between inspection and deletion. The bare server rejected the stale lease. A concurrent local update after preflight caused the prepared-transaction hook to reject deletion and leave the updated local ref intact. An independent run of the eight existing development-profile cases exited 0. These tests include clean, dirty, locked, detached and tracking worktrees, ignored evidence, an active bisect, unrelated branch preservation, unavailable host metadata and a same-tip competing branch creation. Actual milestone integration and cleanup require their own live Git receipts.
 
+## Temporary Issue 50 private campaign
+
+The owner reactivated this development profile on 19 December 2026 for the
+existing private checkpoint. The campaign covers development, protected test
+corrections, test registration, private integration and upgrades of the
+existing isolated pilot within its authorized scope. Preserve regression
+coverage, historical evidence, production isolation, spending limits and
+unresolved operation accounting.
+
+Confluxor authors, independently reviews, verifies, commits and publishes the
+Issue 50 draft after exact publication approval. Live inference and spending
+retain their separate authorization. No Bedrock activation or additional
+purchases are in scope. After Issue 50, address the remaining Release-Blockers.
+
+After the Release-Blockers are resolved, restore the preserved strict profile
+and enforcement. Run comprehensive cumulative verification, audit governance
+and all protected changes, obtain independent review, and use both enrolled
+signers for mandatory release signing. Preserve the adopted trust anchors and
+signing identities. Public release requires all strict release checks and
+explicit release authority.
+
 ## Mandatory restoration before public release
 
 V11 restores the strict profile and freezes the private candidate after
