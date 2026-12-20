@@ -39,6 +39,7 @@ internal sealed partial class LocalDirectorySourceCapture
         Func<CancellationToken, Task<bool>> currentAuthority, CancellationToken token, BuildSourceInstruction? instruction = null)
     {
         if (intent.Policy.SourceKind != "remote-git") return null;
+        var useCallerDeadline = intent is { Mode: WorkflowMode.Build, Policy.BuildPolicy: not null };
         if (intent is { Imported: true, Mode: WorkflowMode.Build, Policy.BuildPolicy: not null } &&
             (instruction is not { Valid: true } || instruction.ContentRevision != intent.TaskContentRevision)) return null;
         try
@@ -47,12 +48,10 @@ internal sealed partial class LocalDirectorySourceCapture
             var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             if (!await Current(token)) return null;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            if (intent.Mode != WorkflowMode.Build || intent.Policy.BuildPolicy is null)
-                deadline.CancelAfter(TimeSpan.FromMinutes(2));
-            return await new GitFetchAuthorizedCommit(policy.GitExecutable,
-                useCallerDeadline: intent.Mode == WorkflowMode.Build && intent.Policy.BuildPolicy is not null).WithFetchedCommitAsync(
+            if (!useCallerDeadline) deadline.CancelAfter(TimeSpan.FromMinutes(2));
+            return await new GitFetchAuthorizedCommit(policy.GitExecutable, useCallerDeadline).WithFetchedCommitAsync(
                 Target(policy), new(intent.Workspace, intent.Run, "acquire-remote-source", intent.Policy.SourcePolicy),
-                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
+                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct, useCallerDeadline: useCallerDeadline),
                 async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
                 async (acquired, ct) =>
                 {
@@ -74,7 +73,7 @@ internal sealed partial class LocalDirectorySourceCapture
                         oids.Add(path, blob.ObjectId);
                         entries.Add(new(path, false, Digest(content), content));
                     }
-                    if (!await VerifyRemoteAuthorityAsync(policy, Current, ct)) return null;
+                    if (!await VerifyRemoteAuthorityAsync(policy, Current, ct, useCallerDeadline: useCallerDeadline)) return null;
                     var remote = new RemoteSource(policy.RepositoryId, policy.RepositoryName, policy.Branch, acquired.Commit, acquired.Tree, oids);
                     var provenance = Digest(Encoding.UTF8.GetBytes($"{policy.RepositoryId.ToString(CultureInfo.InvariantCulture)}\n{remote.Commit}\n{remote.Tree}"));
                     var artifact = new Snapshot(1, intent.Workspace, intent.Run, policy.Repository,
@@ -176,14 +175,14 @@ internal sealed partial class LocalDirectorySourceCapture
 
     [UnsupportedOSPlatform("windows")]
     internal async Task<bool> RemoteRepositoryCurrentAsync(EngineeringIntentExecution binding, bool allowLoopbackFixture,
-        CancellationToken token)
+        CancellationToken token, bool useCallerDeadline = false)
     {
         var intent = binding.Intent;
         try
         {
             var policy = ReadRemotePolicy(intent.Policy.SourcePolicy, intent.Policy.Repository, intent.Principal, allowLoopbackFixture);
             return await VerifyRemoteAuthorityAsync(policy, _ => Task.FromResult(RemotePolicyCurrent(intent, allowLoopbackFixture)),
-                token, requireCurrentBase: false);
+                token, requireCurrentBase: false, useCallerDeadline: useCallerDeadline);
         }
         catch (Exception error) when (RemoteUnavailable(error) || error is OperationCanceledException && !token.IsCancellationRequested)
         {
@@ -210,10 +209,11 @@ internal sealed partial class LocalDirectorySourceCapture
 
             return await new GitFetchAuthorizedCommit(policy.GitExecutable, useCallerDeadline).WithFetchedCommitAsync(
                 Target(policy), new(intent.Workspace, intent.Run, "reacquire-reviewed-source", binding.Source.Digest),
-                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
+                (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct, useCallerDeadline: useCallerDeadline),
                 async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,
                 async (acquired, ct) => acquired.Commit == source.Commit && acquired.Tree == source.Tree &&
-                    await VerifyRemoteAuthorityAsync(policy, Current, ct) ? await consume(acquired, source, ct) : null, token);
+                    await VerifyRemoteAuthorityAsync(policy, Current, ct, useCallerDeadline: useCallerDeadline)
+                        ? await consume(acquired, source, ct) : null, token);
 
             async Task<bool> Current(CancellationToken ct) =>
                 RemotePolicyCurrent(intent, allowLoopbackFixture) && await currentAuthority(ct);
@@ -283,11 +283,12 @@ internal sealed partial class LocalDirectorySourceCapture
 
     [UnsupportedOSPlatform("windows")]
     private static async Task<bool> VerifyRemoteAuthorityAsync(RemotePolicy policy, Func<CancellationToken, Task<bool>> current,
-        CancellationToken token, bool requireCurrentBase = true, Action<string, int>? observeStatus = null)
+        CancellationToken token, bool requireCurrentBase = true, Action<string, int>? observeStatus = null,
+        bool useCallerDeadline = false)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        token = deadline.Token;
+        using var legacyDeadline = useCallerDeadline ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
+        legacyDeadline?.CancelAfter(TimeSpan.FromSeconds(20));
+        token = legacyDeadline?.Token ?? token;
         if (!await current(token)) return false;
         using var handler = new SocketsHttpHandler
         {
@@ -304,7 +305,7 @@ internal sealed partial class LocalDirectorySourceCapture
             RevocationMode = X509RevocationMode.Offline
         };
         using var http = new HttpClient(handler) { BaseAddress = policy.FixtureApiOrigin ?? new("https://api.github.com/"),
-            Timeout = TimeSpan.FromSeconds(15) };
+            Timeout = useCallerDeadline ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(15) };
         // Distinct read credentials must belong to the exact enrolled SCM actor.
         using var apiActor = await ReadAsync("user", policy.ApiCredential, "issues-actor");
         using var gitActor = await ReadAsync("user", policy.GitCredential, "contents-actor");

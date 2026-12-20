@@ -189,7 +189,8 @@ public sealed partial class StockEngineeringCatalog
             ? reviewer.Recipient : policy.Recipient;
         var service = gateways?.FindService(recipient);
         if (service is null || !Controls.MayDispatch(recipient) || binding.Intent.Policy.BuildPolicy is not null &&
-            (OperatingSystem.IsWindows() || !await execution.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture, token)))
+            (OperatingSystem.IsWindows() || !await execution.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture,
+                token, useCallerDeadline: true)))
             return BuildReasonCode.AuthorityRevoked;
         var expires = RenewalFor(execution, binding.Intent, binding.Source)?.ExpiresAt ?? policy.GrantExpiresAt!.Value;
         var executionWindow = service.InstallationCatalogueQualification && service.SupportsCatalogueRenewal

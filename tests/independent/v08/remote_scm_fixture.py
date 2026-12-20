@@ -312,6 +312,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state = json.loads(STATE.read_text())
             if state.get("delayAuthority") is True and token in {f"Bearer {READ_API}", f"Bearer {SECOND_API}"}:
                 time.sleep(0.25)
+            if state.get("expireSourceAuthorityCall") is True and token == f"Bearer {READ_API}":
+                time.sleep(8)
             actor = 43 if token in {f"Bearer {SECOND_API}", f"Bearer {SECOND_GIT}"} else 42
             self.json_response(200, {"id": state.get("gitActor", 42) if token == f"Bearer {READ_GIT}" else actor})
             return

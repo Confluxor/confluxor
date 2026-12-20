@@ -324,17 +324,38 @@ public sealed partial class EngineeringWorkflowService
                 ? new(SchedulingStatus.Denied, terminal.Reason, terminal) { BuildReason = result.BuildReason } : result;
         }
 
-        async Task<BuildReasonCode> CheckStageWindowAsync(string role, CancellationToken ct)
+        async Task<BuildReasonCode> CheckStageWindowAsync(string role, CancellationToken ct,
+            BuildAttemptDeadlines? deadlines = null)
         {
             if (qualifiedStages is null) return BuildReasonCode.None;
-            if (intent is null || !(durableQualifiedBuild ? hasCurrentIdentity?.Invoke() != false :
-                    invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) ||
-                storage is not IEngineeringIntentScheduling intents ||
-                await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct)) return BuildReasonCode.AuthorityRevoked;
-            if (!await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct))
-                return durableQualifiedBuild && await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, ct)
-                    ? BuildReasonCode.AuthorityRenewalPending : BuildReasonCode.AuthorityRevoked;
-            return await qualifiedStages.CheckImportedBuildStageWindowAsync(intent, role, ct);
+            if (deadlines is not { } window) return await CheckAsync(ct);
+
+            var startBy = window.StartBy < window.FinishBy ? window.StartBy : window.FinishBy;
+            var remaining = startBy - clock.GetUtcNow();
+            if (remaining <= TimeSpan.Zero) return BuildReasonCode.CoordinationDeadlineExceeded;
+            using var timeout = new CancellationTokenSource(remaining, clock);
+            using var launch = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+            try
+            {
+                var result = await CheckAsync(launch.Token);
+                return timeout.IsCancellationRequested ? BuildReasonCode.CoordinationDeadlineExceeded : result;
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                return BuildReasonCode.CoordinationDeadlineExceeded;
+            }
+
+            async Task<BuildReasonCode> CheckAsync(CancellationToken cancellation)
+            {
+                if (intent is null || !(durableQualifiedBuild ? hasCurrentIdentity?.Invoke() != false :
+                        invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) ||
+                    storage is not IEngineeringIntentScheduling intents ||
+                    await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, cancellation)) return BuildReasonCode.AuthorityRevoked;
+                if (!await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, cancellation))
+                    return durableQualifiedBuild && await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, cancellation)
+                        ? BuildReasonCode.AuthorityRenewalPending : BuildReasonCode.AuthorityRevoked;
+                return await qualifiedStages.CheckImportedBuildStageWindowAsync(intent, role, cancellation);
+            }
         }
 
         async Task<(SchedulingResult Status, Guid Dispatch, string? Response)> RunStageAsync(string role, JsonObject payload,
@@ -410,13 +431,13 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stageRecovery is not null && !registeringSuccessor)
                 return (priorRecovery == stageRecovery ? new(SchedulingStatus.AlreadyApplied, Job: parent) : Unavailable(), default, null);
-            if (stageKind is { } nextStage && await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor) is null)
-                return (Unavailable(), default, null);
-            var authorityReason = await CheckStageWindowAsync(role, ct);
+            var launchWindow = stageKind is { } nextStage ? await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor) : null;
+            if (stageKind is not null && launchWindow is null) return (Unavailable(), default, null);
+            var authorityReason = await CheckStageWindowAsync(role, ct, launchWindow);
             if (authorityReason != BuildReasonCode.None)
             {
                 if (!durableQualifiedBuild) return (Unavailable(), default, null);
-                var retryable = authorityReason == BuildReasonCode.AuthorityRenewalPending;
+                var retryable = authorityReason is BuildReasonCode.AuthorityRenewalPending or BuildReasonCode.CoordinationDeadlineExceeded;
                 var result = new SchedulingResult(retryable ? SchedulingStatus.Deferred : SchedulingStatus.Denied,
                     retryable ? SchedulingReason.PolicyDeferred : SchedulingReason.PolicyDenied, parent)
                     { BuildReason = authorityReason };

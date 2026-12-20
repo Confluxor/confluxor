@@ -56,7 +56,7 @@ JOURNEYS = {
     "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild", "DurableReviewerRecovery",
                                      "DurableAuthorRevisionRecovery", "DurableReviewRevisionRecovery",
                                      "DurableNativeDraftRecovery", "DurableStageRenewalRefusal",
-                                     "DurableBuildOutputRejection"), 11),
+                                     "DurableBuildOutputRejection", "DurableSourceCaptureRecovery"), 13),
     "qualified_imported_runtime": (("QualifiedImportedRuntime",), 1),
     "qualified_imported_stage": (("QualifiedImportedStage",), 3),
     "remote_candidate_export": (("RemoteCandidateExport",), 1),

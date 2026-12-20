@@ -1,5 +1,8 @@
 # Changelog
 
+- Bound remote source authority checks by the pinned capture, stage launch,
+  and publication operation windows for policy-bound Builds.
+
 - Persist terminal Build failures for unusable author output and a revision
   that repeats the previous diff. Preserve actual settled usage and prevent
   verification or draft materialization from rejected work.

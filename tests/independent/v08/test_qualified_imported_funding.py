@@ -157,6 +157,67 @@ var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
         Require(promotion == SchedulingStatus.Applied, "enrol the synthetic requester as a recovery administrator before admission");
     }''',
 ).replace(
+    '''    async Task<bool> Authorized(CancellationToken token) =>
+        (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, token))?.Intent == intent;
+    var captureAuthority = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, ct)
+        ?? throw new InvalidOperationException("read pinned source capture authority");
+    using var captureLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    if (captureAuthority.CaptureTimeRemaining is { } captureBudget)
+    {
+        Require(captureBudget > TimeSpan.Zero, "source capture before its pinned deadline");
+        captureLifetime.CancelAfter(captureBudget);
+    }
+    var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture: true, Authorized, captureLifetime.Token,
+        captureAuthority.Instruction)
+        ?? throw new InvalidOperationException("capture pinned remote Git");
+    var source = await store.SealEngineeringSourceAsync(intent, captured, ResolveForProject, Current, ct)
+        ?? throw new InvalidOperationException("seal pinned remote Git");''',
+    '''    var capturedSource = await CaptureExactAsync(intent);
+    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_CAPTURE_TIMEOUT") == "1")
+    {
+        Require(capturedSource is null && (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation,
+            ResolveForProject, Current, ct)) is { Baseline: null }, "expired capture leaves no sealed source");
+        return 81;
+    }
+    var source = capturedSource ?? throw new InvalidOperationException("Fixture failed at capture and seal pinned remote Git");''',
+).replace(
+    'var baseline = acquisition.Baseline ?? throw new InvalidOperationException("read sealed source for export");',
+    '''if (action == "capture-retry")
+{
+    Require(acquisition.Baseline is null, "resume the same unsealed operation");
+    var source = await CaptureExactAsync(acquisition.Intent);
+    Require(source is not null, "retry and seal the original operation");
+    var replay = await store.SealEngineeringSourceAsync(acquisition.Intent, source!, ResolveForProject, Current, ct);
+    Require(replay == source, "repeat sealing retains the exact original source identity");
+    Console.WriteLine(JsonSerializer.Serialize(new { Digest = source!.Digest, source.Run }));
+    return 0;
+}
+var baseline = acquisition.Baseline ?? throw new InvalidOperationException("read sealed source for export");
+
+async Task<EngineeringSourceBaseline?> CaptureExactAsync(EngineeringRunIntent intent)
+{
+    var authority = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, ct)
+        ?? throw new InvalidOperationException("read pinned source capture authority");
+    async Task<bool> Authorized(CancellationToken token) =>
+        (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, token))?.Intent == intent;
+    using var captureLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    if (authority.CaptureTimeRemaining is { } captureBudget)
+    {
+        Require(captureBudget > TimeSpan.Zero, "source capture before its pinned deadline");
+        captureLifetime.CancelAfter(captureBudget);
+    }
+    try
+    {
+        var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture: true, Authorized, captureLifetime.Token,
+            authority.Instruction);
+        return captured is null ? null : await store.SealEngineeringSourceAsync(intent, captured, ResolveForProject, Current, ct);
+    }
+    catch (OperationCanceledException) when (captureLifetime.IsCancellationRequested && !ct.IsCancellationRequested)
+    {
+        return null;
+    }
+}''',
+).replace(
     'IEngineeringOutputStore outputs = action == "execute"',
     'IEngineeringOutputStore outputs = action is "execute" or "author"',
 ).replace(
@@ -222,13 +283,13 @@ if (action == "resume")''',
             $"persist terminal rejection ({completed.Status}/{completed.Reason}/{position?.State}/{position?.Stage})");
         return 80;
     }
-    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_RENEWAL") == "1")
+    if (Enum.TryParse<BuildReasonCode>(Environment.GetEnvironmentVariable("FIXTURE_EXPECT_AUTHORITY_REASON"), out var expected))
     {
         var position = await store.ReadBuildStageClockAsync(intent, ct);
         var diagnostic = completed.BuildReason;
         Require(completed.Status == SchedulingStatus.Deferred && completed.Reason == SchedulingReason.PolicyDeferred &&
-            diagnostic == BuildReasonCode.AuthorityRenewalPending && position is { Stage: BuildStage.Review, State: BuildRunState.Reviewing },
-            $"preserve the review position on expiry ({completed.Status}/{completed.Reason}/{diagnostic})");
+            diagnostic == expected && position is { Stage: BuildStage.Review, State: BuildRunState.Reviewing },
+            $"preserve the review position on bounded authority refusal ({completed.Status}/{completed.Reason}/{diagnostic})");
         return 79;
     }
     if (intent.Policy.BuildPolicy is not null &&
@@ -273,7 +334,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
-                  verify_without_inference=False, expire_before_review=False, rejection=None):
+                  verify_without_inference=False, expire_before_review=False, rejection=None, capture_timeout=False,
+                  authority_timeout=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -331,6 +393,10 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=130,
                          heartbeatSeconds=2, maximumAttempts=2)
             stages = [stage] * 9
+            if capture_timeout:
+                stages[0] = dict(stage, startToCloseSeconds=5)
+            if authority_timeout:
+                stages[2] = dict(stage, startToCloseSeconds=5)
             if publication:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
                 stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
@@ -400,6 +466,25 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 f"WHERE j.dispatch_id='{dispatch}' ORDER BY a.resource_kind, r.account_id")
             return [row.split("|") for row in result.stdout.strip().splitlines()]
 
+        if capture_timeout:
+            ledger = """SELECT (SELECT count(*) FROM orchestration.scheduled_jobs),
+                (SELECT count(*) FROM accounting.resource_reservations),
+                (SELECT count(*) FROM orchestration.engineering_source_baselines)"""
+            before = runtime.sql("orchestrix_test", ledger).stdout.strip()
+            self.state(expireSourceAuthorityCall=True)
+            env["FIXTURE_EXPECT_CAPTURE_TIMEOUT"] = "1"
+            run("execute", 81)
+            self.assertEqual(before, runtime.sql("orchestrix_test", ledger).stdout.strip())
+            self.state(expireSourceAuthorityCall=False)
+            del env["FIXTURE_EXPECT_CAPTURE_TIMEOUT"]
+            reopened = json.loads(run("capture-retry", 0))
+            self.assertRegex(reopened["Digest"], r"^[a-f0-9]{64}$")
+            after = runtime.sql("orchestrix_test", ledger).stdout.strip().split("|")
+            self.assertEqual(before.split("|")[:2], after[:2])
+            self.assertEqual(int(before.split("|")[2]) + 1, int(after[2]))
+            self.assertEqual([], calls, "Source capture and retry acquire no inference delivery")
+            return
+
         def await_qualification_expiry():
             remaining = (self.qualification_status_expires - datetime.now(timezone.utc)).total_seconds()
             if remaining > 0:
@@ -438,17 +523,26 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         if rejection == "malformed-author":
             assert_rejected(1, 3)
             return
-        if expire_before_review:
+        if expire_before_review or authority_timeout:
             self.assertEqual("Durable checkpoint Reviewing/Review (None)", run("resume", 75))
-            await_qualification_expiry()
-            env["FIXTURE_EXPECT_RENEWAL"] = "1"
+            if expire_before_review:
+                await_qualification_expiry()
+            else:
+                self.state(expireSourceAuthorityCall=True)
+            env["FIXTURE_EXPECT_AUTHORITY_REASON"] = ("CoordinationDeadlineExceeded" if authority_timeout
+                                                       else "AuthorityRenewalPending")
             ledger = """SELECT (SELECT count(*) FROM orchestration.scheduled_jobs),
                 (SELECT count(*) FROM accounting.resource_reservations),
                 (SELECT count(*) FROM accounting.settlement_events)"""
             before = runtime.sql("orchestrix_test", ledger).stdout
             run("resume", 79)
             self.assertEqual(before, runtime.sql("orchestrix_test", ledger).stdout)
-            self.assertEqual(1, len(calls), "Renewal refusal neither resends the author nor dispatches the review")
+            self.assertEqual(1, len(calls), "An authority refusal neither resends the author nor dispatches the review")
+            if authority_timeout:
+                self.state(expireSourceAuthorityCall=False)
+                del env["FIXTURE_EXPECT_AUTHORITY_REASON"]
+                self.assertEqual("Durable checkpoint Revising/AuthorRevision (None)", run("resume", 75))
+                self.assertEqual(2, len(calls), "A fresh authority check can launch just the pending review")
             return
         if funding == "MeteredMonetary":
             unsettled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.resource_reservations "
@@ -746,6 +840,17 @@ class DurableStageRenewalRefusal(FundedImportedBuild):
 
     def test_expired_launch_keeps_settled_author_and_exposes_renewal(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, expire_before_review=True)
+
+
+class DurableSourceCaptureRecovery(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_slow_source_capture_recovers_on_original_operation(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, capture_timeout=True)
+
+    def test_slow_reviewer_authority_check_obeys_pinned_stage_budget(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, authority_timeout=True)
 
 
 class DurableBuildOutputRejection(FundedImportedBuild):
