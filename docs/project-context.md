@@ -1389,3 +1389,13 @@ reservation before passing it to the adapter. The subscription PostgreSQL handof
 rechecks the exact binding under current authority before transport. The dedicated
 sender service identity, effective egress, real grant custody and hosted provider
 requirements retain separate qualification gates.
+### Issue #50 pilot qualification custody, 20 December 2026
+
+The isolated pilot's original author output is completed and settled; its
+original reviewer remains an uncertain dispatch with full unknown-usage holds.
+The installed qualification deferred before provider dispatch because the
+Core quarantine recognized only historical authors, although Host had already
+accepted the reviewer-inclusive pinned history. The private candidate adds a
+reviewer guard that requires the same-run settled author and unchanged review
+holds. Pilot qualification and review-only continuation remain open pending
+the exact revised runtime.

@@ -899,3 +899,12 @@ Inspect the task’s run graph for its head and any outstanding work. A new
 operation for that task must explicitly name the head and use a different
 profile ID. Reconcile unresolved dispatches with their original identities
 and holds. A capacity adjustment cannot change execution ownership.
+# Qualification deferred before dispatch with mixed Build history
+
+If an isolated pilot qualification reports `CapacityExhausted` before a lease
+or provider dispatch, inspect the version 2 quarantine manifest and the
+historical stage identities. A pinned uncertain reviewer requires a completed,
+terminally settled author from the same run, unchanged review holds, and the
+original dispatch binding. Keep unresolved usage reserved. Correct the
+installed runtime or policy and recheck the durable operation before starting
+a new qualification.

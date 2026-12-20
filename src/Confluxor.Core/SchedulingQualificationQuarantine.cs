@@ -72,16 +72,40 @@ public sealed partial class SchedulingTransaction
             return null;
         if (original.Work.WorkReference != PersonalProviderQualification.WorkReference)
         {
-            // Author occupancy may be isolated only by the pinned V2 set. Reuse
-            // the exact historical author checks used by accepted-author recovery.
+            // Historical Build occupancy may be isolated only by the pinned V2 set.
+            // A review requires its completed author from the same sealed stage graph.
             if (!mixed || !TryGeneratedStage(original.Work.WorkReference, out var parentId, out var checkpoint, out var role) ||
-                role != "author" || !jobs.TryGetValue(parentId, out var parent) ||
+                role is not ("author" or "review") || !jobs.TryGetValue(parentId, out var parent) ||
                 clarifications.SingleOrDefault(entry => entry.Id == checkpoint && entry.JobId == parentId)
                     ?.Inputs.EngineeringIntent is not { Intent.Imported: true } binding ||
                 binding.Intent.Run != parentId || binding.Intent.Workspace != plan.Workspace || binding.Intent.Principal != plan.Owner ||
                 binding.RouteVersion != plan.Qualification)
                 return null;
-            return UnresolvedAuthorLease(parent, plan.Operation, plan.Dispatch, plan.Qualification, binding, checkpoint);
+            if (role == "author")
+                return UnresolvedAuthorLease(parent, plan.Operation, plan.Dispatch, plan.Qualification, binding, checkpoint);
+            if (original.Reason != SchedulingReason.UncertainDispatch ||
+                original.Work.TaskId != parent.Work.TaskId || original.Work.WorkVersion != parent.Work.WorkVersion ||
+                dispatch.Model != binding.Route.Model || dispatch.FundingAuthority is not null ||
+                settlements.Values.Any(s => s.Evidence.JobId == original.Work.Id &&
+                    (s.Evidence.TerminalConfirmed || s.Evidence.Observations.Any(o => o.Amount.HasValue &&
+                        (o.Resource != MemberAllowanceUsd || o.Amount != 0)))) ||
+                !jobs.Values.Any(author =>
+                    TryGeneratedStage(author.Work.WorkReference, out var run, out var stageCheckpoint, out var stageRole) &&
+                    run == parentId && stageCheckpoint == checkpoint && stageRole == "author" &&
+                    author is { Governed: true, State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: not null } &&
+                    author.Work.TaskId == parent.Work.TaskId && author.Work.WorkVersion == parent.Work.WorkVersion &&
+                    author.Work.ProviderId == original.Work.ProviderId &&
+                    settlements.Values.Any(s => s.Evidence.JobId == author.Work.Id && s.Evidence.TerminalConfirmed) &&
+                    !reservations.Values.Any(r => r.JobId == author.Work.Id && r.Held != 0)))
+                return null;
+            var reviewHeld = reservations.Values.Where(row => row.JobId == lease.JobId && row.Epoch == lease.Epoch).ToArray();
+            return reviewHeld.Length > 0 && reviewHeld.All(row => row.Held == row.Reserved && row.Actual is null) &&
+                new[] { CapacityScope.Global, CapacityScope.Provider }.All(scope =>
+                    reviewHeld.Any(row => row.Held == 1 && accounts[row.AccountId].Definition is
+                        { Resource.Kind: ResourceKind.ConcurrentExecutions } account && account.Scope == scope) &&
+                    reviewHeld.Any(row => row.Held > 0 && accounts[row.AccountId].Definition is
+                        { Resource.Kind: ResourceKind.OutputTokens } account && account.Scope == scope))
+                ? lease : null;
         }
         // The signature binds the original reservation amounts. Verify that
         // those amounts are still held before isolating local occupancy.

@@ -144,6 +144,59 @@ var oldSettled = original with
 Require(Apply(new SchedulingTransaction(oldSettled, now), replacement, renewed).Status == SchedulingStatus.Denied,
     "observed original output blocks recovery");
 
+// A completed author and an uncertain review can coexist in a pinned mixed
+// quarantine. The review hold remains in the ledger while a distinct claimant
+// isolates only its expired local occupancy.
+var reviewId = Guid.NewGuid();
+var reviewDispatch = Guid.NewGuid();
+var reviewLease = new LeaseIdentity(reviewId, "fixture-worker", Guid.NewGuid(), 1);
+var reviewWork = child with { Id = reviewId, WorkReference = $"v02-stage:{run:N}:{checkpoint:N}:review:{digest}" };
+var reviewJob = new ScheduledJob(reviewWork, ScheduledState.ReconciliationRequired, old, null, 1, 2,
+    reviewLease, old.AddMinutes(5), reviewDispatch, false, SchedulingReason.UncertainDispatch, true);
+var completedAuthor = activeJobs[1] with
+    { State = ScheduledState.Completed, TerminalConfirmed = true, Reason = SchedulingReason.None };
+var reviewHeld = accounts.Select(a => new ResourceReservation(reviewId, 1, a.Definition.Id,
+    a.Reserved, a.Reserved, null)).ToImmutableArray();
+var reviewInputs = authorInputs with { Definition = authorInputs.Definition! with { Step = "review" } };
+var reviewEntries = entries.Add(new ClarificationEvent(Guid.NewGuid(), reviewId, 2,
+    ClarificationEventKind.Dispatched, old, null, reviewInputs, [])
+{
+    ProviderDispatch = new(workspace, owner, reviewId, reviewDispatch, 1, "fixture", "model",
+        ExecutionFunding.Subscription, digest, null, intent.TaskRevision, reservationDigest)
+        { PersonalProviderManagedSubscription = true }
+});
+var reviewSnapshot = original with
+{
+    Jobs = [activeJobs[0], completedAuthor, reviewJob], Reservations = reviewHeld,
+    Settlements = [new(new(Guid.NewGuid(), job, true, [], "terminal-author"), old)],
+    Clarifications = reviewEntries
+};
+var plan = new PersonalQualificationQuarantine(1, owner, workspace, "fixture", reviewId,
+    reviewDispatch, digest, digest);
+var outputAccounts = accounts.Where(a => a.Definition.Resource.Kind == ResourceKind.OutputTokens).ToArray();
+var reviewPolicy = new PersonalOutputAdmission(2, owner, workspace, "fixture",
+    outputAccounts.Single(a => a.Definition.Scope == CapacityScope.Global).Definition.Id,
+    outputAccounts.Single(a => a.Definition.Scope == CapacityScope.Provider).Definition.Id,
+    5120, 10240) { Quarantines = [plan] };
+var quarantineMethod = typeof(SchedulingTransaction).GetMethod("QuarantinedLeases",
+    BindingFlags.Instance | BindingFlags.NonPublic)!;
+int QuarantinedCount(SchedulingSnapshot state) =>
+    ((IReadOnlyList<LeaseIdentity>)quarantineMethod.Invoke(new SchedulingTransaction(state, now)
+    { QualificationQuarantine = plan, QualificationQuarantineCurrent = () => true,
+        PersonalOutputPolicy = reviewPolicy }, ["fixture", workspace, owner])!).Count;
+Require(reviewPolicy.Valid && QuarantinedCount(reviewSnapshot) == 1,
+    "settled author permits pinned uncertain-review occupancy isolation");
+Require(QuarantinedCount(reviewSnapshot with { Settlements = [] }) == 0,
+    "unsettled author cannot authorize uncertain-review isolation");
+var missingHold = reviewHeld[0];
+Require(QuarantinedCount(reviewSnapshot with
+{
+    Reservations = reviewHeld.RemoveAt(0),
+    Accounts = accounts.Select(a => a.Definition.Id == missingHold.AccountId
+        ? a with { Reserved = 0 } : a).ToImmutableArray()
+}) == 0,
+    "missing review hold cannot be isolated");
+
 if (OperatingSystem.IsMacOS())
 {
     var scratch = Path.Combine(Path.GetFullPath(args.Single()), "permit-identity-fixture");

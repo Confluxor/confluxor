@@ -1,5 +1,10 @@
 # Changelog
 
+- Preserve the pinned uncertain legacy review as local qualification occupancy
+  only when its same-run author is completed and terminally settled, and the
+  review dispatch and full unknown-usage holds remain intact. This closes the
+  isolated pilot qualification gap without replaying either stage.
+
 - Accept an explicitly listed uncertain legacy reviewer during a disabled
   subscription-sender rebind only when its same-run author has terminal
   settlement and no retained hold. Other active sibling attempts still refuse

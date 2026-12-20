@@ -193,3 +193,7 @@ The [mixed-history rebind rule](docs/verification/build-lifecycle-phase1a.md#leg
 also preserves an explicitly listed uncertain reviewer during credential rotation.
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)
 describes local verification and how the exact reviewed commit reaches draft approval.
+The isolated private pilot retains uncertain historical Build review usage in
+its capacity ledger. A pinned local qualification may isolate that expired
+review's concurrency occupancy only after the original author is terminally
+settled; the original reservation remains held for reconciliation.

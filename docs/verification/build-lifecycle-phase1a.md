@@ -243,3 +243,13 @@ failed receipt. Incomplete containment defers and releases the local slot
 without accepting a candidate. The stage's absolute deadline governs the
 verification call. The verified completion and durable run position
 commit in the same scheduler transaction.
+# Isolated pilot review occupancy correction (20 December 2026)
+
+The mixed-history sender rebind accepts the original uncertain reviewer, but
+the scheduler's local qualification quarantine previously recognized only
+historical author stages. A source-free qualification therefore deferred for
+capacity before dispatch. The scheduler now recognizes a reviewer only when it
+is explicitly pinned in the version 2 policy, is still an uncertain expired
+dispatch with unchanged holds, and has a same-run completed, terminally settled
+author. No historical reservation is released or marked as consumed. The
+qualified installation and review-only successor still require live acceptance.

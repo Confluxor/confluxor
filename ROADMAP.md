@@ -558,3 +558,10 @@ reservation until attributable reconciliation.
 The personal pilot can now verify a complete authenticated stream when its
 pinned subscription transport returns no declared media type. Live provider
 qualification still requires independent readback.
+# Issue #50 isolated pilot delivery checkpoint
+
+The current private candidate addresses the mixed-history reviewer occupancy
+guard found during installed qualification. Pilot readiness remains open until
+the exact corrected runtime is approved and a live Host–Worker–Sender
+qualification succeeds. Independent review, engine verification, commit
+creation and native draft publication follow in that order.

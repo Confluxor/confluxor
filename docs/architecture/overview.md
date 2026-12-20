@@ -899,3 +899,11 @@ consumption, assumed ceiling exposure, effective commitment and the number of
 attempts with unknown usage. Held reservations and the configured output
 overlay remain separate. The existing personal-capacity CLI emits the same
 read-only response.
+### Pinned historical review occupancy
+
+For a personal subscription pilot with a version 2 mixed-history policy, a
+historical uncertain Build review can be isolated from local qualification
+occupancy only if its original author is completed and terminally settled.
+The review dispatch identity and every unknown-usage reservation remain in
+the durable ledger. This affects local capacity admission only; it does not
+settle, replay, or revoke the original review.
