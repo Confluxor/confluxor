@@ -57,7 +57,7 @@ JOURNEYS = {
                                      "DurableAuthorRevisionRecovery", "DurableReviewRevisionRecovery",
                                      "DurableNativeDraftRecovery", "DurableStageRenewalRefusal",
                                      "DurableBuildOutputRejection", "DurableSourceCaptureRecovery",
-                                     "DurableRepeatedAuthorRecovery"), 14),
+                                     "DurableRepeatedAuthorRecovery", "DurableVerificationFailure"), 16),
     "qualified_imported_runtime": (("QualifiedImportedRuntime",), 1),
     "qualified_imported_stage": (("QualifiedImportedStage",), 3),
     "remote_candidate_export": (("RemoteCandidateExport",), 1),

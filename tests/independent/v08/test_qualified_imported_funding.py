@@ -55,7 +55,17 @@ var recovery = catalog.ConfigureLocalBuild''',
     'controls: catalog.Controls, outputs: outputs, publisher: publisher, gitReviews: publisher is null ? null : draftArtifacts);',
 ).replace(
     'var reviewed = await catalog.ReadLocalVerifiedBuildAsync',
-    '''if (action is "manifest" or "approve-draft" or "publish-draft" or "reconcile-draft")
+    '''if (action == "verify-no-draft")
+{
+    var intent = acquisition.Intent;
+    Require(await workflow.PrepareDraftAsync(workspaceId, intent.Task, actor, intent.Run, ct) is null,
+        "a candidate without passing local verification cannot prepare a draft");
+    var approval = await workflow.ApproveDraftAsync(workspaceId, intent.Task, actor, intent.Run, new string('A', 64), Current, ct);
+    Require(approval.Status is SchedulingStatus.Denied or SchedulingStatus.Conflict or SchedulingStatus.NotFound,
+        "a candidate without passing local verification cannot acquire publication approval");
+    return 0;
+}
+if (action is "manifest" or "approve-draft" or "publish-draft" or "reconcile-draft")
 {
     Require(publisher is not null, "load the pinned synthetic SCM publisher");
     var intent = acquisition.Intent;
@@ -273,7 +283,18 @@ if (action == "resume")''',
 if (action == "resume")''',
 ).replace(
     '    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })',
-    '''    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_REJECTION") is { } rejection)
+    '''    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_VERIFICATION_FAILURE") is { } verificationFailure)
+    {
+        var position = await store.ReadBuildStageClockAsync(intent, ct);
+        Require(position is { Stage: BuildStage.Verify } &&
+            (verificationFailure == "check-failed"
+                ? position.Value.State == BuildRunState.Failed &&
+                    completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed, Job.TerminalConfirmed: true }
+                : position.Value.State == BuildRunState.Blocked && completed is { Status: SchedulingStatus.Deferred }),
+            $"distinguish required failure and unusable containment ({completed.Status}/{completed.Reason}/{position?.State}/{position?.Stage})");
+        return 82;
+    }
+    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_REJECTION") is { } rejection)
     {
         var position = await store.ReadBuildStageClockAsync(intent, ct);
         var stage = rejection switch
@@ -339,7 +360,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
                   verify_without_inference=False, expire_before_review=False, rejection=None, capture_timeout=False,
-                  authority_timeout=False, repeated_author_recovery=False):
+                  authority_timeout=False, repeated_author_recovery=False, verification_failure=None):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -385,6 +406,10 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         checker = journey._BOUNDARY_CHECK.replace(
             'exec(compile(source.read(), path, "exec"), namespace)',
             'exec(compile(source.read().split(bytes([96])*3)[1][7:], path, "exec"), namespace)')
+        if verification_failure == "check-failed":
+            checker = "raise SystemExit(23)"
+        if verification_failure == "timeout":
+            checker = "import time\ntime.sleep(30)"
         verification = dict(backend="docker", dockerExecutable=self.docker_path, dockerSocket=self.docker_socket,
                             dockerConfigDirectory=str(self.docker_config), image=journey._LOCAL_IMAGE,
                             checks={"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", checker, local.SOURCE_PATH, "in_range"]},
@@ -405,6 +430,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 stages[2] = dict(stage, startToCloseSeconds=5)
             if repeated_author_recovery:
                 stages[1] = dict(stage, maximumAttempts=3)
+            if verification_failure == "timeout":
+                stages[5] = dict(stage, startToCloseSeconds=5)
             if publication:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
                 stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
@@ -604,6 +631,27 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 self.assertEqual(f"Durable checkpoint {next_stage} (None)", run("resume", 75))
                 self.assertEqual(expected_calls + int(self.interrupted_dispatch is not None), len(calls))
             restart_database()
+        if verification_failure is not None:
+            env["FIXTURE_EXPECT_VERIFICATION_FAILURE"] = verification_failure
+            started = int(time.time())
+            run("resume", 82)
+            run("verify-no-draft", 0)
+            self.assertEqual(4, len(calls), "Local failure does not trigger another inference stage")
+            self.assertEqual("", Path(peer["gitWrites"]).read_text())
+            self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+            self.assertEqual("", self.docker("ps", "-aq", "--filter", "label=org.orchestrix.build.owner"))
+            if verification_failure == "timeout":
+                reason = runtime.sql("orchestrix_test", "SELECT blocked_reason FROM orchestration.engineering_runs "
+                    "WHERE state=11 AND stage=6").stdout.strip()
+                self.assertEqual("12", reason)
+                events = self.docker("events", "--since", str(started), "--until", str(int(time.time()) + 1),
+                    "--filter", "type=container", "--filter", "label=org.orchestrix.build.owner",
+                    "--format", "{{.Action}} {{.Actor.ID}}")
+                created = {line.split()[1] for line in events.splitlines() if line.startswith("start ")}
+                removed = {line.split()[1] for line in events.splitlines() if line.startswith("destroy ")}
+                self.assertTrue(created, "The deadline interrupted an actual running verification container")
+                self.assertTrue(created <= removed, "Each started verifier was reaped")
+            return
         if verify_without_inference:
             await_qualification_expiry()
             env["FIXTURE_VERIFY_WITHOUT_INFERENCE"] = provider
@@ -943,6 +991,20 @@ class DurableNativeDraftRecovery(FundedImportedBuild):
 
     def test_typed_native_draft_reconciles_exact_candidate(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True)
+
+
+class DurableVerificationFailure(FundedImportedBuild):
+    retain_expired_gateway_metadata = True
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_required_check_failure_never_authorizes_draft(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       verification_failure="check-failed")
+
+    def test_contained_verification_deadline_reaps_docker(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       verification_failure="timeout")
 
 
 if __name__ == "__main__":
