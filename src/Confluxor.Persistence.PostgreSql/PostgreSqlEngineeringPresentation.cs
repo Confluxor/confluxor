@@ -66,7 +66,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         if (intent.Mode != WorkflowMode.Build ||
             (sourceKind != "remote-git" && !(allowLocalBuild && sourceKind is ("local-directory" or "local-git"))) ||
             intent.Workspace != workspace || intent.Task != task || intent.Principal != actor || intent.Run != run) return null;
-        if (allowLocalBuild && intent.Policy.BuildPolicy is not null)
+        if (allowLocalBuild && (intent.Policy.BuildPolicy is not null ||
+            await ReadBackfilledBuildVersionAsync(db, run, token) is not null))
             return await ReadEngineeringProjectAsync(db, workspace, actor, intent.Project, token) is not null &&
                 MatchesSource(intent, binding.Source) && await ReadEngineeringSourceBaselineAsync(db, workspace, run, token) == binding.Source
                 ? (checkpoint.Inputs.Authority, DateTimeOffset.MaxValue) : null;
@@ -127,11 +128,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         var result = EngineeringPresentationBinding.Authorize(workspace,task,actor,run,kind,observationVersion,
             authority,job,checkpoint,member,reference,await DirectoryClockAsync(db,ct),until);
         if (result is null || kind != EngineeringPresentationKind.Graph ||
-            checkpoint?.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not { } policy) return result;
+            checkpoint?.Inputs.EngineeringIntent?.Intent is not { Mode: WorkflowMode.Build } intent) return result;
+        if (intent.Policy.BuildPolicy is not { } policy)
+            return await ReadBackfilledBuildVersionAsync(db, run, ct) is { } backfilled
+                ? result with { BuildVersion = backfilled } : result;
         var buildVersion = await db.ScalarAsync("""
             SELECT version FROM orchestration.engineering_runs WHERE run_id=$1 AND policy_digest=$2
             """, ct, Uuid(run), Text(policy.Digest()));
         return buildVersion is long version ? result with { BuildVersion = version } : null;
+    }
+
+    private static async Task<long?> ReadBackfilledBuildVersionAsync(Session db, Guid run, CancellationToken token)
+    {
+        if (!await BuildLifecycleSchemaAvailableAsync(db, token)) return null;
+        return await db.ScalarAsync("""
+            SELECT version FROM orchestration.engineering_runs WHERE run_id=$1 AND policy_digest IS NULL
+            """, token, Uuid(run)) is long version ? version : null;
     }
 
     private static async Task<SchedulingStatus> ValidateEngineeringPresentationAsync(Session db,Guid actor,
@@ -155,13 +167,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
 
     private static async Task<BuildRunProgress?> ReadBuildProgressAsync(Session db, EngineeringRunIntent intent, CancellationToken token)
     {
-        if (intent.Policy.BuildPolicy is not { } policy) return null;
+        var policy = intent.Policy.BuildPolicy;
         using var command = db.Command("""
             SELECT r.state,r.stage,r.stage_ordinal,r.version,r.blocked_reason,r.updated_at,i.created_at,clock_timestamp(),j.reason_code
             FROM orchestration.engineering_runs r JOIN orchestration.engineering_run_intents i USING(run_id)
             JOIN orchestration.scheduled_jobs j ON j.job_id=r.run_id
-            WHERE r.run_id=$1 AND r.policy_digest=$2
-            """, Uuid(intent.Run), Text(policy.Digest()));
+            WHERE r.run_id=$1 AND r.policy_digest IS NOT DISTINCT FROM $2
+            """, Uuid(intent.Run), Text(policy?.Digest()));
         await using var row = await command.ExecuteReaderAsync(token);
         if (!await row.ReadAsync(token)) return null;
         var state = (BuildRunState)row.GetInt16(0);
@@ -175,14 +187,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             _ => BuildReasonCode.None
         };
         var updated = row.GetFieldValue<DateTimeOffset>(5);
-        var runDeadline = row.GetFieldValue<DateTimeOffset>(6).AddSeconds(policy.RunSeconds);
-        var stageDeadline = updated.AddSeconds(policy.Stage(stage).ScheduleToCloseSeconds);
+        var runDeadline = policy is null ? (DateTimeOffset?)null : row.GetFieldValue<DateTimeOffset>(6).AddSeconds(policy.RunSeconds);
+        var stageDeadline = policy is null ? (DateTimeOffset?)null : updated.AddSeconds(policy.Stage(stage).ScheduleToCloseSeconds);
         return new(state.ToString(), stage.ToString(), row.GetInt32(2), row.GetInt64(3),
             reason == BuildReasonCode.None ? null : reason.ToString(), BuildRunProgress.Remedy(reason),
             updated, row.GetFieldValue<DateTimeOffset>(7), runDeadline,
             state is BuildRunState.AwaitingApproval or BuildRunState.Blocked or BuildRunState.Published or BuildRunState.Failed or
                 BuildRunState.Cancelled or BuildRunState.Superseded ? null : stageDeadline < runDeadline ? stageDeadline : runDeadline,
-            state == BuildRunState.AwaitingApproval && policy.ApprovalSeconds is { } seconds ? updated.AddSeconds(seconds) : null);
+            state == BuildRunState.AwaitingApproval && policy?.ApprovalSeconds is { } seconds ? updated.AddSeconds(seconds) : null);
     }
 
     private static async Task<ImmutableArray<BuildAttemptProgress>> ReadBuildAttemptProgressAsync(Session db,

@@ -86,9 +86,12 @@ public sealed partial class EngineeringWorkflowService
     {
         if (rows.Lifecycle is { } lifecycle)
         {
-            // The durable view can be read after the grant is gone. It uses only stored attempts and evidence.
-            return DescribeGraph(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, rows.Attempts) is { } graph
-                ? graph with { Lineage = rows.Lineage, Lifecycle = lifecycle, Attempts = rows.Attempts } : null;
+            // The durable view can be read after its grant expires. Preserve the
+            // older read-only metered receipt enrichment for backfilled history.
+            var graph = lifecycle.RunDeadline is null
+                ? await DescribeGraphAsync(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, token)
+                : DescribeGraph(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, rows.Attempts);
+            return graph is null ? null : graph with { Lineage = rows.Lineage, Lifecycle = lifecycle, Attempts = rows.Attempts };
         }
         return await DescribeGraphAsync(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, token) is { } legacy
             ? legacy with { Lineage = rows.Lineage } : null;

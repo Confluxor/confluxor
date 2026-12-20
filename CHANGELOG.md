@@ -1,5 +1,9 @@
 # Changelog
 
+- Keep migrated Build history visible to its authorized owner. Ambiguous
+  legacy runs show the recorded block and original stage evidence without
+  acquiring an execution policy or new deadline.
+
 - Bound remote source authority checks by the pinned capture, stage launch,
   and publication operation windows for policy-bound Builds.
 

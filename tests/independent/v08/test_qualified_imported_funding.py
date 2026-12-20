@@ -191,6 +191,23 @@ var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
     }
     var source = capturedSource ?? throw new InvalidOperationException("Fixture failed at capture and seal pinned remote Git");''',
 ).replace(
+    'var acquisition = await store.ReadEngineeringSourceAcquisitionAsync',
+    '''if (action == "legacy-progress")
+{
+    var task = Guid.Parse(Env("FIXTURE_MIGRATED_TASK"));
+    var run = Guid.Parse(Env("FIXTURE_MIGRATED_RUN"));
+    var originalDispatch = Guid.Parse(Env("FIXTURE_MIGRATED_AUTHOR"));
+    var presented = await workflow.ReadGraphPresentationAsync(workspaceId, task, actor, run, ct);
+    Require(presented is { Binding.BuildVersion: 1, Value.Lifecycle: { State: "Blocked", Stage: "Author",
+        ReasonCode: "LegacyStateUnclassified", RunDeadline: null, StageDeadline: null, ApprovalDeadline: null } } &&
+        presented.Value.Stages.Any(stage => stage.Role == "author" && stage.TerminalConfirmed &&
+            stage.Dispatch == originalDispatch && stage.Settlement is not null) &&
+        await workflow.ReadGraphPresentationAsync(workspaceId, task, Guid.NewGuid(), run, ct) is null,
+        "read migrated history and its original settled author through the authorized graph without a new policy");
+    return 0;
+}
+var acquisition = await store.ReadEngineeringSourceAcquisitionAsync''',
+).replace(
     'var baseline = acquisition.Baseline ?? throw new InvalidOperationException("read sealed source for export");',
     '''if (action == "capture-retry")
 {
@@ -360,7 +377,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
                   verify_without_inference=False, expire_before_review=False, rejection=None, capture_timeout=False,
-                  authority_timeout=False, repeated_author_recovery=False, verification_failure=None):
+                  authority_timeout=False, repeated_author_recovery=False, verification_failure=None, legacy_progress=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -582,6 +599,28 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         else:
             run("execute", 73)
         self.assertEqual(1, len(calls), failures)
+        if legacy_progress:
+            migration = (journey.ROOT / "src/Orchestrix.Persistence.PostgreSql/Migrations/Sql/"
+                         "portable.1052__build_execution_lifecycle.sql").read_text()
+            first = migration.index("INSERT INTO orchestration.engineering_runs")
+            last = migration.index(";", first)
+            runtime.sql("orchestrix_test", migration[first:last + 1])
+            run_id, task_id = runtime.sql("orchestrix_test", """
+                SELECT run_id,task_id FROM orchestration.engineering_run_intents
+                """).stdout.strip().split("|")
+            env.update(FIXTURE_MIGRATED_RUN=run_id, FIXTURE_MIGRATED_TASK=task_id, FIXTURE_MIGRATED_AUTHOR=calls[0])
+            runtime.sql("orchestrix_test", """
+                UPDATE orchestration.work_sources SET payload=jsonb_set(payload,'{Checkpoint,FreshUntil}',
+                    to_jsonb(clock_timestamp()-interval '1 minute'));
+                """)
+            ledger = """SELECT (SELECT count(*) FROM orchestration.scheduled_jobs),
+                (SELECT count(*) FROM accounting.resource_reservations),
+                (SELECT count(*) FROM accounting.settlement_events)"""
+            recorded = runtime.sql("orchestrix_test", ledger).stdout
+            run("legacy-progress", 0)
+            self.assertEqual(recorded, runtime.sql("orchestrix_test", ledger).stdout)
+            self.assertEqual(1, len(calls), "Historical reads cause no inference")
+            return
         if rejection == "malformed-author":
             assert_rejected(1, 3)
             return
@@ -1005,6 +1044,14 @@ class DurableVerificationFailure(FundedImportedBuild):
     def test_contained_verification_deadline_reaps_docker(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
                        verification_failure="timeout")
+
+
+class LegacyBuildProgress(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_migrated_progress_remains_visible_after_source_expiry(self):
+        self.run_build("Subscription", "fixture-subscription", 0, legacy_progress=True)
 
 
 if __name__ == "__main__":

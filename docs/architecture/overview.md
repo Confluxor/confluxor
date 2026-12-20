@@ -825,6 +825,10 @@ metadata with the route disabled. This lets completed stages continue through
 local verification and SCM publication. An expired gateway cannot admit,
 dispatch or recover a sender operation through that registration.
 
+For a historical Build classified by migration, authorized graph reads show
+the retained stage evidence and `LegacyStateUnclassified` when the original
+progress was ambiguous. The graph read renews no authority or deadline.
+
 The policy-bound personal route can also reopen when its catalogue observation
 has expired and the selected grant and receiver pins still validate. Startup
 does not read the catalogue. The registry exposes the route as disabled until
