@@ -56,6 +56,10 @@ export async function checkBuildLifecycleSchema(PGlite, stages, sql, lifecycleBo
         assert.deepEqual(await rows(`SELECT state, blocked_reason, policy_digest FROM orchestration.engineering_runs`), [[11, 1, null]]);
         assert.deepEqual(await rows(`SELECT dispatch_id, terminal_confirmed, reason FROM orchestration.scheduled_jobs`), [[dispatch, false, 10]]);
         assert.deepEqual(await rows(`SELECT count(*)::int FROM orchestration.engineering_stage_outputs`), [[0]]);
+        assert.deepEqual(await rows(`SELECT count(*)::int FROM orchestration.legacy_build_author_adoptions`), [[0]]);
+        assert.deepEqual(await rows(`SELECT has_table_privilege('fixture_runtime', 'orchestration.legacy_build_author_adoptions', 'SELECT,INSERT'),
+            has_table_privilege('fixture_runtime', 'orchestration.legacy_build_author_adoptions', 'UPDATE,DELETE')`), [[true, false]]);
+        await checkAdoptionAdapterSql();
 
         await db.exec(`SET ROLE fixture_runtime; ${securityDecision}; UPDATE orchestration.scheduled_jobs SET reason=17;`);
         assert.deepEqual(await rows(`SELECT reason FROM orchestration.scheduled_jobs`), [[17]]);
@@ -85,6 +89,25 @@ export async function checkBuildLifecycleSchema(PGlite, stages, sql, lifecycleBo
         console.log('Build lifecycle upgrade verified: intact legacy holds, fail-closed run projection, exact reason 17, and schema drift refusal.');
     } finally {
         await db.close();
+    }
+
+    async function checkAdoptionAdapterSql() {
+        const source = await readFile(new URL('../../../src/Confluxor.Persistence.PostgreSql/PostgreSqlLegacyBuildAuthorAdoption.cs', import.meta.url), 'utf8');
+        const statements = [...source.matchAll(/"""\s*([\s\S]*?)\s*"""/g)].map(match => match[1].trim());
+        const cases = [
+            ['lineage', 'uuid,uuid,text', sql => sql.includes('FROM orchestration.engineering_run_supersessions s')],
+            ['pending', 'text,text', sql => sql.includes('work_reference >= $1')],
+            ['hold', 'uuid', sql => sql.includes('settlement_basis=2 AND reserved_amount>0')],
+            ['position', 'uuid,text,smallint', sql => sql.startsWith('SELECT state FROM orchestration.engineering_runs')],
+            ['insert', 'uuid,uuid,uuid,uuid,uuid,uuid,text,text', sql => sql.startsWith('INSERT INTO orchestration.legacy_build_author_adoptions')],
+            ['advance', 'uuid,smallint,smallint,timestamptz,smallint', sql => sql.startsWith('UPDATE orchestration.engineering_runs')]
+        ];
+        for (const [name, types, select] of cases) {
+            const matches = statements.filter(select);
+            assert.equal(matches.length, 1, `One adoption ${name} SQL statement`);
+            await db.exec(`PREPARE adoption_${name}(${types}) AS ${matches[0]}`);
+        }
+        console.log('PASS typed legacy-adoption SQL binding and restricted immutable receipt permissions.');
     }
 
     async function checkHistoricalPreview() {

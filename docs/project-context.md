@@ -9,6 +9,15 @@ for the migration and verification boundaries.
 for policy-bound intake, stage identity, settlement and output replay. The
 isolated pilot remains stopped with its original recovery evidence in custody.
 
+The current private worktree adds forward migrations 54/1054 and a general
+legacy-author adoption path for a new typed successor. It links the retained
+author artifact and uncertain original review without rewriting the prior
+run or releasing its reservations. SQL-only portable migration and native
+migration application and focused review-only registration and lease on both
+lineages passed. Exact installed-pilot qualification is pending. Documentation
+coverage for this increment includes README, roadmap, changelog, architecture
+overview, ADR 0035, Phase 1A, test inventory, troubleshooting and this context.
+
 Forward migration 1053 extends the existing PostgreSQL sender function to
 check typed dispatch metadata and the current task head. The matching legacy
 migration is 53. Both retain the original 52/1052 migration bytes and require

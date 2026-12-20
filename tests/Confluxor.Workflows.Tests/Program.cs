@@ -14,6 +14,12 @@ if (args is ["--build-lifecycle"])
     return;
 }
 
+if (args is ["--monetary-invocation"])
+{
+    await MonetaryInvocationChecks.RunAsync();
+    return;
+}
+
 if (args is ["--docker-lifecycle"])
 {
     Check(DockerContainment.UsesIsolatedLaunchSpec());

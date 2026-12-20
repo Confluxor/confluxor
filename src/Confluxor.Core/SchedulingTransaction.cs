@@ -11,6 +11,7 @@ public sealed partial class SchedulingTransaction
     private readonly Dictionary<(Guid Job, long Epoch, Guid Account), ResourceReservation> reservations;
     private readonly Dictionary<Guid, RecordedSettlement> settlements;
     private readonly DateTimeOffset now;
+    private readonly ImmutableDictionary<Guid, LegacyBuildAuthorAdoption> adoptedBuildAuthors;
     public DateTimeOffset TransactionTime => now;
     public const int FormatVersion = 1;
     internal const decimal MaximumQuantity = 1_000_000_000_000_000_000_000_000m;
@@ -37,6 +38,7 @@ public sealed partial class SchedulingTransaction
         settlements = snapshot.Settlements.ToDictionary(x => x.Evidence.Id);
         clarifications = snapshot.Clarifications.OrderBy(item => item.Version).ToList();
         acceptedBuildStageJobs = snapshot.AcceptedBuildStageJobs;
+        adoptedBuildAuthors = snapshot.AdoptedBuildAuthors;
         membershipEvents = snapshot.MembershipEvents.ToList();
         memberships = membershipEvents.GroupBy(e => (e.Membership.Workspace, e.Membership.Principal))
             .ToDictionary(group => group.Key, group => group.MaxBy(e => e.Membership.Revision)!.Membership);
@@ -65,6 +67,7 @@ public sealed partial class SchedulingTransaction
         {
             Clarifications = clarifications.OrderBy(item => item.JobId).ThenBy(item => item.Version).ToImmutableArray(),
             AcceptedBuildStageJobs = acceptedBuildStageJobs,
+            AdoptedBuildAuthors = adoptedBuildAuthors,
             MembershipEvents = membershipEvents.ToImmutableArray(),
             WorkSources = workSources.Values.ToImmutableArray(),
             CurrentRemoteDraftEvidence = currentRemoteDraftEvidence,

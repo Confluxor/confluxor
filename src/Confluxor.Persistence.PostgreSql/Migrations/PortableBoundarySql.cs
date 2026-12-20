@@ -219,6 +219,7 @@ internal static class PortableBoundarySql
             UNION ALL SELECT 'orchestration','engineering_code_profiles' FROM projects WHERE profile_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_task_heads' WHERE to_regclass('orchestration.engineering_task_heads') IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_run_supersessions' WHERE to_regclass('orchestration.engineering_run_supersessions') IS NOT NULL
+            UNION ALL SELECT 'orchestration','legacy_build_author_adoptions' WHERE to_regclass('orchestration.legacy_build_author_adoptions') IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_run_intents' FROM projects WHERE intent_table IS NOT NULL
             UNION ALL SELECT 'orchestration','engineering_source_baselines' FROM projects WHERE baseline_table IS NOT NULL
             UNION ALL SELECT 'orchestration','remote_build_verification' FROM projects WHERE verification_table IS NOT NULL
@@ -879,6 +880,7 @@ internal static class PortableBoundarySql
                - CASE WHEN projects.profile_table IS NOT NULL THEN 1 ELSE 0 END
                - (to_regclass('orchestration.engineering_task_heads') IS NOT NULL)::integer
                - (to_regclass('orchestration.engineering_run_supersessions') IS NOT NULL)::integer
+               - (to_regclass('orchestration.legacy_build_author_adoptions') IS NOT NULL)::integer
                - CASE WHEN projects.build_run_table IS NOT NULL THEN 4 ELSE 0 END
                - CASE WHEN projects.intent_table IS NOT NULL THEN 1 ELSE 0 END
                - CASE WHEN projects.baseline_table IS NOT NULL THEN 1 ELSE 0 END

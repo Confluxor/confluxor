@@ -76,6 +76,10 @@ public sealed partial class SchedulingTransaction
 
     private bool GeneratedStageSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role, Guid? dispatch = null)
     {
+        if (role == "author" && adoptedBuildAuthors.TryGetValue(parent.Work.Id, out var adoption) &&
+            adoption.SuccessorRun == parent.Work.Id && adoption.SourceDigest == checkpoint.Inputs.EngineeringIntent?.Source.Digest &&
+            checkpoint.Inputs.EngineeringIntent?.Intent.Supersedes == adoption.PredecessorRun &&
+            (dispatch is null || dispatch == adoption.AuthorDispatch)) return true;
         var prefix = $"v02-stage:{parent.Work.Id:N}:{checkpoint.Id:N}:{role}:";
         var matches = jobs.Values.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal) &&
             (checkpoint.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is null || acceptedBuildStageJobs.Contains(j.Work.Id)))

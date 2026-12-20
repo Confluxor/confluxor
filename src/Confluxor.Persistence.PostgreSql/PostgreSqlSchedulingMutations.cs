@@ -142,11 +142,33 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         if (await ReadAuthorityJobAsync(db, parent, token) is not { } parentJob) return false;
         foreach (var previous in prerequisites)
         {
-            if (await ReadGeneratedStageAsync(db, parent, checkpoint, previous, token) is not { } child ||
-                !child.ConfirmsGeneratedStage(parentJob, current, previous))
-                return false;
+            if (await ReadGeneratedStageAsync(db, parent, checkpoint, previous, token) is { } child &&
+                child.ConfirmsGeneratedStage(parentJob, current, previous)) continue;
+            if (previous != "author" ||
+                !await AdoptedAuthorCurrentAsync(db, parent, current, token)) return false;
         }
         return true;
+    }
+
+    private static async Task<bool> AdoptedAuthorCurrentAsync(Session db, Guid successor,
+        ClarificationEvent current, CancellationToken token)
+    {
+        var adoption = await ReadLegacyBuildAuthorAdoptionAsync(db, successor, token);
+        if (adoption is null || current.Inputs.EngineeringIntent is not { } binding ||
+            binding.Intent.Supersedes != adoption.PredecessorRun ||
+            binding.Source.Digest != adoption.SourceDigest ||
+            await ReadAuthorityJobAsync(db, adoption.PredecessorRun, token) is not { } oldParent ||
+            await ReadCheckpointEventAsync(db, adoption.PredecessorRun, false, token) is not { } oldCheckpoint ||
+            oldCheckpoint.Inputs.EngineeringIntent?.Source.Digest != adoption.SourceDigest)
+            return false;
+        var author = await ReadEngineeringRunAsync(db, adoption.AuthorJob, token);
+        var review = await ReadEngineeringRunAsync(db, adoption.ReviewJob, token);
+        return author.Job?.DispatchId == adoption.AuthorDispatch && author.HasExactReceipt &&
+            !author.HasConflictingReceipt &&
+            author.ConfirmsGeneratedStage(oldParent, oldCheckpoint, "author", adoption.AuthorDispatch) &&
+            review.Job is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false,
+                DispatchId: { } original } && original == adoption.ReviewDispatch &&
+            !review.HasExactReceipt && !review.HasConflictingReceipt;
     }
 
     private static async Task<bool> BuildStageStartCurrentAsync(Session db, EngineeringRunIntent intent, BuildStage stage,

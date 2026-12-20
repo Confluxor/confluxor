@@ -1,5 +1,11 @@
 # Changelog
 
+- Add forward migrations 54 and 1054 and an explicit legacy Build author
+  adoption receipt. A typed successor can enter independent review using the
+  verified original author artifact and sealed source. The original run,
+  uncertain reviewer and reservations remain immutable. Legacy successors
+  cannot dispatch another author while adoption is pending.
+
 - Authorize typed Build dispatches through the existing restricted subscription
   sender with forward migrations 53 and 1053. Bind the sender to the durable
   attempt, active task head, stable route and exact credential generation.

@@ -126,6 +126,32 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
 
     internal bool AcceptsResponse(string? response) => ResponseFits(response, MaximumResponseBytes);
 
+    /// <summary>Re-evaluate a retained author proposal under a successor run without changing its stored bytes.</summary>
+    public string? RebindVerifiedAuthorResponse(string response)
+    {
+        if (!Valid || !AcceptsResponse(response)) return null;
+        try
+        {
+            using var parsed = JsonDocument.Parse(response,
+                new JsonDocumentOptions { MaxDepth = 5, AllowDuplicateProperties = false });
+            var root = parsed.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("policy", out var recorded) ||
+                recorded.ValueKind != JsonValueKind.String || recorded.GetString() is not { Length: 64 } prior ||
+                !prior.All(char.IsAsciiHexDigit) ||
+                (ProposalVersion == 1 ? !Exact(root, "policy", "edits") :
+                    !Exact(root, "version", "baseRevision", "policy", "edits"))) return null;
+            var rebound = JsonNode.Parse(response) as JsonObject;
+            if (rebound is null) return null;
+            rebound["policy"] = Digest();
+            var normalized = rebound.ToJsonString();
+            return Apply(normalized) is not null ? normalized : null;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public static bool ResponseFits(string? response, int maximumUtf8Bytes)
     {
         if (response is not { Length: > 0 } || response.Length > maximumUtf8Bytes) return false;

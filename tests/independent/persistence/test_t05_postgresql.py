@@ -396,6 +396,12 @@ class T05BuildVerificationAcceptance(_T05BuildDatabaseFixture, unittest.TestCase
             with self.subTest(lineage=lineage):
                 self.probe(lineage, "build-lifecycle-verification")
 
+class T05LegacyBuildAdoptionAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
+    def test_typed_successor_imports_completed_author_without_settling_original_review(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "build-lifecycle-adoption")
+
 class T05TypedSenderJsonAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
     def test_typed_binding_projection_keeps_accounting_and_authorization_fields(self):
         for lineage in ('legacy', 'portable'):
@@ -446,7 +452,7 @@ if (action == "apply")
         { Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator };
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
-    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 53)
+    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 54)
         .Select(id => (long)id).ToArray();
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(expected), "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
@@ -480,11 +486,12 @@ if (action == "typed-sender-json")
     Console.WriteLine($"PASS {args[0]} typed JSONB sender projection preserves funding and authority fields");
     return;
 }
-if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget" or "build-lifecycle-verification")
+if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget" or "build-lifecycle-verification" or "build-lifecycle-adoption")
 {
     var sourceAuthority = action == "build-lifecycle-source-authority";
     var meteredBudget = action == "build-lifecycle-metered-budget";
-    var verifyResult = action == "build-lifecycle-verification";
+    var adoptResult = action == "build-lifecycle-adoption";
+    var verifyResult = action == "build-lifecycle-verification" || adoptResult;
     var workspace = Guid.NewGuid();
     var actor = Guid.NewGuid();
     Check(await store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, actor)) == SchedulingStatus.Applied,
@@ -718,8 +725,12 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     var promptDigest = new string('a', 64);
     var child = work with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:author:{promptDigest}" };
     if (sourceAuthority) child = child with { Funding = ExecutionFunding.Subscription };
-    var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author" };
-    if (verifyResult)
+    if (adoptResult) child = child with { Funding = ExecutionFunding.Subscription,
+        Resources = [new(outputTokens, 16), new(concurrency, 1)] };
+    var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author",
+        DefinitionRevision = adoptResult ? EngineeringStageGraph.QualifiedStageRevision(qualified, child.Id, "author")
+            : parentDefinition.DefinitionRevision };
+    if (verifyResult && !adoptResult)
     {
         var ledger = new DurableScheduling(store);
         var authorDispatch = await CompleteStage("author");
@@ -937,8 +948,9 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     }
     Check((await store.ApplyAsync(Register(child, definition), default)).Status == SchedulingStatus.Applied,
         "Durable generated author registration");
-    Check((await store.ApplyAsync(Register(child with { Id = Guid.NewGuid() }, definition), default)).Status ==
-        SchedulingStatus.Conflict, "Distinct author job cannot claim the existing attempt");
+    if (!adoptResult)
+        Check((await store.ApplyAsync(Register(child with { Id = Guid.NewGuid() }, definition), default)).Status ==
+            SchedulingStatus.Conflict, "Distinct author job cannot claim the existing attempt");
     var expected = BuildStageAttempt.First(intact.Run, "author", promptDigest)!;
     var registered = (await store.ReadEngineeringRunAsync(child.Id, default)).Current!.Inputs;
     Check(registered.BuildAttempt == expected, "Durable exact stage-attempt readback");
@@ -953,15 +965,17 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     var stageDispatch = new SchedulingMutation.GovernedDispatch(leased, dispatch, registered with
     {
         ContextReceipt = new(1, sourceSeal.Digest, registered.EngineeringPolicyDigest!, route.Model, route.ProviderId,
-            "author", new(1024, 1024, 64, 0), [], promptDigest),
-        BuildAttempt = null
+            "author", new(1024, 1024, adoptResult ? 16 : 64, 0), [], promptDigest),
+        BuildAttempt = adoptResult ? registered.BuildAttempt : null
     });
     var credentialGeneration = Guid.NewGuid();
-    if (sourceAuthority)
+    if (sourceAuthority || adoptResult)
     {
         var bindingForDispatch = new ProviderDispatchBinding(workspace, actor, child.Id, dispatch, leased.Lease!.Epoch,
-            route.ProviderId, route.Model, child.Funding, "fixture-qualification", null, child.WorkVersion, "")
-            { CredentialGeneration = credentialGeneration, PersonalProviderManagedSubscription = true };
+            route.ProviderId, route.Model, child.Funding, adoptResult ? qualified : "fixture-qualification", null,
+            child.WorkVersion, "")
+            { CredentialGeneration = adoptResult ? null : credentialGeneration,
+                PersonalProviderManagedSubscription = true };
         typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(stageDispatch, bindingForDispatch);
     }
@@ -971,10 +985,11 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     Check(!await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
         BuildRunEventKind.StageSucceeded, () => true, default), "An unsettled dispatch cannot advance the run");
     await Task.Delay(TimeSpan.FromSeconds(2.1));
-    Check(await store.ReadBuildStageClockAsync(intact, default) is { } afterStart &&
-        afterStart.Deadlines(stagePolicy, BuildStage.Author, leased.EnqueuedAt) is null &&
-        await store.ReadDispatchAuthorityAsync(leased.Lease!, dispatch, default) is not null,
-        "Passing the launch deadline cannot withdraw an admitted in-flight dispatch");
+    if (!adoptResult)
+        Check(await store.ReadBuildStageClockAsync(intact, default) is { } afterStart &&
+            afterStart.Deadlines(stagePolicy, BuildStage.Author, leased.EnqueuedAt) is null &&
+            await store.ReadDispatchAuthorityAsync(leased.Lease!, dispatch, default) is not null,
+            "Passing the launch deadline cannot withdraw an admitted in-flight dispatch");
     async Task SetFixtureSourceFreshness(DateTimeOffset freshUntil, bool enabled)
     {
         using var update = new NpgsqlCommand("""
@@ -1263,6 +1278,134 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             (_, _) => throw new Exception("A coordinator receipt cannot stand in for a sender observation."), TimeProvider.System)
             { Providers = providers };
     }
+    if (adoptResult)
+    {
+        Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, true,
+            [new(outputTokens, 8), new(new(ResourceKind.MemberAllowanceUsd), 0)],
+            $"execution:{dispatch:N}"))).Job is { State: ScheduledState.Completed },
+            "Original author settles exactly once");
+        Check(await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
+            BuildRunEventKind.StageSucceeded, () => true, default),
+            "Original completed author advances to independent review");
+        var historicReview = child with { Id = Guid.NewGuid(),
+            WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:review:{promptDigest}",
+            Resources = [new(outputTokens, 16), new(concurrency, 1)] };
+        var historicReviewDefinition = definition with { Step = "review",
+            DefinitionRevision = EngineeringStageGraph.QualifiedStageRevision(qualified, historicReview.Id, "review") };
+        Check((await store.ApplyAsync(Register(historicReview, historicReviewDefinition), default)).Status == SchedulingStatus.Applied,
+            "Original independent review registers once");
+        var reviewer = await scheduler.AcquireAsync(historicReview.Id, "fixture-reviewer", Guid.NewGuid(), TimeSpan.FromMinutes(2));
+        Check(reviewer is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Leased } },
+            "Original independent reviewer has capacity");
+        var reviewInputs = (await store.ReadEngineeringRunAsync(historicReview.Id, default)).Current!.Inputs;
+        var historicReviewDispatch = Guid.NewGuid();
+        var reviewSend = new SchedulingMutation.GovernedDispatch(reviewer.Job!, historicReviewDispatch, reviewInputs with
+        {
+            ContextReceipt = new(1, sourceSeal.Digest, reviewInputs.EngineeringPolicyDigest!, route.Model,
+                route.ProviderId, "review", new(1024, 1024, 16, 0), [], promptDigest)
+        });
+        typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(reviewSend, new ProviderDispatchBinding(workspace, actor, historicReview.Id, historicReviewDispatch,
+                reviewer.Job!.Lease!.Epoch, route.ProviderId, route.Model, historicReview.Funding, qualified, null,
+                historicReview.WorkVersion, "") { PersonalProviderManagedSubscription = true });
+        Check((await store.ApplyAsync(reviewSend, default)).Status == SchedulingStatus.Applied,
+            "Original independent review dispatches once");
+        Check((await scheduler.SettleAsync(reviewer.Job!.Lease!, new(Guid.NewGuid(), historicReview.Id, false, [],
+            "fixture-uncertain-review"))).Job is { State: ScheduledState.ReconciliationRequired },
+            "Original review remains uncertain with accounting exposure");
+        // This fixture constructs the pre-52 lifecycle projection after the legacy dispatches.
+        // Production adoption never edits that predecessor or any reservation.
+        using (var legacy = new NpgsqlCommand("""
+            UPDATE orchestration.engineering_runs
+            SET state=14,stage=3,blocked_reason=NULL,resume_to=NULL,policy_digest=NULL,version=version+1
+            WHERE run_id=$1
+            """, connection))
+        {
+            legacy.Parameters.AddWithValue(intact.Run);
+            Check(await legacy.ExecuteNonQueryAsync() == 1, "Disposable historical lifecycle projection");
+        }
+        var beforeAdoption = await store.ReadAsync();
+        var retainedReview = (await store.ReadEngineeringRunAsync(historicReview.Id, default)).Job!;
+        var newProfile = (await store.SaveEngineeringCodeProfileAsync(workspace, project.Id, actor, null,
+            Guid.NewGuid(), 0, "Adoption successor fixture", binding, false, () => true, default)).Profile
+            ?? throw new Exception("Independent successor profile fixture");
+        var successorCommand = stageCommand with { Operation = Guid.NewGuid(), Profile = newProfile.Id,
+            ProfileRevision = newProfile.Revision, Supersedes = intact.Run };
+        var successor = (await store.CreateEngineeringRunIntentAsync(workspace, actor, successorCommand,
+            ResolveIntact, () => true, default)).Intent ?? throw new Exception("Typed successor intent");
+        var successorSource = sourceSeal with { Run = successor.Run };
+        Check(await store.SealEngineeringSourceAsync(successor, successorSource, (_, requested) => ResolveIntact(requested),
+            () => true, default) == successorSource, "Successor seals the exact historical source");
+        var successorBinding = executionBinding with { Intent = successor, Source = successorSource };
+        var successorWork = work with { Id = successor.Run };
+        var successorRegistration = (SchedulingMutation)Activator.CreateInstance(registrationType,
+            [successorWork, workspace, successor.Task, actor, parentDefinition, facts, allowance,
+             new string('f', 64), null, verifierGraph, null, null, null, (Func<bool>)(() => true)])!;
+        var successorAdmission = (SchedulingMutation.RegisterEngineeringIntent)Activator.CreateInstance(
+            typeof(SchedulingMutation.RegisterEngineeringIntent), BindingFlags.Instance | BindingFlags.NonPublic,
+            null, [successorRegistration, successorBinding,
+                   (Func<EngineeringProfileBinding, EngineeringProfilePolicy?>)ResolveIntact], null)!;
+        Check((await ((IEngineeringIntentScheduling)store).RegisterEngineeringIntentAsync(successorAdmission, default)).Status ==
+            SchedulingStatus.Applied, "One typed successor becomes the task head");
+        var successorCheckpoint = (await store.ReadEngineeringRunAsync(successor.Run, default)).Current!;
+        Check(successor.TaskRevision == intact.TaskRevision &&
+            successorCheckpoint.Inputs.Authority.Scope == checkpoint.Inputs.Authority.Scope &&
+            successorCheckpoint.Inputs.EngineeringIntent?.Intent.Run == successor.Run,
+            "Successor keeps the imported task and authority scope");
+        var adoption = new LegacyBuildAuthorAdoption(successor.Run, intact.Run, child.Id, dispatch, historicReview.Id,
+            historicReviewDispatch, sourceSeal.Digest, new string('d', 64));
+        var adoptionStore = (ILegacyBuildAuthorAdoptionStore)store;
+        Check(!await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+            adoption with { SourceDigest = new string('e', 64) }, () => true, default),
+            "A changed sealed source cannot import the author");
+        Check(await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+            adoption, () => true, default) &&
+            await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+                adoption, () => true, default) &&
+            !await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+                adoption with { OutputDigest = new string('c', 64) }, () => true, default),
+            "Exact adoption is durable, idempotent and rejects a conflicting artifact");
+        var reopenedAdoption = new PostgreSqlOrchestrationPersistence(source);
+        var afterAdoption = await reopenedAdoption.ReadAsync();
+        var originalAfter = (await reopenedAdoption.ReadEngineeringRunAsync(historicReview.Id, default)).Job;
+        Check(await reopenedAdoption.ReadLegacyBuildAuthorAdoptionAsync(successor.Run, default) == adoption,
+            "Exact adoption receipt survives reopen");
+        Check(afterAdoption.AdoptedBuildAuthors.GetValueOrDefault(successor.Run) == adoption,
+            "Scheduler snapshot retains the imported author prerequisite");
+        Check(await reopenedAdoption.ReadBuildStageClockAsync(successor, default) is
+                { State: BuildRunState.Reviewing, Stage: BuildStage.Review },
+            "Adopted successor starts at independent review");
+        Check(originalAfter is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } &&
+            originalAfter.DispatchId == retainedReview.DispatchId && originalAfter.Version == retainedReview.Version &&
+            originalAfter.Lease == retainedReview.Lease && originalAfter.Work.Id == retainedReview.Work.Id,
+            "Original uncertain review identity is unchanged");
+        Check(beforeAdoption.Reservations.SequenceEqual(afterAdoption.Reservations),
+            "Original capacity reservations are unchanged");
+        var settledBefore = beforeAdoption.Settlements.OrderBy(row => row.Evidence.Id).ToArray();
+        var settledAfter = afterAdoption.Settlements.OrderBy(row => row.Evidence.Id).ToArray();
+        Check(settledBefore.Length == settledAfter.Length && settledBefore.Zip(settledAfter).All(pair =>
+            pair.First with { Evidence = pair.First.Evidence with
+                { Observations = pair.Second.Evidence.Observations } } == pair.Second &&
+            pair.First.Evidence.Observations.SequenceEqual(pair.Second.Evidence.Observations)),
+            "Original settlement evidence is unchanged");
+        var nextReview = historicReview with { Id = Guid.NewGuid(),
+            WorkReference = $"v02-stage:{successor.Run:N}:{successorCheckpoint.Id:N}:review:{promptDigest}" };
+        var nextReviewDefinition = definition with { Step = "review",
+            DefinitionRevision = EngineeringStageGraph.QualifiedStageRevision(qualified, nextReview.Id, "review") };
+        var reviewRegistration = await reopenedAdoption.ApplyAsync(Register(nextReview, nextReviewDefinition), default);
+        Check(reviewRegistration.Status == SchedulingStatus.Applied,
+            $"Imported author unlocks only independent successor review: {reviewRegistration.Status}/{reviewRegistration.Reason}/{reviewRegistration.BuildReason}");
+        Check((await new DurableScheduling(reopenedAdoption).AcquireAsync(nextReview.Id, "fixture-successor-review",
+            Guid.NewGuid(), TimeSpan.FromMinutes(2))) is { Status: SchedulingStatus.Applied,
+                Job: { State: ScheduledState.Leased } },
+            "Independent successor review acquires capacity with original exposure retained");
+        Check((await reopenedAdoption.ReadAsync()).Jobs.All(job =>
+            !job.Work.WorkReference.StartsWith($"v02-stage:{successor.Run:N}:{successorCheckpoint.Id:N}:author:",
+                StringComparison.Ordinal)), "Successor cannot repeat completed author inference");
+        Console.WriteLine("PASS typed legacy author adoption and unchanged original accounting");
+        return;
+    }
+
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
         is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");
     var uncertain = (await store.ReadEngineeringRunAsync(child.Id, default)).Job!;

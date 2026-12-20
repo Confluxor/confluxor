@@ -59,6 +59,11 @@ internal static class BuildLifecycleChecks
 
         var run = BuildRunMachine.Initial;
         Advance(BuildRunEventKind.SourceCaptured, BuildRunState.SourceSealed, BuildStage.Author);
+        var adopted = BuildRunMachine.Next(run, new(BuildRunEventKind.AdoptAuthor, BuildStage.Author), policy, now, end);
+        Require(adopted is { State: BuildRunState.Reviewing, Stage: BuildStage.Review } &&
+            BuildRunMachine.Next(adopted.Value, new(BuildRunEventKind.AdoptAuthor, BuildStage.Review), policy, now, end) is null &&
+            BuildRunMachine.Next(run, new(BuildRunEventKind.AdoptAuthor, BuildStage.Review), policy, now, end) is null,
+            "a legacy author can be adopted once from a sealed source, never as a repeated stage transition");
         Advance(BuildRunEventKind.StartStage, BuildRunState.Authoring, BuildStage.Author);
         Advance(BuildRunEventKind.StageSucceeded, BuildRunState.Reviewing, BuildStage.Review);
         Require(BuildRunMachine.Next(run, new(BuildRunEventKind.StageSucceeded, BuildStage.Author), policy, now, end) is null,
@@ -125,6 +130,17 @@ internal static class BuildLifecycleChecks
             VerificationPolicyDigest = digest, MaximumExcerptBytes = 512, MaximumResponseBytes = 1024,
             EffectiveSubscriptionInputLimits = admitted.EffectiveSubscriptionInputLimits
         };
+        var before = Convert.ToHexString(SHA256.HashData("fixture"u8));
+        var original = new JsonObject { ["policy"] = new string('a', 64), ["edits"] = new JsonArray
+        {
+            new JsonObject { ["path"] = "README.md", ["beforeSha256"] = before, ["utf8"] = "changed" }
+        } }.ToJsonString();
+        Require(policy.Apply(original) is null && policy.RebindVerifiedAuthorResponse(original) is { } rebound &&
+            policy.Apply(rebound) is not null &&
+            policy.RebindVerifiedAuthorResponse(original.Replace(before, new string('0', 64), StringComparison.Ordinal)) is null &&
+            policy.RebindVerifiedAuthorResponse(original.Replace("\"edits\"", "\"policy\":\"x\",\"edits\"",
+                StringComparison.Ordinal)) is null,
+            "a retained author proposal is rebound only after strict structure and source-preimage validation");
         Require(graph.Within(0) && !(graph with { AdmittedInputs = admitted with { Egress = ["unapproved"] } }).Within(0),
             "admitted inputs must use declared recipients and validated limits");
         var routes = ImmutableHashSet.Create(provider);

@@ -106,6 +106,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         // the preceding checkpoint in their identities.
         var author = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
             candidate.Revised ? "author-revision" : "author", token);
+        var adoption = candidate.Revised ? null : await ReadLegacyBuildAuthorAdoptionAsync(db, intent.Run, token);
+        EngineeringRunEvidence? predecessor = null;
+        ClarificationEvent? predecessorCheckpoint = null;
+        if (adoption is not null)
+        {
+            predecessor = await ReadEngineeringRunAsync(db, adoption.PredecessorRun, token);
+            predecessorCheckpoint = await ReadCheckpointEventAsync(db, adoption.PredecessorRun, false, token);
+            author = await ReadEngineeringRunAsync(db, adoption.AuthorJob, token);
+            if (adoption.SuccessorRun != intent.Run || intent.Supersedes != adoption.PredecessorRun ||
+                predecessorCheckpoint?.Inputs.EngineeringIntent?.Source.Digest != binding.Source.Digest ||
+                adoption.SourceDigest != binding.Source.Digest ||
+                predecessorCheckpoint?.Inputs.EngineeringIntent?.Intent.Task != intent.Task)
+                return false;
+        }
         var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
             candidate.Revised ? "review-revision" : "review", token);
         var coauthor = candidate.CoauthorDispatch.HasValue
@@ -120,7 +134,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
                 revisionRequest = await ReadReviewDecisionAsync(db, intent, initialDispatch, token);
         }
         if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
-            initialAuthor, initialReviewer, revisionRequest))
+            initialAuthor, initialReviewer, revisionRequest, adoption, predecessor, predecessorCheckpoint))
             return false;
         var decision = await ReadReviewDecisionAsync(db, intent, dispatch, token);
         return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);

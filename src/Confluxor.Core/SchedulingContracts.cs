@@ -101,6 +101,9 @@ public sealed record SchedulingSnapshot(ImmutableArray<CapacityAccount> Accounts
     public ImmutableArray<ClarificationEvent> Clarifications { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public ImmutableHashSet<Guid> AcceptedBuildStageJobs { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImmutableDictionary<Guid, Workflows.LegacyBuildAuthorAdoption> AdoptedBuildAuthors { get; init; } =
+        ImmutableDictionary<Guid, Workflows.LegacyBuildAuthorAdoption>.Empty;
 
     public ImmutableArray<MembershipEvent> MembershipEvents { get; init; } = [];
 

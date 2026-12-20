@@ -1,5 +1,13 @@
 # Troubleshooting
 
+For a legacy Build superseded by a typed run, `LegacyStateUnclassified` on
+the successor means author adoption is pending. Inspect the predecessor's
+sealed source, completed author receipt, retained output and uncertain review
+before using the administrator adoption action. A different source digest,
+missing output, changed proposal preimage or absent held reservation is a
+real refusal. Keep the predecessor and all holds intact; do not start a fresh
+author request to clear the state. [Recovery contract](verification/build-lifecycle-phase1a.md#legacy-author-adoption)
+
 ## Verified Build cannot prepare a draft
 
 `ArtifactIntegrityError` means the verified candidate or diff could not be

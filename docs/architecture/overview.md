@@ -754,6 +754,16 @@ and the exact credential generation and stable route. It retains the same
 sender role and uses the existing scheduler lock for revocation and
 maintenance checks.
 
+Migration 1054 adds an immutable adoption link from a typed successor to a
+legacy predecessor's completed author and uncertain reviewer. The authorized
+adoption action checks the same sealed source digest and original stage
+receipts, records the author artifact hash and moves only the successor to
+Review. Core re-evaluates the original proposal against the successor policy
+after validating its strict structure and source preimages. The original
+response bytes, review dispatch and reservations remain untouched. The
+scheduler refuses author dispatch for a legacy successor until this link
+exists, and its existing reservation accounting includes the predecessor.
+
 Intake and new inference handoffs require current source evidence. An
 authorized requester receives `AuthorityRenewalPending` for an expired
 observation and `SourceChanged` when the pinned issue content has moved.

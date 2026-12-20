@@ -1,5 +1,31 @@
 # V1 Build lifecycle Phase 1A verification
 
+## Legacy author adoption
+
+A superseding typed run with a legacy predecessor waits before author dispatch.
+The administrator-only `POST /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}/adopt-legacy-author`
+action verifies the predecessor's exact completed author receipt, retained
+response, uncertain reviewer identity, source digest and unresolved consumption
+exposure (a held amount or assumed ceiling). It
+records one immutable link and advances only the successor to Review. Replay
+requires the same evidence. The Worker rereads and hashes the original
+response after restart, validates its edits and source preimages under the
+successor policy, and does not send another author request. The graph shows
+the imported author and predecessor link. Review needs its own current
+authority and capacity; the predecessor's unknown use remains reserved.
+The database stage-authority check revalidates the original completed author
+and uncertain review at registration and dispatch. A late confirmed original
+review prevents another reviewer effect.
+
+Migrations 54 and 1054 add the link without changing historical migration
+hashes or existing rows. The portable SQL boundary and both native migration
+lineages are verified. A disposable native transition on each lineage reopened
+the exact adoption receipt at Review, registered and leased independent review,
+and verified unchanged original review identity, reservations and settlement
+observations. The original installed
+pilot has not yet been adopted;
+its source and output must pass the exact preflight before live continuation.
+
 Policy-bound Build intake records the exact policy and source position under
 the scheduler-state lock. Source capture uses its original database admission
 time and the policy's schedule and execution deadlines. A repeated request

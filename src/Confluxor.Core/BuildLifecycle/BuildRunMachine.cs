@@ -20,7 +20,7 @@ public enum BuildRunEventKind
 {
     SourceCaptured, StartStage, StageSucceeded, ReviewAccepted, RevisionRequested, ReviewRejected,
     VerificationFailed, CommitMaterialized, PublicationApproved, BranchConfirmed, DraftConfirmed,
-    Block, Resume, Cancel, Supersede
+    Block, Resume, Cancel, Supersede, AdoptAuthor
 }
 
 public enum BuildAttemptOutcome : short
@@ -97,6 +97,17 @@ public interface IBuildCommitStore
 
 public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid Dispatch, string Digest);
 
+/// <summary>An immutable link from a typed successor to a completed legacy author and unresolved review.</summary>
+public sealed record LegacyBuildAuthorAdoption(Guid SuccessorRun, Guid PredecessorRun, Guid AuthorJob,
+    Guid AuthorDispatch, Guid ReviewJob, Guid ReviewDispatch, string SourceDigest, string OutputDigest);
+
+public interface ILegacyBuildAuthorAdoptionStore
+{
+    Task<LegacyBuildAuthorAdoption?> ReadLegacyBuildAuthorAdoptionAsync(Guid successorRun, CancellationToken token);
+    Task<bool> AdoptLegacyBuildAuthorAsync(EngineeringIntentExecution successor, Guid checkpoint,
+        LegacyBuildAuthorAdoption adoption, Func<bool> currentIdentity, CancellationToken token);
+}
+
 public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,
     DateTimeOffset StageAvailableAt, DateTimeOffset ObservedAt, bool Revoked = false)
 {
@@ -157,6 +168,8 @@ public static class BuildRunMachine
                 new(BuildRunState.SourceSealed, BuildStage.Author, 0),
             (BuildRunState.SourceSealed, BuildStage.Author, BuildRunEventKind.StartStage) =>
                 new(BuildRunState.Authoring, BuildStage.Author, 0),
+            (BuildRunState.SourceSealed, BuildStage.Author, BuildRunEventKind.AdoptAuthor) =>
+                new(BuildRunState.Reviewing, BuildStage.Review, 0),
             (BuildRunState.Authoring, BuildStage.Author, BuildRunEventKind.StartStage) or
             (BuildRunState.Reviewing, BuildStage.Review or BuildStage.ReviewRevision, BuildRunEventKind.StartStage) or
             (BuildRunState.Revising, BuildStage.AuthorRevision, BuildRunEventKind.StartStage) or

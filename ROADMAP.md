@@ -1,7 +1,8 @@
 # Confluxor roadmap
 
-The reduced V1 Build lifecycle uses migrations 52 and 1052 for durable state
-and forward migrations 53 and 1053 for restricted sender authority. Durable stage execution, provider authority,
+The reduced V1 Build lifecycle uses migrations 52 and 1052 for durable state,
+53 and 1053 for restricted sender authority, and 54 and 1054 for bounded
+legacy-author adoption. Durable stage execution, provider authority,
 review recovery, local verification and native publication qualify as separate
 deliverables before installed pilot execution resumes.
 

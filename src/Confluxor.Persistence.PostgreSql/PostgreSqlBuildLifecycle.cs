@@ -8,7 +8,7 @@ using Confluxor.Core.Workflows;
 namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore,
-    IBuildRunRevocationStore, IBuildCommitStore
+    IBuildRunRevocationStore, IBuildCommitStore, ILegacyBuildAuthorAdoptionStore
 {
     public Task<bool> RecordBuildCommitAsync(EngineeringIntentExecution binding, Guid checkpoint,
         DraftReviewManifest manifest, CancellationToken token)

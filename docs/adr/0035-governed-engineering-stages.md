@@ -19,3 +19,14 @@ The personal reference deployment opts into subscription-first. Organizations ch
 ## V09 identity and privilege clarification
 
 Personal OS-account-backed sessions use the same stage graph and exact-intent authority. Identity does not open admission, grant dispatch or bypass any protected gate. Ordinary execution remains unprivileged. [ADR 0049](0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+
+## V1 legacy author adoption
+
+A historical Build without a typed stage graph is preserved as an unclassified
+predecessor. Recovery creates a new typed, task-head-fenced successor and an
+immutable receipt linking its author to the predecessor's terminal dispatch,
+retained output hash, sealed source and uncertain reviewer. Adoption is an
+explicit administrator action and has no provider callback. The original
+proposal is evaluated against the successor's pinned policy without changing
+its stored bytes. The successor may then dispatch only independent review.
+The previous review and all unknown usage remain available for reconciliation.

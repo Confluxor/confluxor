@@ -40,7 +40,8 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
     public bool MatchesAcceptedImportedSettlements(EngineeringCandidate candidate, ClarificationEvent stageCheckpoint,
         EngineeringRunEvidence? author, EngineeringRunEvidence? reviewer, EngineeringRunEvidence? coauthor,
         EngineeringRunEvidence? initialAuthor = null, EngineeringRunEvidence? initialReviewer = null,
-        OperationalReviewEvidence? revisionRequest = null)
+        OperationalReviewEvidence? revisionRequest = null, LegacyBuildAuthorAdoption? adoption = null,
+        EngineeringRunEvidence? predecessor = null, ClarificationEvent? predecessorCheckpoint = null)
     {
         if (AcceptedIntegratedCandidate is null || Job is not { } parent ||
             Current is not { Inputs: { StageGraph: { } graph, EngineeringIntent: { } binding } } checkpoint ||
@@ -55,8 +56,13 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             graph.QualifiedGrantExpiresAt != original.QualifiedGrantExpiresAt ||
             graph.ParallelAuthors != original.ParallelAuthors || !graph.Grants.SequenceEqual(original.Grants) ||
             !candidate.HasSeparateReview() || graph.ParallelAuthors != candidate.CoauthorDispatch.HasValue ||
-            author?.ConfirmsGeneratedStage(parent, stageCheckpoint,
-                candidate.Revised ? "author-revision" : "author", candidate.AuthorDispatch) != true ||
+            !(adoption is not null && !candidate.Revised && adoption.SuccessorRun == parent.Work.Id &&
+                adoption.AuthorDispatch == candidate.AuthorDispatch &&
+                author?.Job?.Work.Id == adoption.AuthorJob && predecessor?.Job is { } oldParent &&
+                predecessorCheckpoint is { } oldStage &&
+                author.ConfirmsGeneratedStage(oldParent, oldStage, "author", candidate.AuthorDispatch) ||
+              adoption is null && author?.ConfirmsGeneratedStage(parent, stageCheckpoint,
+                  candidate.Revised ? "author-revision" : "author", candidate.AuthorDispatch) == true) ||
             reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint,
                 candidate.Revised ? "review-revision" : "review", candidate.ReviewDispatch) != true ||
             (graph.ParallelAuthors

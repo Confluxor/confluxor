@@ -44,6 +44,21 @@ internal static partial class EngineeringWorkflowApi
             return await SendOutput(context,workspace,task,run,actor,dispatch,output,result);
         });
 
+        // Explicit, effect-free legacy adoption. Continuation is a separate operation.
+        app.MapPost(route + "/adopt-legacy-author", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (Actor(context) is not { } actor) return Results.Unauthorized();
+            bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
+                "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
+            if (!Current()) return Results.Unauthorized();
+            if (HasBody(context) || context.Request.Query.Count != 0) return Results.BadRequest();
+            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
+            var adopted = await workflows.AdoptLegacyBuildAuthorAsync(workspace, task, actor.PrincipalId, run,
+                Current, effect.Token);
+            return !Current() ? Results.Unauthorized() : adopted ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();
+        });
+
         app.MapPost(route + "/continue/recovery", async (HttpContext context, Guid workspace, Guid task, Guid run,
             Guid approval, Guid predecessor, Guid dispatch, long version, Guid successor, int attempt, DateTimeOffset expiresAt) =>
         {

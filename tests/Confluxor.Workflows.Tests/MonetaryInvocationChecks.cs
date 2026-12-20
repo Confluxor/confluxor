@@ -18,12 +18,15 @@ internal static class MonetaryInvocationChecks
             if (scenario == "wrong-currency" && funding == ExecutionFunding.Subscription) continue;
             await Check(funding, scenario);
         }
+        await Check(ExecutionFunding.Subscription, "valid", pauseSettlement: true);
+        Console.WriteLine("PASS settled subscription after a directly paused durable reconciliation at the coordination cutoff");
     }
 
-    private static async Task Check(ExecutionFunding funding, string scenario)
+    private static async Task Check(ExecutionFunding funding, string scenario, bool pauseSettlement = false)
     {
         var store = new FixtureStore();
-        var scheduler = new DurableScheduling(store);
+        var settlementPause = new PausingSettlementStorage(store);
+        var scheduler = new DurableScheduling(pauseSettlement ? settlementPause : store);
         var now = store.Now;
         bool usesCredits = funding == ExecutionFunding.Subscription;
         var route = new RouteIdentity("synthetic-capped", "fixture-model");
@@ -119,8 +122,35 @@ internal static class MonetaryInvocationChecks
             if (unreserved.Outcome != CoordinatedExecutionOutcome.BudgetDenied || acquisitions != 0)
                 throw new Exception("Caller-supplied dispatch identity conferred financial authority.");
         }
-        var dispatcher = new ScheduledExecution(scheduler, new FixtureExecutionPersistence(), registry, new Resolver(request),new StoreClock(store));
-        var result = await dispatcher.RunAsync(work.Id,"worker",TimeSpan.FromSeconds(30));
+        var dispatcher = new ScheduledExecution(scheduler, new FixtureExecutionPersistence(), registry, new Resolver(request),
+            new StoreClock(store), stageOutput: pauseSettlement ? (_, _, _) =>
+            {
+                settlementPause.Arm();
+                return Task.CompletedTask;
+            } : null);
+        ScheduledExecutionResult result;
+        if (pauseSettlement)
+        {
+            var pending = dispatcher.RunAsync(work.Id, "worker", TimeSpan.FromSeconds(30));
+            try
+            {
+                var arrived = await Task.WhenAny(settlementPause.Entered, pending).WaitAsync(TimeSpan.FromSeconds(3));
+                if (arrived == pending)
+                {
+                    var early = await pending;
+                    throw new Exception($"The fixture ended before settlement: {early.Scheduling.Status}/{early.Scheduling.Reason}, {early.Execution?.Outcome}/{early.Execution?.Reason}");
+                }
+                store.Now = now.AddSeconds(5); // the coordination window has closed; settlement margin remains
+                var inFlight = store.Snapshot.Jobs.Single(entry => entry.Work.Id == work.Id);
+                if (inFlight is not { State: ScheduledState.Dispatching, TerminalConfirmed: false, Lease: not null } ||
+                    inFlight.LeaseExpiresAt <= store.Now ||
+                    store.Snapshot.Reservations.Where(row => row.JobId == work.Id).Any(row => row.Held != row.Reserved || row.Actual is not null))
+                    throw new Exception("The coordination cutoff prematurely ended the lease or released exposure before settlement.");
+            }
+            finally { settlementPause.Release(); }
+            result = await pending;
+        }
+        else result = await dispatcher.RunAsync(work.Id,"worker",TimeSpan.FromSeconds(30));
         var effectExpected = scenario is "valid" or "unknown" or "wrong-receipt" or "overrun" or "wrong-currency" or "invalid-output-billed" or "ledger-overflow";
         if (account.Invoked != (effectExpected ? 1 : 0) || acquisitions != (effectExpected || scenario == "late-expiry" ? 1 : 0))
             throw new Exception($"Wrong funded dispatch count {scenario}: {acquisitions}/{account.Invoked}, {result.Execution?.Reason}");
@@ -145,7 +175,7 @@ internal static class MonetaryInvocationChecks
         if (holds.Length != (usesCredits ? 2 : 4)) throw new Exception("Missing global, provider, workspace or requesting member hold.");
         if (scenario is "valid" or "invalid-output-billed")
         {
-            if (result.Execution?.Outcome != (scenario == "valid" ? CoordinatedExecutionOutcome.Succeeded : CoordinatedExecutionOutcome.ResultValidationFailed) || state.State != ScheduledState.Completed ||
+            if (result.Execution?.Outcome != (scenario == "invalid-output-billed" ? CoordinatedExecutionOutcome.ResultValidationFailed : CoordinatedExecutionOutcome.Succeeded) || state.State != ScheduledState.Completed ||
                 holds.Any(r => r.Actual != 1.25m || r.Held != 0)) throw new Exception("Unknown or estimated monetary settlement.");
         }
         else if (scenario == "overrun")
@@ -164,6 +194,29 @@ internal static class MonetaryInvocationChecks
     private sealed class StoreClock(FixtureStore store) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => store.Now;
+    }
+
+    private sealed class PausingSettlementStorage(IAtomicSchedulingStorage inner) : IAtomicSchedulingStorage, IDispatchHandoffStorage
+    {
+        private int armed;
+        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Entered => entered.Task;
+        public void Arm() => Interlocked.Exchange(ref armed, 1);
+        public void Release() => release.TrySetResult();
+        public async Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default)
+        {
+            if (Interlocked.Exchange(ref armed, 0) == 1)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+            return await inner.TransactAsync(transition, token);
+        }
+        public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) => inner.ReadAsync(token);
+        public Task<Task<T>?> BeginDispatchHandoffAsync<T>(LeaseIdentity lease, Guid dispatch,
+            Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+            ((IDispatchHandoffStorage)inner).BeginDispatchHandoffAsync(lease, dispatch, begin, token);
     }
 
     private sealed class Resolver(CoordinatedExecutionRequest request) : IGovernedScheduledExecutionResolver

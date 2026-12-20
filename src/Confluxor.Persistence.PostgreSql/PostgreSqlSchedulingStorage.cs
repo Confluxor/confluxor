@@ -289,6 +289,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await using var rows = await command.ExecuteReaderAsync(token);
             while (await rows.ReadAsync(token)) acceptedBuildStageJobs.Add(rows.GetGuid(0));
         }
+        var adoptedBuildAuthors = ImmutableDictionary.CreateBuilder<Guid, LegacyBuildAuthorAdoption>();
+        if (await db.ScalarAsync("SELECT to_regclass('orchestration.legacy_build_author_adoptions') IS NOT NULL", token) is true)
+        {
+            using var command = selected is null ? db.Command("""
+                SELECT successor_run,predecessor_run,author_job,author_dispatch,review_job,review_dispatch,source_digest,output_digest
+                FROM orchestration.legacy_build_author_adoptions
+                """) : db.Command("""
+                SELECT successor_run,predecessor_run,author_job,author_dispatch,review_job,review_dispatch,source_digest,output_digest
+                FROM orchestration.legacy_build_author_adoptions WHERE successor_run=ANY($1)
+                """, Ids(selected));
+            await using var rows = await command.ExecuteReaderAsync(token);
+            while (await rows.ReadAsync(token))
+            {
+                var adopted = new LegacyBuildAuthorAdoption(rows.GetGuid(0), rows.GetGuid(1), rows.GetGuid(2),
+                    rows.GetGuid(3), rows.GetGuid(4), rows.GetGuid(5), rows.GetString(6), rows.GetString(7));
+                adoptedBuildAuthors.Add(adopted.SuccessorRun, adopted);
+            }
+        }
         if (presentation == EngineeringPresentationKind.Graph)
         {
             // The child pins the original parent checkpoint. It can differ from the current
@@ -395,7 +413,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
 
         if (presentation.HasValue)
             return new(accounts.ToImmutable(),jobs.ToImmutable(),reservations.ToImmutable(),settlements.ToImmutable())
-            { Clarifications = clarifications.ToImmutable(), AcceptedBuildStageJobs = acceptedBuildStageJobs.ToImmutable() };
+            { Clarifications = clarifications.ToImmutable(), AcceptedBuildStageJobs = acceptedBuildStageJobs.ToImmutable(),
+                AdoptedBuildAuthors = adoptedBuildAuthors.ToImmutable() };
 
         var memberships = ImmutableArray.CreateBuilder<MembershipEvent>();
         using (var command = ScopeRows("""
@@ -470,6 +489,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
         return new(accounts.ToImmutable(), jobs.ToImmutable(), reservations.ToImmutable(), settlements.ToImmutable())
         {
             Clarifications = clarifications.ToImmutable(), AcceptedBuildStageJobs = acceptedBuildStageJobs.ToImmutable(),
+            AdoptedBuildAuthors = adoptedBuildAuthors.ToImmutable(),
             MembershipEvents = memberships.ToImmutable(),
             WorkSources = sources.ToImmutable(),
             CurrentRemoteDraftEvidence = remoteDraftEvidence.ToImmutable(),

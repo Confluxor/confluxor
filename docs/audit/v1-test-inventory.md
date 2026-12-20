@@ -71,7 +71,7 @@ All these files are selected by scripts/check-portable-p2.py via PortableEntryPo
 | `tests/independent/clients/test_team_portal.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
 | `tests/independent/governance/test_development_profile.py` | one-level independent CI glob | 2d7be9f, 8 profile / 30 integrity |
 | `tests/independent/governance/test_integrity.py` | one-level independent CI glob | 2d7be9f, 8 profile / 30 integrity |
-| `tests/independent/persistence/test_t05_postgresql.py` | one-level independent CI glob | f5a9bd9 via reporting, 4 inherited wrappers |
+| `tests/independent/persistence/test_t05_postgresql.py` | one-level independent CI glob | f5a9bd9 via reporting, 4 inherited wrappers; V1 `T05LegacyBuildAdoptionAcceptance` registers completed-author import, review-only lease and unchanged original accounting on both migration lineages |
 | `tests/independent/pilot/test_issue_revision.py` | one-level independent CI glob | a855461, 17 wrappers together |
 | `tests/independent/pilot/test_operational_controls.py` | one-level independent CI glob | a855461, 17 wrappers together |
 | `tests/independent/pilot/test_pilot_plan.py` | one-level independent CI glob | a855461, 17 wrappers together |

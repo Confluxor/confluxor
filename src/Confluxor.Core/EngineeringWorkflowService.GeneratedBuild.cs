@@ -25,6 +25,13 @@ public sealed partial class EngineeringWorkflowService
         if (parent.State == ScheduledState.Completed) return new(SchedulingStatus.AlreadyApplied, Job: parent);
         var intent = checkpoint.Inputs.EngineeringIntent;
         var stageOutputs = intent?.Intent.Policy.BuildPolicy is not null ? storage as IBuildStageOutputStore : null;
+        var legacyAdoption = intent?.Intent.Policy.BuildPolicy is not null && storage is ILegacyBuildAuthorAdoptionStore adoptionStore
+            ? await adoptionStore.ReadLegacyBuildAuthorAdoptionAsync(work.Id, token) : null;
+        if (legacyAdoption is null && intent?.Intent.Supersedes is { } predecessor &&
+            (await scheduler.ReadCheckpointAsync(predecessor, 0, token))
+                .Current?.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is null)
+            return new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, parent)
+                { BuildReason = BuildReasonCode.LegacyStateUnclassified };
         if (intent?.Intent.Policy.BuildPolicy is not null && stageOutputs is null) return Unavailable();
         var intentPlans = intent is null ? null : plans as IEngineeringIntentBuildPlans;
         var catalog = plans as IGeneratedEngineeringCatalog;
@@ -122,6 +129,7 @@ public sealed partial class EngineeringWorkflowService
             if (candidateDigest == previousDiff)
                 return await RejectParentAsync(authorRole, authorStageJob, authorDispatch, BuildReasonCode.ReviewRejected);
             if (stageOutputs is not null && authorResponse is not null &&
+                !(authorRole == "author" && legacyAdoption is not null) &&
                 await AcceptOutputAsync(authorRole, authorStageJob?.Work.Id, authorDispatch, authorResponse,
                     BuildRunEventKind.StageSucceeded) is { } authorPause) return authorPause;
             var edits = new JsonArray();
@@ -369,6 +377,28 @@ public sealed partial class EngineeringWorkflowService
             CancellationToken ct)
         {
             var refPrefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
+            if (role == "author" && legacyAdoption is { } adopted)
+            {
+                var predecessorCheckpoint = await scheduler.ReadCheckpointAsync(adopted.PredecessorRun, 0, ct);
+                var author = await scheduler.ReadEngineeringRunAsync(adopted.AuthorJob, ct);
+                var oldBinding = predecessorCheckpoint.Current?.Inputs.EngineeringIntent;
+                var oldParent = predecessorCheckpoint.Job;
+                var adoptedResponse = author.Job?.DispatchId == adopted.AuthorDispatch &&
+                    oldParent is not null && predecessorCheckpoint.Current is { } oldCheckpoint &&
+                    oldBinding?.Source.Digest == adopted.SourceDigest &&
+                    adopted.SourceDigest == intent?.Source.Digest &&
+                    author.HasExactReceipt && !author.HasConflictingReceipt &&
+                    author.ConfirmsGeneratedStage(oldParent, oldCheckpoint, "author", adopted.AuthorDispatch) &&
+                    hasCurrentIdentity?.Invoke() != false
+                    ? await ReadPersistedOutputAsync(author, adopted.AuthorDispatch, ct) : null;
+                if (adoptedResponse is not null &&
+                    Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(adoptedResponse))) == adopted.OutputDigest &&
+                    policy.RebindVerifiedAuthorResponse(adoptedResponse) is { } rebound)
+                    return (new(SchedulingStatus.AlreadyApplied, Job: author.Job), adopted.AuthorDispatch, rebound);
+                if (storage is IBuildRunFaultStore adoptionFaults)
+                    await adoptionFaults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);
+                return (Unavailable(), default, null);
+            }
             var lifecyclePolicy = intent?.Intent.Policy.BuildPolicy;
             DateTimeOffset? finishBy = null;
             var stageKind = stageOutputs is null ? null : BuildStageAttempt.First(work.Id, role, "")?.Stage;

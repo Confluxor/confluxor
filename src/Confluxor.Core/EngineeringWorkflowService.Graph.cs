@@ -50,6 +50,8 @@ public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision,
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EngineeringRunLineage? Lineage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LegacyBuildAuthorAdoption? AdoptedAuthor { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BuildRunProgress? Lifecycle { get; init; }
@@ -234,6 +236,9 @@ public sealed partial class EngineeringWorkflowService
         if (bound.Definition.Mode != WorkflowMode.Build || plans is not IGeneratedEngineeringCatalog) return null;
 
         var graph = bound.StageGraph;
+        var adopted = snapshot.AdoptedBuildAuthors.GetValueOrDefault(run);
+        if (adopted is not null && (bound.EngineeringIntent?.Intent.Supersedes != adopted.PredecessorRun ||
+            bound.EngineeringIntent.Source.Digest != adopted.SourceDigest)) return null;
         var parallel = graph?.ParallelAuthors ?? false;
         var stages = ImmutableArray.CreateBuilder<EngineeringStageStatus>();
         var roles = EngineeringStageGraph.Roles(parallel);
@@ -266,12 +271,17 @@ public sealed partial class EngineeringWorkflowService
             var checkpoint = stage is null ? null : snapshot.Clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
             var waiting = parent.State is ScheduledState.Completed or ScheduledState.Rejected or ScheduledState.Cancelled
                 ? "NotRun" : role.EndsWith("-revision", StringComparison.Ordinal) ? "Conditional" : "Pending";
-            stages.Add(Describe(role, EngineeringStageGraph.Prerequisites(role, parallel), stage, graph?.Find(role),
-                checkpoint, stage?.State.ToString() ?? waiting, stage?.Work.WorkReference.Split(':')[4]));
+            var described = Describe(role, EngineeringStageGraph.Prerequisites(role, parallel), stage, graph?.Find(role),
+                checkpoint, stage?.State.ToString() ?? waiting, stage?.Work.WorkReference.Split(':')[4]);
+            if (role == "author" && adopted is not null && stage is null)
+                described = described with { State = "Imported", Job = adopted.AuthorJob,
+                    Dispatch = adopted.AuthorDispatch, TerminalConfirmed = true };
+            stages.Add(described);
         }
         var reviewRole = children.ContainsKey("review-revision") ? "review-revision" : "review";
         stages.Add(Describe("verify", [reviewRole], parent, null, bound, state, bound.EngineeringPolicyDigest) with { Provider = "engine" });
-        return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, stages.ToImmutable()) { RetainedAuthorAttempt = retained };
+        return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, stages.ToImmutable())
+            { RetainedAuthorAttempt = retained, AdoptedAuthor = adopted };
 
         EngineeringStageStatus Describe(string role, string[] dependencies, ScheduledJob? job, EngineeringStageGrant? grant,
             ScheduledStepInputs? checkpoint, string stageState, string? digest)
