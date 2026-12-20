@@ -33,6 +33,15 @@ try
     Require(capture.MatchesRecordedRemotePolicy(intent, false) && !capture.RemotePolicyCurrent(intent, false),
         "An expired source grant must prove historical binding without granting current source authority.");
     Console.WriteLine("PASS expired grant proves historical binding and refuses current source authority");
+    var captureAuthorityRequested = false;
+    Require(await capture.CaptureRemoteAsync(intent, false, _ =>
+    {
+        captureAuthorityRequested = true;
+        return Task.FromResult(false);
+    }, CancellationToken.None) is null && !captureAuthorityRequested &&
+        !Directory.EnumerateFileSystemEntries(artifacts.FullName).Any(),
+        "The expired credential must refuse capture before effect authorization or artifact creation.");
+    Console.WriteLine("PASS expired source credential refuses capture before effect authorization and artifact staging");
     Require(!capture.MatchesRecordedRemotePolicy(intent with { Principal = Guid.NewGuid() }, false) &&
             !capture.MatchesRecordedRemotePolicy(intent with { Policy = policy with { Repository = Guid.NewGuid() } }, false),
         "Historical binding accepted a different requester or repository.");

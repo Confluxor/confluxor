@@ -723,7 +723,7 @@
   },
   {
     "id": "v09-historical-source-activity",
-    "count": 3,
+    "count": 4,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V09HistoricalSourceActivity/V09HistoricalSourceActivity.csproj",
     "platform": "posix64",

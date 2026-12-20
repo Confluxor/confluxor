@@ -54,6 +54,10 @@ var recovery = catalog.ConfigureLocalBuild''',
     'controls: catalog.Controls, outputs: outputs);',
     'controls: catalog.Controls, outputs: outputs, publisher: publisher, gitReviews: publisher is null ? null : draftArtifacts);',
 ).replace(
+    'static bool Current() => true;',
+    '''static bool Current() => Environment.GetEnvironmentVariable("FIXTURE_PUBLICATION_WITHDRAWN_FILE") is not { } withdrawn ||
+    !File.Exists(withdrawn);''',
+).replace(
     'var reviewed = await catalog.ReadLocalVerifiedBuildAsync',
     '''if (action == "verify-no-draft")
 {
@@ -68,6 +72,8 @@ var recovery = catalog.ConfigureLocalBuild''',
 if (action is "manifest" or "approve-draft" or "publish-draft" or "reconcile-draft")
 {
     Require(publisher is not null, "load the pinned synthetic SCM publisher");
+    if (Environment.GetEnvironmentVariable("FIXTURE_STOP_PUBLICATION") == "1")
+        catalog.Controls.StopPublication();
     var intent = acquisition.Intent;
     if (action == "manifest")
     {
@@ -460,6 +466,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                       checks=[], readPaths=[runtime.source_path], writablePaths=[],
                       gateways={"evidenceFiles": [str(qualification)], "runs": [], "directIntents": True})
         if publication:
+            publication_credentials = [Path(peer[leaf]).read_text().strip()
+                for leaf in ("publicationApiCredential", "publicationGitCredential")]
             config.update(repository=self.repo, draftTarget=dict(repositoryId=str(peer["repositoryId"]),
                 repository=peer["repository"], targetBranch="main", reviewers=[runtime.owner]))
             publication_file = self.local / "native-draft.json"
@@ -537,6 +545,9 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         env["HOME"] = str(runtime.root)
         def run(action, expected):
             result = invoke(action, env)
+            if publication_fault == "transport-rejected" and action == "publish-draft":
+                self.assertTrue(all(credential not in result.stdout for credential in publication_credentials),
+                                "Transport diagnostics must exclude synthetic publication credentials")
             if result.returncode != expected:
                 stages = [line.strip() for line in result.stdout.splitlines()
                           if "Fixture failed at " in line or line.startswith(("Work source read failure", "Durable checkpoint"))]
@@ -821,6 +832,61 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 self.assertEqual("", Path(peer["gitWrites"]).read_text())
                 return
             self.assertEqual("Applied", json.loads(run("approve-draft", 0))["Status"])
+            if publication_fault == "withdrawn-identity":
+                requests = Path(peer["requests"])
+                before = requests.read_bytes()
+                env["FIXTURE_STOP_PUBLICATION"] = "1"
+                self.assertEqual("Unavailable", json.loads(run("publish-draft", 0))["Status"])
+                self.assertEqual(before, requests.read_bytes(), "A closed publication switch causes no outbound requests")
+                del env["FIXTURE_STOP_PUBLICATION"]
+                env["FIXTURE_PUBLICATION_WITHDRAWN_FILE"] = peer["publicationWithdrawn"]
+                self.state(withdrawPublicationAfterBranch=True)
+                self.assertNotEqual("Published", json.loads(run("publish-draft", 0))["Status"])
+                self.assertTrue(Path(peer["publicationWithdrawn"]).is_file())
+                self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()))
+                self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+                self.assertNotIn(f"POST /repos/{peer['repository']}/pulls", requests.read_text().splitlines())
+                return
+            if publication_fault == "transport-rejected":
+                requests = Path(peer["requests"])
+                authentic = Path(peer["publicationRequests"])
+                for flag, probe in (("redirectPublicationApi", f"GET /repos/{peer['repository']}"),
+                                    ("redirectPublicationGit", f"GET /{peer['repository']}.git/info/refs")):
+                    before = len(requests.read_text().splitlines())
+                    self.state(**{flag: True})
+                    self.assertNotEqual("Published", json.loads(run("publish-draft", 0))["Status"])
+                    self.state(**{flag: False})
+                    attempt = requests.read_text().splitlines()[before:]
+                    self.assertIn(probe, attempt)
+                    self.assertFalse(any("/publication-redirect-target" in line for line in attempt))
+                # Keep the endpoint unchanged and pin a separate synthetic certificate and public key.
+                wrong = json.loads(publication_file.read_bytes())
+                certificate = self.local / "native-draft-untrusted.pem"
+                key = certificate.with_suffix(".key")
+                runtime.openssl("req", "-newkey", "rsa:2048", "-x509", "-nodes", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1,DNS:api.github.com",
+                    "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth",
+                    "-keyout", str(key), "-out", str(certificate))
+                certificate.chmod(0o600)
+                alternate_der = runtime.openssl("x509", "-in", str(certificate), "-outform", "DER")
+                public_pem = runtime.openssl("x509", "-in", str(certificate), "-pubkey", "-noout")
+                public_der = runtime.openssl("pkey", "-pubin", "-outform", "DER", data=public_pem)
+                wrong["fixture"]["certificatePath"] = str(certificate)
+                wrong["fixture"]["certificateSha256"] = wire.digest(alternate_der).lower()
+                wrong["gitHttpsPublicKeyPin"] = "sha256//" + local.base64.b64encode(bytes.fromhex(wire.digest(public_der))).decode("ascii")
+                untrusted_selection = publication_file.with_name("native-draft-untrusted.json")
+                env.update(FIXTURE_PUBLICATION_FILE=str(untrusted_selection),
+                           FIXTURE_PUBLICATION_SHA256=journey._local_policy(untrusted_selection, wrong))
+                before = authentic.read_bytes()
+                self.assertNotEqual("Published", json.loads(run("publish-draft", 0))["Status"])
+                self.assertEqual(before, authentic.read_bytes(), "The untrusted peer must see no publication HTTP request")
+                self.assertEqual("", Path(peer["gitWrites"]).read_text())
+                self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+                events = runtime.sql("orchestrix_test", "SELECT row_to_json(e) FROM observability.operational_events e "
+                    "WHERE kind='draft-publication'").stdout
+                self.assertTrue(events and all(credential not in events for credential in publication_credentials),
+                                "Publication governance records must exclude synthetic credentials")
+                return
             if publication_fault is not None:
                 if publication_fault == "pre-push-drift":
                     move_target()
@@ -1192,6 +1258,14 @@ class DurableDraftEffectRefusal(FundedImportedBuild):
     def test_missing_candidate_head_marker_refuses_publication(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
                        publication_fault="missing-head")
+
+    def test_publication_stop_and_midflight_identity_withdrawal(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="withdrawn-identity")
+
+    def test_reject_redirects_untrusted_peer_and_disclosure(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="transport-rejected")
 
 
 if __name__ == "__main__":

@@ -49,11 +49,12 @@ var gateway = native.Gateway;
 await using var concreteAuthority = new PostgreSqlSenderDispatchAuthority(native.Selection.DatabaseOptions, senderPassword);
 var wire = OpenAiResponsesProvider.SubscriptionPayload(model, prompt);
 int sends = 0;
+bool truncate = false;
 await using var listener = DedicatedSubscriptionNativeHost.Build(native.Selection, concreteAuthority,
     (endpoint, policy) =>
     {
         Require(endpoint == gateway.DedicatedSubscriptionRoute.Endpoint && policy == "tls13", "bounded fake provider selection");
-        return new SyntheticProvider(endpoint, wire, model, () => Interlocked.Increment(ref sends));
+        return new SyntheticProvider(endpoint, wire, model, () => Interlocked.Increment(ref sends), () => Volatile.Read(ref truncate));
     });
 native.Selection.RequireUnusedSocket();
 await listener.StartAsync(token);
@@ -108,6 +109,18 @@ try
         sends == 1 && Directory.EnumerateDirectories(native.Ledger).Select(Path.GetFileName)
             .SequenceEqual([$"{accepted.Job:N}.inference-permit"]), $"authority withdrawal preserves original claim and refuses new send: {Describe(withdrawn.Result)}");
     Console.WriteLine("PASS withdrawn scoped authority refuses a second native HTTPS launch without consuming its claim");
+
+    await ChangeEnrollmentAsync("enabled", true);
+    Volatile.Write(ref truncate, true);
+    var interrupted = await RunAsync(replay: true);
+    var uncertain = await store.ReadEngineeringRunAsync(interrupted.Job, token);
+    var snapshot = await store.ReadAsync(token);
+    var holds = snapshot.Reservations.Where(row => row.JobId == interrupted.Job).ToArray();
+    Require(sends == 2 && uncertain.Job is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } &&
+        holds.Length > 0 && holds.All(row => row.Actual is null && row.Held == row.Reserved) &&
+        File.Exists(Path.Combine(native.Ledger, $"{interrupted.Job:N}.inference-permit", "request.sha256")),
+        "the truncated native stream preserves its consumed permit, unresolved usage and original reservations");
+    Console.WriteLine("PASS truncated native SSE keeps the exact consumed permit and unknown usage across scheduler reopen");
 }
 finally
 {
@@ -115,7 +128,7 @@ finally
     if (!frontend.HasExited) frontend.Kill();
     await listener.StopAsync();
 }
-Console.WriteLine("PASS V09.1 joined native subscription authority (4 checks)");
+Console.WriteLine("PASS V09.1 joined native subscription authority (5 checks)");
 return 0;
 
 PostgreSqlConnectionSource ConnectionSource(PostgreSqlConnectionPurpose purpose, string username) => new(new(purpose,
@@ -203,7 +216,7 @@ async Task BootstrapAsync()
     }, token) == SchedulingStatus.Applied, "member allowance enrolled");
 }
 
-async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
+async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync(bool replay = false)
 {
     var now = DateTimeOffset.UtcNow;
     now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
@@ -230,7 +243,17 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync()
         new() { SubscriptionInference = true, RequireNoUsageCreditConsumption = true }, new() { OutputTokens = 10 },
         TimeSpan.FromSeconds(8));
     var coordinated = new ScheduledExecution(scheduler, store, registry, new Resolver(request), TimeProvider.System);
-    return (work.Id, await coordinated.RunAsync(work.Id, "fixture-worker", TimeSpan.FromSeconds(25), token));
+    var result = await coordinated.RunAsync(work.Id, "fixture-worker", TimeSpan.FromSeconds(25), token);
+    if (replay)
+    {
+        var reopened = new PostgreSqlOrchestrationPersistence(runtime);
+        var restarted = new ScheduledExecution(new DurableScheduling(reopened), reopened, registry,
+            new Resolver(request), TimeProvider.System);
+        var initialSends = sends;
+        var repeated = await restarted.RunAsync(work.Id, "fixture-reopened-worker", TimeSpan.FromSeconds(25), token);
+        Require(sends == initialSends && repeated.Execution is null, "reopening the uncertain stage must send nothing");
+    }
+    return (work.Id, result);
 }
 
 string Describe(ScheduledExecutionResult result) =>

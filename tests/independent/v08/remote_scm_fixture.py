@@ -45,11 +45,13 @@ CUSTODY = ROOT / "custody"
 CERT = ROOT / "leaf.pem"
 KEY = ROOT / "leaf.key"
 REQUESTS = ROOT / "requests.log"
+PUBLICATION_REQUESTS = ROOT / "publication-requests.log"
 WRITES = ROOT / "git-writes.jsonl"
 OVERLAP = ROOT / "upload-overlap.jsonl"
 HELD = ROOT / "upload-held"
 PULLS = ROOT / "pulls.json"
 STATE = ROOT / "git-api-state.json"
+PUBLICATION_WITHDRAWN = ROOT / "publication-owner-withdrawn"
 ENDPOINT = Path.cwd() / "endpoint-at03.json"
 WORK_SOURCE = "disposable-at05-work-source-token"
 READ_API = "disposable-at03-api-token"
@@ -226,6 +228,7 @@ base=$({shlex.quote(GIT)} rev-parse --verify refs/heads/main)
             "uploadOverlap": str(OVERLAP), "uploadHeld": str(HELD), "publicationApiCredential": str(ROOT / "publication-api-credential"),
             "publicationGitCredential": str(ROOT / "publication-git-credential"),
             "bareRepository": str(BARE), "state": str(STATE), "pulls": str(PULLS), "gitWrites": str(WRITES),
+            "publicationWithdrawn": str(PUBLICATION_WITHDRAWN), "publicationRequests": str(PUBLICATION_REQUESTS),
             "workSourceCredential": str(ROOT / "work-source-credential"), "workSourceIssue": issue({}),
             "files": ["src/range.py"]}
 
@@ -256,6 +259,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         with LOCK, REQUESTS.open("a") as output:
             output.write(f"{self.command} {path}\n")
+            if self.headers.get("Authorization") in (f"Bearer {PUBLICATION_API}", basic(PUBLICATION_GIT)):
+                with PUBLICATION_REQUESTS.open("a") as publication:
+                    publication.write(f"{self.command} {path}\n")
         try:
             if path.startswith("/repos/") or path == "/user":
                 self.api(path, parsed.query)
@@ -280,6 +286,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return None
         return data
+
+    def publication_redirect(self):
+        self.send_response(307)
+        self.send_header("Location", "/publication-redirect-target")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def json_response(self, number, value, drop_body=False):
         content = json.dumps(value, separators=(",", ":")).encode("utf-8")
@@ -343,6 +355,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         root = f"/repos/{NAME}"
         with LOCK:
             state = json.loads(STATE.read_text())
+            if token == f"Bearer {PUBLICATION_API}" and state.get("redirectPublicationApi") is True:
+                self.publication_redirect()
+                return
             if path == root and self.command == "GET" and not query:
                 self.json_response(200, {"id": state["id"], "full_name": NAME})
                 return
@@ -441,6 +456,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 service == "git-receive-pack" and header == basic(PUBLICATION_GIT)):
             self.send_error(403)
             return
+        if service == "git-receive-pack" and json.loads(STATE.read_text()).get("redirectPublicationGit") is True:
+            self.publication_redirect()
+            return
         if body is None:
             if self.headers.get("Content-Type") != f"application/x-{service}-request":
                 self.send_error(415)
@@ -480,6 +498,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if ref not in previous:
                             observed_tree = run("--git-dir", str(BARE), "rev-parse", f"{commit}^{{tree}}").stdout.decode("ascii").strip()
                             log.write(json.dumps({"ref": "refs/heads/" + ref, "commit": commit, "tree": observed_tree}) + "\n")
+                if state.get("withdrawPublicationAfterBranch") is True and after.keys() - previous.keys():
+                    private_file(PUBLICATION_WITHDRAWN, "withdrawn\n")
                 if state.get("advanceTargetAfterBranch") is True and after.keys() - previous.keys():
                     base = git_ref("main")
                     tree = run("--git-dir", str(BARE), "rev-parse", f"{base}^{{tree}}").stdout.decode("ascii").strip()

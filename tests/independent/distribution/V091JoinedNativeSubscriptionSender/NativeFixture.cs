@@ -128,7 +128,7 @@ internal sealed class NativeFixture : IDisposable
     }
 }
 
-internal sealed class SyntheticProvider(Uri endpoint, byte[] exactWire, string model, Action sent) : HttpMessageHandler
+internal sealed class SyntheticProvider(Uri endpoint, byte[] exactWire, string model, Action sent, Func<bool> truncate) : HttpMessageHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
@@ -137,6 +137,12 @@ internal sealed class SyntheticProvider(Uri endpoint, byte[] exactWire, string m
             request.Content is null || !(await request.Content.ReadAsByteArrayAsync(token)).SequenceEqual(exactWire))
             throw new InvalidOperationException("The bounded fake rejected a changed native request.");
         sent();
+        if (truncate())
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: {\"type\":\"response.output_text.delta\",\"delta\":\"synthetic partial\"}\n\n",
+                    Encoding.UTF8, "text/event-stream")
+            };
         var reply = JsonSerializer.Serialize(new
         {
             type = "response.completed",
