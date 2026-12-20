@@ -227,6 +227,31 @@ try
     Require(await journal.ReadRetainedEngineeringOutputAsync(committed, default) == receipt.Text && reads == 2,
         "a verified output can be read locally without another receiver request");
 
+    var fenced = committed with { Job = Guid.NewGuid(), Dispatch = Guid.NewGuid() };
+    var notSent = new DedicatedSubscriptionHandoff.Receipt(fenced.Dispatch, receipt.PermitSha256,
+        ExecutionStatus.PolicyUnavailable, null, null) { NotSent = true };
+    int authorityChecks = 0;
+    int sends = 0;
+    int attestations = 0;
+    var deadline = clock.Now.AddSeconds(30);
+    RefuseSend(() => _ = exactPermit.SendAsync(fenced.Job, deadline, wire, () => ++authorityChecks == 1,
+        _ => Task.FromResult(++sends), default, () =>
+        {
+            ++attestations;
+            ExclusiveProviderDispatch.RecordSubscriptionOutcome(budgetedSender, fenced, DedicatedProviderSender.Digest(wire), notSent, 8192);
+        }), "a final authority failure after the durable claim prevents transport");
+    RefuseSend(() => _ = exactPermit.SendAsync(fenced.Job, deadline, wire, () => true,
+        _ => Task.FromResult(++sends), default, () => ++attestations), "the same permit stays fenced after a proven non-send");
+    Require(sends == 0 && attestations == 1 && await journal.ConfirmsNotSentAsync(fenced, default) &&
+        await journal.LookupAsync(fenced, default) is null, "authenticated non-send proof carries no fabricated usage or artifact");
+
+    var interrupted = committed with { Job = Guid.NewGuid(), Dispatch = Guid.NewGuid() };
+    RefuseSend(() => _ = exactPermit.SendAsync<int>(interrupted.Job, deadline, wire, () => true,
+        _ => throw new InvalidOperationException("synthetic interruption"), default, () => ++attestations),
+        "an interruption after the transport boundary remains uncertain");
+    Require(attestations == 1 && !await journal.ConfirmsNotSentAsync(interrupted, default),
+        "a transport failure cannot create non-send proof");
+
     Require(await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&
         budgetedNative.LoadQualification().ModelQualificationCurrent,
         "both Worker and receiver see the renewal after expiry");
@@ -266,6 +291,13 @@ try
     {
         try { action(); }
         catch (InvalidDataException) { Console.WriteLine($"PASS {message}"); return; }
+        throw new InvalidOperationException(message);
+    }
+
+    static void RefuseSend(Action action, string message)
+    {
+        try { action(); }
+        catch (InvalidOperationException) { Console.WriteLine($"PASS {message}"); return; }
         throw new InvalidOperationException(message);
     }
 

@@ -33,6 +33,9 @@ internal sealed class DedicatedSubscriptionOutcomeJournal(QualifiedGateway gatew
         return await ReadAsync(dispatch, token) is { } receipt ? AcceptedOutput(receipt) : null;
     }
 
+    internal async Task<bool> ConfirmsNotSentAsync(ProviderDispatchBinding dispatch, CancellationToken token) =>
+        await ReadAsync(dispatch, token) is { NotSent: true };
+
     private bool Matches(ProviderDispatchBinding binding) =>
         gateway.InstallationCatalogueQualification && gateway.UsesPersonalSubscription &&
         binding is { Funding: ExecutionFunding.Subscription, FundingAuthority: null, PersonalProviderManagedSubscription: true } &&
@@ -71,10 +74,10 @@ internal sealed class DedicatedSubscriptionOutcomeJournal(QualifiedGateway gatew
             return count <= maximum && JsonSerializer.Deserialize<DedicatedSubscriptionHandoff.Outcome>(bytes.AsSpan(0, count),
                 QualifiedGateway.Json) is { Binding: var original, Receipt: { } receipt } && original == binding &&
                 receipt.Dispatch == binding.Dispatch && QualifiedGateway.ValidDigest(receipt.PermitSha256) &&
-                (receipt.Status is (ExecutionStatus.Succeeded or ExecutionStatus.InvalidOutput) ||
+                (receipt.NotSent || receipt.Status is (ExecutionStatus.Succeeded or ExecutionStatus.InvalidOutput) ||
                     receipt is { Status: ExecutionStatus.PartialOutput, OutputLimitExceeded: true }) &&
                 !(receipt.Status == ExecutionStatus.Succeeded && receipt.OutputLimitExceeded) &&
-                DedicatedSubscriptionHandoff.ValidUsage(receipt.Usage) ? receipt : null;
+                DedicatedSubscriptionHandoff.ValidJournalObservation(receipt) ? receipt : null;
         }
         catch (Exception error) when (error is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException or
             JsonException or InvalidOperationException || error is OperationCanceledException && !token.IsCancellationRequested)

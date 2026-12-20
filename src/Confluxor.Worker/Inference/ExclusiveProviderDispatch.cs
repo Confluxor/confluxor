@@ -19,7 +19,7 @@ internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider c
         ProviderDispatchBinding binding, string requestSha256, DedicatedSubscriptionHandoff.Receipt receipt, int maximumBytes)
     {
         if (maximumBytes <= 0 ||
-            !DedicatedSubscriptionHandoff.ValidUsage(receipt.Usage) || receipt.Dispatch != binding.Dispatch ||
+            !DedicatedSubscriptionHandoff.ValidJournalObservation(receipt) || receipt.Dispatch != binding.Dispatch ||
             !QualifiedGateway.ValidDigest(requestSha256) || !QualifiedGateway.ValidDigest(receipt.PermitSha256))
             throw new InvalidDataException("The observed subscription outcome has no exact durable permit.");
         using var claim = OpenSubscriptionClaim(sender, binding);
@@ -47,7 +47,7 @@ internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider c
             return value is { Version: 1, Receipt: { } receipt } && value.Binding == binding &&
                 value.RequestSha256 == ReadRequestDigest(claim) && receipt.Dispatch == binding.Dispatch &&
                 QualifiedGateway.ValidDigest(receipt.PermitSha256) && Enum.IsDefined(receipt.Status) &&
-                DedicatedSubscriptionHandoff.ValidUsage(receipt.Usage) ? receipt : null;
+                DedicatedSubscriptionHandoff.ValidJournalObservation(receipt) ? receipt : null;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         {
@@ -117,8 +117,8 @@ internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider c
     }
 
     internal Task<T> SendAsync<T>(Guid dispatch, DateTimeOffset deadline, ReadOnlyMemory<byte> request,
-        Func<bool> current, Func<CancellationToken, Task<T>> send, CancellationToken token) =>
-        StartAsync(dispatch, "inference", deadline, request, current, send, token);
+        Func<bool> current, Func<CancellationToken, Task<T>> send, CancellationToken token, Action? recordNotSent = null) =>
+        StartAsync(dispatch, "inference", deadline, request, current, send, token, recordNotSent);
 
     internal Task<T> SendCountAsync<T>(Guid dispatch, DateTimeOffset deadline, ReadOnlyMemory<byte> request,
         Func<bool> current, Func<CancellationToken, Task<T>> send, CancellationToken token) =>
@@ -129,7 +129,8 @@ internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider c
         StartAsync(dispatch, "mandate", deadline, request, current, send, token);
 
     private Task<T> StartAsync<T>(Guid dispatch, string operation, DateTimeOffset deadline,
-        ReadOnlyMemory<byte> request, Func<bool> current, Func<CancellationToken, Task<T>> send, CancellationToken token)
+        ReadOnlyMemory<byte> request, Func<bool> current, Func<CancellationToken, Task<T>> send, CancellationToken token,
+        Action? recordNotSent = null)
     {
         if (OperatingSystem.IsWindows() || dispatch == Guid.Empty || request.IsEmpty)
             throw new InvalidOperationException("A qualified private dispatch store and exact request are required.");
@@ -160,7 +161,15 @@ internal sealed class ExclusiveProviderDispatch(string directory, TimeProvider c
             throw new InvalidOperationException("The private dispatch digest differs.");
         PosixPrivateStorage.Sync(claim);
         PosixPrivateStorage.Sync(parent);
-        RequireCurrent();
+        try
+        {
+            RequireCurrent();
+        }
+        catch (Exception error) when (recordNotSent is not null && error is InvalidOperationException or OperationCanceledException)
+        {
+            recordNotSent();
+            throw;
+        }
         return send(token);
 
         void RequireCurrent()

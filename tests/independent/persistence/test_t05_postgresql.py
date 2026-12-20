@@ -495,6 +495,23 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
             "A per-run artifact fault is recorded idempotently");
     Check(await ReadPosition() == $"11:2:3:{execution.Digest()}:1:0", "The fault preserves the stage and creates no job");
 
+    var limited = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command with { Operation = Guid.NewGuid() },
+        Resolve, () => true, default)).Intent ?? throw new Exception("Output budget fixture");
+    Check(await store.SealEngineeringSourceAsync(limited, baseline with { Run = limited.Run },
+        (_, requested) => Resolve(requested), () => true, default) is not null, "Output budget fixture source seal");
+    for (var index = 0; index < 2; index++)
+        Check(await store.RecordBuildRunFaultAsync(limited, BuildReasonCode.BudgetExhausted, default),
+            "A proven output limit blocks the run idempotently");
+    using (var read = new NpgsqlCommand("""
+        SELECT concat_ws(':',state,stage,blocked_reason,resume_to,version)
+        FROM orchestration.engineering_runs WHERE run_id=$1
+        """, connection))
+    {
+        read.Parameters.AddWithValue(limited.Run);
+        Check((string?)await read.ExecuteScalarAsync() == $"11:2:{(short)BuildReasonCode.BudgetExhausted}:2:3",
+            "Budget exhaustion is durable and preserves the stage");
+    }
+
     var brief = policy with { BuildPolicy = execution with
         { Stages = execution.Stages.SetItem(0, new(1, 1, 2, 1, 2)) } };
     EngineeringProfilePolicy? ResolveBrief(EngineeringProfileBinding requested) => requested == binding ? brief : null;

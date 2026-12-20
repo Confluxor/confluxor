@@ -141,7 +141,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         if (intent is not { Mode: WorkflowMode.Build, Policy.BuildPolicy: { } policy } ||
             reason is not (BuildReasonCode.AuthorityRevoked or BuildReasonCode.RunDeadlineExceeded or BuildReasonCode.ExecutionDeadlineExceeded or
                 BuildReasonCode.ArtifactIntegrityError or BuildReasonCode.CoordinationDeadlineExceeded or
-                BuildReasonCode.AwaitingOperator)) return Task.FromResult(false);
+                BuildReasonCode.AwaitingOperator or BuildReasonCode.BudgetExhausted)) return Task.FromResult(false);
         return UseAsync(async (connection, committing, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);

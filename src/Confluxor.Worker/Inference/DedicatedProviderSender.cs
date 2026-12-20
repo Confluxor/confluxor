@@ -78,7 +78,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
     [UnsupportedOSPlatform("windows")]
     internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token,
         Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null,
-        Action<Guid>? observeProviderRequest = null, PersonalSenderInstallation? personalInstallation = null)
+        Action<Guid>? observeProviderRequest = null, PersonalSenderInstallation? personalInstallation = null,
+        Action? recordSubscriptionNotSent = null)
     {
         ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
             new(status, null, null, null, TimeSpan.Zero, null);
@@ -190,7 +191,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
                 Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
-                    permit.Deadline, bytes, Current, SendSubscriptionAsync, sendToken);
+                    permit.Deadline, bytes, Current, SendSubscriptionAsync, sendToken, recordSubscriptionNotSent);
                 return await Launch(Start, ct);
 
                 async Task<HttpResponseMessage> SendSubscriptionAsync(CancellationToken sendToken)

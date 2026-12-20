@@ -25,6 +25,8 @@ internal static class DedicatedSubscriptionHandoff
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool OutputLimitExceeded { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool NotSent { get; init; }
     }
     internal sealed record Outcome(ProviderDispatchBinding Binding, Receipt Receipt);
 
@@ -40,6 +42,10 @@ internal static class DedicatedSubscriptionHandoff
         usage is { InputTokens: > 0, OutputTokens: > 0, CachedInputTokens: >= 0, CacheWriteInputTokens: null or >= 0,
             ReasoningOutputTokens: null or >= 0 } && usage.CachedInputTokens <= usage.InputTokens &&
         !(usage.CacheWriteInputTokens > usage.InputTokens) && !(usage.ReasoningOutputTokens > usage.OutputTokens);
+
+    internal static bool ValidJournalObservation(Receipt receipt) => receipt.NotSent
+        ? receipt is { Status: ExecutionStatus.PolicyUnavailable, Text: null, Usage: null, OutputLimitExceeded: false }
+        : ValidUsage(receipt.Usage);
 
     internal static async Task<ExecutionResult> SendAsync(QualifiedGateway gateway, ExecutionRequest request,
         DedicatedProviderSender.Permit permit, string authorityToken, Func<HttpMessageHandler> transport,
@@ -74,7 +80,7 @@ internal static class DedicatedSubscriptionHandoff
         if (count > maximum ||
             JsonSerializer.Deserialize<Receipt>(reply.AsSpan(0, count), QualifiedGateway.Json) is not { } receipt ||
             receipt.Dispatch != permit.Scope.Dispatch || receipt.PermitSha256 != DedicatedProviderSender.Digest(body) ||
-            !Enum.IsDefined(receipt.Status))
+            !Enum.IsDefined(receipt.Status) || receipt.NotSent && !ValidJournalObservation(receipt))
             return Failure(ExecutionStatus.UnknownProviderOutcome);
         var usage = ValidUsage(receipt.Usage) ? receipt.Usage : null;
         bool validOutput = receipt.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&

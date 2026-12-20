@@ -135,17 +135,30 @@ internal sealed class DedicatedSubscriptionAuthority(
         using var frame = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
             new QualifiedGateway.Envelope(1, "ES256", exactBody, signature), QualifiedGateway.Json));
         var sender = new DedicatedProviderSender(directory, gateway.Clock, FixtureTransport ?? CreateTransport, PinnedPersonalTransport);
-        var result = await sender.ExecuteAsync(frame, token, Launch, personalInstallation: PersonalInstallation);
+        DedicatedSubscriptionHandoff.Receipt? notSent = null;
+        var permitDigest = DedicatedProviderSender.Digest(exactBody);
+        var journalLimit = PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes;
+        var result = await sender.ExecuteAsync(frame, token, Launch, personalInstallation: PersonalInstallation,
+            recordSubscriptionNotSent: binding.PersonalProviderManagedSubscription && gateway.PersonalBuildBudget is not null
+                ? RecordNotSent : null);
+        if (notSent is not null) return notSent;
         var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
         var valid = result.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&
             !string.IsNullOrWhiteSpace(result.FinalResponse) && System.Text.Encoding.UTF8.GetByteCount(result.FinalResponse) <= gateway.OutputBytes;
         var status = result.Status == ExecutionStatus.Succeeded && !valid ? ExecutionStatus.InvalidOutput : result.Status;
-        var receipt = new DedicatedSubscriptionHandoff.Receipt(scope.Dispatch, DedicatedProviderSender.Digest(exactBody), status,
+        var receipt = new DedicatedSubscriptionHandoff.Receipt(scope.Dispatch, permitDigest, status,
             valid ? result.FinalResponse : null, usage) { OutputLimitExceeded = result.OutputLimitExceeded };
         if (binding.PersonalProviderManagedSubscription && usage is not null)
-            ExclusiveProviderDispatch.RecordSubscriptionOutcome(configuration, binding, intent.RequestSha256, receipt,
-                PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes);
+            ExclusiveProviderDispatch.RecordSubscriptionOutcome(configuration, binding, intent.RequestSha256, receipt, journalLimit);
         return receipt;
+
+        void RecordNotSent()
+        {
+            var proof = new DedicatedSubscriptionHandoff.Receipt(scope.Dispatch, permitDigest,
+                ExecutionStatus.PolicyUnavailable, null, null) { NotSent = true };
+            ExclusiveProviderDispatch.RecordSubscriptionOutcome(configuration, binding, intent.RequestSha256, proof, journalLimit);
+            notSent = proof;
+        }
 
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
         {

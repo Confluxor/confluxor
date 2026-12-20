@@ -136,6 +136,14 @@ policy change. Trusted reported usage can still settle the original attempt.
 When usage is absent, uncertainty remains accounted for. The late receipt
 path preserves the limit reason so continuation can block without replay.
 
+The native subscription sender can attest that its final authority check
+stopped a request before it entered transport. It writes this proof only
+after acquiring and syncing the original exclusive permit. An authenticated
+read matches the proof to the original dispatch. A duplicate claim or a
+failure after entering transport leaves the prior outcome unchanged.
+The no-send proof carries no usage observation. Scheduler retry and
+settlement integration remain open.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established
