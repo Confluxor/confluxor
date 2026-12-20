@@ -363,6 +363,17 @@ public sealed partial class SchedulingTransaction
         EngineeringRunIntent? intent = null) =>
         ResolveProjectedBacklogAuthority(workspace, taskId, requester, ReadBacklogItem(workspace, requester, taskId), intent);
 
+    private StepInputAuthority? ResolveAdmittedBuildAuthority(EngineeringRunIntent intent) =>
+        intent is { Imported: true, Policy.BuildPolicy: not null, TaskContentRevision: not null } &&
+        FindTask(intent.Workspace, intent.Task) is { } match && IsSourceReader(match.Source, intent.Principal)
+            ? ResolveProjectedBacklogAuthority(intent.Workspace, intent.Task, intent.Principal,
+                Project(match.Source, match.Task, now, id => IsSourceReader(match.Source, id), requireFresh: false), intent)
+            : null;
+
+    private bool AdmittedBuildBacklogAllows(StepInputAuthority recorded, EngineeringRunIntent intent) =>
+        ResolveAdmittedBuildAuthority(intent) is { } current && current.Scope == recorded.Scope && current.Owner == recorded.Owner &&
+        !recorded.Delegates.IsDefault && current.Delegates.SequenceEqual(recorded.Delegates);
+
     private bool BacklogAllows(StepInputAuthority authority, EngineeringRunIntent? intent = null)
     {
         if (!Guid.TryParse(authority.Scope.Task, out var taskId)) return true;

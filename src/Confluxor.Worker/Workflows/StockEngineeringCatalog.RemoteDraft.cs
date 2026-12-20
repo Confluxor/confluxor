@@ -28,7 +28,8 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
             intent.Imported && checkpoint.Inputs.StageGraph is null ||
             intent.Workspace != workspace || intent.Task != task || intent.Run != run || intent.Principal != actor ||
             !RemoteDraftGrantCurrent(binding) ||
-            !await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token)) return null;
+            !(intent.Policy.BuildPolicy is not null ? await intents.IsAdmittedBuildCurrentAsync(intent, binding.Source, token)
+                : await intents.IsEngineeringIntentCurrentAsync(intent, binding.Source, token))) return null;
         var reference = checkpoint.Inputs.StageGraph is not null ? state.AcceptedIntegratedCandidate
             : state.HasExactReceipt ? await verification.ReadRemoteBuildVerificationAsync(run, dispatch, token) : null;
         return reference is null ? null : (binding, checkpoint, reference);

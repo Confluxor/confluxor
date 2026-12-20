@@ -19,7 +19,7 @@ public sealed partial class SchedulingTransaction
             !draftEvents.Any(e => e.Digest == digest && e.Receipt is null)) return null;
         var checkpoint = clarifications.LastOrDefault(item => item.JobId == run);
         if (checkpoint?.Kind != ClarificationEventKind.Dispatched || checkpoint.Inputs.Authority.Requester != reviewer ||
-            !MembershipAllows(checkpoint.Inputs) ||
+            !MembershipAllows(checkpoint.Inputs, admittedSource: checkpoint.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not null) ||
             (checkpoint.Inputs.EngineeringIntent is not null
                 ? PublicationEvidence(workspace, task, reviewer, run, intent.Manifest.TaskRevision, intent.Manifest.PolicyDigest)
                     != intent.Manifest.AcceptedEvidence
@@ -83,7 +83,8 @@ public sealed partial class SchedulingTransaction
         if (!jobs.TryGetValue(run, out var job) || !job.Governed || job.State != ScheduledState.Completed ||
             job.Work.WorkVersion != revision || checkpoint?.Kind != ClarificationEventKind.Dispatched ||
             checkpoint.Inputs.Definition?.Mode != WorkflowMode.Build || checkpoint.Inputs.EngineeringPolicyDigest != policyDigest ||
-            checkpoint.Inputs.Authority.Requester != principal || !MembershipAllows(checkpoint.Inputs) ||
+            checkpoint.Inputs.Authority.Requester != principal ||
+            !MembershipAllows(checkpoint.Inputs, admittedSource: checkpoint.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not null) ||
             !checkpoint.Inputs.Evaluate(WorkflowBoundary.PreparePublication, now).Covered) return null;
         if (checkpoint.Inputs.EngineeringIntent is { Intent: var intent })
             return intent is { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
@@ -91,7 +92,8 @@ public sealed partial class SchedulingTransaction
                 intent.TaskRevision == revision &&
                 (intent.Imported
                     ? checkpoint.Inputs.StageGraph is not null &&
-                      ResolveBacklogAuthority(workspace, task, principal, intent)?.Scope == checkpoint.Inputs.Authority.Scope
+                      (intent.Policy.BuildPolicy is not null ? ResolveAdmittedBuildAuthority(intent) :
+                          ResolveBacklogAuthority(workspace, task, principal, intent))?.Scope == checkpoint.Inputs.Authority.Scope
                     : checkpoint.Inputs.Authority.Scope == intent.DirectAuthority().Scope)
                 ? currentRemoteDraftEvidence.GetValueOrDefault(run) : null;
         if (ResolveBacklogAuthority(workspace, task, principal)?.Scope != checkpoint.Inputs.Authority.Scope)

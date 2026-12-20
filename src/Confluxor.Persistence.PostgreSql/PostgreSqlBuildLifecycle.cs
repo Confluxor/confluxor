@@ -34,7 +34,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                 current.Inputs.EngineeringIntent != binding || current.Inputs.EngineeringPolicyDigest != manifest.PolicyDigest ||
                 state.AcceptedIntegratedCandidate != manifest.AcceptedEvidence ||
                 await IsRunSupersededAsync(db, intent.Run, ct) ||
-                !await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct) ||
+                !await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct, committedDispatch: true) ||
                 await ReadBuildStageClockAsync(db, intent, policy.Digest(), ct) is not { Revoked: false } clock)
                 return false;
 

@@ -258,7 +258,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         return true;
     }
 
-    public IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent) => SelectLocal(intent)?.Backend;
+    public IEngineeringBuildBackend? IntentBuildBackend(EngineeringRunIntent intent) =>
+        SelectLocal(intent, historicalActivity: intent.Policy.BuildPolicy is not null)?.Backend;
 
     private LocalExecution? SelectLocal(EngineeringRunIntent intent, bool historicalActivity = false) =>
         local.TryGetValue(intent.Policy.ExecutionPolicy, out var configured) && Current(configured, intent, historicalActivity)
@@ -558,7 +559,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     }
 
     public Task<bool> IsIntentBuildReadyAsync(EngineeringRunIntent intent, CancellationToken token) =>
-        SelectLocal(intent)?.Backend is DockerBuildBackend docker ? docker.ReadyForBuildAsync(token) : Task.FromResult(false);
+        IntentBuildBackend(intent) is DockerBuildBackend docker ? docker.ReadyForBuildAsync(token) : Task.FromResult(false);
 
     public async Task<GeneratedBuildPolicy?> ResolveIntentBuildPolicyAsync(EngineeringIntentExecution binding, CancellationToken token)
     {

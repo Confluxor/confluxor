@@ -799,3 +799,10 @@ the lifetime of a verifier that loses its caller. Docker records the exact
 scheduler lease and reconciles owned containers before attempting a new lease.
 Headless macOS recovery requires profile custody outside the user's interactive
 file-consent directories.
+
+Source freshness controls new inference handoff. After independent review,
+local verification and draft publication use the admitted source identity and
+current workspace, task and project authority. They continue after a projection
+expiry while the source remains authorized and the sealed revision still
+matches. Publication separately checks current SCM credentials and the exact
+target commit at its effect boundaries.

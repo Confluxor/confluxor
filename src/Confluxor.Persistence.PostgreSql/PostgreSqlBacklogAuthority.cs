@@ -31,11 +31,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBacklogAuthori
     }
 
     private static async Task<bool> ReadAdmittedBuildSourceAuthorityAsync(Session db, EngineeringRunIntent intent, CancellationToken token)
+        => await ReadAdmittedBuildBacklogAuthorityAsync(db, intent, token) is not null;
+
+    private static async Task<StepInputAuthority?> ReadAdmittedBuildBacklogAuthorityAsync(Session db, EngineeringRunIntent intent,
+        CancellationToken token)
     {
         if (await ReadAuthoritySourceAsync(db, intent.Task, token) is not { } source ||
-            source.Registration.Key.Workspace != intent.Workspace) return false;
+            source.Registration.Key.Workspace != intent.Workspace) return null;
         var members = await ReadSourceMembersAsync(db, intent.Workspace, source, intent.Principal, token);
         return SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, source, members,
-            await DirectoryClockAsync(db, token)) is not null;
+            await DirectoryClockAsync(db, token));
     }
 }

@@ -194,7 +194,8 @@ public sealed partial class SchedulingTransaction
             registered.Inputs.EngineeringIntent != inputs.EngineeringIntent)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
         var current = CurrentInputs(registered, inputs);
-        if (!MembershipAllows(current) || !ProviderPolicyAllows(job.Work, current))
+        var verificationOnly = IsIndependentBuildVerification(job, current);
+        if (!MembershipAllows(current, admittedSource: verificationOnly) || !verificationOnly && !ProviderPolicyAllows(job.Work, current))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         var evaluation = current.Evaluate(boundary, now);
         if (evaluation.Covered) return new(SchedulingStatus.Applied, Job: job);
@@ -212,11 +213,12 @@ public sealed partial class SchedulingTransaction
         if (expected.Lease is not { } lease || CheckLease(lease, out var job) is not null ||
             job is not { State: ScheduledState.Leased, Governed: true } ||
             job.Version != expected.Version || job.Work.Funding != ExecutionFunding.Local ||
-            !MembershipAllows(job) || !CreditAllowsDispatch(job) ||
+            !CreditAllowsDispatch(job) ||
             clarifications.LastOrDefault(item => item.JobId == job.Work.Id)?.Inputs is not
                 { Definition.Mode: WorkflowMode.Build, EngineeringPolicyDigest: not null } inputs)
             return false;
-        if (!IsIndependentBuildVerification(job, inputs) && !CreditFor(job).Required) return false;
+        var verificationOnly = IsIndependentBuildVerification(job, inputs);
+        if (!MembershipAllows(job, admittedSource: verificationOnly) || !verificationOnly && !CreditFor(job).Required) return false;
         return inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered &&
             (job.Claims == 1 || inputs.Evaluate(WorkflowBoundary.Retry, now).Covered);
     }

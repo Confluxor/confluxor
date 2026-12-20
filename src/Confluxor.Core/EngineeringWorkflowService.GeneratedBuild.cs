@@ -38,11 +38,13 @@ public sealed partial class EngineeringWorkflowService
         if (prerequisite.Status != SchedulingStatus.Applied) return prerequisite;
         var authority = checkpoint.Inputs.Authority;
         if (intent is not null && !await intentPlans!.IsIntentBuildReadyAsync(intent.Intent, token)) return Unavailable();
-        var policy = await ReadPolicyAsync(token);
         var graph = checkpoint.Inputs.StageGraph;
         var qualifiedStages = graph?.QualifiedIntentGrant is not null ? plans as IQualifiedImportedBuildStages : null;
         var durableQualifiedBuild = qualifiedStages is not null && intent?.Intent is { Imported: true, Policy.BuildPolicy: not null };
         var localVerification = durableQualifiedBuild && graph?.LocalVerificationWithoutInference == true;
+        var alreadyVerifying = localVerification && stageOutputs is not null &&
+            await stageOutputs.ReadBuildStageClockAsync(intent!.Intent, token) is { State: BuildRunState.Verifying, Revoked: false };
+        var policy = await ReadPolicyAsync(token);
         if (policy?.Valid != true) return Unavailable();
         var admitted = intent is null ? await plans.PrepareAsync(authority, WorkflowMode.Build, work.Id, token)
             : durableQualifiedBuild ? await qualifiedStages!.ReadAdmittedBuildPlanAsync(intent, parent, checkpoint, policy, token)
@@ -198,7 +200,8 @@ public sealed partial class EngineeringWorkflowService
             if (intent is null) return await catalog!.ResolveBuildPolicyAsync(authority, work.Id, ct);
             if (storage is not IEngineeringIntentScheduling intents ||
                 (await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct) ||
-                 !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct))) return null;
+                 !(alreadyVerifying ? await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, ct) :
+                    await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct)))) return null;
             return await intentPlans!.ResolveIntentBuildPolicyAsync(intent, ct);
         }
 

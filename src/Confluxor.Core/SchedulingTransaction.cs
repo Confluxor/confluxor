@@ -169,7 +169,9 @@ public sealed partial class SchedulingTransaction
                     { Role: WorkspaceRole.Administrator, Status: MembershipStatus.Active })
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         }
-        if (engineeringIntent != registered?.EngineeringIntent || !MembershipAllows(job) || !ProviderPolicyAllows(job))
+        var verificationOnly = IsIndependentBuildVerification(job, registered);
+        if (engineeringIntent != registered?.EngineeringIntent || !MembershipAllows(job, admittedSource: verificationOnly) ||
+            !verificationOnly && !ProviderPolicyAllows(job))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (registered?.BuildAttempt?.Recovery is not null && !BuildRecoveryCurrent(job))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
@@ -182,7 +184,6 @@ public sealed partial class SchedulingTransaction
             return Save(job with { State = ScheduledState.Rejected, Reason = SchedulingReason.AttemptLimit,
                 Version = job.Version + 1 }, SchedulingStatus.Denied);
 
-        var verificationOnly = IsIndependentBuildVerification(job, registered);
         if (verificationOnly && (clarifications.LastOrDefault(entry => entry.JobId == id) is not { } checkpoint ||
             !(GeneratedStageSettled(job, checkpoint, "author") && GeneratedStageSettled(job, checkpoint, "review") ||
               GeneratedStageSettled(job, checkpoint, "author-revision") && GeneratedStageSettled(job, checkpoint, "review-revision"))))

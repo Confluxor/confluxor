@@ -255,6 +255,9 @@ public interface IEngineeringIntentScheduling
 
     Task<bool> IsEngineeringIntentCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
         CancellationToken token);
+
+    Task<bool> IsAdmittedBuildCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token) => IsEngineeringIntentCurrentAsync(intent, source, token);
 }
 
 public sealed partial class DurableScheduling

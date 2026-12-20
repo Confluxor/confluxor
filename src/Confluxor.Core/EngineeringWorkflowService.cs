@@ -117,7 +117,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             ? ((IQualifiedImportedBuildStages)plans).MatchesAdmittedBuild(intent)
             : scoped?.IsIntentCurrent(intent) == true);
         if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
-            !MatchesContinuation() || !await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token)))
+            !MatchesContinuation() || !(localVerification ? await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token) :
+                await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token))))
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         if (storage is IEngineeringIntentScheduling execution && await execution.IsEngineeringRunSupersededAsync(run, token))
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.TaskExecutionConflict);

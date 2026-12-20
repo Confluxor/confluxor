@@ -23,8 +23,11 @@ public sealed partial class SchedulingTransaction
         clarifications.LastOrDefault(item => item.JobId == run) is { } current &&
         current.Id == checkpoint && current.Inputs.EngineeringPolicyDigest == policy &&
         current.Inputs.Authority.Requester == actor &&
-        MatchesEngineeringTask(workspace, task, actor, run, current.Inputs) &&
-        MembershipAllows(current.Inputs);
+        (IsIndependentBuildVerification(job, current.Inputs) &&
+            current.Inputs.EngineeringIntent?.Intent is { Imported: true, Policy.BuildPolicy: not null } admitted
+            ? admitted.Workspace == workspace && admitted.Task == task && admitted.Run == run &&
+                admitted.Principal == actor && MembershipAllows(current.Inputs, admittedSource: true)
+            : MatchesEngineeringTask(workspace, task, actor, run, current.Inputs) && MembershipAllows(current.Inputs));
 
     private bool MatchesEngineeringTask(Guid workspace, Guid task, Guid actor, Guid run, ScheduledStepInputs inputs) =>
         inputs.EngineeringIntent?.Intent is { Imported: false } direct

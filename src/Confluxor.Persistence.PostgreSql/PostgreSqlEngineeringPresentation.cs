@@ -70,6 +70,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             return await ReadEngineeringProjectAsync(db, workspace, actor, intent.Project, token) is not null &&
                 MatchesSource(intent, binding.Source) && await ReadEngineeringSourceBaselineAsync(db, workspace, run, token) == binding.Source
                 ? (checkpoint.Inputs.Authority, DateTimeOffset.MaxValue) : null;
+        if (intent is { Imported: true, Policy.BuildPolicy: not null })
+            return await IntentBindingIsCurrentAsync(db, intent, binding.Source, token, committedDispatch: true) &&
+                await ReadAdmittedBuildBacklogAuthorityAsync(db, intent, token) is { } admitted
+                ? (admitted, DateTimeOffset.MaxValue) : null;
         if (allowLocalBuild && intent.Imported && await IsRunSupersededAsync(db, run, token))
         {
             // Check current project and task access before presenting the sealed historical revision.

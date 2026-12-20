@@ -49,13 +49,21 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringInt
     }
 
     public Task<bool> IsEngineeringIntentCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token) => ReadCurrentIntentAsync(intent, source, admittedBuild: false, token);
+
+    public Task<bool> IsAdmittedBuildCurrentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source,
+        CancellationToken token) => ReadCurrentIntentAsync(intent, source, admittedBuild: true, token);
+
+    private Task<bool> ReadCurrentIntentAsync(EngineeringRunIntent intent, EngineeringSourceBaseline source, bool admittedBuild,
         CancellationToken token) =>
         UseAsync(async (connection, _, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
             var db = new Session(connection, transaction);
             await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
-            var current = await IntentBindingIsCurrentAsync(db, intent, source, ct);
+            var current = (!admittedBuild || intent.Policy.BuildPolicy is { } policy &&
+                    await ReadBuildStageClockAsync(db, intent, policy.Digest(), ct) is { Revoked: false }) &&
+                await IntentBindingIsCurrentAsync(db, intent, source, ct, committedDispatch: admittedBuild);
             await transaction.RollbackAsync(ct);
             return current;
         }, token);

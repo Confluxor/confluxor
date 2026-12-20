@@ -111,9 +111,13 @@ public sealed partial class SchedulingTransaction
         return true;
     }
 
-    internal bool MembershipAllows(ScheduledStepInputs inputs)
+    internal bool MembershipAllows(ScheduledStepInputs inputs) => MembershipAllows(inputs, admittedSource: false);
+
+    private bool MembershipAllows(ScheduledStepInputs inputs, bool admittedSource)
     {
-        if (!BacklogAllows(inputs.Authority, inputs.EngineeringIntent?.Intent ?? GeneratedStageIntentFor(inputs)?.Intent)) return false;
+        var intent = inputs.EngineeringIntent?.Intent ?? GeneratedStageIntentFor(inputs)?.Intent;
+        if (!(admittedSource && intent is { Imported: true, Policy.BuildPolicy: not null }
+            ? AdmittedBuildBacklogAllows(inputs.Authority, intent) : BacklogAllows(inputs.Authority, intent))) return false;
         if (!TryWorkspace(inputs.Authority.Scope.Workspace, out var workspace) || !workspaces.Contains(workspace))
             return inputs.MembershipRevision is null;
         return CurrentMembershipAllows(inputs, FindMembership(workspace, inputs.Authority.Requester));
@@ -142,9 +146,11 @@ public sealed partial class SchedulingTransaction
         job.DispatchId == dispatchId && job.LeaseExpiresAt > now && MembershipAllows(job) &&
         ProviderPolicyAllows(job) && CreditAllowsDispatch(job) && GeneratedStagePrerequisitesSettled(job.Work.WorkReference);
 
-    private bool MembershipAllows(ScheduledJob job) =>
+    private bool MembershipAllows(ScheduledJob job) => MembershipAllows(job, admittedSource: false);
+
+    private bool MembershipAllows(ScheduledJob job, bool admittedSource) =>
         job.Governed ? clarifications.LastOrDefault(e => e.JobId == job.Work.Id) is { } checkpoint &&
-            MembershipAllows(checkpoint.Inputs) && GeneratedParentAllows(job) : !IsImportedTask(job.Work.TaskId);
+            MembershipAllows(checkpoint.Inputs, admittedSource) && GeneratedParentAllows(job) : !IsImportedTask(job.Work.TaskId);
 
     private bool MayActInWorkspace(string scope, Guid actor) =>
         !TryWorkspace(scope, out var workspace) || !workspaces.Contains(workspace) || IsActiveMember(workspace, actor);

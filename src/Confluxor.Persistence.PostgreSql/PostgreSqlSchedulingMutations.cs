@@ -47,7 +47,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                             """, ct, Uuid(registration.Work.Id), Text(recovery.Approval.ToString("D"))) is true),
                 SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
-                        await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct) &&
+                        await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct,
+                            committedDispatch: intent.Intent.Policy.BuildPolicy is not null) &&
                         (intent.Intent.Policy.BuildPolicy is null || await BuildStageStartCurrentAsync(db, intent.Intent, BuildStage.Verify, ct)),
                 SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } dispatch =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
@@ -74,7 +75,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                     (complete.Binding.Intent.Policy.BuildPolicy is not { } build ||
                         await ReadBuildStageClockAsync(db, complete.Binding.Intent, build.Digest(), ct) is
                             { State: BuildRunState.Verifying, Stage: BuildStage.Verify, Revoked: false }) &&
-                    await IntentBindingIsCurrentAsync(db, complete.Binding.Intent, complete.Binding.Source, ct),
+                    await IntentBindingIsCurrentAsync(db, complete.Binding.Intent, complete.Binding.Source, ct,
+                        committedDispatch: complete.Binding.Intent.Policy.BuildPolicy is not null),
                 SchedulingMutation.CancelEngineering cancellation =>
                     (db, ct) => MayCancelEngineeringIntentAsync(db, cancellation, ct),
                 _ => null

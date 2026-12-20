@@ -671,6 +671,10 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         var ledger = new DurableScheduling(store);
         var authorDispatch = await CompleteStage("author");
         var reviewerDispatch = await CompleteStage("review");
+        await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: true);
+        Check(!await ((IEngineeringIntentScheduling)store).IsEngineeringIntentCurrentAsync(intact, executionBinding.Source, default) &&
+            await ((IEngineeringIntentScheduling)store).IsAdmittedBuildCurrentAsync(intact, executionBinding.Source, default),
+            "Expired source freshness blocks new dispatch authority while preserving the exact admitted verifier and draft");
         var acquire = new SchedulingMutation.Acquire(work.Id, "fixture-verifier", Guid.NewGuid(), TimeSpan.FromSeconds(30));
         typeof(SchedulingMutation.Acquire).GetProperty(nameof(SchedulingMutation.Acquire.EngineeringIntent))!.SetValue(acquire, executionBinding);
         var local = await store.ApplyAsync(acquire, default);
@@ -735,6 +739,10 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             (await resumedDraft.ReadDraftHistoryAsync(exactSeal, default)).Events.Count(row => row.Receipt == remoteReceipt) == 1,
             "Exact remote draft reconciliation records one receipt and advances the same run idempotently");
         Console.WriteLine("PASS exact approval and recovered branch through one reconciled draft receipt");
+        await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: false);
+        Check(!await ((IEngineeringIntentScheduling)store).IsAdmittedBuildCurrentAsync(intact, executionBinding.Source, default),
+            "A genuine source withdrawal still invalidates the exact admitted source authority");
+        Console.WriteLine("PASS stale source continuation through verification and publication with real withdrawal preserved");
         return;
 
         async Task<Guid> CompleteStage(string role)

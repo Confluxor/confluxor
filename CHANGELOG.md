@@ -1,5 +1,9 @@
 # Changelog
 
+- Continue admitted local verification and exact draft publication after a
+  source projection expires. Recheck the sealed revision and real source or
+  requester withdrawal before proceeding.
+
 - Report a verified target-branch move before pushing or creating a draft.
   Preserve the exact approved candidate and any prior branch evidence.
 
