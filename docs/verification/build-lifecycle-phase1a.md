@@ -113,6 +113,13 @@ duration beyond that boundary. The sender still enforces the earlier of its
 signed permit deadline and the caller's cancellation. Local verification and
 publication deadlines require separate Phase 1C acceptance.
 
+The native credential refresh path records the exact replacement digest before
+atomically installing it. If a process stops after the replacement reaches
+disk, the next refresh command verifies the recorded digest and clears the
+pending fence locally. A pending operation without its exact replacement
+continues to block reuse of the old refresh token. Proactive refresh and
+credential-generation continuity through the Build runtime remain open.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

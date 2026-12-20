@@ -19,6 +19,7 @@ internal sealed class ChatGptCredentialStore
     private string SessionPath => Path.Combine(root, route.CredentialVariable + ".json");
     private string PendingClientPath => SessionPath + ".issued-client-pending";
     private sealed record PendingClient(string Host, string Client);
+    private sealed record CompletedRefresh(int Version, string PreviousSessionSha256, string ReplacementSessionSha256);
 
     internal ChatGptCredentialStore(string directory, NativeInferenceRoute route)
     {
@@ -272,10 +273,15 @@ internal sealed class ChatGptCredentialStore
             ChatGptRegistration.Session session;
             if (action == "provider-refresh")
             {
-                if (prior == null || DateTimeOffset.UtcNow < prior.ExpiresAt.AddMinutes(-2)) throw ChatGptRegistration.Invalid();
                 // If the process dies after a rotated grant is issued, a later refresh must not replay the old secret.
                 using var unresolved = PosixPrivateStorage.OpenReceipt(durableRefresh!, pendingName);
-                if (unresolved is not null) throw ChatGptRegistration.Invalid();
+                if (unresolved is not null)
+                {
+                    if (!store.RecoverCommittedRefresh(durableRefresh!, pendingName)) throw ChatGptRegistration.Invalid();
+                    Console.WriteLine("Recovered the exact committed subscription credential without another token request.");
+                    return 0;
+                }
+                if (prior == null || DateTimeOffset.UtcNow < prior.ExpiresAt.AddMinutes(-2)) throw ChatGptRegistration.Invalid();
                 PosixPrivateStorage.PublishReceipt(durableRefresh!, pendingName, "pending"u8);
                 PosixPrivateStorage.Sync(durableRefresh!);
                 store.RequireSelectedRegistrationDirectory(durableRefresh!);
@@ -319,13 +325,49 @@ internal sealed class ChatGptCredentialStore
             session.IssuedClientId != prior.IssuedClientId || session.Subject != prior.Subject || session.HostId != prior.HostId)
             throw ChatGptRegistration.Invalid();
 
-        PosixPrivateStorage.PublishReceipt(directory, Path.GetFileName(SessionPath),
-            JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json));
+        var sessionName = Path.GetFileName(SessionPath);
+        var priorBytes = DedicatedProviderSender.Read(directory, sessionName, 65536);
+        var replacement = JsonSerializer.SerializeToUtf8Bytes(session, QualifiedGateway.Json);
+        try
+        {
+            var proof = new CompletedRefresh(1, DedicatedProviderSender.Digest(priorBytes), DedicatedProviderSender.Digest(replacement));
+            if (proof.PreviousSessionSha256 == proof.ReplacementSessionSha256) throw ChatGptRegistration.Invalid();
+            // Keep a returned grant on the already verified private descriptor even if the configured path moved.
+            // Recovery clears the marker only if the saved directory is still selected.
+            PosixPrivateStorage.PublishReceipt(directory, pendingName, JsonSerializer.SerializeToUtf8Bytes(proof, QualifiedGateway.Json));
+            PosixPrivateStorage.Sync(directory);
+            PosixPrivateStorage.PublishReceipt(directory, sessionName, replacement);
+            PosixPrivateStorage.Sync(directory);
+            if (!RecoverCommittedRefresh(directory, pendingName)) throw ChatGptRegistration.Invalid();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(priorBytes);
+            CryptographicOperations.ZeroMemory(replacement);
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private bool RecoverCommittedRefresh(SafeFileHandle directory, string pendingName)
+    {
+        RequireSelectedRegistrationDirectory(directory);
+        var pending = DedicatedProviderSender.Read(directory, pendingName, 1024);
+        if (pending.AsSpan().SequenceEqual("pending"u8)) return false;
+        var proof = JsonSerializer.Deserialize<CompletedRefresh>(pending, QualifiedGateway.Json);
+        if (proof is not { Version: 1 } || !QualifiedGateway.ValidDigest(proof.PreviousSessionSha256) ||
+            !QualifiedGateway.ValidDigest(proof.ReplacementSessionSha256) || proof.PreviousSessionSha256 == proof.ReplacementSessionSha256)
+            return false;
+        var saved = DedicatedProviderSender.Read(directory, Path.GetFileName(SessionPath), 65536);
+        try
+        {
+            if (DedicatedProviderSender.Digest(saved) != proof.ReplacementSessionSha256) return false;
+        }
+        finally { CryptographicOperations.ZeroMemory(saved); }
+        PosixPrivateStorage.RemoveReceipt(directory, Path.GetFileName(PendingClientPath));
+        PosixPrivateStorage.RemoveReceipt(directory, pendingName);
         PosixPrivateStorage.Sync(directory);
         RequireSelectedRegistrationDirectory(directory);
-        PosixPrivateStorage.RemoveReceipt(directory, pendingName);
-        PosixPrivateStorage.RemoveReceipt(directory, Path.GetFileName(PendingClientPath));
-        PosixPrivateStorage.Sync(directory);
+        return true;
     }
 
     [UnsupportedOSPlatform("windows")]

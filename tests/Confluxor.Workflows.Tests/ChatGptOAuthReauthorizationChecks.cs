@@ -157,7 +157,7 @@ internal static class ChatGptOAuthReauthorizationChecks
             finally { directory.Delete(true); }
         }
         await VerifyDurableRefresh();
-        Console.WriteLine("PASS ChatGPT OAuth downstream reauthorization (21 checks)");
+        Console.WriteLine("PASS ChatGPT OAuth downstream reauthorization (23 checks)");
     }
 
     private static async Task VerifyDurableRefresh()
@@ -203,6 +203,28 @@ internal static class ChatGptOAuthReauthorizationChecks
         if (completed != 0 || requests != 2 || File.Exists(pending) || store.ReadSession()?.RefreshToken != "synthetic-rotated")
             throw new Exception("Successful refresh did not replace the grant and clear the pending receipt.");
         Console.WriteLine("PASS OAuth refresh commits the rotated grant before clearing its private pending receipt");
+
+        var sessionFile = pending[..^".refresh-pending".Length];
+        var priorDigest = DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(prior, QualifiedGateway.Json));
+        var committedDigest = DedicatedProviderSender.Digest(File.ReadAllBytes(sessionFile));
+        void WriteCompletion(string replacementDigest)
+        {
+            using var marker = new FileStream(pending, new FileStreamOptions
+            { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode });
+            JsonSerializer.Serialize(marker, new { Version = 1, PreviousSessionSha256 = priorDigest, ReplacementSessionSha256 = replacementDigest },
+                QualifiedGateway.Json);
+        }
+        WriteCompletion(committedDigest);
+        int recovered = await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model, uri => Transport(uri, false));
+        if (recovered != 0 || requests != 2 || File.Exists(pending) || store.ReadSession()?.RefreshToken != "synthetic-rotated")
+            throw new Exception("An exact committed refresh was not recovered locally without a token request.");
+
+        WriteCompletion(new string('A', 64));
+        int incomplete = await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model, uri => Transport(uri, false));
+        if (incomplete != 1 || requests != 2 || !File.Exists(pending) || store.ReadSession()?.RefreshToken != "synthetic-rotated")
+            throw new Exception("A completion marker without its exact credential did not remain fenced.");
+        Console.WriteLine("PASS OAuth recovery clears only an exact committed replacement without replaying a token request");
+        File.Delete(pending);
 
         prior = prior with { RefreshToken = "synthetic-third-refresh" };
         store.Replace(prior);
