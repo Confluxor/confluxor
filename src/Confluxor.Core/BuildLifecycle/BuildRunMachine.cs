@@ -105,7 +105,7 @@ public sealed record LegacyBuildAuthorAdoption(Guid SuccessorRun, Guid Predecess
 public interface IEngineeringSourceEquivalence
 {
     Task<bool> SameContentAsync(EngineeringSourceBaseline predecessor, EngineeringSourceBaseline successor,
-        CancellationToken token);
+        string? successorInstructionRevision, CancellationToken token);
 }
 
 public interface ILegacyBuildAuthorAdoptionStore

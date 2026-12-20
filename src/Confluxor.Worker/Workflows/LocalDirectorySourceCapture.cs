@@ -128,7 +128,7 @@ internal sealed partial class LocalDirectorySourceCapture : IEngineeringSourceEq
     }
 
     public async Task<bool> SameContentAsync(EngineeringSourceBaseline predecessor,
-        EngineeringSourceBaseline successor, CancellationToken token)
+        EngineeringSourceBaseline successor, string? successorInstructionRevision, CancellationToken token)
     {
         if (predecessor.Run == successor.Run || predecessor.Workspace != successor.Workspace ||
             predecessor.Repository != successor.Repository || predecessor.SourcePolicy != successor.SourcePolicy)
@@ -136,13 +136,24 @@ internal sealed partial class LocalDirectorySourceCapture : IEngineeringSourceEq
         var oldSource = await ReadAsync(predecessor, token);
         var newSource = await ReadAsync(successor, token);
         if (oldSource is null || newSource is null) return false;
-        // Each read authenticates the whole immutable artifact. Only these two capture-local
-        // metadata fields may differ; file bytes, Git identity and source instruction stay pinned.
+        return SameExecutionContent(oldSource, newSource, successorInstructionRevision);
+    }
+
+    internal static bool SameExecutionContent(Snapshot oldSource, Snapshot newSource,
+        string? successorInstructionRevision)
+    {
+        // A typed successor may add an instruction pinned to its imported issue revision
+        // when the legacy artifact predates instruction sealing. Both complete artifacts
+        // are authenticated above; files, Git identity and source policy must still match.
+        if (oldSource.Instruction is null && newSource.Instruction is { } instruction &&
+            (successorInstructionRevision is null || !instruction.Valid ||
+             instruction.ContentRevision != successorInstructionRevision)) return false;
+        var comparableNew = oldSource.Instruction is null ? newSource with { Instruction = null } : newSource;
         var canonicalOld = JsonSerializer.SerializeToUtf8Bytes(oldSource with
         {
             Run = Guid.Empty, CapturedAt = DateTimeOffset.UnixEpoch
         }, SourceWire.Default.Snapshot);
-        var canonicalNew = JsonSerializer.SerializeToUtf8Bytes(newSource with
+        var canonicalNew = JsonSerializer.SerializeToUtf8Bytes(comparableNew with
         {
             Run = Guid.Empty, CapturedAt = DateTimeOffset.UnixEpoch
         }, SourceWire.Default.Snapshot);

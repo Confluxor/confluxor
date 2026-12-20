@@ -36,8 +36,12 @@ and capture time, so a typed successor cannot have the predecessor's complete
 artifact SHA-256. Adoption now validates each artifact independently and
 compares all serialized source content after excluding only those two
 capture-local fields. The database checks both distinct artifact hashes in the
-same adoption transaction. A focused source-capture regression rejects changed
-file bytes, and the legacy and portable PostgreSQL adoption regressions pass
+same adoption transaction. A typed successor may contain
+the issue instruction that an older legacy artifact did not seal; adoption
+accepts that addition only when the instruction names the successor's pinned
+content revision. Both complete artifact hashes remain independently verified.
+A focused source-capture regression rejects changed file bytes and a mismatched
+accepted issue revision. The legacy and portable PostgreSQL adoption regressions pass
 with distinct hashes while preserving the original unknown-usage holds.
 The affected checks are `dotnet tests/Confluxor.Workflows.Tests/bin/Debug/net10.0/Confluxor.Workflows.Tests.dll --source-equivalence`
 and `python3 -I -B tests/independent/persistence/test_t05_postgresql.py T05LegacyBuildAdoptionAcceptance`.

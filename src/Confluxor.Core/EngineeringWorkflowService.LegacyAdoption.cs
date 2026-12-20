@@ -38,7 +38,8 @@ public sealed partial class EngineeringWorkflowService
             oldBinding.Source.Repository != binding.Source.Repository ||
             oldBinding.Source.SourcePolicy != binding.Source.SourcePolicy ||
             oldIntent.TaskContentRevision is not null && oldIntent.TaskContentRevision != intent.TaskContentRevision ||
-            !await sourceEquivalence.SameContentAsync(oldBinding.Source, binding.Source, token))
+            !await sourceEquivalence.SameContentAsync(oldBinding.Source, binding.Source,
+                intent.TaskContentRevision, token))
             return false;
 
         var authorPrefix = $"v02-stage:{predecessor:N}:{oldCheckpoint.Id:N}:author:";

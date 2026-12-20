@@ -1,5 +1,10 @@
 # Changelog
 
+- Allow a typed legacy Build successor to carry a source-sealed issue instruction
+  absent from its predecessor artifact only when its content revision matches
+  the pinned successor intent. Both complete source artifacts remain hash verified;
+  changed files, Git identity and an instruction mismatch still refuse adoption.
+
 - Admit a sealed legacy Build successor under a closed dispatch gate for
   effect-free author adoption. Provider revocation and admission closure remain
   effective; independent review still requires separate dispatch authority.
