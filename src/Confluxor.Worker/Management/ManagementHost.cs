@@ -308,10 +308,10 @@ public static class ManagementHost
                     if (outputPolicyFile is not null || outputPolicyPin is not null)
                     {
                         if (outputPolicyFile is null || outputPolicyPin is null ||
-                            !EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin, 4096))
+                            !EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin, PersonalOutputAdmission.MaximumDocumentBytes))
                             throw new InvalidOperationException("The personal output admission policy must be pinned.");
                         var policy = System.Text.Json.JsonSerializer.Deserialize<PersonalOutputAdmission>(
-                            Inference.ChatGptOAuthTransport.ReadPinned(outputPolicyFile, outputPolicyPin, 4096),
+                            Inference.ChatGptOAuthTransport.ReadPinned(outputPolicyFile, outputPolicyPin, PersonalOutputAdmission.MaximumDocumentBytes),
                             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
                             {
                                 UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
@@ -321,7 +321,8 @@ public static class ManagementHost
                             policy.Provider != plan.Provider)
                             throw new InvalidOperationException("The personal output policy does not match the selected qualification.");
                         currentOutputPolicy = () =>
-                            personalIdentity.Current() && EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin, 4096) ? policy : null;
+                            personalIdentity.Current() && EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin,
+                                PersonalOutputAdmission.MaximumDocumentBytes) ? policy : null;
                         personalScheduling.ReadPersonalOutputPolicy = currentOutputPolicy;
                     }
                     personalScheduling.QualificationQuarantine = plan;

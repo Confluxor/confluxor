@@ -32,6 +32,7 @@ internal static class BuildLifecycleChecks
         {
             CheckConfiguredPolicy(policy);
             CheckSenderOutcomeCustody();
+            CheckHistoricalOutputManifest();
         }
         var now = DateTimeOffset.UnixEpoch.AddYears(1);
         var end = now.AddHours(1);
@@ -189,6 +190,52 @@ internal static class BuildLifecycleChecks
             SchedulingTransaction.ResolveAdmittedBuildSourceAuthority(intent, stale with
             { Tasks = [stale.Tasks[0] with { Issue = issue with { Availability = IssueAvailability.Deleted } }] }, [member], now) is null,
             "disabled source, revoked membership and observed issue deletion revoke admitted source authority");
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static void CheckHistoricalOutputManifest()
+    {
+        var scratch = Path.Combine(Environment.CurrentDirectory, "diagnostics", "v02", $"output-manifest-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(scratch, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            var file = Path.Combine(scratch, "personal-output.json");
+            var owner = Guid.NewGuid();
+            var workspace = Guid.NewGuid();
+            var provider = new string('p', 128);
+            var digest = new string('a', 64);
+            var policy = new PersonalOutputAdmission(2, owner, workspace, provider, Guid.NewGuid(), Guid.NewGuid(), 32768, 230891)
+            {
+                Quarantines = [.. Enumerable.Range(0, 10).Select(_ => new PersonalQualificationQuarantine(1, owner, workspace,
+                    provider, Guid.NewGuid(), Guid.NewGuid(), digest, digest))]
+            };
+            var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+                { WriteIndented = true };
+            var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(policy, options);
+            File.WriteAllBytes(file, bytes);
+            var pin = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var maximum = PersonalOutputAdmission.MaximumDocumentBytes;
+            Require(bytes.Length > 4096, "Historical fixture exceeds the original pinned-read limit");
+            Require(EngineeringGenerations.FileMatches(file, pin, maximum), "Worker admits the ten-entry manifest");
+            Require(System.Text.Json.JsonSerializer.Deserialize<PersonalOutputAdmission>(
+                    ChatGptOAuthTransport.ReadPinned(file, pin, maximum), options) is { Valid: true, Quarantines.Length: 10 },
+                "Sender admits the ten-entry manifest");
+
+            var oversized = bytes.Concat(Enumerable.Repeat((byte)' ', maximum + 1 - bytes.Length)).ToArray();
+            File.WriteAllBytes(file, oversized);
+            pin = Convert.ToHexStringLower(SHA256.HashData(oversized));
+            Require(!EngineeringGenerations.FileMatches(file, pin, maximum), "Worker refuses a correctly pinned oversized manifest");
+            try
+            {
+                ChatGptOAuthTransport.ReadPinned(file, pin, maximum);
+            }
+            catch (InvalidOperationException)
+            {
+                return;
+            }
+            Require(false, "Sender refuses a correctly pinned oversized manifest");
+        }
+        finally { Directory.Delete(scratch, recursive: true); }
     }
 
     [UnsupportedOSPlatform("windows")]

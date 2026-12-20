@@ -277,7 +277,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             if (quarantined && accepted is null && closed.TryGetValue("LOCAL_PERSONAL_OUTPUT_FILE", out var outputFile))
             {
                 var output = JsonSerializer.Deserialize<PersonalOutputAdmission>(
-                    ReadPinnedEngineeringFile(outputFile, closed["LOCAL_PERSONAL_OUTPUT_SHA256"], 4096),
+                    ReadPinnedEngineeringFile(outputFile, closed["LOCAL_PERSONAL_OUTPUT_SHA256"], PersonalOutputAdmission.MaximumDocumentBytes),
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)
                     { AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow });
                 if (output is { Version: 2 })
@@ -990,7 +990,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 throw new LocalSetupException("Personal output admission requires a pinned local quarantine.");
             var policyPath = Path.Combine(directory, "personal-output.json");
             var policyPin = RequiredPin("personalOutputSha256");
-            _ = ReadPinnedEngineeringFile(policyPath, policyPin, 4096);
+            _ = ReadPinnedEngineeringFile(policyPath, policyPin, PersonalOutputAdmission.MaximumDocumentBytes);
             settings["LOCAL_PERSONAL_OUTPUT_FILE"] = policyPath;
             settings["LOCAL_PERSONAL_OUTPUT_SHA256"] = policyPin;
         }

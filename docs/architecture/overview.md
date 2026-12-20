@@ -818,3 +818,8 @@ sender's exact original dispatch binding to settle personal subscription
 usage. A missing sender observation leaves the reservations held. The
 coordinator's local execution record cannot establish that a personal
 subscription handoff incurred zero usage.
+
+Historical personal output manifests share an 8 KiB read limit at host,
+Worker and sender startup. It accommodates ten indented original attempt
+bindings with the longest supported provider identifier. The exact file pin,
+individual identities and all capacity ceilings are still checked.

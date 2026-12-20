@@ -4,6 +4,10 @@ namespace Confluxor.Core.Scheduling;
 public sealed record PersonalOutputAdmission(int Version, Guid Owner, Guid Workspace, string Provider,
     Guid GlobalAccount, Guid ProviderAccount, int OriginalLimit, int OutputLimit, int MaximumResponseTokens = 1024)
 {
+    // A pinned, human-readable legacy manifest may carry ten full bindings,
+    // including 128-character provider IDs. Bound parsing on every reader.
+    public const int MaximumDocumentBytes = 8 * 1024;
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PersonalQualificationQuarantine[]? Quarantines { get; init; }
 

@@ -1,5 +1,8 @@
 # Changelog
 
+- Use the same bounded pinned read for historical personal output manifests in
+  the host, Worker and sender so a ten-entry incident history can start closed.
+
 - Reconcile an interrupted personal Build from the authenticated sender
   journal using the original dispatch identity, including after credential
   rotation. Preserve all reservations if the sender's outcome is unavailable.

@@ -20,7 +20,7 @@ internal static class SenderSubscriptionActivation
         try
         {
             var policyBytes = outputPolicyPath is not null && outputPolicyPin is not null
-                ? ChatGptOAuthTransport.ReadPinned(outputPolicyPath, outputPolicyPin, 4096) : null;
+                ? ChatGptOAuthTransport.ReadPinned(outputPolicyPath, outputPolicyPin, PersonalOutputAdmission.MaximumDocumentBytes) : null;
             if (outputPolicyPath is not null && outputPolicyPath != Path.Combine(
                 Path.GetDirectoryName(Path.GetDirectoryName(directory))!, "personal-output.json"))
                 throw Refused();
@@ -102,6 +102,7 @@ internal static class SenderSubscriptionActivation
                 throw Refused();
             if (outputPolicy is not null)
             {
+                if (outputPolicy.Length > PersonalOutputAdmission.MaximumDocumentBytes) throw Refused();
                 var policy = JsonSerializer.Deserialize<PersonalOutputAdmission>(outputPolicy,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web) { AllowDuplicateProperties = false,
                         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
