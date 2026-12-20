@@ -208,7 +208,7 @@ public sealed partial class EngineeringWorkflowService
         }
 
         if (stageRecovery is not null || !VerificationAuthorityCurrent() ||
-            !localVerification && !await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
+            !localVerification && await CheckStageWindowAsync("review-revision", token) != BuildReasonCode.None) return Unavailable();
         var verificationLease = tree.Timeout + TimeSpan.FromSeconds(20);
         var verificationDuration = tree.Timeout;
         DateTimeOffset? verificationFinishBy = null;
@@ -312,14 +312,18 @@ public sealed partial class EngineeringWorkflowService
                 ? new(SchedulingStatus.Denied, terminal.Reason, terminal) : result;
         }
 
-        async Task<bool> EnsureStageWindowAsync(string role, CancellationToken ct) =>
-            qualifiedStages is null || intent is not null &&
-            (durableQualifiedBuild ? hasCurrentIdentity?.Invoke() != false :
-                invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) &&
-            storage is IEngineeringIntentScheduling intents &&
-            !await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct) &&
-            await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct) &&
-            await qualifiedStages.EnsureImportedBuildStageWindowAsync(intent, role, ct);
+        async Task<BuildReasonCode> CheckStageWindowAsync(string role, CancellationToken ct)
+        {
+            if (qualifiedStages is null) return BuildReasonCode.None;
+            if (intent is null || !(durableQualifiedBuild ? hasCurrentIdentity?.Invoke() != false :
+                    invocationCurrent?.Invoke() ?? hasCurrentIdentity?.Invoke() != false) ||
+                storage is not IEngineeringIntentScheduling intents ||
+                await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct)) return BuildReasonCode.AuthorityRevoked;
+            if (!await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct))
+                return durableQualifiedBuild && await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, ct)
+                    ? BuildReasonCode.AuthorityRenewalPending : BuildReasonCode.AuthorityRevoked;
+            return await qualifiedStages.CheckImportedBuildStageWindowAsync(intent, role, ct);
+        }
 
         async Task<(SchedulingResult Status, Guid Dispatch, string? Response)> RunStageAsync(string role, JsonObject payload,
             CancellationToken ct)
@@ -396,8 +400,16 @@ public sealed partial class EngineeringWorkflowService
                 return (priorRecovery == stageRecovery ? new(SchedulingStatus.AlreadyApplied, Job: parent) : Unavailable(), default, null);
             if (stageKind is { } nextStage && await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor) is null)
                 return (Unavailable(), default, null);
-            if (!await EnsureStageWindowAsync(role, ct))
-                return (Unavailable(), default, null);
+            var authorityReason = await CheckStageWindowAsync(role, ct);
+            if (authorityReason != BuildReasonCode.None)
+            {
+                if (!durableQualifiedBuild) return (Unavailable(), default, null);
+                var retryable = authorityReason == BuildReasonCode.AuthorityRenewalPending;
+                var result = new SchedulingResult(retryable ? SchedulingStatus.Deferred : SchedulingStatus.Denied,
+                    retryable ? SchedulingReason.PolicyDeferred : SchedulingReason.PolicyDenied, parent)
+                    { BuildReason = authorityReason };
+                return (result, default, null);
+            }
             var stageId = registeringSuccessor ? priorRecovery!.SuccessorJob : prior?.Job ?? Guid.NewGuid();
             using var stageSpan = EngineTrace.Start(role.StartsWith("review", StringComparison.Ordinal)
                 ? EngineOperation.IndependentReview : EngineOperation.Stage, stageId, workspace, task);

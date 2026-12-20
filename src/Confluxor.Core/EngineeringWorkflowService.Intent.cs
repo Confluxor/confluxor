@@ -86,8 +86,8 @@ public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
         ScheduledJob parent, ClarificationEvent checkpoint, GeneratedBuildPolicy policy, CancellationToken token) =>
         Task.FromResult<EngineeringSubmissionPlan?>(null);
 
-    Task<bool> EnsureImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token) =>
-        Task.FromResult(true);
+    Task<BuildReasonCode> CheckImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token) =>
+        Task.FromResult(BuildReasonCode.None);
 
     Task<EngineeringSubmissionPlan?> PrepareImportedStageAsync(EngineeringIntentExecution binding,
         StepInputAuthority authority, Guid child, string role, CancellationToken token);

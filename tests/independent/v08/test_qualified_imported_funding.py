@@ -204,7 +204,16 @@ if (action == "resume")''',
 if (action == "resume")''',
 ).replace(
     '    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })',
-    '''    if (intent.Policy.BuildPolicy is not null &&
+    '''    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_RENEWAL") == "1")
+    {
+        var position = await store.ReadBuildStageClockAsync(intent, ct);
+        var diagnostic = completed.BuildReason;
+        Require(completed.Status == SchedulingStatus.Deferred && completed.Reason == SchedulingReason.PolicyDeferred &&
+            diagnostic == BuildReasonCode.AuthorityRenewalPending && position is { Stage: BuildStage.Review, State: BuildRunState.Reviewing },
+            $"preserve the review position on expiry ({completed.Status}/{completed.Reason}/{diagnostic})");
+        return 79;
+    }
+    if (intent.Policy.BuildPolicy is not null &&
         (completed.Reason == SchedulingReason.UncertainDispatch || completed.Job?.State == ScheduledState.ReconciliationRequired))
         return 78;
     if (intent.Policy.BuildPolicy is not null && completed.Status == SchedulingStatus.Deferred)
@@ -246,7 +255,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
-                  verify_without_inference=False):
+                  verify_without_inference=False, expire_before_review=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -371,6 +380,11 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 f"WHERE j.dispatch_id='{dispatch}' ORDER BY a.resource_kind, r.account_id")
             return [row.split("|") for row in result.stdout.strip().splitlines()]
 
+        def await_qualification_expiry():
+            remaining = (self.qualification_status_expires - datetime.now(timezone.utc)).total_seconds()
+            if remaining > 0:
+                time.sleep(remaining + 0.25)
+
         if durable:
             run("execute", 76)
             self.assertEqual([], calls, "Admission does not dispatch the author")
@@ -379,6 +393,18 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         else:
             run("execute", 73)
         self.assertEqual(1, len(calls), failures)
+        if expire_before_review:
+            self.assertEqual("Durable checkpoint Reviewing/Review (None)", run("resume", 75))
+            await_qualification_expiry()
+            env["FIXTURE_EXPECT_RENEWAL"] = "1"
+            ledger = """SELECT (SELECT count(*) FROM orchestration.scheduled_jobs),
+                (SELECT count(*) FROM accounting.resource_reservations),
+                (SELECT count(*) FROM accounting.settlement_events)"""
+            before = runtime.sql("orchestrix_test", ledger).stdout
+            run("resume", 79)
+            self.assertEqual(before, runtime.sql("orchestrix_test", ledger).stdout)
+            self.assertEqual(1, len(calls), "Renewal refusal neither resends the author nor dispatches the review")
+            return
         if funding == "MeteredMonetary":
             unsettled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.resource_reservations "
                 "WHERE held_amount=0.025 AND actual_amount IS NULL")
@@ -402,9 +428,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 self.assertEqual(expected_calls + int(self.interrupted_dispatch is not None), len(calls))
             restart_database()
         if verify_without_inference:
-            remaining = (self.qualification_status_expires - datetime.now(timezone.utc)).total_seconds()
-            if remaining > 0:
-                time.sleep(remaining + 0.25)
+            await_qualification_expiry()
             env["FIXTURE_VERIFY_WITHOUT_INFERENCE"] = provider
         packet = run("resume", 0)
         export = json.loads(packet)
@@ -662,6 +686,15 @@ class DurableFundedImportedBuild(FundedImportedBuild):
 
     def test_durable_subscription_restarts_each_stage(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, verify_without_inference=True)
+
+
+class DurableStageRenewalRefusal(FundedImportedBuild):
+    retain_expired_gateway_metadata = True
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_expired_launch_keeps_settled_author_and_exposes_renewal(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, expire_before_review=True)
 
 
 class DurableReviewerRecovery(FundedImportedBuild):

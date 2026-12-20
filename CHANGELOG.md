@@ -1,5 +1,8 @@
 # Changelog
 
+- Report authority renewal separately from revoked authority before a new
+  inference stage. A failed renewal leaves previously settled work in place.
+
 - Apply the contained local verification slot to policy-bound Builds across
   qualified funding routes. Verification can continue from settled review
   evidence after the inference route is disabled or expires.

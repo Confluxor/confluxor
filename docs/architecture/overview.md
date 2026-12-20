@@ -830,6 +830,9 @@ has expired and the selected grant and receiver pins still validate. Startup
 does not read the catalogue. The registry exposes the route as disabled until
 the existing authenticated, bounded renewal obtains a current observation for
 the same enrolled route. Grant or enrollment changes still fence dispatch.
+If a stage cannot obtain a current launch window, continuation reports
+`AuthorityRenewalPending` with the settled contributions intact. A failed
+renewal does not register an attempt or reserve inference capacity.
 
 The draft publisher may resume a branch intent whose ref is absent when it
 has no branch acknowledgement. The native Git writer uses an atomic

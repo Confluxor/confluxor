@@ -55,7 +55,7 @@ JOURNEYS = {
     "personal_subscription_workflow": (("PersonalFirstPass", "PersonalRevision", "PersonalDenial"), 3),
     "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild", "DurableReviewerRecovery",
                                      "DurableAuthorRevisionRecovery", "DurableReviewRevisionRecovery",
-                                     "DurableNativeDraftRecovery"), 7),
+                                     "DurableNativeDraftRecovery", "DurableStageRenewalRefusal"), 8),
     "qualified_imported_runtime": (("QualifiedImportedRuntime",), 1),
     "qualified_imported_stage": (("QualifiedImportedStage",), 3),
     "remote_candidate_export": (("RemoteCandidateExport",), 1),

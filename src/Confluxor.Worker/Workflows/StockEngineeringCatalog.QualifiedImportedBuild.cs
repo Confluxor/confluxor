@@ -179,20 +179,25 @@ public sealed partial class StockEngineeringCatalog
         };
     }
 
-    public async Task<bool> EnsureImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token)
+    public async Task<BuildReasonCode> CheckImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role,
+        CancellationToken token)
     {
         if (SelectLocal(binding.Intent) is not { } execution || !MatchesRecordedIntentGrant(execution, binding))
-            return false;
+            return BuildReasonCode.AuthorityRevoked;
         var policy = execution.Configuration;
         var recipient = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var service = gateways?.FindService(recipient);
-        return service is not null && Controls.MayDispatch(recipient) &&
-            (service.ModelQualificationCurrent || service.InstallationCatalogueQualification && service.PersonalBuildBudget is not null)
-            && (binding.Intent.Policy.BuildPolicy is null ||
-                !OperatingSystem.IsWindows() &&
-                await execution.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture, token))
-            && await service.EnsureCatalogueLaunchWindowAsync(token);
+        if (service is null || !Controls.MayDispatch(recipient) || binding.Intent.Policy.BuildPolicy is not null &&
+            (OperatingSystem.IsWindows() || !await execution.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture, token)))
+            return BuildReasonCode.AuthorityRevoked;
+        var expires = RenewalFor(execution, binding.Intent, binding.Source)?.ExpiresAt ?? policy.GrantExpiresAt!.Value;
+        var executionWindow = service.InstallationCatalogueQualification && service.SupportsCatalogueRenewal
+            ? service.ProviderDuration : GrantedEngineeringGateway.ProviderTimeout;
+        if (clock.GetUtcNow() + executionWindow > expires ||
+            !(service.ModelQualificationCurrent || service.SupportsCatalogueRenewal) ||
+            !await service.EnsureCatalogueLaunchWindowAsync(token)) return BuildReasonCode.AuthorityRenewalPending;
+        return BuildReasonCode.None;
     }
 
     public bool MatchesAdmittedBuild(EngineeringIntentExecution binding) =>
