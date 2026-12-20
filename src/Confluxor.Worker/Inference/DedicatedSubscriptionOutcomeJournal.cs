@@ -14,6 +14,8 @@ internal sealed class DedicatedSubscriptionOutcomeJournal(QualifiedGateway gatew
 {
     public string Qualification => gateway.EvidenceDigest;
 
+    public bool CanRead(ProviderDispatchBinding dispatch) => Matches(dispatch);
+
     public async Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token)
     {
         if (await ReadAsync(dispatch, token) is not { } observed) return null;
@@ -39,7 +41,7 @@ internal sealed class DedicatedSubscriptionOutcomeJournal(QualifiedGateway gatew
         gateway.InstallationCatalogueQualification && gateway.UsesPersonalSubscription &&
         binding is { Funding: ExecutionFunding.Subscription, FundingAuthority: null, PersonalProviderManagedSubscription: true } &&
         binding.Dispatch != Guid.Empty && binding.Job != Guid.Empty && binding.Workspace != Guid.Empty &&
-        binding.Principal != Guid.Empty && binding.LeaseEpoch > 0 && binding.Qualification == Qualification &&
+        binding.Principal != Guid.Empty && binding.LeaseEpoch > 0 && DedicatedSubscriptionHandoff.MatchesOutcomeEpoch(binding, gateway) &&
         binding.Provider == gateway.Route.ProviderId && binding.Model == gateway.Route.Model &&
         QualifiedGateway.ValidDigest(binding.ReservationDigest);
 

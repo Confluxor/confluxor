@@ -187,7 +187,8 @@ public sealed class ScheduledExecution(
                 bindingQualification, reserved?.EvidenceDigest ?? creditLimit?.EvidenceDigest, job.Work.WorkVersion, "")
                 {
                     PersonalProviderManagedSubscription = providerRegistration?.PersonalProviderManagedSubscription == true,
-                    CredentialGeneration = inputs.BuildAttempt is null ? null : providerRegistration?.CredentialGeneration
+                    CredentialGeneration = inputs.BuildAttempt is null ? null : providerRegistration?.CredentialGeneration,
+                    StableBuildRoute = inputs.BuildAttempt is null ? null : providerRegistration?.StableBuildRoute
                 }
             : null;
         var dispatch = inputs is null

@@ -305,7 +305,11 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 RenewalFor(configured, admission.Intent, admission.Source) is not null) :
                 QualifiedPolicyMatches(configured.Configuration, gateway)) && admission.GrantRevision ==
                 ImportedOrOriginalGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
-            gateway.Route == admission.Route && gateway.EvidenceDigest == admission.RouteVersion &&
+            gateway.Route == admission.Route &&
+            (admission.StableRouteVersion is { } stable
+                ? admission.Intent.Policy.BuildPolicy is not null && StableBuildRouteSelected(configured.Configuration, gateway) &&
+                    gateway.StableBuildRoute == stable
+                : !StableBuildRouteSelected(configured.Configuration, gateway) && gateway.EvidenceDigest == admission.RouteVersion) &&
             configured.Configuration.MaximumUsd == admission.MaximumAllowanceUsd;
     }
 

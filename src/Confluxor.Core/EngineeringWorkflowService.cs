@@ -747,7 +747,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 if (proposal.Routing.IsFallback || (grant is { Qualification: { } qualification }
                     ? exact.ProviderId != grant.Provider || exact.Model != grant.Model ||
                         route.Version != qualification || !intent.MatchesStageReceipt(receipt, grant)
-                    : exact != intent.Route || route.Version != intent.RouteVersion || !intent.MatchesReceipt(receipt)))
+                    : exact != intent.Route || (intent.StableRouteVersion is { } stable
+                        ? route.StableBinding != stable : route.Version != intent.RouteVersion) || !intent.MatchesReceipt(receipt)))
                     return null;
             }
             return execution;

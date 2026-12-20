@@ -12,6 +12,8 @@ public sealed record RouteSnapshot(RouteIdentity Route, string Version, DateTime
     public MonetaryApiCreditBalance? PrepaidBalance { get; init; }
     public SubscriptionQuotaEvidence? SubscriptionQuota { get; init; }
     public int? LocalComputeSlotsAvailable { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StableBinding { get; init; }
 }
 
 /// <summary>One reviewed observation produced from an independent check on a comparable fixture.</summary>

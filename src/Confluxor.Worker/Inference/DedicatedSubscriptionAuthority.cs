@@ -68,7 +68,7 @@ internal sealed class DedicatedSubscriptionAuthority(
         int count = await input.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token);
         if (count == bytes.Length ||
             JsonSerializer.Deserialize<ProviderDispatchBinding>(bytes.AsSpan(0, count), QualifiedGateway.Json) is not { } binding ||
-            binding.Qualification != gateway.EvidenceDigest || binding.FundingAuthority is not null ||
+            !DedicatedSubscriptionHandoff.MatchesOutcomeEpoch(binding, gateway) || binding.FundingAuthority is not null ||
             !QualifiedGateway.ValidDigest(binding.ReservationDigest)) return null;
         var configuration = ReadSenderConfiguration(root, qualification);
         return configuration is not null && ExclusiveProviderDispatch.ReadSubscriptionOutcome(configuration, binding,

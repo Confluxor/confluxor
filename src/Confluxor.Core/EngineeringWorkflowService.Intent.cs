@@ -10,6 +10,8 @@ public sealed record EngineeringIntentExecution(EngineeringRunIntent Intent, Eng
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AcceptedAuthorRecovery? AuthorRecovery { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StableRouteVersion { get; init; }
 
     internal bool MatchesReceipt(ExecutionContextReceipt? receipt) =>
         receipt is { } && receipt.RepositoryRevision == Source.Digest &&
@@ -25,6 +27,7 @@ public sealed record EngineeringIntentExecution(EngineeringRunIntent Intent, Eng
 public sealed record EngineeringIntentPlan(EngineeringSubmissionPlan Plan, string GrantRevision, decimal MaximumAllowanceUsd)
 {
     public AcceptedAuthorRecovery? AuthorRecovery { get; init; }
+    public string? StableRouteVersion { get; init; }
 }
 
 /// <summary>
@@ -162,11 +165,18 @@ public sealed partial class EngineeringWorkflowService
 
         var eligible = decision.Assessments.Where(entry => entry.Route == route && entry.Gate == RouteGate.Eligible &&
             entry.Funding == (plan.Step.StageGraph?.QualifiedIntentGrant is null ? plan.Work.Funding : plan.Action.InferenceFunding)).Take(2).ToArray();
-        if (eligible is not [{ SnapshotVersion.Length: > 0 and <= 256 } assessment])
+        if (eligible is not [{ SnapshotVersion.Length: > 0 and <= 256 } assessment] ||
+            authorized.StableRouteVersion is { } stable && (intent.Policy.BuildPolicy is null ||
+                !WorkspaceProviderPolicy.ValidRevision(stable) ||
+                plan.Step.StageGraph is not { ProviderManagedSubscriptionCompute: true, QualifiedIntentGrant: not null }))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
         var binding = new EngineeringIntentExecution(intent, source, route, assessment.SnapshotVersion,
-            authorized.GrantRevision, authorized.MaximumAllowanceUsd) { AuthorRecovery = authorized.AuthorRecovery };
+            authorized.GrantRevision, authorized.MaximumAllowanceUsd)
+        {
+            AuthorRecovery = authorized.AuthorRecovery,
+            StableRouteVersion = authorized.StableRouteVersion
+        };
         bool Current() => hasCurrentIdentity() && Controls.AdmissionEnabled && Controls.MayDispatch(plan.Work.ProviderId) &&
             scoped.IsIntentCurrent(binding);
 

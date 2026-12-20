@@ -61,6 +61,7 @@ public sealed class QualifiedGateway
     };
     public RouteIdentity Route { get; }
     public string EvidenceDigest { get; }
+    internal string? StableBuildRoute { get; private init; }
     // Status and quota refreshes can retain independent deployment qualification for a pinned model.
     internal string? ReviewedRuntimeVersion => Evidence.ModelRevision is null ? null : Convert.ToHexString(
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { Evidence.TransportPolicy is null ? "qualified-runtime-version-v1" :
@@ -215,6 +216,7 @@ public sealed class QualifiedGateway
         {
             CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh, RenewCatalogue = renew,
             PersonalCatalogueRoute = sender.Route, PersonalCatalogueDeployment = proof.Installation.Deployment,
+            StableBuildRoute = sender.Route.PersonalBuildBudget is null ? null : local.StableBuildRoute(),
             MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
             ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery)
         };
@@ -441,7 +443,7 @@ public sealed class QualifiedGateway
             committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest,
             personalProviderManagedSubscription: UsesPersonalSubscription,
             credentialGeneration: Evidence.DedicatedSubscription is not null || Evidence.DedicatedMetered is not null
-                ? custody?.SelectedGeneration(Route) : null);
+                ? custody?.SelectedGeneration(Route) : null, stableBuildRoute: StableBuildRoute);
     }
 
     private static bool CanonicalEs256(byte[] encoded, string digest)

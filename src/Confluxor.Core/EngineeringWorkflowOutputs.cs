@@ -54,7 +54,7 @@ public sealed partial class EngineeringWorkflowService
             return privateOutput;
         return committed is not null && committed.Dispatch == dispatch &&
             registry.FindRegistration(committed.Provider)?.OutcomeAuthority is IProviderRetainedEngineeringOutputAuthority authority &&
-            authority.Qualification == committed.Qualification
+            authority.CanRead(committed)
             ? await authority.ReadRetainedEngineeringOutputAsync(committed, token) : null;
     }
 

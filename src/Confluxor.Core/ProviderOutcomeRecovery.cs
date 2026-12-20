@@ -16,6 +16,8 @@ public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Gui
     public bool PersonalProviderManagedSubscription { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? CredentialGeneration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StableBuildRoute { get; init; }
 }
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>
@@ -40,6 +42,8 @@ public sealed record PrivateMeteredDebit(long InputTokens, long OutputTokens, de
 public interface IProviderOutcomeAuthority
 {
     string Qualification { get; }
+
+    bool CanRead(ProviderDispatchBinding dispatch) => Qualification == dispatch.Qualification;
 
     Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token);
 
@@ -126,7 +130,7 @@ public sealed partial class DurableScheduling
             checkpoint.Job?.DispatchId != dispatch || checkpoint.Job.Lease?.Epoch != original.LeaseEpoch)
             return SchedulingStatus.NotFound;
         var authority = providers.FindRegistration(original.Provider)?.OutcomeAuthority;
-        if (authority is null || authority.Qualification != original.Qualification)
+        if (authority is null || !authority.CanRead(original))
             return SchedulingStatus.Deferred;
         var observed = await authority.LookupAsync(original, token).ConfigureAwait(false);
         return await RecordProviderOutcomeAsync(original, observed).ConfigureAwait(false);

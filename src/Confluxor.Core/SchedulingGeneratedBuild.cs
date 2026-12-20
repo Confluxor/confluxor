@@ -244,7 +244,11 @@ public sealed partial class SchedulingTransaction
         binding.Workspace == parent.Intent.Workspace && binding.Provider == grant.Provider &&
         binding.Model == grant.Model &&
         (grant.Qualification is not null || binding.Provider == parent.Route.ProviderId && binding.Model == parent.Route.Model) &&
-        binding.Qualification == (grant.Qualification ?? parent.RouteVersion) &&
+        (parent.StableRouteVersion is { } stable
+            ? parent.Intent.Policy.BuildPolicy is not null && grant.Qualification is null &&
+                binding.PersonalProviderManagedSubscription && binding.StableBuildRoute == stable &&
+                binding.Qualification is { Length: 64 } && binding.Qualification.All(char.IsAsciiHexDigit)
+            : binding.Qualification == (grant.Qualification ?? parent.RouteVersion)) &&
         binding.WorkRevision == parent.Intent.TaskRevision && binding.Funding == stage.Work.Funding &&
         (binding.Funding switch
         {

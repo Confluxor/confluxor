@@ -26,10 +26,13 @@ internal static class PersonalSubscriptionQualification
         if (!OperatingSystem.IsMacOS()) return 1;
         try
         {
+            string? stable = null;
             var epoch = await ObserveAsync(directory, receiverSettingsPin, TimeProvider.System,
-                ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable), CancellationToken.None);
+                ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable), CancellationToken.None,
+                retainStableRoute: digest => stable = digest);
             Console.WriteLine("Personal subscription catalogue observation retained.");
             Console.WriteLine($"Qualification epoch {epoch}");
+            if (stable is not null) Console.WriteLine($"Stable Build route {stable}");
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
@@ -43,7 +46,7 @@ internal static class PersonalSubscriptionQualification
 
     internal static async Task<string> ObserveAsync(string directory, string receiverSettingsPin, TimeProvider clock,
         Func<Uri, HttpMessageHandler> transport, CancellationToken token, string? expectedEpoch = null,
-        Func<bool>? stillCurrent = null)
+        Func<bool>? stillCurrent = null, Action<string>? retainStableRoute = null)
     {
         using var root = Open(directory, receiverSettingsPin);
         var selection = ReadSelection(root, directory, receiverSettingsPin);
@@ -69,12 +72,26 @@ internal static class PersonalSubscriptionQualification
         var receipt = selection.Bind(active.ObservedUtc, expires);
         PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json));
         PosixPrivateStorage.Sync(current);
+        if (selection.Sender.Route.PersonalBuildBudget is not null)
+            retainStableRoute?.Invoke(StableRoute(receipt, selection.Sender));
         return selection.EpochSha256;
     }
+
+    private static string StableRoute(Observation evidence, DedicatedProviderSender.Configuration sender) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Version = 1, evidence.Installation, evidence.AuthorityEpoch, evidence.Provider, evidence.Model, evidence.Recipient,
+            evidence.PermitAuthoritySha256, evidence.GrantBindingSha256, sender.PermitLedgerIdentity,
+            Upstream = sender.Route.Endpoint.AbsoluteUri
+        }, QualifiedGateway.Json)));
 
     internal sealed record Verified(Observation Evidence, string EpochSha256, DedicatedProviderSender.Configuration Sender,
         DateTimeOffset GrantExpiresAt, byte[] ListenerTrustDer, DateTimeOffset QualificationStartsAt)
     {
+        // The active epoch still authenticates each request. This identity binds
+        // the installed route and account across credential and listener rotation.
+        internal string StableBuildRoute() => StableRoute(Evidence, Sender);
+
         // Recover the exact predecessor digest from the currently authenticated
         // sender. Only the activated credential bytes may differ.
         internal bool MatchesCredentialPredecessor(string qualification, string credential)

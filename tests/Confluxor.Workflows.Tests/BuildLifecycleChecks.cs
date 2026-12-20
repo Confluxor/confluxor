@@ -249,6 +249,21 @@ internal static class BuildLifecycleChecks
         var checkpoint = new ClarificationEvent(Guid.NewGuid(), run, 1, ClarificationEventKind.Registered, now, actor, inputs, []);
         var (author, authored, authorReceipt) = SettledStage("author");
         var (review, reviewed, reviewReceipt) = SettledStage("review");
+        var stable = new string('c', 64);
+        var rotatingCheckpoint = checkpoint with { Inputs = inputs with { EngineeringIntent = binding with { StableRouteVersion = stable } } };
+        var rotatedBinding = reviewed.ProviderDispatch! with
+        {
+            Qualification = new string('d', 64), StableBuildRoute = stable, PersonalProviderManagedSubscription = true
+        };
+        var rotatedReview = new EngineeringRunEvidence(review, reviewed with { ProviderDispatch = rotatedBinding }, true, false,
+            reviewReceipt.Evidence.EvidenceReference);
+        Require(rotatedReview.ConfirmsGeneratedStage(parent, rotatingCheckpoint, "review") &&
+            !rotatedReview.ConfirmsGeneratedStage(parent, checkpoint, "review") &&
+            !(rotatedReview with { Current = reviewed with
+            {
+                ProviderDispatch = rotatedBinding with { StableBuildRoute = new string('e', 64) }
+            } }).ConfirmsGeneratedStage(parent, rotatingCheckpoint, "review"),
+            "a rotated sender epoch needs the exact account-bound route and cannot replace legacy qualification matching");
         var ready = new SchedulingSnapshot([new(capacity, 0, 0)], [parent, author, review], [], [authorReceipt, reviewReceipt])
         {
             Clarifications = [checkpoint, authored, reviewed],

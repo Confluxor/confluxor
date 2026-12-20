@@ -98,10 +98,12 @@ public sealed partial class StockEngineeringCatalog
         if (renewal is not null && (!renewal.Current(now, gateway.ExpiresAt) ||
             renewal.AuthorRecovery is { } recovery && !gateway.ConfirmsConsumedAuthorPermit(recovery)))
             return null;
+        var stable = StableBuildRouteSelected(policy, gateway) ? gateway.StableBuildRoute : null;
+        if (stable is not null && (intent.Policy.BuildPolicy is null || renewal is not null)) return null;
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
             nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
             gateway.Recipient, gateway.EvidenceDigest, gateway.MaximumUsd, renewal?.ExpiresAt ?? policy.GrantExpiresAt!.Value) { Role = role };
-        var exact = new GrantedEngineeringGateway(gateway, grant);
+        var exact = new GrantedEngineeringGateway(gateway, grant) { StableRouteVersion = stable };
         return exact.Current(now, alreadyInvoking) ? new(exact, ImportedOrOriginalGrantRevision(execution, intent, source, author)) : null;
     }
 
@@ -148,6 +150,7 @@ public sealed partial class StockEngineeringCatalog
         {
             MaximumAllowanceUsd = maximum,
             AuthorRecovery = RenewalFor(execution, intent, source)?.AuthorRecovery,
+            StableRouteVersion = grant.Gateway.StableRouteVersion,
             Plan = plan with
             {
                 Work = plan.Work with

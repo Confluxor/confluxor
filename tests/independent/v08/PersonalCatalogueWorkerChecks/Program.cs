@@ -43,7 +43,7 @@ try
         { SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768) };
     var session = new ChatGptRegistration.Session(route.Id, route.Model, "fixture-host", "fixture-client",
         "fixture-subject", "fixture-access", "fixture-refresh", DateTimeOffset.UtcNow.AddMinutes(10),
-        ["resource.invoke", "chatgpt.tokens.use.direct"]);
+        ["offline_access", "resource.invoke", "chatgpt.tokens.use.direct"]);
     Write(grants, "host.json", JsonSerializer.SerializeToUtf8Bytes(session.HostId));
     var store = new ChatGptCredentialStore(grants, route);
     store.Replace(session);
@@ -139,6 +139,8 @@ try
     await Observe(pin);
     using var budgetedNative = new DedicatedSubscriptionNativeHost.Selection(receiver, clock, personalSettingsPin: pin);
     var budgetedEpoch = budgetedNative.LoadQualification().EvidenceDigest;
+    var stable = budgetedNative.LoadQualification().StableBuildRoute ??
+        throw new InvalidOperationException("The policy-bound receiver must identify its stable route.");
     int catalogueReads = 0;
     bool rejectCatalogue = false;
     var enteredCatalogue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,7 +177,7 @@ try
     Write(receiver, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes(handoffToken)));
     var committed = new ProviderDispatchBinding(workspace, grant.Member, work.Id, Guid.NewGuid(), 1,
         route.Id, route.Model, ExecutionFunding.Subscription, budgetedEpoch, null, work.WorkVersion, keyDigest)
-        { PersonalProviderManagedSubscription = true };
+        { PersonalProviderManagedSubscription = true, StableBuildRoute = stable };
     var wire = "synthetic sender input"u8.ToArray();
     var exactPermit = new ExclusiveProviderDispatch(ledger, clock);
     await exactPermit.SendAsync(work.Id, clock.Now.AddSeconds(30), wire, () => true, _ => Task.FromResult(true), default);
@@ -265,9 +267,35 @@ try
     store.Replace(session with { AccessToken = "rotated-fixture-access" });
     Require(!await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 3,
         "Worker refuses a changed credential without even attempting a catalogue read");
+
+    var lockFile = Path.Combine(grants, ".registration.lock");
+    if (!File.Exists(lockFile)) Write(grants, ".registration.lock", []);
+    var pinnedSender = DedicatedProviderSender.Digest(JsonSerializer.SerializeToUtf8Bytes(budgetedSender, QualifiedGateway.Json));
+    _ = SenderSubscriptionActivation.Activate(receiver, grants, pinnedSender, clock);
+    var rotatedEpoch = await PersonalSubscriptionQualification.ObserveAsync(receiver, pin, clock,
+        _ => new Catalogue(expectedAccess: "rotated-fixture-access"), default);
+    var rotated = workerSelection.Open(rotatedEpoch, clock, null);
+    Require(rotated.EvidenceDigest != budgetedEpoch && rotated.StableBuildRoute == stable && rotated.ModelQualificationCurrent &&
+        await journal.ReadRetainedEngineeringOutputAsync(committed, default) == receipt.Text,
+        "rotation changes the exact sender epoch and preserves the pinned route and completed artifact");
+    var rotatedReader = new DedicatedSubscriptionAuthority(receiver, rotated, installation.Deployment, new UnreachableDispatch())
+        { PersonalInstallation = installation };
+    Require(await ReadOutcome(handoffToken, committed, rotatedReader) is IValueHttpResult
+        { Value: DedicatedSubscriptionHandoff.Outcome copied } && copied.Binding == committed && copied.Receipt == receipt &&
+        await ReadOutcome(handoffToken, committed with { StableBuildRoute = null }, rotatedReader) is
+            IStatusCodeHttpResult { StatusCode: 404 },
+        "the renewed receiver can read an original pinned outcome and refuses an unbound predecessor epoch");
+
+    var verified = PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now);
+    var differentAccount = verified with { Evidence = verified.Evidence with { GrantBindingSha256 = new string('D', 64) } };
+    var differentListener = verified with { Evidence = verified.Evidence with { ListenerCertificateSha256 = new string('E', 64) } };
+    var differentAuthority = verified with { Evidence = verified.Evidence with { AuthorityEpoch = Guid.NewGuid() } };
+    Require(differentListener.StableBuildRoute() == stable && differentAccount.StableBuildRoute() != stable &&
+        differentAuthority.StableBuildRoute() != stable,
+        "stable route binding tolerates listener rotation and distinguishes account and sender authority changes");
     return 0;
 
-    Task<IResult> ReadOutcome(string token, ProviderDispatchBinding binding)
+    Task<IResult> ReadOutcome(string token, ProviderDispatchBinding binding, DedicatedSubscriptionAuthority? authority = null)
     {
         var context = new DefaultHttpContext();
         context.Request.Scheme = "https";
@@ -275,7 +303,7 @@ try
         context.Request.Headers.Authorization = "Bearer " + token;
         context.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(binding, QualifiedGateway.Json));
         context.Request.ContentLength = context.Request.Body.Length;
-        return reader.HandleAsync(context);
+        return (authority ?? reader).HandleAsync(context);
     }
 
     string Settings(DedicatedSubscriptionNativeHost.Settings value)
@@ -324,12 +352,12 @@ static void Require(bool passed, string message)
     Console.WriteLine($"PASS {message}");
 }
 
-sealed class Catalogue(Func<CancellationToken, Task<bool>>? visible = null) : HttpMessageHandler
+sealed class Catalogue(Func<CancellationToken, Task<bool>>? visible = null, string expectedAccess = "fixture-access") : HttpMessageHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (request.Method != HttpMethod.Get || request.RequestUri != ChatGptRegistration.ModelsEndpoint ||
-            request.Headers.Authorization?.Parameter != "fixture-access")
+            request.Headers.Authorization?.Parameter != expectedAccess)
             throw new InvalidOperationException("Catalogue did not use the activated grant and fixed endpoint.");
         if (visible is not null && !await visible(cancellationToken)) return new(HttpStatusCode.ServiceUnavailable);
         return new HttpResponseMessage(HttpStatusCode.OK)

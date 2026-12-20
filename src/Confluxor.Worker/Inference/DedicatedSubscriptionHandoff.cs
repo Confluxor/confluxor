@@ -36,7 +36,13 @@ internal static class DedicatedSubscriptionHandoff
         binding.Provider == gateway.Route.ProviderId && binding.Model == gateway.Route.Model &&
         binding.Funding == ExecutionFunding.Subscription && binding.Qualification == gateway.EvidenceDigest &&
         binding.FundingAuthority is null && binding.PersonalProviderManagedSubscription == gateway.UsesPersonalSubscription &&
+        (binding.StableBuildRoute is null || binding.StableBuildRoute == gateway.StableBuildRoute) &&
         QualifiedGateway.ValidDigest(binding.ReservationDigest);
+
+    internal static bool MatchesOutcomeEpoch(ProviderDispatchBinding binding, QualifiedGateway gateway) =>
+        binding.StableBuildRoute is { } stable
+            ? gateway.StableBuildRoute == stable && QualifiedGateway.ValidDigest(binding.Qualification)
+            : binding.Qualification == gateway.EvidenceDigest;
 
     internal static bool ValidUsage(TokenUsage? usage) =>
         usage is { InputTokens: > 0, OutputTokens: > 0, CachedInputTokens: >= 0, CacheWriteInputTokens: null or >= 0,

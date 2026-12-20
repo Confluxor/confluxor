@@ -127,6 +127,15 @@ two-minute compatibility window as a floor. It verifies the policy
 inventory before attempting a refresh. The existing pending-grant fence
 and exact account binding still apply.
 
+New policy-bound personal Build profiles can pin the stable Build route
+digest printed by the authenticated catalogue observation as their
+`qualifiedEvidence`. The digest binds the installed account, route,
+sender authority and permit ledger. Every dispatch still pins the exact
+current qualification. Credential or listener rotation therefore leaves
+the accepted stage evidence usable for the same route. The receiver
+requires the exact original journal binding for readback. Profiles that
+pin an exact qualification epoch retain that requirement.
+
 Policy-bound dispatch records the observed dispatch instant and the opaque
 credential generation selected by the existing file-backed custody. The
 Worker's durable dispatch admission and invocation checks recognize route

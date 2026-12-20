@@ -51,6 +51,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         ? TimeSpan.FromSeconds(Service.PersonalBuildBudget?.CoordinationSeconds ?? PersonalBuildLimits.Compatibility.CoordinationSeconds) : ProviderTimeout;
 
     internal RoutingDecision? Decision { get; init; }
+    internal string? StableRouteVersion { get; init; }
     internal bool IsPaid => MonetaryExecutionPolicy.IsMonetary(Service.Funding);
 
     internal bool Current(DateTimeOffset now, bool alreadyInvoking = false)
@@ -107,7 +108,10 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             PrepaidCreditDebit = service.Funding == ExecutionFunding.PrepaidMonetaryCredit ? maximum : null };
         var slots = estimate.LocalComputeSlots;
         var snapshot = new RouteSnapshot(service.Route, service.EvidenceDigest, service.VerifiedAt, true, true, true, true, estimate)
-            { LocalComputeSlotsAvailable = slots, PrepaidBalance = service.PrepaidBalance, SubscriptionQuota = service.Quota };
+        {
+            LocalComputeSlotsAvailable = slots, PrepaidBalance = service.PrepaidBalance, SubscriptionQuota = service.Quota,
+            StableBinding = StableRouteVersion
+        };
         return new RoutingRequest(work.TaskId, "engineering", now, requirements, authority, budget, spending,
             new("explicit-qualified-route-v1") { SubscriptionFirst = false, MaximumSnapshotAge = service.StatusExpiresAt - service.VerifiedAt },
             [snapshot], service.Comparison) { IsFallback = Grant.FallbackFrom.HasValue,

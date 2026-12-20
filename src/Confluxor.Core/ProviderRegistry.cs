@@ -10,6 +10,7 @@ public sealed record ProviderRegistration(ProviderCapabilities Capabilities, boo
     internal string? CommittedDispatchQualification { get; init; }
     internal bool PersonalProviderManagedSubscription { get; init; }
     internal Guid? CredentialGeneration { get; init; }
+    internal string? StableBuildRoute { get; init; }
 }
 
 /// <summary>Stores provider declarations and owns instances created by its factories.</summary>
@@ -41,7 +42,16 @@ public sealed class ProviderRegistry : IAsyncDisposable
     public void Register(ProviderCapabilities capabilities, bool enabled,
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
         VerifiedUsageCreditRoute? usageCreditEvidence, Scheduling.IProviderOutcomeAuthority? outcomeAuthority,
-        string? committedDispatchQualification, bool personalProviderManagedSubscription = false, Guid? credentialGeneration = null)
+        string? committedDispatchQualification, bool personalProviderManagedSubscription = false, Guid? credentialGeneration = null) =>
+        Register(capabilities, enabled, factory, monetaryEvidence, usageCreditEvidence, outcomeAuthority,
+            committedDispatchQualification, personalProviderManagedSubscription, credentialGeneration, null);
+
+    /// <summary>Register the active qualification and the durable binding for an installed personal Build route.</summary>
+    public void Register(ProviderCapabilities capabilities, bool enabled,
+        Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
+        VerifiedUsageCreditRoute? usageCreditEvidence, Scheduling.IProviderOutcomeAuthority? outcomeAuthority,
+        string? committedDispatchQualification, bool personalProviderManagedSubscription, Guid? credentialGeneration,
+        string? stableBuildRoute)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentException.ThrowIfNullOrWhiteSpace(capabilities.ProviderId);
@@ -58,6 +68,9 @@ public sealed class ProviderRegistry : IAsyncDisposable
             throw new ArgumentException("Personal subscription requires a committed route with provider-managed admission.");
         if (credentialGeneration == Guid.Empty || credentialGeneration is not null && committedDispatchQualification is null)
             throw new ArgumentException("Credential metadata requires a committed route and an opaque generation.", nameof(credentialGeneration));
+        if (stableBuildRoute is not null && (!personalProviderManagedSubscription ||
+            !Scheduling.WorkspaceProviderPolicy.ValidRevision(stableBuildRoute)))
+            throw new ArgumentException("A stable Build route requires a committed personal subscription.", nameof(stableBuildRoute));
 
         lock (gate)
         {
@@ -66,7 +79,8 @@ public sealed class ProviderRegistry : IAsyncDisposable
             {
                 MonetaryEvidence = monetaryEvidence, UsageCreditEvidence = usageCreditEvidence,
                 OutcomeAuthority = outcomeAuthority, CommittedDispatchQualification = committedDispatchQualification,
-                PersonalProviderManagedSubscription = personalProviderManagedSubscription, CredentialGeneration = credentialGeneration
+                PersonalProviderManagedSubscription = personalProviderManagedSubscription, CredentialGeneration = credentialGeneration,
+                StableBuildRoute = stableBuildRoute
             };
             if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory)))
                 throw new ArgumentException("The provider identifier is already registered.", nameof(capabilities));

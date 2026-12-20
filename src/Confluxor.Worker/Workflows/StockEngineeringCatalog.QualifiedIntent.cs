@@ -49,18 +49,24 @@ public sealed partial class StockEngineeringCatalog
 
     // Renewal preserves the original qualification epoch. A newer catalogue
     // observation verifies current eligibility without redefining that epoch.
+    private static bool StableBuildRouteSelected(LocalBuildConfiguration config, QualifiedGateway gateway) =>
+        config is { ReviewImportedBuild: true, Reviewer: null } &&
+        gateway.StableBuildRoute is { } stable && config.QualifiedEvidence == stable;
+
     private static bool QualifiedPolicyMatches(LocalBuildConfiguration config, QualifiedGateway? gateway,
         bool renewingPersonalWindow = false) =>
         gateway is not null && (gateway.RequiresIndependentReview ||
             gateway.InstallationCatalogueQualification && config.ReviewImportedBuild && config.Reviewer is null) &&
         gateway.Route.ProviderId == config.Recipient &&
-        gateway.Route.Model == config.Model && gateway.EvidenceDigest == config.QualifiedEvidence &&
+        gateway.Route.Model == config.Model &&
+        (gateway.EvidenceDigest == config.QualifiedEvidence || StableBuildRouteSelected(config, gateway)) &&
         gateway.Funding is ExecutionFunding.Subscription or ExecutionFunding.MeteredMonetary &&
         gateway.Funding.ToString() == config.Funding && gateway.MaximumUsd == config.MaximumUsd &&
         (gateway.Evidence.Native?.UsesPrivateQwenEnvelope != true || config is { ReviewImportedBuild: true, Reviewer: not null }) &&
         config.GrantExpiresAt is { Offset: var offset } expires && offset == TimeSpan.Zero &&
         expires > (renewingPersonalWindow && gateway is { InstallationCatalogueQualification: true, UsesPersonalSubscription: true }
-            ? gateway.QuoteValidFrom : gateway.VerifiedAt) && expires <= gateway.ExpiresAt &&
+            ? gateway.QuoteValidFrom : gateway.VerifiedAt) &&
+        (StableBuildRouteSelected(config, gateway) || expires <= gateway.ExpiresAt) &&
         (gateway.Funding != ExecutionFunding.MeteredMonetary || gateway.Evidence.Native is not null);
 
     private static bool ExactIntentSource(EngineeringRunIntent intent, EngineeringSourceBaseline source) =>
@@ -94,8 +100,10 @@ public sealed partial class StockEngineeringCatalog
     {
         // All variable-width untrusted text is already sealed in the stored intent request digest.
         var domain = execution.Configuration.ReviewImportedBuild ? "qualified-imported-intent-v1" : "qualified-direct-intent-v1";
+        var qualification = intent.Policy.BuildPolicy is not null && StableBuildRouteSelected(execution.Configuration, gateway)
+            ? gateway.StableBuildRoute : gateway.EvidenceDigest;
         var binding = FormattableString.Invariant(
-            $"{domain}|{execution.Pin}|{intent.Workspace:D}|{intent.Principal:D}|{intent.Operation:D}|{intent.Run:D}|{intent.Project:D}|{intent.Profile:D}|{intent.ProfileRevision}|{intent.Task:D}|{intent.RequestDigest}|{intent.Policy.Binding.Policy:D}|{intent.Policy.Binding.Revision}|{source.Repository:D}|{source.SourcePolicy}|{source.Digest}|{gateway.EvidenceDigest}");
+            $"{domain}|{execution.Pin}|{intent.Workspace:D}|{intent.Principal:D}|{intent.Operation:D}|{intent.Run:D}|{intent.Project:D}|{intent.Profile:D}|{intent.ProfileRevision}|{intent.Task:D}|{intent.RequestDigest}|{intent.Policy.Binding.Policy:D}|{intent.Policy.Binding.Revision}|{source.Repository:D}|{source.SourcePolicy}|{source.Digest}|{qualification}");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(binding)));
     }
 
