@@ -79,11 +79,16 @@ public sealed record BuildExecutionPolicy(
                 continue;
             }
 
-            var maximum = stage is BuildStage.Author or BuildStage.Review or BuildStage.AuthorRevision or BuildStage.ReviewRevision
-                ? PersonalBuildTechnicalBounds.TransportSeconds
-                : PersonalBuildTechnicalBounds.MaximumLeaseSeconds - PersonalBuildTechnicalBounds.SettlementMarginSeconds;
+            var maximum = stage switch
+            {
+                BuildStage.Author or BuildStage.Review or BuildStage.AuthorRevision or BuildStage.ReviewRevision =>
+                    PersonalBuildTechnicalBounds.TransportSeconds,
+                BuildStage.Verify => BuildExecutionPolicyCeilings.VerificationSeconds,
+                _ => PersonalBuildTechnicalBounds.MaximumLeaseSeconds - PersonalBuildTechnicalBounds.SettlementMarginSeconds
+            };
+            var minimum = stage == BuildStage.Verify ? BuildExecutionPolicyCeilings.MinimumVerificationSeconds : 1;
             Require(limits.ScheduleToStartSeconds > 0, $"Stages.{stage}.ScheduleToStartSeconds");
-            Require(limits.StartToCloseSeconds > 0 && limits.StartToCloseSeconds <= maximum, $"Stages.{stage}.StartToCloseSeconds");
+            Require(limits.StartToCloseSeconds >= minimum && limits.StartToCloseSeconds <= maximum, $"Stages.{stage}.StartToCloseSeconds");
             Require(limits.ScheduleToCloseSeconds <= RunSeconds &&
                 limits.ScheduleToCloseSeconds >= (long)limits.ScheduleToStartSeconds + limits.StartToCloseSeconds,
                 $"Stages.{stage}.ScheduleToCloseSeconds");
@@ -115,6 +120,11 @@ public static class BuildExecutionPolicyCeilings
 {
     // The durable scheduler stores a maximum-claims value in the range 1 through 100.
     public const int MaximumAttemptsPerStage = 100;
+
+    // Supported range of the contained verification job. A finite ceiling also
+    // bounds how long a detached verifier can live after its caller disappears.
+    public const int MinimumVerificationSeconds = 2;
+    public const int VerificationSeconds = 600;
 }
 
 public readonly record struct BuildAttemptDeadlines(DateTimeOffset StartBy, DateTimeOffset FinishBy,

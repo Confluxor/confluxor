@@ -89,6 +89,14 @@ internal static class DockerContainment
     internal static async Task SyntheticLauncherAsync()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        const string fixtureHome = "/Users/fixture";
+        foreach (var relative in new[] { "Documents/verification", "Desktop/x/../verification", "Downloads/verification",
+            "Library/Mobile Documents/verification" })
+            if (!DockerBuildBackend.RequiresInteractiveFileConsent(Path.Combine(fixtureHome, relative), fixtureHome))
+                throw new InvalidOperationException("Headless verification accepted an interactive file-consent path.");
+        if (DockerBuildBackend.RequiresInteractiveFileConsent(fixtureHome + "/Library/Application Support/Confluxor", fixtureHome) ||
+            DockerBuildBackend.RequiresInteractiveFileConsent(fixtureHome + "/Documents-backup/Confluxor", fixtureHome))
+            throw new InvalidOperationException("Private profile custody was incorrectly classified as requiring interactive consent.");
         var root = Directory.CreateTempSubdirectory("orch-check-command-");
         if (OperatingSystem.IsMacOS() && root.FullName.StartsWith("/var/", StringComparison.Ordinal))
             root = new DirectoryInfo("/private" + root.FullName);
@@ -208,6 +216,27 @@ internal static class DockerContainment
                     !(await File.ReadAllLinesAsync(calls)).SequenceEqual(expected))
                     throw new InvalidOperationException("Interrupt cleanup was not restricted to the acknowledged container.");
             }
+
+            var recover = Path.Combine(root.FullName, "interrupt");
+            var recoveryBackend = Create(recover, "/usr/bin/check");
+            var recoveryTrace = Path.Combine(recover, "calls");
+            File.Delete(recoveryTrace);
+            var firstAttempt = job with { Run = Guid.NewGuid(), Timeout = TimeSpan.FromSeconds(2), VerificationLeaseEpoch = 1 };
+            var timedOut = await recoveryBackend.ExecuteAsync(firstAttempt, _ => Task.FromResult(true), default);
+            if (timedOut.Any(check => check.Outcome != EngineeringCheckOutcome.Incomplete) ||
+                File.Exists(Path.Combine(recover, "phase")) ||
+                (await File.ReadAllLinesAsync(recoveryTrace)).Count(line => line == "create") != 1)
+                throw new InvalidOperationException("Timed-out verification did not clear its exact contained object.");
+            File.WriteAllText(Path.Combine(recover, "mode"), "normal");
+            if ((await recoveryBackend.ExecuteAsync(firstAttempt, _ => Task.FromResult(true), default))
+                    .Any(check => check.Outcome != EngineeringCheckOutcome.Incomplete) ||
+                (await File.ReadAllLinesAsync(recoveryTrace)).Count(line => line == "create") != 1)
+                throw new InvalidOperationException("A lost result retried the same verification lease.");
+            if ((await recoveryBackend.ExecuteAsync(firstAttempt with { VerificationLeaseEpoch = 2 }, _ => Task.FromResult(true), default))
+                    is not [{ Outcome: EngineeringCheckOutcome.Passed }] || File.Exists(Path.Combine(recover, "phase")) ||
+                (await File.ReadAllLinesAsync(recoveryTrace)).Count(line => line == "create") != 2)
+                throw new InvalidOperationException("A newly authorized verification lease did not recover after exact cleanup.");
+            Console.WriteLine("PASS contained verification timeout, exact owned cleanup, same-lease refusal and bounded successor");
         }
         finally { root.Delete(recursive: true); }
     }

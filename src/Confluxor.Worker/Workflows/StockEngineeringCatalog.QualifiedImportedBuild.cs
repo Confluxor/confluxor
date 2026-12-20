@@ -156,6 +156,7 @@ public sealed partial class StockEngineeringCatalog
                 Work = plan.Work with
                 {
                     Funding = ExecutionFunding.Local,
+                    MaximumClaims = intent.Policy.BuildPolicy?.Stage(BuildStage.Verify).MaximumAttempts ?? plan.Work.MaximumClaims,
                     WorkReference = service.Funding == ExecutionFunding.Local
                         ? plan.Work.WorkReference : plan.Work.WorkReference + ":Build",
                     Resources = graph.LocalVerificationWithoutInference

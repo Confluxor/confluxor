@@ -57,7 +57,25 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         this.engineId = engineId;
         if (!Path.IsPathFullyQualified(this.ownershipDirectory) || engineId is not null && !DockerBuildOwnership.ValidEngine(engineId))
             throw new ArgumentException("Invalid Docker ownership configuration.");
-        ContainmentApproved = containmentApproved && File.Exists(executable) && Directory.Exists(configDirectory);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        ContainmentApproved = containmentApproved &&
+            (!OperatingSystem.IsMacOS() || !RequiresInteractiveFileConsent(this.ownershipDirectory, home) &&
+                !RequiresInteractiveFileConsent(configDirectory, home) && !RequiresInteractiveFileConsent(executable, home) &&
+                !RequiresInteractiveFileConsent(socket, home)) && File.Exists(executable) && Directory.Exists(configDirectory);
+    }
+
+    // The headless macOS Worker cannot answer an interactive file-consent prompt.
+    // Private profile custody stays outside these user-managed locations.
+    internal static bool RequiresInteractiveFileConsent(string directory, string home)
+    {
+        if (!Path.IsPathFullyQualified(home)) return true;
+        var relative = Path.GetRelativePath(home, Path.GetFullPath(directory));
+        var parts = relative.Split(Path.DirectorySeparatorChar);
+        return parts[0].Equals("Documents", StringComparison.OrdinalIgnoreCase) ||
+            parts[0].Equals("Desktop", StringComparison.OrdinalIgnoreCase) ||
+            parts[0].Equals("Downloads", StringComparison.OrdinalIgnoreCase) ||
+            parts.Length >= 2 && parts[0].Equals("Library", StringComparison.OrdinalIgnoreCase) &&
+                parts[1].Equals("Mobile Documents", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool ValidDigest(string value) =>
@@ -165,7 +183,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         using var input = new MemoryStream();
         using (var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true))
         {
-            writer.Write(legacy ? "orchestrix-docker-check-v1" : "orchestrix-docker-check-v2");
+            writer.Write(legacy ? "orchestrix-docker-check-v1" : job.VerificationLeaseEpoch.HasValue
+                ? "orchestrix-docker-check-v3" : "orchestrix-docker-check-v2");
             writer.Write(engine);
             if (!legacy)
             {
@@ -174,6 +193,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                 writer.Write(socket);
                 writer.Write(configDirectory);
                 writer.Write(executable);
+                if (job.VerificationLeaseEpoch is { } epoch) writer.Write(epoch);
             }
             writer.Write(EngineeringBuild.InputDigest(job));
             writer.Write(name);

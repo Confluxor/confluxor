@@ -14,6 +14,13 @@ if (args is ["--build-lifecycle"])
     return;
 }
 
+if (args is ["--docker-lifecycle"])
+{
+    Check(DockerContainment.UsesIsolatedLaunchSpec());
+    await DockerContainment.SyntheticLauncherAsync();
+    return;
+}
+
 if (args is ["--reject-https-peer", var evidenceFile, var rootKey, var address])
 {
     await QualifiedTlsJourney.RejectPeerAsync(evidenceFile, rootKey, address);

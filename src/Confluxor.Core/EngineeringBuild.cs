@@ -13,6 +13,7 @@ public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
 {
     public Guid Workspace { get; init; }
     public string? VerificationPolicyDigest { get; init; }
+    public long? VerificationLeaseEpoch { get; init; }
 }
 
 public interface IEngineeringBuildBackend
@@ -38,7 +39,9 @@ public static class EngineeringBuild
         job.BaseRevisions.Count > 0 && job.BaseRevisions.All(x => SafeSegment(x.Key) &&
             x.Value.Length is 40 or 64 && x.Value.All(char.IsAsciiHexDigit)) &&
         job.Checks.Count is > 0 and <= 16 && job.Checks.All(SafeSegment) &&
-        job.Timeout >= TimeSpan.FromSeconds(2) && job.Timeout <= TimeSpan.FromMinutes(10) &&
+        job.Timeout >= TimeSpan.FromSeconds(BuildExecutionPolicyCeilings.MinimumVerificationSeconds) &&
+        job.Timeout <= TimeSpan.FromSeconds(BuildExecutionPolicyCeilings.VerificationSeconds) &&
+        job.VerificationLeaseEpoch is null or > 0 &&
         ValidTree(job.BaseFiles) && ValidTree(job.CandidateFiles);
 
     private static bool ValidTree(ImmutableDictionary<string, ImmutableArray<byte>> files) =>

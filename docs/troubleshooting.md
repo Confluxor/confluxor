@@ -13,6 +13,12 @@ checks the approved head, base, repository and draft marker before recording a
 receipt. A changed target base requires separate disposition under the existing
 approval boundary.
 
+On macOS, configure Docker verifier custody in the private installation profile.
+The headless Worker refuses Docker paths in Documents, Desktop, Downloads and
+iCloud Drive locations that can require interactive file consent. Keep the
+original ownership receipts for recovery. Inspect the current verifier result
+before continuing after a contained timeout.
+
 If a personal subscription Build is refused for output capacity after
 qualification, check both global and selected provider limits and the
 qualification operation's recorded usage. Build admission covers up to four

@@ -786,3 +786,12 @@ admission and dispatch. Entering maintenance requires a closed installation
 and no leased or dispatching work. Historical unresolved dispatches and their
 reservations are retained. The Worker binds the epoch at startup, so a Worker
 from an earlier epoch cannot acquire authority or write a later checkpoint.
+
+Policy-bound verification uses the configured Verify stage duration for the
+contained job and the scheduler's absolute finish time for verification,
+artifact staging and completion. The contained job supports 2 through 600
+seconds. The lower bound allows bounded process setup. The upper bound limits
+the lifetime of a verifier that loses its caller. Docker records the exact
+scheduler lease and reconciles owned containers before attempting a new lease.
+Headless macOS recovery requires profile custody outside the user's interactive
+file-consent directories.

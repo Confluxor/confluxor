@@ -205,13 +205,14 @@ public sealed partial class EngineeringWorkflowService
         if (stageRecovery is not null || !VerificationAuthorityCurrent() ||
             !localVerification && !await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
         var verificationLease = tree.Timeout + TimeSpan.FromSeconds(20);
+        var verificationDuration = tree.Timeout;
         DateTimeOffset? verificationFinishBy = null;
         if (intent?.Intent.Policy.BuildPolicy is { } buildPolicy)
         {
-            var duration = TimeSpan.FromSeconds(buildPolicy.Stage(BuildStage.Verify).StartToCloseSeconds);
-            if (tree.Timeout > duration || await ReadDeadlinesAsync(BuildStage.Verify, token) is not { } verificationWindow)
+            verificationDuration = TimeSpan.FromSeconds(buildPolicy.Stage(BuildStage.Verify).StartToCloseSeconds);
+            if (await ReadDeadlinesAsync(BuildStage.Verify, token) is not { } verificationWindow)
                 return Unavailable();
-            verificationLease = duration + (verificationWindow.GrantExpiresAt - verificationWindow.FinishBy);
+            verificationLease = verificationDuration + (verificationWindow.GrantExpiresAt - verificationWindow.FinishBy);
             verificationFinishBy = verificationWindow.FinishBy;
         }
         var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), verificationLease, intent, token);
@@ -220,53 +221,54 @@ public sealed partial class EngineeringWorkflowService
         if (remaining <= TimeSpan.Zero) return await VerificationTimedOutAsync();
         using var finish = remaining is { } budget ? new CancellationTokenSource(budget, clock) : null;
         using var verificationLifetime = finish is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, finish.Token);
-        ReviewedBuild? reviewed;
+        var verificationToken = verificationLifetime?.Token ?? token;
+        var verificationJob = verificationFinishBy is null ? candidate : candidate with
+            { Timeout = verificationDuration, VerificationLeaseEpoch = leased.Lease!.Epoch };
         try
         {
-            reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, verificationLifetime?.Token ?? token);
+            var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, verificationJob, CurrentAsync, verificationToken);
+            if (verificationFinishBy <= clock.GetUtcNow()) return await VerificationTimedOutAsync();
+            if (localVerification && (reviewed is null ||
+                reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete)) &&
+                await CurrentAsync(verificationToken) && leased.Lease is { } incompleteLease)
+            {
+                var deferred = await scheduler.DeferAsync(incompleteLease, null, token);
+                return deferred.Status == SchedulingStatus.Applied ? deferred with { Status = SchedulingStatus.Deferred } : deferred;
+            }
+            if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
+                (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
+            // The accepted artifact binds the original provider contributions and the independently verified report.
+            var accepted = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch,
+                CoauthorDispatch = coauthorDispatch, Revised = previousDiff is not null };
+            if (supplemental is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
+            {
+                using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
+                var exit = await supplemental.ExecuteAsync(verificationJob with
+                    { Workspace = workspace, VerificationPolicyDigest = admitted.ComputePolicyDigest() }, CurrentAsync, verificationToken);
+                if (exit is null || !await CurrentAsync(verificationToken)) return Unavailable();
+                accepted = accepted with { Checks = accepted.Checks.Add(new(IEngineeringExecutableCheck.EvidenceName, exit)) };
+                if (exit != 0)
+                    accepted = accepted with { OutstandingRisks = accepted.OutstandingRisks.Add("The isolated executable check failed.") };
+            }
+            reviewed = reviewed with { Candidate = accepted };
+            using var candidateSpan = EngineTrace.Start(EngineOperation.Candidate, work.Id, workspace, task);
+            if (!await CurrentAsync(verificationToken)) return Unavailable();
+            var reference = intent is null ? await generatedCandidates!.StageReviewAsync(reviewed, verificationToken)
+                : await intentPlans!.StageIntentBuildReviewAsync(intent, reviewed, verificationToken);
+            if (reference is null || !await CurrentAsync(verificationToken)) return Unavailable();
+            bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
+            if (intent is not null)
+                return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
+                    reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, VerificationAuthorityCurrent)
+                    { Revised = accepted.Revised }, verificationToken);
+            return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
+                ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
+                    authorDispatch, reviewDispatch, passed, accepted.Revised, coauthorDispatch) : Unavailable(), verificationToken);
         }
         catch (OperationCanceledException) when (finish?.IsCancellationRequested == true && !token.IsCancellationRequested)
         {
             return await VerificationTimedOutAsync();
         }
-        if (verificationFinishBy <= clock.GetUtcNow()) return await VerificationTimedOutAsync();
-        if (localVerification && (reviewed is null ||
-            reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete)) &&
-            await CurrentAsync(token) && leased.Lease is { } incompleteLease)
-        {
-            var deferred = await scheduler.DeferAsync(incompleteLease, null, token);
-            return deferred.Status == SchedulingStatus.Applied ? deferred with { Status = SchedulingStatus.Deferred } : deferred;
-        }
-        if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
-            (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
-        // Seal the contributing dispatch identities with the candidate bytes and independently verified report.
-        var accepted = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch,
-            CoauthorDispatch = coauthorDispatch, Revised = previousDiff is not null };
-        if (supplemental is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
-        {
-            using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
-            var exit = await supplemental.ExecuteAsync(candidate with
-                { Workspace = workspace, VerificationPolicyDigest = admitted.ComputePolicyDigest() }, CurrentAsync, token);
-            if (exit is null || !await CurrentAsync(token)) return Unavailable();
-            accepted = accepted with { Checks = accepted.Checks.Add(new(IEngineeringExecutableCheck.EvidenceName, exit)) };
-            if (exit != 0)
-                accepted = accepted with { OutstandingRisks = accepted.OutstandingRisks.Add("The isolated executable check failed.") };
-        }
-        reviewed = reviewed with { Candidate = accepted };
-        using var candidateSpan = EngineTrace.Start(EngineOperation.Candidate, work.Id, workspace, task);
-        if (!await CurrentAsync(token)) return Unavailable();
-        var reference = intent is null ? await generatedCandidates!.StageReviewAsync(reviewed, token)
-            : await intentPlans!.StageIntentBuildReviewAsync(intent, reviewed, token);
-        if (reference is null || !await CurrentAsync(token)) return Unavailable();
-        bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
-        if (intent is not null)
-            return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
-                reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, VerificationAuthorityCurrent)
-                { Revised = accepted.Revised }, token);
-        return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
-            ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
-                authorDispatch, reviewDispatch, passed, accepted.Revised, coauthorDispatch)
-            : Unavailable(), token);
 
         JsonObject AuthorRequest(IEnumerable<string> paths)
         {

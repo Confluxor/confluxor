@@ -1,5 +1,10 @@
 # Changelog
 
+- Apply the pinned verification duration through contained checks, artifact
+  staging and completion. Bind Docker recovery to the scheduler's local
+  verification lease and refuse headless macOS custody in locations requiring
+  interactive file consent.
+
 - Add an installation maintenance epoch under the scheduler fence. Maintenance
   requires a closed installation and drained leases, preserves unresolved
   dispatches and reservation accounting, and fences an earlier Worker epoch.

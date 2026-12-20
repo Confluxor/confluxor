@@ -22,6 +22,11 @@ internal static class BuildLifecycleChecks
             policy.Digest() == equivalent.Digest(), "stable policy identity across durable copies");
         var oversized = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 301 }) };
         Require(oversized.Validate().Contains("Stages.Author.StartToCloseSeconds"), "transport ceiling");
+        var verifyIndex = (int)BuildStage.Verify - 1;
+        var verifyLimit = limits with { StartToCloseSeconds = 600, ScheduleToCloseSeconds = 660 };
+        Require((policy with { Stages = policy.Stages.SetItem(verifyIndex, verifyLimit) }).Validate().IsEmpty &&
+            (policy with { Stages = policy.Stages.SetItem(verifyIndex, verifyLimit with { StartToCloseSeconds = 601 }) })
+            .Validate().Contains("Stages.Verify.StartToCloseSeconds"), "contained verification supports the configured ceiling only");
         Require((policy with { MaximumStreamBytes = 1 }).Validate().Contains("MaximumStreamBytes"), "envelope bound");
         if (!OperatingSystem.IsWindows())
         {
