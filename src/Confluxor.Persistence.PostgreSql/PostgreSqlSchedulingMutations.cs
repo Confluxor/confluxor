@@ -57,6 +57,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 SchedulingMutation.Acquire acquire => (db, ct) => MayAcquireStageAsync(db, acquire.Job, ct),
                 SchedulingMutation.ResumeGeneratedBuild resume =>
                     async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct),
+                SchedulingMutation.RejectBuildOutput reject => async (db, ct) =>
+                    reject.Binding.Intent.Policy.BuildPolicy is { } policy &&
+                    await ReadBuildStageClockAsync(db, reject.Binding.Intent, policy.Digest(), ct) is
+                        { Revoked: false, State: BuildRunState.Authoring or BuildRunState.Revising } clock &&
+                    clock.Stage == reject.Stage && !await IsRunSupersededAsync(db, reject.Job.Work.Id, ct) &&
+                    await IntentBindingIsCurrentAsync(db, reject.Binding.Intent, reject.Binding.Source, ct, committedDispatch: true),
                 SchedulingMutation.ApproveDraft approve =>
                     async (db, ct) => !await IsRunSupersededAsync(db, approve.Manifest.Run, ct) &&
                         await BuildDraftMutationAllowedAsync(db, approve.Manifest.Run, approve.Digest, approval: true, ct),
@@ -212,6 +218,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 StageParent: DispatchAuthorityEvidence.ReferencedParent(g.Job.Work)),
             SchedulingMutation.ResumeGeneratedBuild r => new(r.Job.Work.Id),
             SchedulingMutation.CompleteIntentBuild c => new(c.Job.Work.Id, WakeWaiters: true, StageParent: c.Job.Work.Id),
+            SchedulingMutation.RejectBuildOutput r => new(r.Job.Work.Id, StageParent: r.Job.Work.Id),
             SchedulingMutation.Prerequisites p => new(p.Job.Work.Id, WakeWaiters: true),
             SchedulingMutation.Defer d => new(d.Lease.JobId, WakeWaiters: true),
             SchedulingMutation.Cancel c => new(c.Job, WakeWaiters: true),

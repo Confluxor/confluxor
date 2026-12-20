@@ -41,6 +41,9 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
     'catalog.Register(registry, null, artifacts);',
     'catalog.Register(registry, null, artifacts, store, Guid.Parse(Env("FIXTURE_DEPLOYMENT")));',
 ).replace(
+    'Guid.NewGuid(), "Qualified fixture",',
+    'Guid.NewGuid(), $"Qualified fixture {Guid.NewGuid():N}",',
+).replace(
     'var recovery = catalog.ConfigureLocalBuild',
     '''var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
 using var publisher = Environment.GetEnvironmentVariable("FIXTURE_PUBLICATION_FILE") is { } publicationFile
@@ -89,9 +92,10 @@ var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
     '''
     if (Environment.GetEnvironmentVariable("FIXTURE_LIFECYCLE") == "1")
     {
-        var localSlot = await store.TransactAsync(tx => tx.Configure(new(Guid.NewGuid(), CapacityScope.Global,
+        var localSlot = await store.TransactAsync(tx => tx.Configure(new(Guid.Parse("918621be-031d-46b7-8160-6b083552acb1"), CapacityScope.Global,
             null, new(ResourceKind.LocalComputeSlots), 1)), ct);
-        Require(localSlot.Status == SchedulingStatus.Applied, "configure an independent installation verification slot");
+        Require(localSlot.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied,
+            "configure an independent installation verification slot");
     }
     if (Env("FIXTURE_FUNDING") == "MeteredMonetary")
     {
@@ -204,7 +208,21 @@ if (action == "resume")''',
 if (action == "resume")''',
 ).replace(
     '    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })',
-    '''    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_RENEWAL") == "1")
+    '''    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_REJECTION") is { } rejection)
+    {
+        var position = await store.ReadBuildStageClockAsync(intent, ct);
+        var stage = rejection switch
+        {
+            "malformed-author" => BuildStage.Author,
+            "same-diff" => BuildStage.AuthorRevision,
+            _ => BuildStage.ReviewRevision,
+        };
+        Require(completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Rejected } &&
+            position is { State: BuildRunState.Failed } && position.Value.Stage == stage,
+            $"persist terminal rejection ({completed.Status}/{completed.Reason}/{position?.State}/{position?.Stage})");
+        return 80;
+    }
+    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_RENEWAL") == "1")
     {
         var position = await store.ReadBuildStageClockAsync(intent, ct);
         var diagnostic = completed.BuildReason;
@@ -255,7 +273,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
-                  verify_without_inference=False, expire_before_review=False):
+                  verify_without_inference=False, expire_before_review=False, rejection=None):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -274,6 +292,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         failures = []
         self.interrupt_stage = interrupt_stage
         self.interrupted_dispatch = None
+        self.rejection = rejection
         endpoint, der, publish_debit = self.funded_recipient(funding, provider, calls, failures)
         env, qualification, expiry = self.funded_qualification(funding, provider, endpoint, der)
         catalog = self.local / "qualified-catalog.json"
@@ -364,6 +383,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             host, port = self.docker("port", runtime.container, "5432/tcp").rsplit(":", 1)
             self.assertEqual("127.0.0.1", host)
             runtime.port = int(port)
+            type(runtime).port = runtime.port
             runtime.env["PGPORT"] = env["PGPORT"] = port
             for _ in range(50):
                 if runtime.command("psql", "-XqAt", "-c", "SELECT 1", expected=None).returncode == 0:
@@ -385,6 +405,28 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             if remaining > 0:
                 time.sleep(remaining + 0.25)
 
+        def assert_rejected(expected_calls, expected_outcome):
+            env["FIXTURE_EXPECT_REJECTION"] = rejection
+            run("resume", 80)
+            run("resume", 80)
+            self.assertEqual(expected_calls, len(calls), "Terminal rejection creates no additional sends")
+            dispatch = str(uuid.UUID(calls[-1]))
+            outcome = runtime.sql("orchestrix_test", f"""
+                SELECT concat_ws('|', j.outcome_class, j.terminal_confirmed,
+                    count(*) FILTER (WHERE a.resource_kind=5 AND r.held_amount=0 AND r.actual_amount=160))
+                FROM orchestration.scheduled_jobs j JOIN accounting.resource_reservations r USING(job_id)
+                JOIN accounting.capacity_accounts a USING(account_id)
+                WHERE j.dispatch_id='{dispatch}' GROUP BY j.outcome_class, j.terminal_confirmed
+                """).stdout.strip()
+            self.assertEqual([str(expected_outcome), "t"], outcome.split("|")[:2])
+            self.assertGreaterEqual(int(outcome.split("|")[2]), 2, "Known usage remains settled")
+            effects = runtime.sql("orchestrix_test", """
+                SELECT (SELECT count(*) FROM orchestration.engineering_stage_outputs WHERE stage>=6),
+                       (SELECT count(*) FROM orchestration.draft_publication_intents)
+                """).stdout.strip()
+            self.assertEqual("0|0", effects, "Rejected work creates no verification result or draft intent")
+            self.assertFalse(failures)
+
         if durable:
             run("execute", 76)
             self.assertEqual([], calls, "Admission does not dispatch the author")
@@ -393,6 +435,9 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         else:
             run("execute", 73)
         self.assertEqual(1, len(calls), failures)
+        if rejection == "malformed-author":
+            assert_rejected(1, 3)
+            return
         if expire_before_review:
             self.assertEqual("Durable checkpoint Reviewing/Review (None)", run("resume", 75))
             await_qualification_expiry()
@@ -414,6 +459,9 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             for expected_calls, next_stage in enumerate(
                 ("Reviewing/Review", "Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"), 1
             ):
+                if (rejection, expected_calls) in (("same-diff", 3), ("second-revise", 4)):
+                    assert_rejected(expected_calls, 3 if rejection == "same-diff" else 2)
+                    return
                 if interrupt_stage == expected_calls - 1:
                     run("resume", 78)
                     self.assertEqual(expected_calls, len(calls))
@@ -641,12 +689,15 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 result = dict(version=3, policy=prompt["policy"])
                 if number in (0, 2):
                     grant, = prompt["writable"]
-                    result.update(baseRevision=prompt["baseRevision"], edits=[dict(path=local.SOURCE_PATH,
-                        beforeSha256=grant["beforeSha256"], utf8=text if number == 2 else text.replace("< upper", "<= upper"))])
+                    edit_path = "protected.sh" if case.rejection == "malformed-author" else local.SOURCE_PATH
+                    replacement = text if number == 2 and case.rejection != "same-diff" else text.replace("< upper", "<= upper")
+                    result.update(baseRevision=prompt["baseRevision"], edits=[dict(path=edit_path,
+                        beforeSha256=grant["beforeSha256"], utf8=replacement)])
                 else:
+                    revision_requested = number == 1 or case.rejection == "second-revise"
                     findings = [dict(severity="error", path=local.SOURCE_PATH, finding="Upper endpoint included.",
-                                     requestedChange="Exclude the upper endpoint.")] if number == 1 else []
-                    result.update(diff=prompt["diff"], disposition="revise" if number == 1 else "accept",
+                                     requestedChange="Exclude the upper endpoint.")] if revision_requested else []
+                    result.update(diff=prompt["diff"], disposition="revise" if revision_requested else "accept",
                                   findings=findings)
                 permit_sha = wire.digest(raw)
                 usage = dict(inputTokens=500, outputTokens=160, cachedInputTokens=0,
@@ -695,6 +746,20 @@ class DurableStageRenewalRefusal(FundedImportedBuild):
 
     def test_expired_launch_keeps_settled_author_and_exposes_renewal(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, expire_before_review=True)
+
+
+class DurableBuildOutputRejection(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_refuse_malformed_author_output(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, rejection="malformed-author")
+
+    def test_refuse_identical_revision(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, rejection="same-diff")
+
+    def test_refuse_second_revision_request(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, rejection="second-revise")
 
 
 class DurableReviewerRecovery(FundedImportedBuild):

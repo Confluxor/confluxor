@@ -1,5 +1,9 @@
 # Changelog
 
+- Persist terminal Build failures for unusable author output and a revision
+  that repeats the previous diff. Preserve actual settled usage and prevent
+  verification or draft materialization from rejected work.
+
 - Report authority renewal separately from revoked authority before a new
   inference stage. A failed renewal leaves previously settled work in place.
 

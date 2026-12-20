@@ -844,6 +844,12 @@ usage. A missing sender observation leaves the reservations held. The
 coordinator's local execution record cannot establish that a personal
 subscription handoff incurred zero usage.
 
+An invalid author proposal or unchanged revision ends the Build at that
+stage. The scheduler rejection and lifecycle failure commit together against
+the exact settled attempt. A valid review can still reject a candidate or
+request a revision beyond the allowed round. All observed usage remains in
+the original settlement.
+
 Historical personal output manifests share an 8 KiB read limit at host,
 Worker and sender startup. It accommodates ten indented original attempt
 bindings with the longest supported provider identifier. The exact file pin,

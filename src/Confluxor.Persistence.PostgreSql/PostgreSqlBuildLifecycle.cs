@@ -318,6 +318,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             if (!currentIdentity() || saved != (intent with { AcceptedProjection = null }) ||
                 await IsRunSupersededAsync(db, intent.Run, ct) ||
                 await ReadBuildStageClockAsync(db, intent, digest, ct) is not { Revoked: false }) return false;
+            var outcome = BuildAttemptOutcome.ReceivedValid;
             if (review)
             {
                 var decision = await ReadReviewDecisionAsync(db, intent, output.Dispatch, ct);
@@ -329,6 +330,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                     _ => (BuildRunEventKind?)null
                 };
                 if (recordedCompletion != completion) return false;
+                if (decision?.Disposition == "invalid") outcome = BuildAttemptOutcome.ReceivedInvalid;
             }
             // The scheduler-state lock precedes the per-run lock in all writers.
             if (await ReadBuildStageOutputAsync(db, intent, digest, attempt.Stage, attempt.Ordinal, ct) is { } existing)
@@ -358,6 +360,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                 """, ct, Uuid(attempt.Run), Small((short)attempt.Stage), Int(attempt.Ordinal), Int(attempt.Number),
                 Uuid(output.Job), Text(attempt.InputDigest.ToLowerInvariant()), Text(output.Digest), Text(output.Dispatch.ToString("N")));
             await RequireOneAsync(db, """
+                UPDATE orchestration.scheduled_jobs SET outcome_class=$3
+                WHERE job_id=$1 AND dispatch_id=$2 AND terminal_confirmed AND step_key IS NOT NULL
+                """, ct, Uuid(output.Job), Uuid(output.Dispatch), Small((short)outcome));
+            await RequireOneAsync(db, """
                 UPDATE orchestration.engineering_runs SET state=$2,stage=$3,stage_ordinal=$4,
                     version=version+1,updated_at=GREATEST(updated_at,$5) WHERE run_id=$1 AND state=$6
                 """, ct, Uuid(intent.Run), Small((short)position.State), Small((short)position.Stage),
@@ -367,6 +373,25 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             await transaction.CommitAsync(ct);
             return true;
         }, token);
+    }
+
+    private static async Task RecordRejectedBuildOutputAsync(Session db, SchedulingMutation.RejectBuildOutput rejection,
+        DateTimeOffset now, CancellationToken token)
+    {
+        await RequireOneAsync(db, """
+            UPDATE orchestration.engineering_runs SET state=$2,version=version+1,updated_at=GREATEST(updated_at,$3)
+            WHERE run_id=$1 AND stage=$4 AND state IN ($5,$6) AND policy_digest=$7
+            """, token, Uuid(rejection.Job.Work.Id), Small((short)BuildRunState.Failed), Time(now),
+            Small((short)rejection.Stage), Small((short)BuildRunState.Authoring), Small((short)BuildRunState.Revising),
+            Text(rejection.Binding.Intent.Policy.BuildPolicy!.Digest()));
+        await RequireOneAsync(db, """
+            UPDATE orchestration.scheduled_jobs SET outcome_class=$3,reason_code=$4
+            WHERE job_id=$1 AND dispatch_id=$2 AND terminal_confirmed AND step_key IS NOT NULL
+            """, token, Uuid(rejection.StageJob), Uuid(rejection.StageDispatch), Small((short)BuildAttemptOutcome.ReceivedInvalid),
+            Small((short)rejection.Reason));
+        await RequireOneAsync(db, """
+            UPDATE orchestration.scheduled_jobs SET reason_code=$2 WHERE job_id=$1
+            """, token, Uuid(rejection.Job.Work.Id), Small((short)rejection.Reason));
     }
 
     public Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token)

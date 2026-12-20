@@ -120,6 +120,9 @@ public abstract record SchedulingMutation
         public bool Revised { get; init; }
     }
 
+    public sealed record RejectBuildOutput(ScheduledJob Job, Guid Checkpoint, EngineeringIntentExecution Binding,
+        Guid StageJob, Guid StageDispatch, BuildStage Stage, BuildReasonCode Reason, Func<bool> HasCurrentIdentity) : SchedulingMutation;
+
     public sealed record ApproveDraft(DraftReviewManifest Manifest, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation;
     public sealed record ClaimDraft(Guid Run, string Digest, Func<bool> HasCurrentIdentity, Guid Request = default) : SchedulingMutation
     {
@@ -192,6 +195,8 @@ public abstract record SchedulingMutation
         CompleteIntentBuild c => c.HasCurrentIdentity()
             ? tx.CompleteGeneratedVerification(c.Job, c.Checkpoint, c.Artifact, c.Author, c.Reviewer, c.Passed,
                 revised: c.Revised, coauthor: c.Coauthor, intent: c.Binding)
+            : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
+        RejectBuildOutput r => r.HasCurrentIdentity() ? tx.RejectInvalidBuildOutput(r)
             : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         RegisterEngineeringIntent => new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         ApproveDraft a => a.HasCurrentIdentity() ? tx.RecordDraftIntent(a.Manifest, a.Digest) : new(SchedulingStatus.Denied),

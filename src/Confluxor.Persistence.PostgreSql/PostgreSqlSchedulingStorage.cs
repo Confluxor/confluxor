@@ -139,6 +139,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 verificationCompletion.Binding.Intent.Policy.BuildPolicy is { } policy &&
                 result is SchedulingResult { Job.State: ScheduledState.Completed, Job.TerminalConfirmed: true })
                 await RecordBuildVerificationAsync(db, verificationCompletion, policy, new DateTimeOffset(now), token);
+            if (changed && operation is SchedulingMutation.RejectBuildOutput rejection &&
+                result is SchedulingResult { Status: SchedulingStatus.Applied, Job.State: ScheduledState.Rejected })
+                await RecordRejectedBuildOutputAsync(db, rejection, new DateTimeOffset(now), token);
             if (changed && result is SchedulingResult { Status: SchedulingStatus.Applied })
                 await RecordBuildDraftTransitionAsync(db, operation, new DateTimeOffset(now), token);
             if (changed && operation is SchedulingMutation.RecordProviderOutcome

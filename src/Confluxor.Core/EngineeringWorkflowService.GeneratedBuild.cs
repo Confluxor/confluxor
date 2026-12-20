@@ -92,6 +92,8 @@ public sealed partial class EngineeringWorkflowService
         Guid? coauthorDispatch = null;
         while (true)
         {
+            ScheduledJob? authorStageJob = null;
+            string? authorResponse = null;
             if (parallel && previousDiff is null)
             {
                 var first = AuthorRequest(policy.WritablePaths.Except(policy.ParallelAuthorPaths));
@@ -108,15 +110,20 @@ public sealed partial class EngineeringWorkflowService
             {
                 var author = await RunStageAsync(authorRole, authorInput, token);
                 if (author.Response is null) return author.Status;
-                if (policy.Apply(author.Response) is not { } proposed) return await RejectParentAsync();
+                if (policy.Apply(author.Response) is not { } proposed)
+                    return await RejectParentAsync(authorRole, author.Status.Job, author.Dispatch, BuildReasonCode.ArtifactIntegrityError);
                 candidate = proposed;
                 authorDispatch = author.Dispatch;
-                if (stageOutputs is not null && await AcceptOutputAsync(authorRole, author.Status.Job?.Work.Id, authorDispatch, author.Response,
-                    BuildRunEventKind.StageSucceeded) is { } pause) return pause;
+                authorStageJob = author.Status.Job;
+                authorResponse = author.Response;
             }
             var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
             candidateDigest = Sha(diff.Span);
-            if (candidateDigest == previousDiff) return await RejectParentAsync();
+            if (candidateDigest == previousDiff)
+                return await RejectParentAsync(authorRole, authorStageJob, authorDispatch, BuildReasonCode.ReviewRejected);
+            if (stageOutputs is not null && authorResponse is not null &&
+                await AcceptOutputAsync(authorRole, authorStageJob?.Work.Id, authorDispatch, authorResponse,
+                    BuildRunEventKind.StageSucceeded) is { } authorPause) return authorPause;
             var edits = new JsonArray();
             foreach (var path in changed)
                 edits.Add(new JsonObject { ["path"] = path, ["utf8"] = candidate.CandidateFiles.TryGetValue(path, out var bytes)
@@ -303,13 +310,18 @@ public sealed partial class EngineeringWorkflowService
             return deferred with { Status = SchedulingStatus.Deferred };
         }
 
-        async Task<SchedulingResult> RejectParentAsync()
+        async Task<SchedulingResult> RejectParentAsync(string? role = null, ScheduledJob? stageJob = null,
+            Guid dispatch = default, BuildReasonCode reason = BuildReasonCode.None)
         {
-            var result = await storage.TransactAsync(tx => tx.RejectGeneratedBuild(parent), token);
+            var result = stageOutputs is not null && stageJob is not null && role is not null &&
+                BuildStageAttempt.First(work.Id, role, "") is { } stage
+                ? await scheduler.ApplyAsync(new SchedulingMutation.RejectBuildOutput(parent, checkpoint.Id, intent!,
+                    stageJob.Work.Id, dispatch, stage.Stage, reason, () => hasCurrentIdentity?.Invoke() != false), token)
+                : await storage.TransactAsync(tx => tx.RejectGeneratedBuild(parent), token);
             if (intent is null) return result;
             var terminal = result.Job ?? (await scheduler.ReadEngineeringRunAsync(work.Id, token)).Job;
             return terminal is { State: ScheduledState.Rejected, Reason: SchedulingReason.WorkUnavailable }
-                ? new(SchedulingStatus.Denied, terminal.Reason, terminal) : result;
+                ? new(SchedulingStatus.Denied, terminal.Reason, terminal) { BuildReason = result.BuildReason } : result;
         }
 
         async Task<BuildReasonCode> CheckStageWindowAsync(string role, CancellationToken ct)

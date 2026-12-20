@@ -28,6 +28,24 @@ public sealed partial class SchedulingTransaction
             Version = job.Version + 1 }, SchedulingStatus.Applied);
     }
 
+    internal SchedulingResult RejectInvalidBuildOutput(SchedulingMutation.RejectBuildOutput rejection)
+    {
+        var denied = new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+        if (rejection.Binding.Intent.Policy.BuildPolicy is null ||
+            rejection.Reason is not (BuildReasonCode.ArtifactIntegrityError or BuildReasonCode.ReviewRejected) ||
+            clarifications.LastOrDefault(entry => entry.JobId == rejection.Job.Work.Id) is not { } parent ||
+            parent.Id != rejection.Checkpoint || parent.Inputs.EngineeringIntent != rejection.Binding ||
+            !jobs.TryGetValue(rejection.StageJob, out var child) ||
+            !TryGeneratedStage(child.Work.WorkReference, out _, out _, out var role) ||
+            clarifications.LastOrDefault(entry => entry.JobId == rejection.StageJob) is not
+                { Inputs.BuildAttempt: { } attempt } current || attempt.Stage != rejection.Stage)
+            return denied;
+        var evidence = EngineeringRunEvidence.FromRecords(child, current,
+            settlements.Values.Where(row => row.Evidence.JobId == rejection.StageJob));
+        return evidence.HasExactReceipt && evidence.ConfirmsGeneratedStage(rejection.Job, parent, role, rejection.StageDispatch)
+            ? RejectGeneratedBuild(rejection.Job) with { BuildReason = rejection.Reason } : denied;
+    }
+
     internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
         Guid author, Guid reviewer, bool passed, bool revised = false, Guid? coauthor = null,
         EngineeringIntentExecution? intent = null)
