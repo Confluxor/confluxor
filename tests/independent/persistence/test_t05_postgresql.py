@@ -384,6 +384,12 @@ class T05BuildSourceAuthorityAcceptance(_T05BuildDatabaseFixture, unittest.TestC
             with self.subTest(lineage=lineage):
                 self.probe(lineage, "build-lifecycle-source-authority")
 
+class T05BuildMeteredBudgetAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
+    def test_build_budget_reserves_metered_exposure(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "build-lifecycle-metered-budget")
+
 
 SOURCE = r'''
 using System.Reflection;
@@ -440,9 +446,10 @@ if (action == "apply")
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
-if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
+if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget")
 {
     var sourceAuthority = action == "build-lifecycle-source-authority";
+    var meteredBudget = action == "build-lifecycle-metered-budget";
     var workspace = Guid.NewGuid();
     var actor = Guid.NewGuid();
     Check(await store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, actor)) == SchedulingStatus.Applied,
@@ -574,7 +581,9 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     {
         MaximumOutputTokensPerAttempt = 64,
         MaximumOutputTokensPerRun = 76,
-        Stages = execution.Stages.SetItem((int)BuildStage.Author - 1, stage with { ScheduleToStartSeconds = 2 })
+        MaximumRunUsd = meteredBudget ? 0.5m : 0,
+        MaximumDailyUsd = meteredBudget ? 0.8m : 0,
+        Stages = execution.Stages.SetItem((int)BuildStage.Author - 1, stage with { ScheduleToStartSeconds = meteredBudget ? 60 : 2 })
     };
     var intactPolicy = (sourceAuthority ? importedProfile : policy) with { BuildPolicy = stagePolicy };
     EngineeringProfilePolicy? ResolveIntact(EngineeringProfileBinding requested) => requested == binding ? intactPolicy : null;
@@ -585,20 +594,26 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     Check(await store.SealEngineeringSourceAsync(intact, sourceSeal, (_, requested) => ResolveIntact(requested),
         () => true, default) == sourceSeal, "Stage output source seal");
     var route = new RouteIdentity("fixture", "fixture-model");
-    var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route, "fixture-route", "fixture-grant", 0);
+    var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route, "fixture-route", "fixture-grant", meteredBudget ? 0.5m : 0);
     var stamp = DateTimeOffset.UtcNow.AddSeconds(-2);
     var outputTokens = new ResourceKey(ResourceKind.OutputTokens);
     var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
+    var usd = new ResourceKey(ResourceKind.MonetarySpend, "USD");
     var work = new ScheduledWork(intact.Run, route.ProviderId, intact.Task.ToString("D"), intact.Project.ToString("D"),
         "fixture-parent", intact.TaskRevision, ExecutionFunding.Local, [new(outputTokens, 64), new(concurrency, 1)], stamp);
     await store.TransactAsync(tx =>
     {
         Check(tx.ChangeMemberCredit(workspace, actor, actor, new(Guid.NewGuid(), MemberCreditChange.EnrolPilot,
-            1, "Disposable Build acceptance")) == SchedulingStatus.Applied, "Synthetic member allowance");
+            meteredBudget ? 5 : 1, "Disposable Build acceptance")) == SchedulingStatus.Applied, "Synthetic member allowance");
         Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, outputTokens, 64)).Status == SchedulingStatus.Applied &&
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, concurrency, 1)).Status == SchedulingStatus.Applied &&
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, concurrency, 1)).Status == SchedulingStatus.Applied,
             "Synthetic Build capacity");
+        if (meteredBudget)
+            Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, usd, 5)).Status == SchedulingStatus.Applied &&
+                tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, usd, 5)).Status == SchedulingStatus.Applied &&
+                tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), workspace, usd, 5)).Status == SchedulingStatus.Applied,
+                "Synthetic metered capacity across all scopes");
         return true;
     });
     var allowance = new MemberUsageQuote("fixture", stamp, stamp.AddMinutes(5), 0, true);
@@ -611,7 +626,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     var registrationType = typeof(SchedulingMutation).GetNestedType("RegisterEngineering", BindingFlags.NonPublic)!;
     SchedulingMutation Register(ScheduledWork value, StepInputDefinition definition) =>
         (SchedulingMutation)Activator.CreateInstance(registrationType, [value, workspace, intact.Task, actor, definition,
-            facts, allowance, new string('f', 64), null, null, null, null, null, (Func<bool>)(() => true)])!;
+            facts, allowance with { MaximumUsd = value.Resources.FirstOrDefault(item => item.Resource == usd)?.Amount ?? 0 },
+            new string('f', 64), null, null, null, null, null, (Func<bool>)(() => true)])!;
     var admission = (SchedulingMutation.RegisterEngineeringIntent)Activator.CreateInstance(
         typeof(SchedulingMutation.RegisterEngineeringIntent), BindingFlags.Instance | BindingFlags.NonPublic, null,
         [Register(work, parentDefinition), executionBinding, (Func<EngineeringProfileBinding, EngineeringProfilePolicy?>)ResolveIntact], null)!;
@@ -627,6 +643,77 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     var child = work with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:author:{promptDigest}" };
     if (sourceAuthority) child = child with { Funding = ExecutionFunding.Subscription };
     var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author" };
+    if (meteredBudget)
+    {
+        var budgetLedger = new DurableScheduling(store);
+        var priorAuthority = await store.ReadBacklogAuthorityAsync(workspace, refreshed.Id, actor, default)
+            ?? throw new Exception("Independent fixture source authority");
+        var earlier = work with { Id = Guid.NewGuid(), WorkReference = "prior-fixture-metered", Funding = ExecutionFunding.MeteredMonetary,
+            TaskId = priorAuthority.Scope.Task, WorkVersion = priorAuthority.Scope.Revision, ProjectId = null,
+            Resources = [new(outputTokens, 2), new(concurrency, 1), new(usd, 0.45m)] };
+        var historicalInputs = new ScheduledStepInputs(definition, priorAuthority, earlier.Id.ToString("N"),
+            [.. facts.Select(fact => fact with { Scope = priorAuthority.Scope })])
+            { UsageQuote = allowance with { MaximumUsd = 0.45m }, EngineeringPolicyDigest = new('f', 64) };
+        var earlierRegistration = await budgetLedger.EnqueueWorkspaceAsync(earlier, historicalInputs);
+        Check(earlierRegistration.Status == SchedulingStatus.Applied,
+            $"Independent metered fixture admission: {earlierRegistration.Status}/{earlierRegistration.Reason}");
+        var (oldLease, _) = await CommitSyntheticMetered(earlier, "author", 2);
+        Check((await budgetLedger.SettleAsync(oldLease, new(Guid.NewGuid(), earlier.Id, false, [], "metered-unknown-fixture"))).Job is
+            { State: ScheduledState.ReconciliationRequired }, "An independent metered attempt keeps its original reservations");
+        using (var date = new NpgsqlCommand("""
+            UPDATE orchestration.scheduled_jobs SET dispatched_at=date_trunc('day',clock_timestamp(),'UTC')-interval '1 second'
+            WHERE job_id=$1
+            """, connection))
+        {
+            date.Parameters.AddWithValue(earlier.Id);
+            Check(await date.ExecuteNonQueryAsync() == 1, "Move only the disposable fixture's dispatch clock across UTC midnight");
+        }
+        var meteredAuthor = child with { Funding = ExecutionFunding.MeteredMonetary,
+            Resources = [new(outputTokens, 32), new(concurrency, 1), new(usd, 0.4m)] };
+        Check((await store.ApplyAsync(Register(meteredAuthor, definition), default)).Status == SchedulingStatus.Applied,
+            "Policy-bound metered author registration");
+        Check(await budgetLedger.AcquireAsync(meteredAuthor.Id, "metered-author", Guid.NewGuid(), TimeSpan.FromSeconds(30)) is
+            { Status: SchedulingStatus.Deferred, RefusedResource.Kind: ResourceKind.MonetarySpend, RefusalScope: CapacityScope.Daily } &&
+            (await store.ReadAsync()).Reservations.Count(row => row.JobId == meteredAuthor.Id) == 0,
+            "Metered exposure crosses UTC midnight and blocks admission without a partial lease");
+        Check((await budgetLedger.ReconcileAsync(new(Guid.NewGuid(), earlier.Id, true,
+            [new(outputTokens, 2), new(usd, 0.45m)], "metered-fixture-terminal"))).Job is { State: ScheduledState.Completed },
+            "An exact earlier-day receipt settles the previous metered reservation once");
+        var (authorLease, authorDispatch) = await CommitSyntheticMetered(meteredAuthor, "author", 32);
+        Check((await budgetLedger.SettleAsync(authorLease, new(Guid.NewGuid(), meteredAuthor.Id, true,
+            [new(outputTokens, 32), new(usd, 0.4m)], $"execution:{authorDispatch:N}"))).Job is { State: ScheduledState.Completed },
+            "A prior-day confirmed charge remains in its own day and permits the new author");
+        var authorAttempt = BuildStageAttempt.First(intact.Run, "author", promptDigest)!;
+        Check(await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id,
+            new(authorAttempt, meteredAuthor.Id, authorDispatch, new('a', 64)), BuildRunEventKind.StageSucceeded, () => true, default),
+            "The synthetic settled author advances to independent review");
+        var reviewWork = meteredAuthor with { Id = Guid.NewGuid(),
+            WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:review:{promptDigest}",
+            Resources = [new(outputTokens, 16), new(concurrency, 1), new(usd, 0.2m)] };
+        Check((await store.ApplyAsync(Register(reviewWork, definition with { Step = "review" }), default)).Status == SchedulingStatus.Applied &&
+            await budgetLedger.AcquireAsync(reviewWork.Id, "metered-review", Guid.NewGuid(), TimeSpan.FromSeconds(30)) is
+                { Status: SchedulingStatus.Deferred, RefusedResource.Kind: ResourceKind.MonetarySpend, RefusalScope: CapacityScope.Task },
+            "Confirmed per-run spend constrains the next stage independently of the workspace daily limit");
+        Console.WriteLine("PASS exact metered run and UTC-day budgets preserve unresolved exposure");
+        return;
+
+        async Task<(LeaseIdentity Lease, Guid Dispatch)> CommitSyntheticMetered(ScheduledWork selected, string role, int tokens)
+        {
+            var acquired = await budgetLedger.AcquireAsync(selected.Id, $"metered-{role}", Guid.NewGuid(), TimeSpan.FromSeconds(30));
+            var leasedJob = acquired.Job is { State: ScheduledState.Leased, Lease: { } selectedLease }
+                ? acquired.Job : throw new Exception($"Synthetic metered lease unavailable: {acquired.Status}/{acquired.Reason}");
+            var inputs = (await store.ReadEngineeringRunAsync(selected.Id, default)).Current!.Inputs;
+            var request = Guid.NewGuid();
+            var boundInputs = inputs with
+            {
+                ContextReceipt = new(1, sourceSeal.Digest, inputs.EngineeringPolicyDigest!, route.Model, route.ProviderId,
+                    role, new(1024, 1024, tokens, 0), [], promptDigest)
+            };
+            Check((await budgetLedger.DispatchGovernedAsync(leasedJob, request, boundInputs)).Status == SchedulingStatus.Applied,
+                "Synthetic committed metered dispatch");
+            return (selectedLease, request);
+        }
+    }
     Check((await store.ApplyAsync(Register(child, definition), default)).Status == SchedulingStatus.Applied,
         "Durable generated author registration");
     Check((await store.ApplyAsync(Register(child with { Id = Guid.NewGuid() }, definition), default)).Status ==

@@ -181,8 +181,11 @@ or assumed exposure once even when the attempt uses overlapping accounts.
 The same scheduler lock covers the budget check and reservation. The
 native fixture verifies that assumed exposure can block a successor.
 Metered lease admission also checks the run's USD allowance and the
-workspace's UTC-day allowance under the same lock, including open
-exposure from prior days. The metered daily-window fixture remains open.
+workspace's UTC-day allowance under the same lock. The registered native
+fixture verifies both migration lineages. Outstanding metered exposure
+crosses UTC midnight. An exact late receipt puts the previous day's
+confirmed charge in its original window. The next stage still faces the
+independent per-run ceiling, with no partial lease on refusal.
 
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
