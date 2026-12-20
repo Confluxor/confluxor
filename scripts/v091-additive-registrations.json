@@ -277,12 +277,12 @@
   },
   {
     "id": "v09.1-chatgpt-oauth-reauthorization",
-    "count": 21,
+    "count": 23,
     "mode": "dotnet",
     "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
     "platform": "posix64",
     "runOptions": ["--", "--chatgpt-oauth-reauthorization"],
-    "terminal": "PASS ChatGPT OAuth downstream reauthorization (21 checks)"
+    "terminal": "PASS ChatGPT OAuth downstream reauthorization (23 checks)"
   },
   {
     "id": "v09.1-preventive-provider-limits",

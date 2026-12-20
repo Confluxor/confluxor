@@ -91,6 +91,9 @@ internal sealed partial class EngineeringProfilePolicies
     internal EngineeringProfileBinding? Resolve(Guid workspace, Guid project, Guid actor, Guid policy) =>
         Find(workspace, project, actor, policy)?.Binding;
 
+    internal int MaximumBuildProviderExecutionSeconds() => entries.Values
+        .Select(entry => entry.Policy.BuildPolicy?.MaximumProviderExecutionSeconds() ?? 0).Max();
+
     internal bool IsRemoteSource(Guid workspace, Guid project, Guid actor, EngineeringProfileBinding binding) =>
         Find(workspace, project, actor, binding.Policy) is { Policy.SourceKind: "remote-git" } entry &&
         entry.Binding == binding;

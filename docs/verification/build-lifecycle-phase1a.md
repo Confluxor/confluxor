@@ -120,6 +120,13 @@ pending fence locally. A pending operation without its exact replacement
 continues to block reuse of the old refresh token. Proactive refresh and
 credential-generation continuity through the Build runtime remain open.
 
+The existing refresh command accepts `--build-policies <absolute-inventory>
+<sha256>` for a Build installation. It uses the largest allowed provider
+stage execution window plus the settlement margin, with the registration's
+two-minute compatibility window as a floor. It verifies the policy
+inventory before attempting a refresh. The existing pending-grant fence
+and exact account binding still apply.
+
 Policy-bound dispatch records the observed dispatch instant and the opaque
 credential generation selected by the existing file-backed custody. The
 Worker's durable dispatch admission and invocation checks recognize route

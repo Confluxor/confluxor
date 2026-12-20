@@ -5,6 +5,10 @@ using Confluxor.Worker.WorkSources;
 if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-reauthorize" or "provider-refresh")
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
 
+if (args is ["provider-refresh", var refreshDirectory, var refreshProvider, var refreshModel, "--build-policies", var inventoryPath, var inventoryPin])
+    return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run("provider-refresh", refreshDirectory, refreshProvider, refreshModel,
+        buildPolicyInventory: (inventoryPath, inventoryPin));
+
 if (args is ["provider-check-registered-model", var registrationDirectory, var registeredProvider, var registeredModel])
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.CheckModelAsync(registrationDirectory, registeredProvider, registeredModel);
 

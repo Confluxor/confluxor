@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
+using Confluxor.Core;
 
 namespace Confluxor.Worker.Inference;
 
@@ -125,9 +126,20 @@ internal sealed class ChatGptRegistration
         return ReadSession(result, client!, subject);
     }
 
-    internal async Task<Session> RefreshAsync(CancellationToken token, Action<ChatGptOAuthStage>? progress = null)
+    internal static bool RefreshDue(Session prior, DateTimeOffset now, int maximumBuildExecutionSeconds)
     {
-        if (prior == null || Interlocked.Exchange(ref consumed, 1) != 0 || clock.GetUtcNow() < prior.ExpiresAt.AddMinutes(-2)) throw Invalid();
+        if (maximumBuildExecutionSeconds is < 0 or > PersonalBuildTechnicalBounds.TransportSeconds) throw Invalid();
+        const int compatibilityWindowSeconds = 120;
+        var lead = Math.Max(compatibilityWindowSeconds,
+            maximumBuildExecutionSeconds + PersonalBuildTechnicalBounds.SettlementMarginSeconds);
+        return prior.ExpiresAt - now <= TimeSpan.FromSeconds(lead);
+    }
+
+    internal async Task<Session> RefreshAsync(CancellationToken token, Action<ChatGptOAuthStage>? progress = null,
+        int maximumBuildExecutionSeconds = 0)
+    {
+        if (prior == null || !RefreshDue(prior, clock.GetUtcNow(), maximumBuildExecutionSeconds) ||
+            Interlocked.Exchange(ref consumed, 1) != 0) throw Invalid();
         using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
         {
             Content = new FormUrlEncodedContent(new Dictionary<string,string> { ["grant_type"] = "refresh_token",

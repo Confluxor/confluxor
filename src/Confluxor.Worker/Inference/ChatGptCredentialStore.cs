@@ -221,13 +221,19 @@ internal sealed class ChatGptCredentialStore
     }
 
     internal static async Task<int> Run(string action, string directory, string id, string model,
-        Func<Uri, HttpMessageHandler>? testTransport = null, Func<Uri, CancellationToken, Task>? testBrowser = null)
+        Func<Uri, HttpMessageHandler>? testTransport = null, Func<Uri, CancellationToken, Task>? testBrowser = null,
+        (string Path, string Pin)? buildPolicyInventory = null, TimeProvider? clock = null)
     {
         var stage = ChatGptOAuthStage.CredentialStore;
         void Progress(ChatGptOAuthStage current) => stage = current;
         try
         {
             if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
+            clock ??= TimeProvider.System;
+            var maximumBuildExecutionSeconds = buildPolicyInventory is { } inventory
+                ? EngineeringProfilePolicies.LoadForInstallation(inventory.Path, inventory.Pin,
+                    personalPreSubmit: false, managedPersonal: true).MaximumBuildProviderExecutionSeconds()
+                : 0;
             var r = new NativeInferenceRoute(id, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
             r.Validate();
             var store = new ChatGptCredentialStore(directory, r);
@@ -281,12 +287,13 @@ internal sealed class ChatGptCredentialStore
                     Console.WriteLine("Recovered the exact committed subscription credential without another token request.");
                     return 0;
                 }
-                if (prior == null || DateTimeOffset.UtcNow < prior.ExpiresAt.AddMinutes(-2)) throw ChatGptRegistration.Invalid();
+                if (prior == null || !ChatGptRegistration.RefreshDue(prior, clock.GetUtcNow(), maximumBuildExecutionSeconds))
+                    throw ChatGptRegistration.Invalid();
                 PosixPrivateStorage.PublishReceipt(durableRefresh!, pendingName, "pending"u8);
                 PosixPrivateStorage.Sync(durableRefresh!);
                 store.RequireSelectedRegistrationDirectory(durableRefresh!);
-                var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior, transport);
-                session = await refresh.RefreshAsync(deadline.Token, Progress);
+                var refresh = new ChatGptRegistration(r, new("http://127.0.0.1:1/auth/callback"), host, prior, transport, clock);
+                session = await refresh.RefreshAsync(deadline.Token, Progress, maximumBuildExecutionSeconds);
             }
             else
             {

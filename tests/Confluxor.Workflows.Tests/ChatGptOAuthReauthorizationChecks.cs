@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Confluxor.Worker.Inference;
+using Confluxor.Core.Workflows;
 using Microsoft.AspNetCore.WebUtilities;
 
 internal static class ChatGptOAuthReauthorizationChecks
@@ -157,7 +158,68 @@ internal static class ChatGptOAuthReauthorizationChecks
             finally { directory.Delete(true); }
         }
         await VerifyDurableRefresh();
+        await VerifyBuildRefreshWindow();
         Console.WriteLine("PASS ChatGPT OAuth downstream reauthorization (23 checks)");
+    }
+
+    private static async Task VerifyBuildRefreshWindow()
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY") ?? AppContext.BaseDirectory;
+        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using var directory = new RefreshFixture(custody, mode | UnixFileMode.UserExecute);
+        var route = new NativeInferenceRoute("synthetic", NativeInferenceRoute.ChatGpt, "fixture-model", "registered-oauth", 65536, 8192, 30);
+        var clock = new RefreshClock(DateTimeOffset.UtcNow);
+        string hostPath = Path.Combine(directory.Path, "host.json");
+        using (var output = new FileStream(hostPath, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode }))
+            JsonSerializer.Serialize(output, Host);
+        var prior = new ChatGptRegistration.Session(route.Id, route.Model, Host, Client, Subject,
+            "synthetic-access", "synthetic-prior-refresh", clock.Now.AddSeconds(310).AddTicks(1), Scopes.Split(' '));
+        var store = new ChatGptCredentialStore(directory.Path, route);
+        store.Replace(prior);
+        var providerStage = new BuildStageLimits(60, 300, 360, 2, 2);
+        var stages = Enumerable.Repeat(providerStage, Enum.GetValues<BuildStage>().Length).ToArray();
+        stages[(int)BuildStage.Author - 1] = providerStage with { StartToCloseSeconds = 240 };
+        var inventory = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            version = 1,
+            policies = new[] { new
+            {
+                id = Guid.NewGuid(), workspace = Guid.NewGuid(), project = Guid.NewGuid(), repository = Guid.NewGuid(),
+                sourceKind = "local-git", sourcePolicy = new string('a', 64), executionPolicy = new string('b', 64),
+                principals = new[] { Guid.NewGuid() },
+                buildPolicy = new BuildExecutionPolicy(1, 3600, null, 4096, 1024, 4096, 4096, 65536, 0m, 0m, 1, [.. stages])
+            } }
+        }, QualifiedGateway.Json);
+        var path = Path.Combine(directory.Path, "build-policies.json");
+        using (var output = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode }))
+            output.Write(inventory);
+        var pin = Convert.ToHexStringLower(SHA256.HashData(inventory));
+        int requests = 0;
+        HttpMessageHandler Transport(Uri endpoint) => new Handler((request, _) =>
+        {
+            if (endpoint != ChatGptRegistration.TokenEndpoint || request.Method != HttpMethod.Post)
+                throw new Exception("Unexpected proactive refresh endpoint.");
+            requests++;
+            return Task.FromResult(Response(HttpStatusCode.OK, new { access_token = "synthetic-next-access",
+                refresh_token = "synthetic-next-refresh", token_type = "Bearer", expires_in = 3600, scope = Scopes }));
+        });
+
+        Task<int> Refresh(string policyPin) => ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id,
+            route.Model, Transport, buildPolicyInventory: (path, policyPin), clock: clock);
+        if (await Refresh(new string('f', 64)) != 1 || await Refresh(pin) != 1 || requests != 0)
+            throw new Exception("A bad pin or an early refresh must not contact the issuer.");
+        clock.Now = clock.Now.AddTicks(1);
+        if (await ChatGptCredentialStore.Run("provider-refresh", directory.Path, route.Id, route.Model, Transport, clock: clock) != 1 ||
+            await Refresh(pin) != 0 || requests != 1 || store.ReadSession()?.RefreshToken != "synthetic-next-refresh")
+            throw new Exception("The pinned Build horizon must allow refresh at the exact boundary and keep the legacy window.");
+        Console.WriteLine("PASS Pinned Build policy opens OAuth refresh at its largest active stage budget plus the settlement margin");
+    }
+
+    private sealed class RefreshClock(DateTimeOffset now) : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private static async Task VerifyDurableRefresh()

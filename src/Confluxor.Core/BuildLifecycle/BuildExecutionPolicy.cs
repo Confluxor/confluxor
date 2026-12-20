@@ -25,6 +25,13 @@ public sealed record BuildExecutionPolicy(
 
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
+    public int MaximumProviderExecutionSeconds()
+    {
+        var initial = Math.Max(Stage(BuildStage.Author).StartToCloseSeconds, Stage(BuildStage.Review).StartToCloseSeconds);
+        return MaximumRevisionRounds == 0 ? initial : Math.Max(initial,
+            Math.Max(Stage(BuildStage.AuthorRevision).StartToCloseSeconds, Stage(BuildStage.ReviewRevision).StartToCloseSeconds));
+    }
+
     public DateTimeOffset SourceCaptureCloseBy(DateTimeOffset admittedAt) =>
         admittedAt.AddSeconds(Math.Min(RunSeconds, Stage(BuildStage.SourceCapture).ScheduleToCloseSeconds));
 
