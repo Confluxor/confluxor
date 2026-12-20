@@ -5,6 +5,7 @@ using System.Text.Json;
 using NpgsqlTypes;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
@@ -17,6 +18,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             var db = AuthoritySession(connection, transaction);
             await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
             await CheckSchedulingFormatAsync(db, false, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: false, ct) != BuildReasonCode.None) return null;
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct);
             await transaction.RollbackAsync(ct);
             return evidence;
@@ -89,6 +91,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IDispatchAuthor
             // Membership, workspace policy, and source/parent/job mutations share this lock.
             // The existing durable intent survives failure or loss of the transient handoff.
             await CheckSchedulingFormatAsync(db, true, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: true, ct) != BuildReasonCode.None) return null;
             var evidence = await ReadDispatchAuthorityAsync(db, lease, dispatch, ct, starting: true);
             if (evidence?.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery is { } recovery &&
                 (!await OriginalAuthorStillUnresolvedAsync(db, recovery, ct) ||

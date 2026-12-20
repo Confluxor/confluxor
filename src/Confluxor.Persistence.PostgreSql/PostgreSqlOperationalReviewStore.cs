@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using NpgsqlTypes;
 using Confluxor.Core.Observability;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
@@ -13,6 +14,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalRev
         {
             await using var tx = await connection.BeginTransactionAsync(ct);
             var db = new Session(connection, tx);
+            await CheckSchedulingFormatAsync(db, true, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: false, ct) != BuildReasonCode.None) return false;
             // Bind to the actual terminal review, its original task checkpoint and attributed settlement.
             if (await db.ScalarAsync("""
                 SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs j

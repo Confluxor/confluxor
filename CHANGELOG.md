@@ -1,5 +1,9 @@
 # Changelog
 
+- Add an installation maintenance epoch under the scheduler fence. Maintenance
+  requires a closed installation and drained leases, preserves unresolved
+  dispatches and reservation accounting, and fences an earlier Worker epoch.
+
 - Show the durable Build position, attempt identities, recovery guidance and
   deadlines in the existing run graph and portal. An expired source observation
   can close new dispatch while the authorized requester reads retained progress.

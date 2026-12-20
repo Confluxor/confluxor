@@ -779,3 +779,10 @@ requester, project and task access at disclosure. A stale source observation
 can still close new admission and dispatch. An authorized requester can read
 retained progress after that observation expires through the portal's Stage
 graph tab.
+
+The scheduler singleton owns the installation's durable maintenance mode and
+epoch. An authorized maintenance change uses the same writer lock as new
+admission and dispatch. Entering maintenance requires a closed installation
+and no leased or dispatching work. Historical unresolved dispatches and their
+reservations are retained. The Worker binds the epoch at startup, so a Worker
+from an earlier epoch cannot acquire authority or write a later checkpoint.

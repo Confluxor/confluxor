@@ -909,6 +909,13 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         saved.Parameters.AddWithValue(dispatch);
         Check(await saved.ExecuteScalarAsync() is Guid generation && generation == credentialGeneration,
             "The existing job row records the opaque credential generation and exact dispatch time");
+        var maintenanceWorker = new PostgreSqlOrchestrationPersistence(source);
+        var initialCustody = await maintenanceWorker.BindBuildRuntimeAsync(default);
+        var installation = Guid.NewGuid();
+        Check(initialCustody is { Enabled: false, Epoch: 0, ActiveLeases: > 0 } &&
+            (await store.ChangeBuildMaintenanceAsync(installation, actor, Guid.NewGuid(), 0, true, () => true, default)) is
+                { Status: SchedulingStatus.Deferred, Reason: BuildReasonCode.ResourceBusy },
+            "Maintenance refuses to acquire custody while the original provider dispatch is active");
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: true);
         Check(await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true) &&
             !await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System),
@@ -1031,6 +1038,26 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check((historical with { Work = historical.Work with { Resources = stopped.Work.Resources } }) == stopped &&
             historical.Work.Resources.SequenceEqual(stopped.Work.Resources),
             "Revocation preserves the original proven non-send attempt");
+        Check((await store.ChangeBuildMaintenanceAsync(installation, actor, Guid.NewGuid(), 0, true, () => false, default)).Status ==
+            SchedulingStatus.Denied, "Withdrawn owner authority cannot change maintenance custody");
+        Check((await store.ChangeBuildMaintenanceAsync(installation, actor, Guid.NewGuid(), 0, true, () => true, default)) is
+            { Status: SchedulingStatus.Applied, State: { Enabled: true, Epoch: 1, ActiveLeases: 0, UnresolvedDispatches: > 0 } },
+            "Maintenance drains active leases but does not require clearing unresolved historical dispatches");
+        var liveDuringMaintenance = await store.ApplyAsync(new SchedulingMutation.Acquire(Guid.NewGuid(), "fixture-maintenance", Guid.NewGuid(),
+            TimeSpan.FromSeconds(15)), default);
+        var staleDuringMaintenance = await maintenanceWorker.ApplyAsync(new SchedulingMutation.Acquire(Guid.NewGuid(), "fixture-stale", Guid.NewGuid(),
+            TimeSpan.FromSeconds(15)), default);
+        Check(liveDuringMaintenance.BuildReason == BuildReasonCode.CustodyMaintenance &&
+            staleDuringMaintenance.BuildReason == BuildReasonCode.CustodyLost &&
+            (await store.ReadAsync()).Reservations.SequenceEqual(afterRevocation.Reservations),
+            "Maintenance and stale runtime epochs refuse acquisition without altering historical accounting");
+        Check((await store.ChangeBuildMaintenanceAsync(installation, actor, Guid.NewGuid(), 0, false, () => true, default)).Status ==
+            SchedulingStatus.Conflict && (await store.ChangeBuildMaintenanceAsync(installation, actor, Guid.NewGuid(), 1, false, () => true, default)) is
+            { Status: SchedulingStatus.Applied, State: { Enabled: false, Epoch: 2, UnresolvedDispatches: > 0 } } &&
+            (await maintenanceWorker.ApplyAsync(new SchedulingMutation.Acquire(Guid.NewGuid(), "fixture-stale", Guid.NewGuid(),
+                TimeSpan.FromSeconds(15)), default)).BuildReason == BuildReasonCode.CustodyLost,
+            "Exact maintenance exit leaves the old worker fenced and preserves uncertainty");
+        Console.WriteLine("PASS durable maintenance epoch excludes fresh effects and retains unresolved operations and accounting");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
     }

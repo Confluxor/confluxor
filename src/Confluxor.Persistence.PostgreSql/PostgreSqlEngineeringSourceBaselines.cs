@@ -50,6 +50,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             if (await db.ScalarAsync("SELECT format_version FROM orchestration.scheduler_state WHERE singleton FOR KEY SHARE", ct)
                 is not short version || version != SchedulingTransaction.FormatVersion)
                 throw new InvalidOperationException("Unsupported scheduling storage format.");
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: true, ct) != BuildReasonCode.None) return null;
             var acquisition = await ReadAuthorizedSourceAcquisitionAsync(db, workspace, principal, operation, resolvePolicy,
                 currentAuthority, ct);
             return currentAuthority() ? acquisition : null;
@@ -70,6 +71,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var db = AuthoritySession(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: true, ct) != BuildReasonCode.None) return null;
             var current = await ReadAuthorizedSourceAcquisitionAsync(db, intent.Workspace, intent.Principal, intent.Operation,
                 resolvePolicy, currentAuthority, ct);
             if (current?.Intent != intent) return null;

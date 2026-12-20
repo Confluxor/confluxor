@@ -33,6 +33,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: true, ct) != BuildReasonCode.None)
+                return new(SchedulingStatus.Deferred);
             var now = await DirectoryClockAsync(db, ct);
             var result = new EngineeringRunIntentResult(SchedulingStatus.Denied);
             if (currentAuthority() && await ReadEngineeringProjectAsync(db, workspace, principal, request.Project, ct) is not null)

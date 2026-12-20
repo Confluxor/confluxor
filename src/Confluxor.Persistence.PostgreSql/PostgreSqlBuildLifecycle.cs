@@ -28,6 +28,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: true, ct) != BuildReasonCode.None) return false;
             var state = await ReadEngineeringRunAsync(db, intent.Run, ct);
             if (state.Current is not { Kind: ClarificationEventKind.Dispatched } current || current.Id != checkpoint ||
                 current.Inputs.EngineeringIntent != binding || current.Inputs.EngineeringPolicyDigest != manifest.PolicyDigest ||
@@ -312,6 +313,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             await CheckSchedulingFormatAsync(db, true, ct);
             var now = await DirectoryClockAsync(db, ct);
             var digest = policy.Digest();
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: false, ct) != BuildReasonCode.None) return false;
             var saved = await ReadRunIntentAsync(db, intent.Workspace, intent.Principal, intent.Operation, intent.Policy, ct);
             if (!currentIdentity() || saved != (intent with { AcceptedProjection = null }) ||
                 await IsRunSupersededAsync(db, intent.Run, ct) ||
@@ -378,6 +380,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: false, ct) != BuildReasonCode.None) return false;
             var now = await DirectoryClockAsync(db, ct);
             var saved = await ReadRunIntentAsync(db, intent.Workspace, intent.Principal, intent.Operation, intent.Policy, ct);
             if (saved != (intent with { AcceptedProjection = null })) return false;

@@ -29,7 +29,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         }
 
         return args is
-            ["platform", "allocation" or "plan" or "lifecycle" or "stage" or "activate" or "rollback" or "engineering" or
+            ["platform", "allocation" or "plan" or "lifecycle" or "maintenance" or "stage" or "activate" or "rollback" or "engineering" or
                 "ceiling" or "billing-reconcile" or "recovery-receipt" or "create-workspace" or "models" or "models-receipt" or
                 "model-qualification" or "provider-config" or "provider-registration" or "routing" or "execution" or
                 "telemetry-profile" or "credential" or "credentials" or "validate-credential" or "verify-credential-custody", ..] or
@@ -285,6 +285,27 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     path = "api/v1/platform/finance/ceiling"; break;
                 case ["platform", "lifecycle"]:
                     path = "api/v1/platform/configuration/lifecycle"; break;
+                case ["platform", "maintenance", "status"]:
+                    path = "api/v1/platform/configuration/maintenance"; break;
+                case ["platform", "maintenance", "begin" or "end", var op, var expectedEpoch]
+                    when Id(op, out var maintenanceOperation) &&
+                        long.TryParse(expectedEpoch, System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture, out var epoch):
+                    using (var payload = new MemoryStream())
+                    {
+                        using (var writer = new Utf8JsonWriter(payload))
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteNumber("version", 1);
+                            writer.WriteString("operation", maintenanceOperation);
+                            writer.WriteNumber("expectedEpoch", epoch);
+                            writer.WriteBoolean("enabled", args[2] == "begin");
+                            writer.WriteEndObject();
+                        }
+                        body = payload.ToArray();
+                    }
+                    method = HttpMethod.Post;
+                    path = "api/v1/platform/configuration/maintenance"; break;
                 case ["platform", "stage", var op, var expectedVersion, var expectedBase, .. var proposed]:
                     body = StopPolicyPlan.Transition(op, expectedVersion, expectedBase, "0", proposed);
                     method = HttpMethod.Post;

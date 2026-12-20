@@ -124,6 +124,9 @@ public sealed record SchedulingResult(SchedulingStatus Status, SchedulingReason 
     ScheduledJob? Job = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
+    public Workflows.BuildReasonCode? BuildReason { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
     public ResourceKey? RefusedResource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public CapacityScope? RefusalScope { get; init; }

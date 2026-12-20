@@ -6,6 +6,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Confluxor.Core;
 using Confluxor.Core.Persistence;
+using Confluxor.Core.Workflows;
 using static Confluxor.Core.Persistence.PersistenceWriteResult;
 
 namespace Confluxor.Persistence.PostgreSql;
@@ -230,7 +231,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOrchestrationP
         CancellationToken cancellationToken, [CallerMemberName] string operation = "") => UseAsync(async (connection, markCommitting, token) =>
     {
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
-        var result = await write(new(connection, transaction), token);
+        var db = new Session(connection, transaction);
+        if (Interlocked.Read(ref liveBuildEpoch) >= 0)
+        {
+            await CheckSchedulingFormatAsync(db, true, token);
+            if (await CheckBuildRuntimeFenceAsync(db, requireLive: false, token) != BuildReasonCode.None)
+                return Conflict;
+        }
+        var result = await write(db, token);
         if (result == Applied)
         {
             token.ThrowIfCancellationRequested();

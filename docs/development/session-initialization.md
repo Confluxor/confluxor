@@ -27,6 +27,27 @@ checkpoint, service, provider credentials or accounting. The standard invocation
 still refuses interrupted operations. Operational maintenance, live effects and
 release each retain their existing authority gates.
 
+### Installed Build maintenance
+
+Use the normal closed selection for the exact target installation. Start the
+management surface with admission, dispatch, guarded apply and publication
+closed. The current installation configuration read and activation grants
+authorize the maintenance status and changes respectively.
+
+1. Read `confluxor platform maintenance status`. If active leases remain,
+   allow normal drain and use the retained recovery evidence for uncertain
+   dispatches. Historical unresolved dispatches may remain in the report.
+2. Run `confluxor platform maintenance begin OP EXPECTED_EPOCH` with a new UUID
+   and the observed epoch. It refuses active leases and obsolete epochs. The
+   persisted epoch fences an earlier Worker. Status reports the new epoch.
+3. Follow the existing stop, verified cold backup and migration procedure for
+   the exact installation when required. Preserve accounting and credential
+   custody throughout. Keep the installation selection closed.
+4. Use the closed management surface and `confluxor platform maintenance end
+   OP EXPECTED_EPOCH` with a new UUID and the active maintenance epoch. Restart
+   the Worker when ready to adopt the new epoch. Reopening live capabilities
+   remains a separate authorized operation.
+
 The version 1 JSON checkpoint fields are `schema`, `state`, `milestone`,
 `approvedScope`, `candidate` (commit/tree), `worktree`, `backups` (bundle,
 bundle SHA-256 and private ref), `completedRequirements`,

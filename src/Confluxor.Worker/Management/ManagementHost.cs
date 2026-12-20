@@ -106,9 +106,15 @@ public static class ManagementHost
             scheduling ??= database is null ? null : new PostgreSqlOrchestrationPersistence(database,namePolicy);
             var deploymentConfiguration = operationConfiguration;
             using (var configurationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+            {
                 operationConfiguration = await deploymentConfiguration.AtStartup(
                     Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_STOP_POLICY_OWNER"),
                     scheduling as IInstallationStopPolicyStore, configurationDeadline.Token);
+                if (scheduling is PostgreSqlOrchestrationPersistence runtimeStore &&
+                    await runtimeStore.BindBuildRuntimeAsync(configurationDeadline.Token) is { Enabled: true } &&
+                    (operationConfiguration.AdmissionEnabled || operationConfiguration.DispatchEnabled || operationConfiguration.PublicationEnabled))
+                    throw new InvalidOperationException("Build maintenance requires a closed installation selection.");
+            }
             if (eligibility is not null && (identity?.Owner is null || scheduling is not PostgreSqlOrchestrationPersistence))
                 throw new InvalidOperationException("Exception eligibility requires durable evidence and separate owner identity.");
             var workspaceEnabled = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORKSPACES") switch

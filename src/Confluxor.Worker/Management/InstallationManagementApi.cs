@@ -219,7 +219,8 @@ internal sealed partial class InstallationManagementApi
             _ => true
         };
 
-        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false, string? providerAction = null, bool discoveryReceipt = false, bool readModelQualification = false)
+        async Task<IResult> Handle(HttpContext context, string? operation, bool lifecycle = false, string? provider = null, bool foundational = false,
+            string? providerAction = null, bool discoveryReceipt = false, bool readModelQualification = false, bool maintenance = false)
         {
             context.Response.Headers.CacheControl = "no-store";
             var verifiesCustody = operation == VerifyCredentialCustody;
@@ -636,7 +637,10 @@ internal sealed partial class InstallationManagementApi
                     }
                     var activeGrant = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         $"installation-grant-activation-v1\n{current.Activation:D}\n{current.Revision}")));
-                    if (telemetryConfiguration || engineeringExecution || engineeringRouting || providerRegistration ||
+                    if (maintenance)
+                        (status, lifecyclePayload) = await BuildMaintenanceLifecycle(context, deployment, actor.PrincipalId, config,
+                            journal as IBuildMaintenanceStore, Current, () => InstallationGrantActivation.Hold(path, writer:false));
+                    else if (telemetryConfiguration || engineeringExecution || engineeringRouting || providerRegistration ||
                         operation is ProviderConfigurationRead or EngineeringRead || EngineeringMutation(operation))
                     {
                         var generation = telemetryConfiguration
@@ -776,6 +780,8 @@ internal sealed partial class InstallationManagementApi
         if (path != null && billing != null && journal is IRecoveryReceiptReader recovery && config.Deployment is {} recoveryDeployment)
             MapRecoveryReceipts(app, identity, CurrentTransport, journal, recovery, path, recoveryDeployment, holdRegistrationEpoch);
         app.MapGet("/api/v1/platform/configuration/lifecycle", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true)));
+        app.MapGet("/api/v1/platform/configuration/maintenance", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Configuration,true,maintenance:true)));
+        app.MapPost("/api/v1/platform/configuration/maintenance", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true,maintenance:true)));
         app.MapPost("/api/v1/platform/configuration/stage", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Stage,true)));
         app.MapPost("/api/v1/platform/configuration/activate", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Activate,true)));
         app.MapPost("/api/v1/platform/configuration/rollback", (Func<HttpContext,Task<IResult>>)(c => Handle(c,Rollback,true)));

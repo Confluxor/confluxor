@@ -265,7 +265,7 @@ internal static partial class EngineeringWorkflowApi
     {
         if (result.Status == SchedulingStatus.NotFound || result.Reason == SchedulingReason.PolicyDenied)
             return Results.NotFound();
-        return Results.Json(new EngineeringResponse<string>(result.Status.ToString(),result.Reason.ToString(),ReplyState(result),null),
+        return Results.Json(new EngineeringResponse<string>(result.Status.ToString(),(result.BuildReason?.ToString() ?? result.Reason.ToString()),ReplyState(result),null),
             EngineeringOutputJson.Default.StatusResponse,statusCode:ReplyCode(result, hasOutput:false));
     }
 }

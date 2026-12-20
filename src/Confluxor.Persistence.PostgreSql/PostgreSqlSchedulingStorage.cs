@@ -74,6 +74,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
             var db = AuthoritySession(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, token);
+            var requireLive = operation is { Registration: not null } or SchedulingMutation.Acquire or SchedulingMutation.Dispatch or
+                SchedulingMutation.GovernedDispatch or SchedulingMutation.ResumeGeneratedBuild or SchedulingMutation.ApproveDraft or
+                SchedulingMutation.ClaimDraft or SchedulingMutation.AdvanceDraft { Stage: DraftContinuationStage.DraftIntent };
+            var custody = await CheckBuildRuntimeFenceAsync(db, requireLive, token);
+            if (custody != BuildReasonCode.None)
+                return typeof(T) == typeof(SchedulingResult)
+                    ? (T)(object)new SchedulingResult(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred) { BuildReason = custody }
+                    : throw new InvalidOperationException("The runtime Build custody epoch changed. Restart under the current installation state.");
             var now = (DateTime) (await db.ScalarAsync("SELECT clock_timestamp()", token)
                 ?? throw new InvalidOperationException("The database clock is unavailable."));
             var selected = dependencies is null ? null : await dependencies.ReadIdsAsync(db, new DateTimeOffset(now), token);

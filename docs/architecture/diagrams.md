@@ -1561,7 +1561,8 @@ Git and CMS remain Worker or operator adapters. The candidate settlement is the 
 
 ```mermaid
 flowchart TD
-  Start[Supervisor starts Worker] --> Reconcile[Reconcile configured engine and scheduler state]
+  Start[Supervisor starts Worker] --> Epoch[Bind the scheduler custody epoch]
+  Epoch --> Reconcile[Reconcile configured engine and scheduler state]
   Reconcile -->|Unresolved ownership| Hold[Keep execution fenced]
   Reconcile -->|Acknowledged recovery| Ready[Open readiness and polling]
   Ready --> Lease[Current durable task and lease]
@@ -1575,6 +1576,9 @@ flowchart TD
   Stop[Supervisor stop or polling fault] --> Fence[Fence new admission, dispatch and publication]
   Fence --> Drain[Drain active effects for eight seconds]
   Drain --> Observe
+  Drain --> Maintenance[Operator enters maintenance after active leases drain]
+  Maintenance --> NewEpoch[Advance the scheduler epoch under the writer lock]
+  NewEpoch --> Hold
 ```
 
 Docker and the Windows-hosted guest each own their runtime boundary. An SSH helper exit leaves reconciliation to the guest. Known results can replay after ownership has been recovered. [Focused recovery evidence](../verification/v06-focused-recovery.md)
