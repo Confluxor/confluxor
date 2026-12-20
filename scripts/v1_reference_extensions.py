@@ -50,7 +50,8 @@ JOURNEYS = {
     "imported_reviewed_build": (("ImportedReviewedBuild",), 1),
     "mixed_imported_funding": (("MixedImportedBuild", "FirstPassImportedBuild"), 2),
     "pending_metered_graph": (("PendingGraph",), 1),
-    "personal_build_inflight_authority": (("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight"), 4),
+    "personal_build_inflight_authority": (("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight",
+                                           "CatalogueExpiredInFlight", "TypedCatalogueRenewal"), 6),
     "personal_subscription_generation": (("ManagedPersonalFirstPass",), 1),
     "personal_subscription_workflow": (("PersonalFirstPass", "PersonalRevision", "PersonalDenial"), 3),
     "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild", "DurableReviewerRecovery",
@@ -86,7 +87,7 @@ def inventory(suite, python):
                 {"checks": r"Pinned CLI export TLS: (5) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet", "openssl"))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
-                {"checks": r"Personal catalogue: (37) passed, 0 failed, 0 skipped\."},
+                {"checks": r"Personal catalogue: (41) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))
     for name, (classes, bodies) in JOURNEYS.items():
         tools = ("dotnet",) if name == STAGE_CONTRACT else ("dotnet", "git", "openssl", "docker")

@@ -220,12 +220,34 @@ def _replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def personal_catalogue_driver():
+def personal_catalogue_driver(typed=False):
+    composition = PERSONAL_COMPOSITION
+    fixture_types = FIXTURE_TYPES
+    if typed:
+        composition = _replace_once(composition,
+            'SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768)',
+            'SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768), '
+            'PersonalBuildBudget = new(8192, 8192, 131072, 60, 60)')
+        composition = _replace_once(composition, 'epoch = verified.EpochSha256, settingsPin',
+            'epoch = verified.EpochSha256, stable = verified.StableBuildRoute(), settingsPin')
+        composition = _replace_once(composition, 'await ObserveCatalogue(personalPin);',
+            'if (action == "execute") await ObserveCatalogue(personalPin);')
+        composition = _replace_once(composition, 'personalCatalogue: personalSelection);',
+            'personalCatalogue: personalSelection with { CatalogueTransport = _ => new FixtureCatalogue(Env("FIXTURE_RENEWALS")) }, '
+            'retainExpiredGatewayMetadata: true);')
+        fixture_types = _replace_once(fixture_types, 'sealed class FixtureCatalogue : HttpMessageHandler',
+            'sealed class FixtureCatalogue(string? renewals = null) : HttpMessageHandler')
+        fixture_types = _replace_once(fixture_types, 'return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)',
+            'if (renewals is not null) File.AppendAllText(renewals, "renewed\\n");\n        '
+            'return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)')
     driver = USINGS + funded.DRIVER
+    if typed:
+        driver = _replace_once(driver,
+            '    if (intent.Policy.BuildPolicy is not null) return 76; // Restart once before the first author dispatch.\n', '')
     driver = _replace_once(driver,
         'var clock = TimeProvider.System;\n'
         'var catalog = StockEngineeringCatalog.Load(Management("ENGINEERING_FILE"), store, clock, '
-        'Env("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"));', PERSONAL_COMPOSITION)
+        'Env("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"));', composition)
     driver = _replace_once(driver,
         'var independentlyReviewed = PinnedProviderEvidence.Configured("CONFLUXOR_MANAGEMENT_MODEL_QUALIFICATIONS")\n'
         '    ?? throw new InvalidOperationException("Missing fixture model review evidence.");\n'
@@ -238,13 +260,13 @@ def personal_catalogue_driver():
     driver = _replace_once(driver,
         '\n    var (returned, _) = await workflow.ContinueAsync(workspaceId, task.Id, actor, intent.Run, ct, Current);',
         LAUNCH_AT_OFFSET)
-    return driver + FIXTURE_TYPES
+    return driver + fixture_types
 
 
 class InflightRuntime(funded.FundedRuntime):
     @classmethod
     def prepare(cls, case):
-        with patch.object(funded, "DRIVER", personal_catalogue_driver()):
+        with patch.object(funded, "DRIVER", personal_catalogue_driver(typed=case.typed)):
             super().prepare(case)
 
     @classmethod
@@ -286,6 +308,7 @@ class InflightScenario(funded.FundedImportedBuild):
     cancelled author correctly retains its route concurrency slot as uncertain exposure."""
     test_subscription = None
     test_metered_monetary = None
+    typed = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -307,7 +330,7 @@ class InflightScenario(funded.FundedImportedBuild):
         job, = (job for job in trace["jobs"] if job["dispatch"] == dispatch)
         return job
 
-    def scenario(self, name, launch, reply_at, trigger=None, trigger_after=3.0, lead_ms=LAUNCH_LEAD_MS):
+    def scenario(self, name, launch, reply_at, trigger=None, trigger_after=3.0, lead_ms=LAUNCH_LEAD_MS, review_at=None):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
 
@@ -330,6 +353,7 @@ class InflightScenario(funded.FundedImportedBuild):
         custody = self.local / "provider-custody"
         custody.mkdir(mode=0o700)
         t0_file, clock_signal = self.local / "t0", self.local / "clock-offset"
+        renewals = self.local / "catalogue-renewals"
         state = dict(calls=[], failures=[], receiver=None)
         signals = {"withdraw": lambda: self.publish(Path(state["receiver"]) / "withdrawn", b"withdrawn\n"),
                    "expire": lambda: self.publish(clock_signal, b"40")}
@@ -347,8 +371,11 @@ class InflightScenario(funded.FundedImportedBuild):
         excluded = {"context", "jsonCheckPath", "jsonCheckProperty", "jsonCheckExpected", "draftTarget", "includePriorDraftEvidence"}
         config = {k: v for k, v in runtime.base_catalog.items() if k not in excluded}
         config.update(profile="qualified-inference", version=2, checks=[], readPaths=[runtime.source_path], writablePaths=[],
-                      gateways={"evidenceFiles": [], "runs": [], "directIntents": True,
-                                "personalCatalogueEpoch": selection["epoch"]})
+                      gateways={"evidenceFiles": [], "runs": [], "directIntents": True})
+        if self.typed:
+            config["gateways"]["personalBuildRoute"] = selection["stable"]
+        else:
+            config["gateways"]["personalCatalogueEpoch"] = selection["epoch"]
         catalog_pin = journey._local_policy(catalog, config)
         checker = journey._BOUNDARY_CHECK.replace(
             'exec(compile(source.read(), path, "exec"), namespace)',
@@ -362,12 +389,20 @@ class InflightScenario(funded.FundedImportedBuild):
         build = self.local / "qualified-build.json"
         build_pin = journey._local_policy(build, dict(version=3, catalog=catalog_pin, recipient=PROVIDER, model=MODEL,
             funding="Subscription", maximumUsd=0, reviewImportedBuild=True, writablePaths=[local.SOURCE_PATH],
-            qualifiedEvidence=selection["epoch"], grantExpiresAt=grant_expiry.astimezone(funded.timezone.utc).isoformat(),
+            qualifiedEvidence=selection["stable"] if self.typed else selection["epoch"],
+            grantExpiresAt=grant_expiry.astimezone(funded.timezone.utc).isoformat(),
             verification=verification))
         connection, container = str(uuid.uuid4()), str(peer["repositoryId"])
         policy = dict(id=str(uuid.uuid4()), workspace=runtime.workspace, project=project, repository=self.repo,
                       sourceKind="remote-git", sourcePolicy=self.source_policy, executionPolicy=build_pin,
                       principals=[runtime.owner], workSourceConnection=connection, workSourceContainer=container)
+        if self.typed:
+            stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=190,
+                         heartbeatSeconds=2, maximumAttempts=2)
+            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=120,
+                maximumInputBytes=32768, maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096,
+                maximumFinalOutputBytes=8192, maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
+                maximumRevisionRounds=1, stages=[stage] * 9)
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, dict(version=1, policies=[policy]))
         fixture_file = self.local / "qualified-source-fixture.json"
@@ -392,6 +427,8 @@ class InflightScenario(funded.FundedImportedBuild):
                    FIXTURE_LAUNCH_SECONDS=str(launch), FIXTURE_LAUNCH_LEAD_MS=str(lead_ms))
         if trigger == "expire":
             env["FIXTURE_CLOCK_SIGNAL"] = str(clock_signal)
+        if self.typed:
+            env.update(FIXTURE_LIFECYCLE="1", FIXTURE_RENEWALS=str(renewals))
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
 
         result = invoke("execute", env)
@@ -401,11 +438,32 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertFalse(state["failures"], state["failures"])
         t0 = int(t0_file.read_text()) / 1000
         run = observation["run"]
+        review_exit = None
+        if self.typed:
+            self.assertEqual(73, result.returncode, self.stages(result.stdout))
+            self.assertEqual(1, len(state["calls"]))
+            advance = invoke("resume", env)
+            self.assertEqual(75, advance.returncode, self.stages(advance.stdout))
+            self.assertIn("Durable checkpoint Reviewing/Review (None)", advance.stdout)
+            self.assertEqual(1, len(state["calls"]), "The author output advances without another send")
+            real_elapsed = time.time() - t0
+            self.assertLess(real_elapsed, review_at)
+            # Keep the Worker and PostgreSQL clocks aligned. Only legacy timing
+            # probes use a synthetic Worker-only time jump.
+            time.sleep(review_at - real_elapsed)
+            review = invoke("interrupt-settled-review", env)
+            review_exit = review.returncode
+            diagnostic = [line for line in review.stdout.splitlines() if line.startswith("Durable checkpoint ")]
+            self.assertEqual(83, review_exit, self.stages(review.stdout) + diagnostic + state["failures"])
+            self.assertFalse(state["failures"], state["failures"])
         trace = dict(scenario=name, expect=EXPECT, revision=self.revision(), launchSeconds=launch, replySeconds=reply_at,
                      trigger=trigger, launchLeadMs=lead_ms, exit=result.returncode,
                      observationExpires=funded.datetime.fromisoformat(observation["expiresUtc"]).timestamp() - t0,
                      calls=state["calls"], driver=[self.relative(row, t0) for row in driver_trace],
                      jobs=self.jobs(run, t0), events=self.events(run, t0))
+        if self.typed:
+            trace["renewals"] = renewals.read_text().splitlines() if renewals.is_file() else []
+            trace["reviewExit"] = review_exit
         if result.returncode not in (73, 75):
             trace["stages"] = self.stages(result.stdout)
         self.record(trace)
@@ -430,8 +488,10 @@ class InflightScenario(funded.FundedImportedBuild):
                     permit = json.loads(raw)
                     dispatch = permit["scope"]["dispatch"]
                     prompt = json.loads(permit["prompt"])
-                    case.assertEqual("author-v3", prompt["stage"])
-                    grant, = prompt["writable"]
+                    expected_stage = "review-v3" if case.typed and state["calls"] else "author-v3"
+                    case.assertEqual(expected_stage, prompt["stage"])
+                    if expected_stage == "author-v3":
+                        grant, = prompt["writable"]
                 except (AssertionError, KeyError, ValueError, OSError) as failure:
                     state["failures"].append(f"{type(failure).__name__}: receiver request")
                     self.send_error(400)
@@ -450,9 +510,12 @@ class InflightScenario(funded.FundedImportedBuild):
                     call["closed"] = round(closed - t0, 3)
                     self.close_connection = True
                     return
-                result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
-                              edits=[dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"],
-                                          utf8=local.document(local.BEFORE.replace("lower <", "lower <=")))])
+                if expected_stage == "author-v3":
+                    result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
+                                  edits=[dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"],
+                                              utf8=local.document(local.BEFORE.replace("lower <", "lower <=")))])
+                else:
+                    result = dict(version=3, policy=prompt["policy"], diff=prompt["diff"], disposition="accept", findings=[])
                 usage = dict(inputTokens=500, outputTokens=160, cachedInputTokens=0,
                              cacheWriteInputTokens=None, reasoningOutputTokens=None)
                 body = json.dumps(dict(dispatch=dispatch, permitSha256=wire.digest(raw), status=0,
@@ -619,6 +682,30 @@ class CatalogueExpiredInFlight(InflightScenario):
         self.assert_cancelled(self.scenario("expire-at-25", launch=22, reply_at=40, trigger="expire"))
 
 
+class TypedCatalogueRenewal(InflightScenario):
+    typed = True
+
+    def assert_bounded_renewed_review(self, trace):
+        self.assertEqual(73, trace["exit"], trace["driver"])
+        self.assertEqual(83, trace["reviewExit"])
+        self.assertEqual(["renewed"], trace["renewals"])
+        author_call, review_call = trace["calls"]
+        self.assertNotEqual(author_call["dispatch"], review_call["dispatch"])
+        for call in (author_call, review_call):
+            self.assertIn("replied", call)
+            stage = self.stage(trace, call["dispatch"])
+            self.assertEqual("Completed", stage["state"])
+            settlement, = stage["settlements"]
+            self.assertTrue(settlement["terminal"])
+
+    def test_typed_launch_renews_once_before_the_execution_window_closes(self):
+        self.assert_bounded_renewed_review(self.scenario("typed-renewal-before-expiry", 7, 12, lead_ms=0, review_at=35))
+
+    def test_typed_launch_recovers_an_expired_catalogue_with_one_renewal(self):
+        self.assert_bounded_renewed_review(self.scenario("typed-renewal-after-expiry", 7, 12, lead_ms=0, review_at=66))
+
+
 if __name__ == "__main__":
     unittest.main(defaultTest=("AuthorAnsweredAt40",) if EXPECT == "baseline" else
-                  ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight"))
+                  ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight",
+                   "TypedCatalogueRenewal"))

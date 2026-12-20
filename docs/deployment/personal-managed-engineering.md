@@ -21,19 +21,23 @@ configuration. This mode rechecks the protected grant and listener binding at
 startup and before provider contact. Renewing the catalogue observation within
 the same grant and configuration retains the qualification identifier. A
 changed credential epoch, withdrawal or expired observation closes the route.
-The catalogue observer reports the qualification epoch for the Worker to pin
-in `gateways.personalCatalogueEpoch`. Select the exact receiver settings pin
-through `personalSenders.subscription` in the Host selection. The Worker
-verifies the enrolled installation and the selected receiver separately from
-the Build policy. Use a direct imported Build catalog with no signed gateway
-files, alternate routing preferences or pre-issued run grants. Match the Build
-policy's qualification to the same epoch and keep its expiry within the active
-grant. The authenticated qualification readback labels this evidence as
-`personal-installed-subscription-catalogue-v1`. A fresh observation is needed
-through each dispatch deadline. Expiry closes the route until refreshed.
-Refreshing the same epoch updates eligibility without changing the persisted
-stage quote, so the Worker can recover an already completed author dispatch and
-continue to independent review. Credential changes still require a new pin.
+The compatibility catalog uses the reported qualification epoch in
+`gateways.personalCatalogueEpoch`. A policy-bound personal Build can use the
+reported stable route in `gateways.personalBuildRoute` and the same value in
+its Build policy's `qualifiedEvidence`. Configure one catalog selector.
+Select the exact receiver settings pin through `personalSenders.subscription`
+in the Host selection. The Worker verifies the enrolled installation and
+selected receiver separately from the Build policy. Use a direct imported
+Build catalog with no signed gateway files, alternate routing preferences or
+pre-issued run grants.
+
+The authenticated qualification readback labels this evidence as
+`personal-installed-subscription-catalogue-v1`. A fresh observation must
+cover each dispatch deadline. After approved credential activation and any
+required disabled-sender rebind, a restarted Worker with the same stable route
+pin verifies the newly selected epoch. Each dispatch and receipt keeps its
+exact epoch. The prior Worker loses its dispatch authority and completed stage
+outputs stay available for the next stage.
 Supply the personal receiver's self-signed `localhost` certificate as its
 protected `listener.pem` and pin the DER SHA-256 in the receiver settings.
 The Worker trusts that exact certificate for this loopback route only.

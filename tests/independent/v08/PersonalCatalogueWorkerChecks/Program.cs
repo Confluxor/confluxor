@@ -141,6 +141,14 @@ try
     var budgetedEpoch = budgetedNative.LoadQualification().EvidenceDigest;
     var stable = budgetedNative.LoadQualification().StableBuildRoute ??
         throw new InvalidOperationException("The policy-bound receiver must identify its stable route.");
+    var stableConfiguration = configuration with { PersonalCatalogueEpoch = null, PersonalBuildRoute = stable };
+    var beforeRotation = new EngineeringGatewayRoutes(stableConfiguration, null, clock, personalInstallation: true,
+        personalCatalogue: workerSelection);
+    Require(beforeRotation.FindService(route.Id)?.EvidenceDigest == budgetedEpoch,
+        "the pinned stable configuration uses the exact currently activated receiver epoch");
+    Refuse(() => new EngineeringGatewayRoutes(stableConfiguration with { PersonalCatalogueEpoch = budgetedEpoch },
+        null, clock, personalInstallation: true, personalCatalogue: workerSelection),
+        "Worker refuses ambiguous stable and epoch catalogue selectors");
     int catalogueReads = 0;
     bool rejectCatalogue = false;
     var enteredCatalogue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -295,6 +303,13 @@ try
     Require(rotated.EvidenceDigest != budgetedEpoch && rotated.StableBuildRoute == stable && rotated.ModelQualificationCurrent &&
         await journal.ReadRetainedEngineeringOutputAsync(committed, default) == receipt.Text,
         "rotation changes the exact sender epoch and preserves the pinned route and completed artifact");
+    Require(beforeRotation.FindService(route.Id)?.ModelQualificationCurrent == false,
+        "the prior Worker cannot continue under its old receiver epoch after rotation");
+    var afterRotation = new EngineeringGatewayRoutes(stableConfiguration, null, clock, personalInstallation: true,
+        personalCatalogue: workerSelection);
+    Require(afterRotation.FindService(route.Id) is { ModelQualificationCurrent: true } current &&
+        current.EvidenceDigest == rotatedEpoch && current.StableBuildRoute == stable,
+        "an unchanged stable configuration opens the renewed exact receiver epoch after restart");
     var rotatedReader = new DedicatedSubscriptionAuthority(receiver, rotated, installation.Deployment, new UnreachableDispatch())
         { PersonalInstallation = installation };
     Require(await ReadOutcome(handoffToken, committed, rotatedReader) is IValueHttpResult

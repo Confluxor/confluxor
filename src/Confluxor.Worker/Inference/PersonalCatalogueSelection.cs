@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
@@ -65,13 +66,20 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
     private readonly SemaphoreSlim renewal = new(1);
     internal Func<Uri, HttpMessageHandler>? CatalogueTransport { get; init; }
 
-    internal QualifiedGateway Open(string expectedEpoch, TimeProvider clock, Func<bool>? credentialEpoch)
+    internal QualifiedGateway Open(string pinnedIdentity, TimeProvider clock, Func<bool>? credentialEpoch,
+        bool stableBuildRoute = false)
     {
-        if (!OperatingSystem.IsMacOS() || !QualifiedGateway.ValidDigest(expectedEpoch))
+        if (!OperatingSystem.IsMacOS() || !(stableBuildRoute
+            ? EngineeringGenerationInventory.Digest(pinnedIdentity) : QualifiedGateway.ValidDigest(pinnedIdentity)))
             throw Invalid();
         var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow(),
             allowExpiredCatalogue: true);
-        if (verified.EpochSha256 != expectedEpoch) throw Invalid();
+        if (stableBuildRoute
+            ? verified.Sender.Route.PersonalBuildBudget is null || verified.StableBuildRoute() != pinnedIdentity
+            : verified.EpochSha256 != pinnedIdentity) throw Invalid();
+        // The durable Build pins the route. This process still checks the exact
+        // activated credential and receiver epoch on every subsequent use.
+        var expectedEpoch = verified.EpochSha256;
         return QualifiedGateway.FromPersonalCatalogue(verified, clock, () => credentialEpoch?.Invoke() != false, Current,
             verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync);
 

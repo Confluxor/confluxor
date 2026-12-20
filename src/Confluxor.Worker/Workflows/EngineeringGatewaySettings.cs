@@ -13,6 +13,8 @@ public sealed record EngineeringGatewaySettings(string[] EvidenceFiles, Engineer
     public EngineeringRoutePreference? Routing { get; init; }
     public bool DirectIntents { get; init; }
     public string? PersonalCatalogueEpoch { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PersonalBuildRoute { get; init; }
 }
 
 /// <summary>Versioned deployment settings. Optional constructor parameters retain defaults in generated JSON metadata.</summary>
@@ -157,9 +159,10 @@ internal sealed class EngineeringGatewayRoutes
         Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false,
         PersonalCatalogueSelection? personalCatalogue = null, bool retainExpiredMetadata = false)
     {
-        var local = settings.PersonalCatalogueEpoch is not null;
+        var local = settings.PersonalCatalogueEpoch is not null || settings.PersonalBuildRoute is not null;
         if (settings.EvidenceFiles is not { Length: <= 16 } || settings.Runs is not { Length: <= 128 } ||
             settings.Runs.Length == 0 && !settings.DirectIntents ||
+            settings.PersonalCatalogueEpoch is not null && settings.PersonalBuildRoute is not null ||
             (local
                 ? !personalInstallation || personalCatalogue is null || settings.EvidenceFiles.Length != 0 ||
                     settings.Runs.Length != 0 || !settings.DirectIntents || settings.Routing is not null ||
@@ -182,7 +185,8 @@ internal sealed class EngineeringGatewayRoutes
         services = new(StringComparer.Ordinal);
         if (local)
         {
-            var service = personalCatalogue!.Open(settings.PersonalCatalogueEpoch!, clock, credentialEpoch);
+            var service = personalCatalogue!.Open((settings.PersonalBuildRoute ?? settings.PersonalCatalogueEpoch)!,
+                clock, credentialEpoch, stableBuildRoute: settings.PersonalBuildRoute is not null);
             Register(service);
         }
         foreach (var path in settings.EvidenceFiles)

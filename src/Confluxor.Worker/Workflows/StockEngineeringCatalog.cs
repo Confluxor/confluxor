@@ -363,7 +363,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         settings is { Version: 2, Profile: QualifiedProfile, WritablePaths.Length: 0, Checks.Length: 0,
             DockerExecutableBuild: null, WindowsExecutableBuild: null, ExpectedSourceSha256: null,
             PythonRangeCheck: null, JsonCheckPath: null, JsonCheckProperty: null, JsonCheckExpected: null,
-            ParallelAuthorPaths: null, NativeRoutes: null, Gateways.PersonalCatalogueEpoch: not null } &&
+            ParallelAuthorPaths: null, NativeRoutes: null,
+            Gateways: { PersonalCatalogueEpoch: not null } or { PersonalBuildRoute: not null } } &&
         settings.ReadPaths.All(GeneratedBuildPolicy.IsRemoteWorkspacePath);
 
     private static bool ValidChecks(StockEngineeringSettings settings)

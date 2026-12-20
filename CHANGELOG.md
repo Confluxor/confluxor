@@ -123,6 +123,9 @@
 - Verify the private remote-candidate commit marker before approving or
   publishing a policy-bound Build. Stop after a valid request to revise when
   the pinned revision budget is zero.
+- Let a policy-bound personal catalog pin the stable Build route through
+  credential rotation. The Worker still authenticates the current receiver
+  epoch before each dispatch.
 
 - Keep the macOS subscription TLS connection open for the installed route's
   qualified execution window, with bounded setup and response overhead.
