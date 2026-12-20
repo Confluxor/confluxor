@@ -11,6 +11,10 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
 {
     public PendingMeteredComputation? HeldComputation { get; init; }
 
+    public bool SenderConfirmedNotSent(Guid dispatch) => Job is
+        { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } id } && id == dispatch &&
+        !HasExactReceipt && !HasConflictingReceipt && LastTerminalReference == SchedulingTransaction.BuildNotSentReference(dispatch);
+
     public string? AcceptedIntegratedCandidate =>
         Job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true, DispatchId: not null } &&
         Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph: not null, Inputs.EngineeringIntent: not null } &&
@@ -167,8 +171,21 @@ public sealed partial class DurableScheduling
     internal async Task<PriorEngineeringStage?> ReadPriorStageAsync(string prefix, CancellationToken token)
     {
         if (storage is IEngineeringSchedulingReads reads) return await reads.ReadPriorStageAsync(prefix, token);
-        return (await storage.ReadAsync(token)).Jobs.Where(j => j.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(j => new PriorEngineeringStage(j.Work.Id, j.Work.WorkReference)).SingleOrDefault();
+        var snapshot = await storage.ReadAsync(token);
+        var candidates = snapshot.Jobs.Where(job => job.Work.WorkReference.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(job => (Job: job, Evidence: EngineeringRunEvidence.FromSnapshot(snapshot, job.Work.Id)))
+            .OrderByDescending(stage => snapshot.AcceptedBuildStageJobs.Contains(stage.Job.Work.Id))
+            .ThenByDescending(stage => stage.Job is { State: ScheduledState.Completed, TerminalConfirmed: true,
+                Reason: SchedulingReason.None, DispatchId: { } dispatch } && !stage.Evidence.SenderConfirmedNotSent(dispatch))
+            .ThenByDescending(stage => stage.Evidence.Current?.Inputs.BuildAttempt?.Number)
+            .Take(2).ToArray();
+        if (candidates.Length == 0) return null;
+        var first = candidates[0];
+        if (candidates.Length == 2 && (first.Evidence.Current?.Inputs.BuildAttempt is not { } latest ||
+            candidates[1].Evidence.Current?.Inputs.BuildAttempt is not { } earlier || latest.StepKey != earlier.StepKey ||
+            latest.Number == earlier.Number || first.Job.Work.WorkReference != candidates[1].Job.Work.WorkReference))
+            throw new InvalidOperationException("Ambiguous generated stage identity.");
+        return new(first.Job.Work.Id, first.Job.Work.WorkReference);
     }
 
     internal async Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token) =>

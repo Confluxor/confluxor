@@ -135,10 +135,12 @@ public sealed partial class SchedulingTransaction
                 !Guid.TryParseExact(bound.Inputs.Authority.Scope.Workspace, "D", out var workspace) ||
                 !IsWorkspaceAdministrator(workspace, recovery.Operator) || predecessor is null || previous is null ||
                 predecessor.Work.WorkReference != work.WorkReference || previous.StepKey != attempt.StepKey ||
-                !recovery.Matches(predecessor, work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now) ||
+                !recovery.Matches(predecessor, work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now,
+                    SenderConfirmedNotSent(predecessor)) ||
                 roleJobs.Where(job => job.Work.Id != work.Id).Any(job =>
                     RegisteredInputs(job)?.BuildAttempt is not { } registered || registered.StepKey != attempt.StepKey ||
-                    registered.Number >= attempt.Number || job.State != ScheduledState.ReconciliationRequired))
+                    registered.Number >= attempt.Number || job.State != ScheduledState.ReconciliationRequired &&
+                    !SenderConfirmedNotSent(job)))
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             return null;
         }
@@ -175,8 +177,14 @@ public sealed partial class SchedulingTransaction
             GeneratedStageIntent(child.Work.WorkReference)?.Intent is not { Policy.BuildPolicy: { } policy } intent)
             return false;
         return IsWorkspaceAdministrator(intent.Workspace, recovery.Operator) &&
-            recovery.Matches(predecessor, child.Work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now);
+            recovery.Matches(predecessor, child.Work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now,
+                SenderConfirmedNotSent(predecessor));
     }
+
+    private bool SenderConfirmedNotSent(ScheduledJob job) => job is
+        { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } &&
+        EngineeringRunEvidence.FromRecords(job, clarifications.LastOrDefault(item => item.JobId == job.Work.Id),
+            settlements.Values.Where(item => item.Evidence.JobId == job.Work.Id)).SenderConfirmedNotSent(dispatch);
 
     private static bool GeneratedParentAllows(ScheduledJob child, Func<Guid, ScheduledJob?> findJob,
         Func<Guid, ClarificationEvent?> checkpoint, Func<ScheduledStepInputs, bool> membershipAllows, DateTimeOffset now)

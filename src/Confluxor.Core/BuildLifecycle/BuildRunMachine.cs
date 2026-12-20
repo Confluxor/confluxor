@@ -36,10 +36,11 @@ public sealed record BuildStageRecovery(Guid Approval, Guid Operator, Guid Prede
     long PredecessorVersion, Guid SuccessorJob, int Attempt, DateTimeOffset ExpiresAt)
 {
     public bool Matches(Scheduling.ScheduledJob predecessor, Guid successor, int lastAttempt, int maximumAttempts,
-        DateTimeOffset now) => Approval != Guid.Empty && Operator != Guid.Empty &&
+        DateTimeOffset now, bool senderConfirmedNotSent = false) => Approval != Guid.Empty && Operator != Guid.Empty &&
         PredecessorJob == predecessor.Work.Id && PredecessorDispatch != Guid.Empty &&
         PredecessorDispatch == predecessor.DispatchId && predecessor.Version == PredecessorVersion &&
-        predecessor is { State: Scheduling.ScheduledState.ReconciliationRequired, TerminalConfirmed: false } &&
+        (predecessor is { State: Scheduling.ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
+            senderConfirmedNotSent && predecessor is { State: Scheduling.ScheduledState.Completed, TerminalConfirmed: true }) &&
         SuccessorJob == successor && SuccessorJob != Guid.Empty && SuccessorJob != PredecessorJob &&
         lastAttempt > 0 && Attempt > lastAttempt && Attempt - lastAttempt == 1 && Attempt <= maximumAttempts &&
         ExpiresAt.Offset == TimeSpan.Zero && ExpiresAt > now;

@@ -152,7 +152,11 @@ The proof carries no provider usage observation. Accounting can clear a
 typed Build attempt's assumed exposure only upon exact sender evidence
 that the attempt never entered transport. The stored disposition is
 separate from a successful stage artifact, and it cannot change untyped
-historical attempts. Bounded retry and restart acceptance remain open.
+historical attempts. The existing recovery action can authorize a distinct
+successor from this exact disposition. It checks the recorded predecessor
+version and configured attempt limit and must acquire fresh capacity. The
+original attempt and its non-send proof remain durable. Automatic retry
+classification and integrated restart acceptance remain open.
 
 The PostgreSQL lease transaction checks the pinned output ceiling per
 attempt and per Build run. It counts an original attempt's held, reported

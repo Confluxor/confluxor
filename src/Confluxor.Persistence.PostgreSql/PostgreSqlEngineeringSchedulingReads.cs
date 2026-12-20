@@ -63,7 +63,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             SELECT j.job_id,j.work_reference,j.step_key,j.attempt FROM orchestration.scheduled_jobs j
             LEFT JOIN orchestration.engineering_stage_outputs o ON o.job_id=j.job_id
             WHERE j.work_reference >= $1 AND j.work_reference < $2
-            ORDER BY (o.job_id IS NOT NULL) DESC, (j.state=5 AND j.terminal_confirmed AND j.reason=0) DESC,
+            ORDER BY (o.job_id IS NOT NULL) DESC, (j.state=5 AND j.terminal_confirmed AND j.reason=0
+                AND j.outcome_class IS DISTINCT FROM 1) DESC,
                 j.attempt DESC NULLS LAST, j.job_id LIMIT 2
             """, Text(referencePrefix), Text(referencePrefix[..^1] + ";"));
         await using var rows = await command.ExecuteReaderAsync(token);

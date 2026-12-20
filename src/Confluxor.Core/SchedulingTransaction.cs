@@ -356,7 +356,7 @@ public sealed partial class SchedulingTransaction
     {
         Validate(evidence);
         ArgumentNullException.ThrowIfNull(lease);
-        if (lease.JobId != evidence.JobId) return new(SchedulingStatus.Conflict);
+        if (lease.JobId != evidence.JobId || IsBuildNotSentReference(evidence.EvidenceReference)) return new(SchedulingStatus.Conflict);
         var failure = CheckLease(lease, out var job);
         if (failure is { Reason: not SchedulingReason.LeaseExpired })
             return failure with { Job = null };
@@ -368,9 +368,13 @@ public sealed partial class SchedulingTransaction
         return ApplySettlement(job, evidence);
     }
 
-    public SchedulingResult Reconcile(SettlementEvidence evidence)
+    public SchedulingResult Reconcile(SettlementEvidence evidence) => Reconcile(evidence, senderAttestedNotSent: false);
+
+    private SchedulingResult Reconcile(SettlementEvidence evidence, bool senderAttestedNotSent)
     {
         Validate(evidence);
+        if (IsBuildNotSentReference(evidence.EvidenceReference) != senderAttestedNotSent)
+            return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         if (Replay(evidence) is { } replay) return replay;
         if (!jobs.TryGetValue(evidence.JobId, out var job)) return new(SchedulingStatus.NotFound);
         // This zero-use local verification has a conclusive failure record. Financial

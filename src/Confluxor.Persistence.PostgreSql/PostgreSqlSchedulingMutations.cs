@@ -223,6 +223,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                     SELECT job_id FROM orchestration.scheduled_jobs WHERE job_id=$1 OR lease_token=$2 OR dispatch_id=$3
                     UNION SELECT job_id FROM accounting.settlement_events WHERE event_id=$4
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $10 AND work_reference < $11
+                    UNION SELECT history.job_id FROM orchestration.scheduled_jobs target
+                        JOIN orchestration.scheduled_jobs history ON
+                            history.work_reference >= ('v02-stage:' || split_part(target.work_reference, ':', 2) || ':')
+                            AND history.work_reference < ('v02-stage:' || split_part(target.work_reference, ':', 2) || ';')
+                        WHERE $5 AND target.job_id=$1 AND target.step_key IS NOT NULL
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $5 AND state IN (2,3,4)
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $6 AND state IN (2,3) AND lease_expires_at <= $8
                     UNION SELECT job_id FROM orchestration.scheduled_jobs WHERE $7 AND state=1 AND reason=$9

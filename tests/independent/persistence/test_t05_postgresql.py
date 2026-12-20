@@ -721,6 +721,9 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
             "Revocation preserves the original uncertain dispatch");
         var original = (await store.ReadEngineeringRunAsync(child.Id, default)).Current?.ProviderDispatch
             ?? throw new Exception("Exact original dispatch binding");
+        Check((await scheduler.ReconcileAsync(new(Guid.NewGuid(), child.Id, true, [new(outputTokens, 0)],
+            $"build-not-sent:{dispatch:N}"))).Status == SchedulingStatus.Conflict,
+            "An ordinary settlement cannot manufacture a sender non-send disposition");
         var nonSendReceipt = new AuthoritativeProviderOutcome(original, dispatch, ProviderTerminalOutcome.Failed, [])
             { SenderAttestedNotSent = true };
         var outcomeConstructor = typeof(SchedulingMutation.RecordProviderOutcome).GetConstructor(
@@ -740,6 +743,29 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
         Check(await outcome.ExecuteScalarAsync() is true &&
             (await store.ReadEngineeringRunAsync(child.Id, default)) is { HasExactReceipt: false, LastTerminalReference: var reference } &&
             reference == $"build-not-sent:{dispatch:N}", "Durable non-send accounting cannot stand in for an accepted result");
+
+        var stopped = (await store.ReadEngineeringRunAsync(child.Id, default)).Job!;
+        var freshChild = child with { Id = Guid.NewGuid() };
+        var allowed = new BuildStageRecovery(Guid.NewGuid(), actor, child.Id, dispatch, stopped.Version,
+            freshChild.Id, 2, DateTimeOffset.UtcNow.AddSeconds(35));
+        async Task<SchedulingResult> RegisterFromProof(ScheduledWork next, BuildStageRecovery recovery)
+        {
+            var registration = Register(next, definition);
+            registrationType.GetProperty("BuildRecovery", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(registration, recovery);
+            return await store.ApplyAsync(registration, default);
+        }
+        Check((await RegisterFromProof(freshChild, allowed with { PredecessorVersion = stopped.Version - 1 })).Status ==
+            SchedulingStatus.Denied, "Pre-disposition approval cannot authorize a new attempt against a changed predecessor");
+        Check((await RegisterFromProof(freshChild, allowed)).Status == SchedulingStatus.Applied &&
+            (await store.ReadPriorStageAsync(child.WorkReference[..^promptDigest.Length], default))?.Job == freshChild.Id,
+            "The explicit successor is current after a proven non-send without accepting the earlier attempt");
+        var competitor = freshChild with { Id = Guid.NewGuid() };
+        Check((await RegisterFromProof(competitor, allowed with { SuccessorJob = competitor.Id, Approval = Guid.NewGuid() })).Status ==
+            SchedulingStatus.Denied, "A distinct competitor cannot reuse the prior proof");
+        var acquiredSuccessor = await scheduler.AcquireAsync(freshChild.Id, "fixture-successor", Guid.NewGuid(), TimeSpan.FromSeconds(30));
+        Check(acquiredSuccessor.Job is { State: ScheduledState.Leased, DispatchId: null },
+            $"The exact successor acquires new capacity: {acquiredSuccessor.Status} / {acquiredSuccessor.Reason}");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
     }

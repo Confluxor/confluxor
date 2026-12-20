@@ -164,7 +164,9 @@ public sealed partial class DurableScheduling
 public sealed partial class SchedulingTransaction
 {
     internal static string BuildOutputLimitReference(Guid dispatch) => $"build-output-limit:{dispatch:N}";
-    internal static string BuildNotSentReference(Guid dispatch) => $"build-not-sent:{dispatch:N}";
+    private const string BuildNotSentPrefix = "build-not-sent:";
+    internal static string BuildNotSentReference(Guid dispatch) => $"{BuildNotSentPrefix}{dispatch:N}";
+    private static bool IsBuildNotSentReference(string reference) => reference.StartsWith(BuildNotSentPrefix, StringComparison.OrdinalIgnoreCase);
 
     internal SchedulingResult RecordHeldComputation(PendingMeteredComputation computation, Guid eventId)
     {
@@ -273,6 +275,6 @@ public sealed partial class SchedulingTransaction
         }
         return Reconcile(new(observation.Receipt, binding.Job, true,
             amounts.OrderBy(row => row.Resource.Kind).ThenBy(row => row.Resource.Currency, StringComparer.Ordinal)
-                .ThenBy(row => row.Resource.QuotaWindow, StringComparer.Ordinal).ToImmutableArray(), reference));
+                .ThenBy(row => row.Resource.QuotaWindow, StringComparer.Ordinal).ToImmutableArray(), reference), notSent);
     }
 }

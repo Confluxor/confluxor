@@ -319,12 +319,12 @@ public sealed partial class EngineeringWorkflowService
                         is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
                     settled = await scheduler.ReadEngineeringRunAsync(prior.Job, ct);
 
-                if (settled.Job is { State: ScheduledState.Completed, DispatchId: { } priorDispatch })
+                var senderConfirmedNotSent = settled.Job?.DispatchId is { } originalDispatch &&
+                    settled.SenderConfirmedNotSent(originalDispatch);
+                if (!senderConfirmedNotSent && settled.Job is { State: ScheduledState.Completed, DispatchId: { } priorDispatch })
                 {
                     if (settled.LastTerminalReference == SchedulingTransaction.BuildOutputLimitReference(priorDispatch))
                         return (await BlockForOutputLimitAsync(ct), default, null);
-                    if (settled.LastTerminalReference == SchedulingTransaction.BuildNotSentReference(priorDispatch))
-                        return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, parent), default, null);
                     if (!settled.HasExactReceipt || !settled.ConfirmsGeneratedStage(parent, checkpoint, role, priorDispatch) ||
                         hasCurrentIdentity?.Invoke() == false) return (Unavailable(), default, null);
                     var settledResponse = await ReadPersistedOutputAsync(settled, priorDispatch, ct);
@@ -335,12 +335,14 @@ public sealed partial class EngineeringWorkflowService
                         await faults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);
                     return (Unavailable(), default, null);
                 }
-                if (settled.Job is { State: ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired } pending)
+                if (settled.Job is { } pending && (senderConfirmedNotSent ||
+                    pending.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
                 {
                     if (stageRecovery is null || intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
                         !stageRecovery.Matches(pending, stageRecovery.SuccessorJob, recorded.Number,
-                            lifecycle.Stage(recorded.Stage).MaximumAttempts, clock.GetUtcNow()))
-                        return (new(SchedulingStatus.Deferred, pending.Reason, parent), default, null);
+                            lifecycle.Stage(recorded.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent))
+                        return (new(SchedulingStatus.Deferred, senderConfirmedNotSent ? SchedulingReason.PolicyDeferred : pending.Reason,
+                            parent), default, null);
                     priorRecovery = stageRecovery;
                     registeringSuccessor = true;
                 }
