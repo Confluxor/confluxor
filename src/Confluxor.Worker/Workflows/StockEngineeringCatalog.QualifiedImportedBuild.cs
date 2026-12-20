@@ -179,17 +179,20 @@ public sealed partial class StockEngineeringCatalog
         };
     }
 
-    public Task<bool> EnsureImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token)
+    public async Task<bool> EnsureImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token)
     {
         if (SelectLocal(binding.Intent) is not { } execution || !MatchesRecordedIntentGrant(execution, binding))
-            return Task.FromResult(false);
+            return false;
         var policy = execution.Configuration;
         var recipient = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var service = gateways?.FindService(recipient);
         return service is not null && Controls.MayDispatch(recipient) &&
             (service.ModelQualificationCurrent || service.InstallationCatalogueQualification && service.PersonalBuildBudget is not null)
-            ? service.EnsureCatalogueLaunchWindowAsync(token) : Task.FromResult(false);
+            && (binding.Intent.Policy.BuildPolicy is null ||
+                !OperatingSystem.IsWindows() &&
+                await execution.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture, token))
+            && await service.EnsureCatalogueLaunchWindowAsync(token);
     }
 
     public bool MatchesAdmittedBuild(EngineeringIntentExecution binding) =>
@@ -278,7 +281,8 @@ public sealed partial class StockEngineeringCatalog
         if (child == binding.Intent.Run || authority.Scope != binding.Intent.DirectAuthority().Scope ||
             authority.Requester != binding.Intent.Principal || !authority.MayAnswer(authority.Scope, authority.Requester) ||
             SelectLocal(binding.Intent) is not { } execution || !MatchesRecordedIntentGrant(execution, binding) ||
-            await PlanLocalAsync(execution, binding.Intent, binding.Source, token) is not { } build)
+            await PlanLocalAsync(execution, binding.Intent, binding.Source, token,
+                useSealedSource: binding.Intent.Policy.BuildPolicy is not null) is not { } build)
             return null;
 
         var now = clock.GetUtcNow();
@@ -306,7 +310,8 @@ public sealed partial class StockEngineeringCatalog
             !child.Resources.SequenceEqual(plan.Work.Resources) ||
             SelectLocal(binding.Intent) is not { } execution ||
             await ReadIntentInstructionAsync(execution, binding.Intent, binding.Source, token) is not { } instruction ||
-            await PlanLocalAsync(execution, binding.Intent, binding.Source, token) is not { } build)
+            await PlanLocalAsync(execution, binding.Intent, binding.Source, token,
+                useSealedSource: binding.Intent.Policy.BuildPolicy is not null) is not { } build)
             return null;
 
         var now = clock.GetUtcNow();

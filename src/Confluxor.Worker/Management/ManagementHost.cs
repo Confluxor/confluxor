@@ -255,6 +255,7 @@ public static class ManagementHost
                 throw new InvalidOperationException("A synthetic publisher requires the explicit rehearsal database and catalog.");
             if (engineeringFile is not null)
             {
+                var retainExpiredGatewayMetadata = profilePolicies?.MaximumBuildProviderExecutionSeconds() > 0;
                 if (generationFile != null)
                 {
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -262,12 +263,16 @@ public static class ManagementHost
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
                         providerEpoch is null ? null : providerEpoch.Current,deadline.Token,rehearsalPublisher != null,
-                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit);
+                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal,
+                        personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit,
+                        retainExpiredGatewayMetadata: retainExpiredGatewayMetadata);
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.LoadForInstallation(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: providerEpoch is null ? null : providerEpoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
-                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal, personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit);
+                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal,
+                    personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit,
+                    retainExpiredGatewayMetadata: retainExpiredGatewayMetadata);
                 if (managedPersonal && providerCredentials is null &&
                     (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");

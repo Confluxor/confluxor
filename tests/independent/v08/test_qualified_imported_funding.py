@@ -41,6 +41,50 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
     'catalog.Register(registry, null, artifacts);',
     'catalog.Register(registry, null, artifacts, store, Guid.Parse(Env("FIXTURE_DEPLOYMENT")));',
 ).replace(
+    'var recovery = catalog.ConfigureLocalBuild',
+    '''var draftArtifacts = new StockDraftArtifacts(catalog, artifacts);
+using var publisher = Environment.GetEnvironmentVariable("FIXTURE_PUBLICATION_FILE") is { } publicationFile
+    ? StockDraftPublication.Create(publicationFile, Env("FIXTURE_PUBLICATION_SHA256"), catalog, draftArtifacts, null,
+        rehearsalDatabase: true) : null;
+var recovery = catalog.ConfigureLocalBuild''',
+).replace(
+    'controls: catalog.Controls, outputs: outputs);',
+    'controls: catalog.Controls, outputs: outputs, publisher: publisher, gitReviews: publisher is null ? null : draftArtifacts);',
+).replace(
+    'var reviewed = await catalog.ReadLocalVerifiedBuildAsync',
+    '''if (action is "manifest" or "approve-draft" or "publish-draft" or "reconcile-draft")
+{
+    Require(publisher is not null, "load the pinned synthetic SCM publisher");
+    var intent = acquisition.Intent;
+    if (action == "manifest")
+    {
+        var manifest = await workflow.PrepareDraftAsync(workspaceId, intent.Task, actor, intent.Run, ct);
+        Require(manifest is not null, "materialize the exact independently verified candidate");
+        Console.WriteLine(JsonSerializer.Serialize(new { Digest = manifest!.Seal(), manifest.Git.CandidateCommit,
+            manifest.Git.CandidateTree }));
+    }
+    else
+    {
+        var digest = Env("FIXTURE_REVIEWED_DRAFT");
+        if (action == "approve-draft")
+        {
+            var approval = await workflow.ApproveDraftAsync(workspaceId, intent.Task, actor, intent.Run, digest, Current, ct);
+            Console.WriteLine(JsonSerializer.Serialize(new { Status = approval.Status.ToString() }));
+        }
+        else
+        {
+            var result = action == "publish-draft"
+                ? await workflow.PublishApprovedAsync(workspaceId, intent.Task, actor, intent.Run, digest, Current, ct)
+                : await workflow.ReconcilePublicationAsync(workspaceId, intent.Task, actor, intent.Run, digest, Current, ct);
+            var state = await store.ReadBuildStageClockAsync(intent, ct);
+            Console.WriteLine(JsonSerializer.Serialize(new { Status = result.State.ToString(), Lifecycle = state?.State.ToString(),
+                Reason = result.BuildReason?.ToString() }));
+        }
+    }
+    return 0;
+}
+var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
+).replace(
     'var profile = await store.SaveEngineeringCodeProfileAsync',
     '''
     if (Env("FIXTURE_FUNDING") == "MeteredMonetary")
@@ -166,7 +210,12 @@ if (action == "resume")''',
 class FundedRuntime(local.DockerDatabase):
     @classmethod
     def prepare(cls, case):
-        with patch.object(local, "DRIVER_SOURCE", DRIVER):
+        driver = DRIVER
+        if getattr(case, "retain_expired_gateway_metadata", False):
+            driver = driver.replace('var catalog = StockEngineeringCatalog.Load(', 'var catalog = StockEngineeringCatalog.LoadForInstallation(')
+            driver = driver.replace('Env("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"));',
+                                    'Env("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"), retainExpiredGatewayMetadata: true);')
+        with patch.object(local, "DRIVER_SOURCE", driver):
             super().prepare(case)
         cls.command("dotnet", str(cls.seed), "routes", *cls.seed_args, cls.source_task, data=cls.password + "\n")
 
@@ -181,7 +230,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
     def test_metered_monetary(self):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
-    def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None):
+    def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -208,6 +257,17 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         config.update(profile="qualified-inference", version=2,
                       checks=[], readPaths=[runtime.source_path], writablePaths=[],
                       gateways={"evidenceFiles": [str(qualification)], "runs": [], "directIntents": True})
+        if publication:
+            config.update(repository=self.repo, draftTarget=dict(repositoryId=str(peer["repositoryId"]),
+                repository=peer["repository"], targetBranch="main", reviewers=[runtime.owner]))
+            publication_file = self.local / "native-draft.json"
+            publication_pin = journey._local_policy(publication_file, dict(version=1, workspace=runtime.workspace,
+                repositoryKey=self.repo, repositoryId=str(peer["repositoryId"]), repository=peer["repository"], targetBranch="main",
+                apiTransport="classical", apiCredentialFile=peer["publicationApiCredential"], gitTransport="https-classical",
+                gitHttpsCredentialFile=peer["publicationGitCredential"], gitHttpsPublicKeyPin=peer["gitPublicKeyPin"], ssh=None,
+                branchContinuationApproved=True, remoteBuildsOnly=True,
+                fixture=dict(origin=peer["uri"], certificatePath=peer["cert"], certificateSha256=peer["pin"])))
+            env.update(FIXTURE_PUBLICATION_FILE=str(publication_file), FIXTURE_PUBLICATION_SHA256=publication_pin)
         catalog_pin = journey._local_policy(catalog, config)
         build = self.local / "qualified-build.json"
         checker = journey._BOUNDARY_CHECK.replace(
@@ -226,11 +286,15 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         if durable:
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=130,
                          heartbeatSeconds=2, maximumAttempts=2)
+            stages = [stage] * 9
+            if publication:
+                stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
+                stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
             policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=120, maximumInputBytes=229376,
                 maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=8192 if interrupt_stage is not None else 4096,
                 maximumFinalOutputBytes=8192,
                 maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0, maximumRevisionRounds=1,
-                stages=[stage] * 9)
+                stages=stages)
         profiles = dict(version=1, policies=[policy])
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, profiles)
@@ -267,6 +331,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             return next((line for line in result.stdout.splitlines() if line.startswith("{")), None)
 
         def restart_database():
+            if publication:
+                return
             self.docker("restart", "--time", "5", runtime.container)
             host, port = self.docker("port", runtime.container, "5432/tcp").rsplit(":", 1)
             self.assertEqual("127.0.0.1", host)
@@ -352,6 +418,36 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                           "Unknown subscription usage still commits its full output-token ceiling")
             self.assertIn(["4", "f", "9", "1", "0", "0", ""], original_capacity,
                           "An uncertain attempt releases occupancy independently of consumption")
+        if publication:
+            manifest = json.loads(run("manifest", 0))
+            self.assertRegex(manifest["CandidateCommit"], r"^[a-f0-9]{40}$")
+            self.assertRegex(manifest["CandidateTree"], r"^[a-f0-9]{40}$")
+            self.assertEqual(manifest, json.loads(run("manifest", 0)), "Exact commit and manifest survive process restart")
+            env["FIXTURE_REVIEWED_DRAFT"] = manifest["Digest"]
+            self.assertNotEqual("Published", json.loads(run("publish-draft", 0))["Status"])
+            self.assertEqual("", Path(peer["gitWrites"]).read_text())
+            self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+            self.assertEqual("Applied", json.loads(run("approve-draft", 0))["Status"])
+            self.state(refuseNextBranchWrite=True)
+            self.assertEqual("Retry", json.loads(run("publish-draft", 0))["Status"])
+            self.assertEqual("", Path(peer["gitWrites"]).read_text(), "The controlled Git failure precedes any ref write")
+            self.state(loseNextDraftReply=True)
+            lost = json.loads(run("publish-draft", 0))
+            self.assertIn(lost["Status"], ("Unavailable", "Retry"))
+            history = runtime.sql("orchestrix_test",
+                "SELECT state,stage,blocked_reason FROM orchestration.engineering_runs").stdout.strip()
+            self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()),
+                             f"One branch was pushed: {lost}, lifecycle {history}")
+            self.assertEqual(1, len(json.loads(Path(peer["pulls"]).read_bytes())),
+                             f"The SCM accepted the exact draft despite its lost acknowledgement: {lost}")
+            recovered = json.loads(run("reconcile-draft", 0))
+            self.assertEqual({"Status": "Published", "Lifecycle": "Published", "Reason": None}, recovered)
+            self.assertEqual(recovered, json.loads(run("publish-draft", 0)))
+            write, = [json.loads(line) for line in Path(peer["gitWrites"]).read_text().splitlines()]
+            self.assertEqual(manifest["CandidateCommit"], write["commit"])
+            self.assertEqual("refs/heads/orchestrix/draft/" + manifest["Digest"].lower(), write["ref"])
+            self.assertEqual(1, len(json.loads(Path(peer["pulls"]).read_bytes())))
+            self.assertEqual(1, Path(peer["requests"]).read_text().splitlines().count(f"POST /repos/{peer['repository']}/pulls"))
         print(f"{funding}: GitHub import admitted, four distinct author/review calls settled, "
               "protected Docker check passed, exact export survived restart.", flush=True)
 
@@ -565,6 +661,15 @@ class DurableReviewRevisionRecovery(FundedImportedBuild):
 
     def test_uncertain_revision_review_accepts_an_exact_successor_only(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, interrupt_stage=3)
+
+
+class DurableNativeDraftRecovery(FundedImportedBuild):
+    retain_expired_gateway_metadata = True
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_typed_native_draft_reconciles_exact_candidate(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True)
 
 
 if __name__ == "__main__":

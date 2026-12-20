@@ -254,7 +254,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
         string? gatewayTrustKey = null, Confluxor.Core.Persistence.IOrchestrationPersistence? executionHistory = null,
         Func<bool>? credentialEpoch = null, string? expectedRevision = null, string? gatewayTrustKeyDigest = null,
         bool personalInstallation = false, PersonalCatalogueSelection? personalCatalogue = null,
-        bool personalPreSubmit = false)
+        bool personalPreSubmit = false, bool retainExpiredGatewayMetadata = false)
     {
         if (!Path.IsPathFullyQualified(path) || !OperatingSystem.IsWindows() && (!TrustedParents(path) ||
             !File.Exists(path) || new FileInfo(path) is { Length: > 65536 } or { LinkTarget: not null }))
@@ -337,7 +337,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
             throw new InvalidDataException("Parallel author paths must be a nonempty proper subset of approved v2 writable paths.");
         var gateways = settings.Gateways is null ? null : new EngineeringGatewayRoutes(settings.Gateways,
             gatewayTrustKey, clock, settings.ParallelAuthorPaths is not null, credentialEpoch,
-            gatewayTrustKeyDigest, personalInstallation, personalCatalogue);
+            gatewayTrustKeyDigest, personalInstallation, personalCatalogue, retainExpiredGatewayMetadata);
         if (personalCatalogue is not null && gateways is null)
             throw new InvalidDataException("The selected personal receiver requires its exact engineering gateway catalog.");
         ValidateReviewedAuthorFixtures(settings, gateways);

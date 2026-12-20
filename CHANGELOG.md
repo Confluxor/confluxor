@@ -1,5 +1,12 @@
 # Changelog
 
+- Keep signed provider metadata readable after expiry for admitted Builds.
+  Expired routes remain disabled on restart while local verification and
+  publication continue under their own authority.
+- Resume a claimed draft branch intent after confirming its ref is absent.
+  The native writer can create only the exact approved ref and commit, and
+  checks the target again before the push.
+
 - Expose confirmed usage, assumed ceiling exposure, effective commitment and
   unresolved usage separately in the existing owner capacity view.
 

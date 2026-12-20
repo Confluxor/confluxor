@@ -60,7 +60,7 @@ PUBLICATION_API = "disposable-at03-publication-api-token"
 PUBLICATION_GIT = "disposable-at03-git-write-token"
 DRAFT_BRANCH = re.compile(r"orchestrix/draft/[0-9a-f]{64}\Z")
 OID = re.compile(r"[0-9a-f]{40}\Z")
-MARKER = re.compile(r"<!-- orchestrix-draft:([0-9A-F]{64}) -->\Z")
+MARKER = re.compile(r"<!-- orchestrix-draft:([0-9a-f]{64}|[0-9A-F]{64}) -->\Z")
 LOCK = threading.RLock()
 GATE = threading.Condition()
 HOLD_USED = False
@@ -459,6 +459,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             env["REMOTE_USER"] = "fixture-publication-writer"
         writing = service == "git-receive-pack" and self.command == "POST"
         with LOCK if writing else contextlib.nullcontext():
+            if writing:
+                state = json.loads(STATE.read_text())
+                if state.get("refuseNextBranchWrite") is True:
+                    state["refuseNextBranchWrite"] = False
+                    write_json(STATE, state)
+                    self.send_error(503)
+                    return
             previous = draft_refs() if writing else {}
             result = subprocess.run([GIT, "http-backend"], cwd=ROOT, env=env, input=body, capture_output=True, timeout=20)
             if result.returncode:

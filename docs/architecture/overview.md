@@ -815,6 +815,15 @@ graph. Local verification and draft preparation can reconstruct that exact
 plan without a current provider connection. A new inference dispatch still
 requires current sender authority.
 
+A policy-bound Worker may reopen expired, authenticated static gateway
+metadata with the route disabled. This lets completed stages continue through
+local verification and SCM publication. An expired gateway cannot admit,
+dispatch or recover a sender operation through that registration.
+
+The draft publisher may resume a branch intent whose ref is absent when it
+has no branch acknowledgement. The native Git writer uses an atomic
+create-only lease and rechecks the approved candidate and target at launch.
+
 The existing workspace receipt-recovery operation uses the authenticated
 sender's exact original dispatch binding to settle personal subscription
 usage. A missing sender observation leaves the reservations held. The

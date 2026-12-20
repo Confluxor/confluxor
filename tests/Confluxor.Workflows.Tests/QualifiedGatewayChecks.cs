@@ -71,6 +71,25 @@ internal static class QualifiedGatewayChecks
             var fixture = QualifiedGatewayFixture.Write(dir.FullName, now);
             var other = QualifiedGatewayFixture.Write(Path.Combine(dir.FullName, "other"), now);
             ExpectInvalid(() => QualifiedGateway.Load(fixture.Evidence, other.PublicKey, clock));
+            var expiredClock = new FixtureClock(now.AddHours(2));
+            ExpectInvalid(() => QualifiedGateway.Load(fixture.Evidence, fixture.PublicKey, expiredClock));
+            ExpectInvalid(() => QualifiedGateway.Load(fixture.Evidence, other.PublicKey, expiredClock,
+                null, retainExpiredMetadata: true));
+            var archived = QualifiedGateway.Load(fixture.Evidence, fixture.PublicKey, expiredClock, null,
+                retainExpiredMetadata: true);
+            await using (var dormant = new ProviderRegistry())
+            {
+                archived.Register(dormant);
+                if (dormant.ListRegistered() is not [{ Enabled: false, OutcomeAuthority: null }] ||
+                    archived.Current || archived.ModelQualificationCurrent)
+                    throw new Exception("Expired provider evidence cannot authorize an invocation or a sender lookup.");
+                try
+                {
+                    await dormant.AcquireAsync(archived.Route.ProviderId);
+                    throw new Exception("Historical provider evidence unexpectedly created an inference adapter.");
+                }
+                catch (InvalidOperationException) { }
+            }
             foreach (var mutate in new Action<JsonObject>[] {
                 e => e["expiresAt"] = now.AddSeconds(-1), e => e["endpoint"] = "http://fixture.invalid/v1/dispatch",
                 e => e["endpoint"] = "https://fixture.invalid/v1/dispatch?redirect=1",

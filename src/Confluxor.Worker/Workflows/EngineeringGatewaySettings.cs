@@ -154,7 +154,7 @@ internal sealed class EngineeringGatewayRoutes
     internal bool PersonalInstallation => personalInstallation;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string? trustKey, TimeProvider clock, bool parallelAuthors = false,
         Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false,
-        PersonalCatalogueSelection? personalCatalogue = null)
+        PersonalCatalogueSelection? personalCatalogue = null, bool retainExpiredMetadata = false)
     {
         var local = settings.PersonalCatalogueEpoch is not null;
         if (settings.EvidenceFiles is not { Length: <= 16 } || settings.Runs is not { Length: <= 128 } ||
@@ -185,7 +185,8 @@ internal sealed class EngineeringGatewayRoutes
         }
         foreach (var path in settings.EvidenceFiles)
         {
-            var service = QualifiedGateway.Load(path, trustKey!, clock, credentialEpoch, trustKeyDigest, personalInstallation);
+            var service = QualifiedGateway.Load(path, trustKey!, clock, credentialEpoch, trustKeyDigest, personalInstallation,
+                retainExpiredMetadata);
             Register(service);
             evidenceFiles.Add(service.Route.ProviderId, path);
         }

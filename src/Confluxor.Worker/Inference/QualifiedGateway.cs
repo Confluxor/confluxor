@@ -153,7 +153,8 @@ public sealed class QualifiedGateway
             throw new InvalidOperationException("The provider model qualification is already bound.");
     }
 
-    private bool BaseCurrent => CredentialEpoch?.Invoke() != false &&
+    private bool DormantMetadataOnly { get; init; }
+    private bool BaseCurrent => !DormantMetadataOnly && CredentialEpoch?.Invoke() != false &&
         (CatalogueRefresh is null || CurrentCatalogue() is not null) &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
     internal bool ReconciliationCurrent => BaseCurrent;
@@ -226,11 +227,12 @@ public sealed class QualifiedGateway
         Load(evidencePath, publicKeyPath, clock, null);
 
     internal static QualifiedGateway Load(string evidencePath, string publicKeyPath, TimeProvider? clock, Func<bool>? credentialEpoch,
-        string? publicKeyDigest = null, bool personalInstallation = false)
+        string? publicKeyDigest = null, bool personalInstallation = false, bool retainExpiredMetadata = false)
     {
         try
         {
-            return Load(ReadTrustedFile(evidencePath, 32768), ReadTrustedFile(publicKeyPath, 4096), clock, credentialEpoch, publicKeyDigest, personalInstallation);
+            return Load(ReadTrustedFile(evidencePath, 32768), ReadTrustedFile(publicKeyPath, 4096), clock, credentialEpoch,
+                publicKeyDigest, personalInstallation, retainExpiredMetadata);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -239,7 +241,7 @@ public sealed class QualifiedGateway
     }
 
     internal static QualifiedGateway Load(byte[] evidence, byte[] spki, TimeProvider? clock, Func<bool>? credentialEpoch,
-        string? publicKeyDigest = null, bool personalReceiver = false)
+        string? publicKeyDigest = null, bool personalReceiver = false, bool retainExpiredMetadata = false)
     {
         try
         {
@@ -316,7 +318,8 @@ public sealed class QualifiedGateway
                 || endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0
                 || e.InputBytes is < 1 or > 98304 || e.InputTokens is < 1 or > 65536
                 || e.OutputTokens is < 1 or > 8192 || e.OutputBytes is < 1 or > 32768 || e.Currency != "USD"
-                || e.VerifiedAt > time.GetUtcNow() || e.StatusExpiresAt <= time.GetUtcNow() || e.StatusExpiresAt > e.ExpiresAt
+                || e.VerifiedAt > time.GetUtcNow() || e.StatusExpiresAt <= e.VerifiedAt ||
+                    !retainExpiredMetadata && e.StatusExpiresAt <= time.GetUtcNow() || e.StatusExpiresAt > e.ExpiresAt
                 || e.ExpiresAt - e.VerifiedAt > TimeSpan.FromDays(30)
                 || e.Observations is not { Length: >= 2 and <= 32 }
                 || e.Observations.Any(o => o is null || !Identifier(o.Fixture) || !Identifier(o.ReviewVersion)
@@ -371,7 +374,7 @@ public sealed class QualifiedGateway
             if (e.TransportPolicy == "hybrid-required")
                 _ = HybridCurlTransport.RequireConfigured();
             return new(e, Convert.ToHexString(SHA256.HashData(envelope.Payload)), funding, location, endpoint, time)
-            { CredentialEpoch = credentialEpoch };
+            { CredentialEpoch = credentialEpoch, DormantMetadataOnly = retainExpiredMetadata && e.StatusExpiresAt <= time.GetUtcNow() };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
             or CryptographicException or ArgumentException or InvalidOperationException or DllNotFoundException or
@@ -386,7 +389,7 @@ public sealed class QualifiedGateway
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
         Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default, bool personalInstallation = false)
     {
-        if (!BaseCurrent || UsesPersonalSubscription && !personalInstallation) throw Invalid();
+        if (!BaseCurrent && !DormantMetadataOnly || UsesPersonalSubscription && !personalInstallation) throw Invalid();
         var yes = CapabilitySupport.Supported;
         var no = CapabilitySupport.Unsupported;
         var monetary = MonetaryExecutionPolicy.IsMonetary(Funding);
@@ -405,9 +408,9 @@ public sealed class QualifiedGateway
             PreventsAdditionalUsageCredits = Funding == ExecutionFunding.Subscription && !UsesPersonalSubscription ? yes : CapabilitySupport.Unknown,
             PerInvocationMonetaryLimit = monetary ? yes : no
         };
-        var outcomes = Evidence.Native is not null && Evidence.DedicatedMetered is null && artifacts is not null
+        var outcomes = !DormantMetadataOnly && Evidence.Native is not null && Evidence.DedicatedMetered is null && artifacts is not null
             ? new NativeOutcomeJournal(this, artifacts) : null;
-        var meteredOutcomes = Evidence.DedicatedMetered is { } metered && artifacts is not null
+        var meteredOutcomes = !DormantMetadataOnly && Evidence.DedicatedMetered is { } metered && artifacts is not null
             ? artifacts.CreateDedicatedMeteredOutcomeJournal(new(EvidenceDigest, EvidenceDigest, Route.ProviderId, Route.Model,
                 PriceVersion, "USD", InputTokens, OutputTokens, MaximumUsd,
                 Convert.ToHexString(SHA256.HashData(Evidence.InstrumentPublicKey!)), metered.AuthorityKeySha256)
@@ -418,14 +421,14 @@ public sealed class QualifiedGateway
                 },
                 Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
             : null;
-        var exclusive = artifacts?.ProviderDispatch(Clock);
+        var exclusive = DormantMetadataOnly ? null : artifacts?.ProviderDispatch(Clock);
         var subscriptionOutcomes = InstallationCatalogueQualification && UsesPersonalSubscription &&
             PersonalBuildBudget is not null && artifacts is not null && custody is not null
             ? new DedicatedSubscriptionOutcomeJournal(this, artifacts,
                 () => custody.Read(Route.ProviderId, Route.Model, CredentialVariable),
                 () => GatewayInferenceProvider.CreatePinnedTransport(this, () => custody.Current)) : null;
 
-        bool Ready() => (Evidence.DedicatedMetered is not null
+        bool Ready() => !DormantMetadataOnly && (Evidence.DedicatedMetered is not null
             ? meteredOutcomes is not null && deployment != Guid.Empty
             : Evidence.DedicatedSubscription is not null || !RequiresSubscriptionInputBound && !RequiresBedrockExposureBound || exclusive is not null)
             && HasPreventiveLimits(Clock.GetUtcNow());
@@ -442,7 +445,7 @@ public sealed class QualifiedGateway
                 (IProviderOutcomeAuthority?)subscriptionOutcomes ?? outcomes,
             committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest,
             personalProviderManagedSubscription: UsesPersonalSubscription,
-            credentialGeneration: Evidence.DedicatedSubscription is not null || Evidence.DedicatedMetered is not null
+            credentialGeneration: !DormantMetadataOnly && (Evidence.DedicatedSubscription is not null || Evidence.DedicatedMetered is not null)
                 ? custody?.SelectedGeneration(Route) : null, stableBuildRoute: StableBuildRoute);
     }
 

@@ -71,7 +71,7 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
     public Task<DraftPublishResult> PublishAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>> claimCreate,
         CancellationToken token, bool reconcileOnly = false) =>
-        PublishCoreAsync(intent, stillApproved, null, claimCreate, token, reconcileOnly, false, null);
+        PublishCoreAsync(intent, stillApproved, null, claimCreate, token, reconcileOnly, false, false, null);
 
     public Task<DraftPublishResult> ContinueAsync(DraftPublicationIntent intent, bool hasClaim,
         IReadOnlySet<DraftContinuationStage> stages, Func<CancellationToken, Task<bool>> stillApproved,
@@ -85,12 +85,17 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         Func<DraftContinuationStage, CancellationToken, Task<bool>> advance, CancellationToken token) =>
         PublishCoreAsync(intent, stillApproved, verifyEffect, claimBranch, token,
             hasClaim && (!stages.Contains(DraftContinuationStage.BranchIntent) ||
-                stages.Contains(DraftContinuationStage.DraftIntent)), hasClaim, advance);
+                stages.Contains(DraftContinuationStage.DraftIntent)), hasClaim,
+            mayCreateMissingBranch: intent.ExecutionPolicy is not null && branches is GitCreateDraftBranch &&
+                stages.Contains(DraftContinuationStage.BranchIntent) &&
+                !stages.Contains(DraftContinuationStage.BranchAcknowledged) &&
+                !stages.Contains(DraftContinuationStage.BranchReconciled),
+            advance);
 
     private async Task<DraftPublishResult> PublishCoreAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillApproved, Func<CancellationToken, Task<bool>>? verifyEffect,
         Func<CancellationToken, Task<bool>> claimCreate,
-        CancellationToken token, bool reconcileOnly, bool hasClaim,
+        CancellationToken token, bool reconcileOnly, bool hasClaim, bool mayCreateMissingBranch,
         Func<DraftContinuationStage, CancellationToken, Task<bool>>? advance)
     {
         var m = intent.Manifest;
@@ -150,8 +155,9 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 return new(DraftPublishState.Conflict);
             if (!await CurrentTarget() || !await stillApproved(token)) return Conflict();
 
-            // An existing claim permits observing the branch. It cannot authorize a second push.
-            if (hasClaim && remote is null || !hasClaim && advance is not null && remote is not null)
+            // A typed Build may resume a branch intent before acknowledgement.
+            // The native writer atomically creates only a missing ref at the approved SHA.
+            if (hasClaim && remote is null && !mayCreateMissingBranch || !hasClaim && advance is not null && remote is not null)
                 return new(DraftPublishState.Retry);
             if (!hasClaim && !await claimCreate(token)) return new(DraftPublishState.Retry);
             // A claim can outlive its actor's permission. Refuse a known withdrawal before starting another outbound read.
@@ -162,7 +168,7 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 return new(DraftPublishState.Retry);
             if (remote is null)
             {
-                if (hasClaim) return new(DraftPublishState.Retry);
+                if (hasClaim && !mayCreateMissingBranch) return new(DraftPublishState.Retry);
                 if (!await CurrentTarget() || !await stillApproved(token)) return Conflict();
                 if (configured.BranchSource is { } lease)
                 {

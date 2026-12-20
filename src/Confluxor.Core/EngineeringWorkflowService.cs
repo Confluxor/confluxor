@@ -117,10 +117,22 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             ? localVerification ? ((IQualifiedImportedBuildStages)plans).MatchesSealedLocalBuild(intent, checkpoint.Inputs.StageGraph!)
                 : ((IQualifiedImportedBuildStages)plans).MatchesAdmittedBuild(intent)
             : scoped?.IsIntentCurrent(intent) == true);
-        if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
-            !MatchesContinuation() || !(localVerification ? await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token) :
-                await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token))))
-            return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        if (intent is not null)
+        {
+            if (scoped is null || storage is not IEngineeringIntentScheduling intents || !MatchesContinuation())
+                return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+            var sourceCurrent = localVerification ? await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token) :
+                await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, token);
+            if (!sourceCurrent)
+            {
+                if (durableImportedBuild && !localVerification && hasCurrentIdentity?.Invoke() != false &&
+                    storage is IBuildStageOutputStore clocked &&
+                    await clocked.ReadBuildStageClockAsync(intent.Intent, token) is { Revoked: false } &&
+                    await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token))
+                    return await Refuse(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, BuildReasonCode.AuthorityRenewalPending);
+                return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+            }
+        }
         if (storage is IEngineeringIntentScheduling execution && await execution.IsEngineeringRunSupersededAsync(run, token))
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.TaskExecutionConflict);
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
@@ -294,10 +306,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 : inference.Scheduling, output);
         }
 
-        async Task<(SchedulingResult, EngineeringModeOutput?)> Refuse(SchedulingStatus status, SchedulingReason reason)
+        async Task<(SchedulingResult, EngineeringModeOutput?)> Refuse(SchedulingStatus status, SchedulingReason reason,
+            BuildReasonCode? buildReason = null)
         {
             await RecordDenialAsync(GovernanceRule.EngineeringContinuation, principal, request, reason, token);
-            return (new(status, status == SchedulingStatus.NotFound ? SchedulingReason.None : reason), null);
+            return (new SchedulingResult(status, status == SchedulingStatus.NotFound ? SchedulingReason.None : reason)
+                { BuildReason = buildReason }, null);
         }
     }
 
