@@ -10,6 +10,7 @@ using Confluxor.Worker.Management;
 using Confluxor.Worker.Transport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Win32.SafeHandles;
 
 namespace Confluxor.Worker.Inference;
 
@@ -27,8 +28,10 @@ internal sealed class DedicatedSubscriptionAuthority(
     {
         try
         {
-            if (!context.Request.IsHttps || context.Request.ContentLength > DedicatedSubscriptionHandoff.PermitLimit(gateway) ||
-                !MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var content) || content.MediaType != "application/json" ||
+            var outcomeRead = DedicatedSubscriptionHandoff.IsOutcomeRead(context.Request.ContentType);
+            var requestLimit = outcomeRead ? DedicatedSubscriptionHandoff.OutcomeBindingBytes : DedicatedSubscriptionHandoff.PermitLimit(gateway);
+            if (!context.Request.IsHttps || context.Request.ContentLength > requestLimit ||
+                !outcomeRead && (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var content) || content.MediaType != "application/json") ||
                 context.Request.Headers.ContentEncoding.Count != 0 ||
                 !AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(), out var authorization) ||
                 authorization.Scheme != "Bearer" || !GatewayInferenceProvider.ValidToken(authorization.Parameter))
@@ -39,7 +42,13 @@ internal sealed class DedicatedSubscriptionAuthority(
             if (!CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(authorization.Parameter!))))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
-                size.MaxRequestBodySize = DedicatedSubscriptionHandoff.PermitLimit(gateway);
+                size.MaxRequestBodySize = requestLimit;
+            if (outcomeRead)
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                var outcome = await ReadOutcomeAsync(root, context.Request.Body, context.RequestAborted);
+                return outcome is null ? Results.NotFound() : Results.Json(outcome, QualifiedGateway.Json);
+            }
             var receipt = await ExecuteAsync(context.Request.Body, context.RequestAborted);
             return receipt is null ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.Json(receipt, QualifiedGateway.Json);
         }
@@ -48,6 +57,35 @@ internal sealed class DedicatedSubscriptionAuthority(
         {
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    private async Task<DedicatedSubscriptionHandoff.Outcome?> ReadOutcomeAsync(SafeFileHandle root,
+        Stream input, CancellationToken token)
+    {
+        if (!gateway.UsesPersonalSubscription || PersonalInstallation is null ||
+            gateway.Evidence.DedicatedSubscription is not { } qualification) return null;
+        byte[] bytes = new byte[DedicatedSubscriptionHandoff.OutcomeBindingBytes + 1];
+        int count = await input.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token);
+        if (count == bytes.Length ||
+            JsonSerializer.Deserialize<ProviderDispatchBinding>(bytes.AsSpan(0, count), QualifiedGateway.Json) is not { } binding ||
+            binding.Qualification != gateway.EvidenceDigest || binding.FundingAuthority is not null ||
+            !QualifiedGateway.ValidDigest(binding.ReservationDigest)) return null;
+        var configuration = ReadSenderConfiguration(root, qualification);
+        return configuration is not null && ExclusiveProviderDispatch.ReadSubscriptionOutcome(configuration, binding,
+            PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes) is { } receipt
+            ? new(binding, receipt) : null;
+    }
+
+    private DedicatedProviderSender.Configuration? ReadSenderConfiguration(SafeFileHandle root,
+        QualifiedGateway.DedicatedSubscriptionQualification qualification)
+    {
+        var bytes = DedicatedProviderSender.Read(root, "configuration.json", 16384);
+        if (DedicatedProviderSender.Digest(bytes) != qualification.ConfigurationSha256) return null;
+        var configuration = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(bytes, QualifiedGateway.Json);
+        return configuration is { RequireCommittedHandoff: true } && configuration.Route == gateway.DedicatedSubscriptionRoute &&
+            configuration.AuthorizationKeySha256 == qualification.AuthorityKeySha256 && configuration.InputTokens == gateway.InputTokens &&
+            configuration.PriceVersion == gateway.PriceVersion && configuration.TransportPolicy == gateway.Evidence.TransportPolicy &&
+            PersonalSenderInstallation.Allows(configuration, PersonalInstallation, directory) ? configuration : null;
     }
 
     internal async Task<DedicatedSubscriptionHandoff.Receipt?> ExecuteAsync(Stream input, CancellationToken token)
@@ -78,15 +116,8 @@ internal sealed class DedicatedSubscriptionAuthority(
 
         using var root = PosixPrivateStorage.OpenDirectory(directory);
         PosixPrivateStorage.RequireExclusiveAcl(root);
-        var configurationBytes = DedicatedProviderSender.Read(root, "configuration.json", 16384);
-        if (DedicatedProviderSender.Digest(configurationBytes) != qualification.ConfigurationSha256)
-            return null;
-        var configuration = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configurationBytes, QualifiedGateway.Json);
-        if (configuration is not { RequireCommittedHandoff: true } || configuration.Route != gateway.DedicatedSubscriptionRoute ||
-            configuration.AuthorizationKeySha256 != qualification.AuthorityKeySha256 || configuration.InputTokens != gateway.InputTokens ||
-            configuration.PriceVersion != gateway.PriceVersion || configuration.TransportPolicy != gateway.Evidence.TransportPolicy ||
-            !PersonalSenderInstallation.Allows(configuration, PersonalInstallation, directory))
-            return null;
+        var configuration = ReadSenderConfiguration(root, qualification);
+        if (configuration is null) return null;
 
         var key = DedicatedProviderSender.Read(root, "permit-authority.pkcs8", 4096);
         byte[] signature;

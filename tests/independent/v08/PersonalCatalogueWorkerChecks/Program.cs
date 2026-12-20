@@ -9,6 +9,7 @@ using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
+using Microsoft.AspNetCore.Http;
 
 [assembly: SupportedOSPlatform("macos")]
 
@@ -168,6 +169,27 @@ try
         !budgetedNative.LoadQualification(allowExpiredCatalogue: true).ModelQualificationCurrent,
         "expired catalogue permits custody startup with dispatch closed");
     Refuse(() => budgetedNative.LoadQualification(), "expired catalogue cannot authorize a native handoff");
+
+    const string handoffToken = "synthetic-outcome-capability";
+    Write(receiver, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes(handoffToken)));
+    var committed = new ProviderDispatchBinding(workspace, grant.Member, work.Id, Guid.NewGuid(), 1,
+        route.Id, route.Model, ExecutionFunding.Subscription, budgetedEpoch, null, work.WorkVersion, keyDigest)
+        { PersonalProviderManagedSubscription = true };
+    var wire = "synthetic sender input"u8.ToArray();
+    var exactPermit = new ExclusiveProviderDispatch(ledger, clock);
+    await exactPermit.SendAsync(work.Id, clock.Now.AddSeconds(30), wire, () => true, _ => Task.FromResult(true), default);
+    var receipt = new DedicatedSubscriptionHandoff.Receipt(committed.Dispatch, DedicatedProviderSender.Digest("permit"u8.ToArray()),
+        ExecutionStatus.Succeeded, "synthetic retained result", new(8, 0, null, 6, null));
+    ExclusiveProviderDispatch.RecordSubscriptionOutcome(budgetedSender, committed, DedicatedProviderSender.Digest(wire), receipt, 8192);
+    var reader = new DedicatedSubscriptionAuthority(receiver, budgetedNative.LoadQualification(allowExpiredCatalogue: true),
+        installation.Deployment, new UnreachableDispatch()) { PersonalInstallation = installation };
+    Require(await ReadOutcome(handoffToken, committed) is IValueHttpResult { Value: DedicatedSubscriptionHandoff.Outcome exact } &&
+        exact.Binding == committed && exact.Receipt == receipt,
+        "authenticated readback returns the exact original journal receipt while the catalogue is expired");
+    Require(await ReadOutcome(handoffToken, committed with { LeaseEpoch = 2 }) is IStatusCodeHttpResult { StatusCode: 404 } &&
+        await ReadOutcome("wrong-token", committed) is IStatusCodeHttpResult { StatusCode: 403 },
+        "outcome readback refuses mismatched dispatch identity and incorrect receiver authority");
+
     Require(await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&
         budgetedNative.LoadQualification().ModelQualificationCurrent,
         "both Worker and receiver see the renewal after expiry");
@@ -181,6 +203,17 @@ try
     Require(!await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 3,
         "Worker refuses a changed credential without even attempting a catalogue read");
     return 0;
+
+    Task<IResult> ReadOutcome(string token, ProviderDispatchBinding binding)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = "https";
+        context.Request.ContentType = DedicatedSubscriptionHandoff.OutcomeMediaType;
+        context.Request.Headers.Authorization = "Bearer " + token;
+        context.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(binding, QualifiedGateway.Json));
+        context.Request.ContentLength = context.Request.Body.Length;
+        return reader.HandleAsync(context);
+    }
 
     string Settings(DedicatedSubscriptionNativeHost.Settings value)
     {
@@ -241,4 +274,11 @@ sealed class TestClock(DateTimeOffset now) : TimeProvider
 {
     internal DateTimeOffset Now { get; set; } = now;
     public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class UnreachableDispatch : ISenderDispatchAuthority
+{
+    public Task<Task<T>?> BeginAsync<T>(ProviderDispatchBinding binding, string task, SubscriptionInputDispatchCheck check,
+        DateTimeOffset deadline, Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
+        throw new Exception("An outcome read must never enter sender dispatch authority.");
 }

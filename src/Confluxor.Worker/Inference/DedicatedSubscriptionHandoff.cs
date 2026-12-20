@@ -16,8 +16,13 @@ internal static class DedicatedSubscriptionHandoff
     internal const int MaximumPermitBytes = 2 * SubscriptionInputLimits.MaximumSupportedSerializedBytes + 8192;
     // Bound for the journal's exact dispatch metadata, in addition to its ordinary wire receipt.
     internal const int OutcomeBindingBytes = 4096;
+    internal const string OutcomeMediaType = "application/vnd.confluxor.subscription-outcome+json";
+
+    internal static bool IsOutcomeRead(string? contentType) =>
+        MediaTypeHeaderValue.TryParse(contentType, out var content) && content.MediaType == OutcomeMediaType;
 
     internal sealed record Receipt(Guid Dispatch, string PermitSha256, ExecutionStatus Status, string? Text, TokenUsage? Usage);
+    internal sealed record Outcome(ProviderDispatchBinding Binding, Receipt Receipt);
 
     internal static bool MatchesBinding(ProviderDispatchBinding binding, ScheduledProviderScope scope, QualifiedGateway gateway) =>
         binding.LeaseEpoch > 0 && binding.Workspace == scope.Workspace && binding.Principal == scope.Member &&

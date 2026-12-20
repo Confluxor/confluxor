@@ -177,7 +177,9 @@ internal static class DedicatedSubscriptionNativeHost
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             try
             {
-                var gateway = state.LoadQualification();
+                var outcomeRead = state.Configuration.MeteredWorkspace is null &&
+                    DedicatedSubscriptionHandoff.IsOutcomeRead(context.Request.ContentType);
+                var gateway = state.LoadQualification(allowExpiredCatalogue: outcomeRead);
                 return await receive(gateway, context);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or

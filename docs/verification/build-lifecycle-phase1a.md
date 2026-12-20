@@ -69,9 +69,12 @@ its existing private, non-reclaimable permit directory before acknowledging it.
 The journal binds the exact dispatch, lease epoch, reservation digest, request
 digest and permit digest. Local readback rejects an altered binding, missing
 receipt or conflicting replacement. The Worker keeps an unacknowledged remote
-Build dispatch uncertain when its local attempt counter reports zero. Trusted
-remote readback and sender-attested no-send classification remain part of the
-Phase 1B integration.
+Build dispatch uncertain when its local attempt counter reports zero. The
+native subscription receiver can authenticate a read of the original journal
+entry over the existing listener. It returns exactly the matched dispatch and
+receipt, including when the short catalogue observation has expired. The read
+route has no provider dispatch callback. Worker-side readback and settlement,
+and sender-attested no-send classification, remain part of the integration.
 
 The budgeted personal catalogue path can open a pinned selection after the
 catalogue receipt expires. Sender startup may establish private custody in
