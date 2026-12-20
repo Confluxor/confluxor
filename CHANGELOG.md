@@ -1,5 +1,9 @@
 # Changelog
 
+- Advance policy-bound publication with the existing exact approval, branch
+  readback and draft receipt transactions. Use pinned per-stage Git and API
+  budgets and retain exact receipt reconciliation after an interrupted effect.
+
 - Record a policy-bound remote Build's exact reviewed commit manifest and
   advance it to the existing draft approval boundary. Refuse replacement of
   the pinned commit or tree, and report missing or corrupt verified artifacts

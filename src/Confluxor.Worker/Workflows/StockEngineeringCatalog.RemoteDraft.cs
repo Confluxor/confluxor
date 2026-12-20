@@ -35,7 +35,9 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
     }
 
     private bool RemoteDraftGrantCurrent(EngineeringIntentExecution binding) =>
-        binding.Intent.Imported
+        binding.Intent.Policy.BuildPolicy is not null
+            ? SelectLocal(binding.Intent) is not null && ExactIntentSource(binding.Intent, binding.Source)
+            : binding.Intent.Imported
             ? SelectLocal(binding.Intent) is { } selected && MatchesRecordedIntentGrant(selected, binding)
             : IsIntentCurrent(binding);
 
@@ -97,7 +99,7 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
         try
         {
             review = await ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: false, operation,
-                expectedReference: admission.Reference, requireIntactCandidate: buildPolicy is not null);
+                expectedReference: admission.Reference, requireIntactCandidate: buildPolicy is not null, forPublication: true);
         }
         catch (InvalidDataException) when (buildPolicy is not null && storage is IBuildRunFaultStore faults)
         {
@@ -138,6 +140,13 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
             await ReadRemoteDraftAsync(manifest.Workspace, manifest.Task, manifest.Run, manifest.Reviewer, token) is not { } admission ||
             admission.Reference != manifest.AcceptedEvidence || SelectLocal(admission.Binding.Intent) is not { } selected)
             return false;
+        if (admission.Binding.Intent is { Policy.BuildPolicy: { } policy } intent)
+        {
+            if (storage is not IBuildStageOutputStore stages ||
+                await stages.ReadBuildStageClockAsync(intent, token) is not { Revoked: false } clock ||
+                requireCurrentBase && !clock.PublicationWindowOpen(policy))
+                return false;
+        }
         return requireCurrentBase
             ? await CheckCapturedRemoteSourceAsync(selected, admission.Binding, token)
             : await selected.Capture.RemoteRepositoryCurrentAsync(admission.Binding, AllowsLoopbackSourceFixture, token);
@@ -150,14 +159,15 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
         var m = intent.Manifest;
         var accepted = await ReadRemoteDraftAsync(m.Workspace, m.Task, m.Run, m.Reviewer, token);
         if (accepted is not { } admission || admission.Reference != m.AcceptedEvidence || m.Seal() != intent.Digest ||
-            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token) is not { } review ||
+            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token,
+                expectedReference: m.AcceptedEvidence, forPublication: true) is not { } review ||
             review.Candidate.DiffDigest != m.DiffDigest || DraftReviewManifest.Report(review.Candidate) != m.ReportDigest)
             return false;
         return await WithRemoteDraftAsync(admission.Binding, review, Current, async (git, directory, ct) =>
         {
             if (git != m.Git || !await Current(ct)) return null;
             return await use(directory, ct) ? git : null;
-        }, token) is not null;
+        }, token, useCallerDeadline: intent.ExecutionPolicy is not null) is not null;
 
         async Task<bool> Current(CancellationToken ct) => await stillAuthorized(ct) &&
             await ReadRemoteDraftAsync(m.Workspace, m.Task, m.Run, m.Reviewer, ct) is { } fresh &&

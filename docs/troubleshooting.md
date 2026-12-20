@@ -1,5 +1,18 @@
 # Troubleshooting
 
+## Verified Build cannot prepare a draft
+
+`ArtifactIntegrityError` means the verified candidate or diff could not be
+loaded intact from private artifact custody. Preserve the run and its receipts.
+Use an independently verified copy of the exact original artifact to reconcile
+custody. A regenerated diff requires a new review and verification.
+
+If an approved push or draft creation loses its acknowledgement, inspect the
+recorded publication claim and use exact publication reconciliation. The lookup
+checks the approved head, base, repository and draft marker before recording a
+receipt. A changed target base requires separate disposition under the existing
+approval boundary.
+
 If a personal subscription Build is refused for output capacity after
 qualification, check both global and selected provider limits and the
 qualification operation's recorded usage. Build admission covers up to four

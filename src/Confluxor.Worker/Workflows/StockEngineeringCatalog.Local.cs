@@ -644,13 +644,14 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     private async Task<ReviewedBuild?> ReadIntentVerifiedBuildAsync(EngineeringRunIntent intent,
         bool verifyCurrentRemoteSource, CancellationToken token, string? expectedReference = null,
-        bool requireIntactCandidate = false)
+        bool requireIntactCandidate = false, bool forPublication = false)
     {
         if (SelectLocal(intent) is not { } selected) return null;
         var remote = intent.Policy.SourceKind == "remote-git";
         var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
         if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
-            !MatchesRecordedIntentGrant(selected, binding) || state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
+            !(forPublication ? RemoteDraftGrantCurrent(binding) : MatchesRecordedIntentGrant(selected, binding)) ||
+            state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             state.HasConflictingReceipt) return null;
 
         ReviewedBuild? review;

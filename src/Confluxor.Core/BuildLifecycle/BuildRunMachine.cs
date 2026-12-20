@@ -100,10 +100,15 @@ public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid 
 public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,
     DateTimeOffset StageAvailableAt, DateTimeOffset ObservedAt, bool Revoked = false)
 {
+    public bool PublicationWindowOpen(BuildExecutionPolicy policy) => !Revoked && State == BuildRunState.Publishing &&
+        Stage is BuildStage.PushBranch or BuildStage.CreateDraft && ObservedAt < AdmittedAt.AddSeconds(policy.RunSeconds) &&
+        ObservedAt < StageAvailableAt.AddSeconds(policy.Stage(Stage).ScheduleToCloseSeconds);
+
     public BuildAttemptDeadlines? Deadlines(BuildExecutionPolicy policy, BuildStage requested, DateTimeOffset? queuedAt = null)
     {
         if (Revoked || requested != Stage || State is not (BuildRunState.SourceSealed or BuildRunState.Authoring or BuildRunState.Reviewing or
-            BuildRunState.Revising or BuildRunState.Verifying or BuildRunState.CandidateReady) || queuedAt < StageAvailableAt) return null;
+            BuildRunState.Revising or BuildRunState.Verifying or BuildRunState.CandidateReady or BuildRunState.Publishing) ||
+            queuedAt < StageAvailableAt) return null;
         var limits = policy.Stage(requested);
         var runCloseBy = AdmittedAt.AddSeconds(policy.RunSeconds);
         var stageCloseBy = StageAvailableAt.AddSeconds(limits.ScheduleToCloseSeconds);

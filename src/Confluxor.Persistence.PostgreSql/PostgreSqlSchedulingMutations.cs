@@ -57,9 +57,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 SchedulingMutation.ResumeGeneratedBuild resume =>
                     async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct),
                 SchedulingMutation.ApproveDraft approve =>
-                    async (db, ct) => !await IsRunSupersededAsync(db, approve.Manifest.Run, ct),
+                    async (db, ct) => !await IsRunSupersededAsync(db, approve.Manifest.Run, ct) &&
+                        await BuildDraftMutationAllowedAsync(db, approve.Manifest.Run, approve.Digest, approval: true, ct),
                 SchedulingMutation.ClaimDraft claim =>
-                    async (db, ct) => !await IsRunSupersededAsync(db, claim.Run, ct),
+                    async (db, ct) => !await IsRunSupersededAsync(db, claim.Run, ct) &&
+                        await BuildDraftMutationAllowedAsync(db, claim.Run, claim.Digest, approval: false, ct, BuildStage.PushBranch),
+                SchedulingMutation.AdvanceDraft { Stage: DraftContinuationStage.DraftIntent } draft =>
+                    (db, ct) => BuildDraftMutationAllowedAsync(db, draft.Run, draft.Digest, approval: false, ct, BuildStage.CreateDraft),
                 SchedulingMutation.GovernedDispatch stage =>
                     async (db, ct) => await GeneratedStageAuthorityCurrentAsync(db, stage.Job.Work.WorkReference, ct, stage.Job.Work.Id) &&
                         await BuildDispatchProviderCurrentAsync(db, stage, ct),

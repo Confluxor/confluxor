@@ -765,3 +765,10 @@ commit and tree. The scheduler records the sealed manifest in the existing
 stage outputs and advances to draft approval in the same transaction. Exact
 replay must match that seal. A missing or corrupt verified artifact blocks the
 run before approval. The draft approval and effect checks remain separate.
+
+Publication checks the exact approved manifest, requester identity and SCM
+authority. Explicit approval, branch reconciliation and draft receipt each
+advance the run within the corresponding existing scheduler transaction.
+Git and GitHub API operations share the pinned per-stage execution budget.
+Lookup can reconcile an existing exact draft after an interrupted response
+without creating a second draft or a second branch.

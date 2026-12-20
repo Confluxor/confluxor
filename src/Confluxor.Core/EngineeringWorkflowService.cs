@@ -541,6 +541,17 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var checkedPublisher = publisher as IEffectCheckedDraftPublisher;
         var useScopedChecks = checkedPublisher is not null && plans is IDraftPublicationPlans && gitReviews is ICurrentDraftReview;
         PreparedDraft? prepared = null;
+        if (intent is not null && intent.Manifest.Workspace == workspace && intent.Manifest.Task == task &&
+            intent.Manifest.Run == run && intent.Manifest.Reviewer == principal && hasCurrentIdentity() &&
+            draft.Events.Any(e => e.Digest == digest && e.Receipt is not null))
+        {
+            var replay = await DiscloseReceiptAsync(workspace, task, principal, run, digest,
+                () => Controls.PublicationEnabled && hasCurrentIdentity(), token);
+            await PublicationDecision(replay.State == DraftPublishState.Published ? DraftGovernanceStage.PublicationReplayed :
+                DraftGovernanceStage.PublicationDenied, replay.State == DraftPublishState.Published ? intent.Manifest : null,
+                replay.State, replay.State == DraftPublishState.Published ? GovernanceOutcome.Replayed : GovernanceOutcome.Denied);
+            return replay;
+        }
         if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
             intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !Controls.PublicationEnabled || !hasCurrentIdentity() ||
             (prepared = await PrepareDraftDetailsAsync(workspace, task, principal, run, token, preparePublication: useScopedChecks))?.Manifest.Seal() != digest ||
@@ -549,21 +560,16 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
         }
-        var prior = draft.Events.SingleOrDefault(e => e.Digest == digest && e.Receipt is not null);
-        if (prior is not null)
-        {
-            await PublicationDecision(DraftGovernanceStage.PublicationReplayed, intent.Manifest, DraftPublishState.Published, GovernanceOutcome.Replayed);
-            return await DiscloseReceiptAsync(workspace, task, principal, run, digest, hasCurrentIdentity, token);
-        }
         await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
         var claimed = !draft.Events.IsEmpty;
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
+        var effect = intent with { ExecutionPolicy = await ReadDraftExecutionPolicyAsync(run, token) };
         var result = useScopedChecks
-            ? await checkedPublisher!.ContinueWithEffectChecksAsync(intent, claimed, stages, StillCurrent,
+            ? await checkedPublisher!.ContinueWithEffectChecksAsync(effect, claimed, stages, StillCurrent,
                 StillApproved, ClaimBranch, Advance, token)
-            : continuation is null ? await publisher.PublishAsync(intent, StillApproved, ClaimBranch, token, claimed) :
-                await continuation.ContinueAsync(intent, claimed, stages, StillApproved, ClaimBranch, Advance, token);
+            : continuation is null ? await publisher.PublishAsync(effect, StillApproved, ClaimBranch, token, claimed) :
+                await continuation.ContinueAsync(effect, claimed, stages, StillApproved, ClaimBranch, Advance, token);
 
         async Task<bool> ClaimBranch(CancellationToken ct)
         {
@@ -577,7 +583,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         async Task<bool> Advance(DraftContinuationStage stage, CancellationToken ct)
         {
             if (stage == DraftContinuationStage.DraftIntent && !await StillApproved(ct)) return false;
-            using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var recording = new CancellationTokenSource(DraftRecordingBudget(effect.ExecutionPolicy));
             var status = (await scheduler.ApplyAsync(new SchedulingMutation.AdvanceDraft(run, digest, stage,
                 () => Controls.PublicationEnabled && hasCurrentIdentity()),
                 stage == DraftContinuationStage.DraftIntent ? ct : recording.Token)).Status;
@@ -594,7 +600,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return result.PullRequest is null ? result : new(DraftPublishState.Conflict);
         }
         if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
-        using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var recording = new CancellationTokenSource(DraftRecordingBudget(effect.ExecutionPolicy));
         if ((await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt, request),
                 recording.Token)).Status != SchedulingStatus.Applied)
             return new(DraftPublishState.Conflict);
@@ -646,7 +652,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return new(DraftPublishState.Unavailable);
         }
         await ReconciliationDecision(DraftGovernanceStage.ReconciliationRequested, claim.Value.Intent.Manifest, null, GovernanceOutcome.Allowed);
-        var result = await lookup.LookupAsync(claim.Value.Intent, StillAuthorized, token);
+        var effect = claim.Value.Intent with { ExecutionPolicy = await ReadDraftExecutionPolicyAsync(run, token) };
+        var result = await lookup.LookupAsync(effect, StillAuthorized, token);
         if (result.State != DraftPublishState.Published)
         {
             await ReconciliationDecision(DraftGovernanceStage.ReconciliationUnresolved, claim.Value.Intent.Manifest, result.State, GovernanceOutcome.Unconfirmed);
@@ -655,7 +662,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (result.PullRequest is not { } receipt) return new(DraftPublishState.Conflict);
         // Persist an exact effect already observed under current authority. A
         // later caller withdrawal or drain still prevents disclosure or a new lookup.
-        using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var recording = new CancellationTokenSource(DraftRecordingBudget(effect.ExecutionPolicy));
         var saved = await scheduler.ApplyAsync(new SchedulingMutation.DraftReceipt(run, digest, receipt, request)
             { IsReconciliation = true }, recording.Token);
         return saved.Status == SchedulingStatus.Applied
@@ -672,6 +679,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 plans is IIntentDraftPublication remote && await remote.CheckIntentDraftAuthorityAsync(claim.Value.Intent.Manifest, requireCurrentBase: false, ct)) &&
             Controls.PublicationEnabled && hasCurrentIdentity();
     }
+
+    private async Task<BuildExecutionPolicy?> ReadDraftExecutionPolicyAsync(Guid run, CancellationToken token) =>
+        (await scheduler.ReadEngineeringRunAsync(run, token)).Current?.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy;
+
+    private static TimeSpan DraftRecordingBudget(BuildExecutionPolicy? policy) => TimeSpan.FromSeconds(
+        policy?.Stage(BuildStage.CreateDraft).StartToCloseSeconds ?? 5);
 
     private async Task<DraftPublishResult> DiscloseReceiptAsync(Guid workspace, Guid task, Guid principal, Guid run,
         string digest, Func<bool> hasCurrentIdentity, CancellationToken token)

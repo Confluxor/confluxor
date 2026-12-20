@@ -62,4 +62,8 @@ public sealed record DraftReviewManifest(Guid Workspace, Guid Task, Guid Run, Gu
             candidate.OutstandingRisks), WorkflowJsonContext.Default.DraftReportV1)));
 }
 
-public sealed record DraftPublicationIntent(DraftReviewManifest Manifest, string Digest, DateTimeOffset ApprovedAt);
+public sealed record DraftPublicationIntent(DraftReviewManifest Manifest, string Digest, DateTimeOffset ApprovedAt)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BuildExecutionPolicy? ExecutionPolicy { get; init; }
+}

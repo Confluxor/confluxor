@@ -43,16 +43,18 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
     public Task CreateAsync(LocalGitReviewTarget target, DraftPublicationIntent intent, string branch,
         string credential, CancellationToken token) =>
         CreateAsync(target, intent.Manifest.Git.CandidateCommit, branch, credential,
-            new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token);
+            new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token,
+            useCallerDeadline: intent.ExecutionPolicy is not null);
 
     internal Task CreateAuthorizedAsync(LocalGitReviewTarget target, DraftPublicationIntent intent, string branch,
         string credential, Func<CancellationToken, Task<bool>> authorizeLaunch, CancellationToken token) =>
         CreateAsync(target, intent.Manifest.Git.CandidateCommit, branch, credential,
-            new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token, authorizeLaunch);
+            new(target.Workspace, intent.Manifest.Run, "publish-branch", intent.Digest), true, token, authorizeLaunch,
+            useCallerDeadline: intent.ExecutionPolicy is not null);
 
     private async Task CreateAsync(LocalGitReviewTarget target, string candidate, string branch, string credential,
         GitOperation operation, bool requireAcknowledgement, CancellationToken token,
-        Func<CancellationToken, Task<bool>>? authorizeLaunch = null)
+        Func<CancellationToken, Task<bool>>? authorizeLaunch = null, bool useCallerDeadline = false)
     {
         if (!Supports(target))
             throw new InvalidOperationException("The selected Git transport cannot establish the required peer and negotiation evidence.");
@@ -71,7 +73,7 @@ public sealed class GitCreateDraftBranch(string gitExecutable) : ICreateDraftBra
                 ? $"ssh://git@github.com/{target.Repository}.git" : $"https://github.com/{target.Repository}.git";
         var reference = "refs/heads/" + branch;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        if (!useCallerDeadline) timeout.CancelAfter(TimeSpan.FromSeconds(45));
         using var repository = await IsolatedGitRepository.OpenAsync(gitExecutable, target.Directory, candidate.Length, timeout.Token, operation, target.ScratchDirectory);
         var start = repository.Start("-c", "http.followRedirects=false", "-c", "http.sslVerify=true", "-c", "http.sslVersion=tlsv1.2",
             "-c", "credential.helper=", "-c", "push.followTags=false", "push", "--no-verify", "--recurse-submodules=no",

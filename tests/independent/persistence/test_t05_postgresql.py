@@ -643,7 +643,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     ImmutableArray<StepInputEvidence> facts = [new(intact.DirectAuthority().Scope, prerequisite.Key, "fixture-version",
         new(ContextOrigin.Repository, "fixture-source", stamp, "fixture-version"))];
     var parentDefinition = new StepInputDefinition(1, "fixture-definition", "build", WorkflowMode.Build,
-        [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch], [prerequisite]);
+        verifyResult ? [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.PreparePublication]
+            : [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch], [prerequisite]);
     var registrationType = typeof(SchedulingMutation).GetNestedType("RegisterEngineering", BindingFlags.NonPublic)!;
     SchedulingMutation Register(ScheduledWork value, StepInputDefinition definition) =>
         (SchedulingMutation)Activator.CreateInstance(registrationType, [value, workspace, intact.Task, actor, definition,
@@ -705,6 +706,35 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             (await reopenedCommit.ReadAsync()).DraftIntents.All(row => row.Manifest.Run != intact.Run),
             "Commit materialization survives restart, pins the tree and confers no publication approval");
         Console.WriteLine("PASS durable exact Build commit identity and replay without publication approval");
+        var exactSeal = reviewedCommit.Seal();
+        var wrongManifest = reviewedCommit with { Git = reviewedCommit.Git with { CandidateTree = new('f', 40) } };
+        Check((await reopenedCommit.ApplyAsync(new SchedulingMutation.ClaimDraft(intact.Run, exactSeal, () => true), default)).Status !=
+                SchedulingStatus.Applied &&
+            (await reopenedCommit.ApplyAsync(new SchedulingMutation.ApproveDraft(wrongManifest, wrongManifest.Seal(), () => true), default)).Status !=
+                SchedulingStatus.Applied,
+            "A local commit permits neither an immediate draft claim nor approval of a changed manifest");
+        var approvedDraft = await reopenedCommit.ApplyAsync(new SchedulingMutation.ApproveDraft(reviewedCommit, exactSeal, () => true), default);
+        Check(approvedDraft.Status == SchedulingStatus.Applied &&
+            await reopenedCommit.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Publishing, Stage: BuildStage.PushBranch },
+            $"Explicit exact approval advances to the branch stage: {approvedDraft.Status}/{approvedDraft.Reason}");
+        Check((await reopenedCommit.ApplyAsync(new SchedulingMutation.ClaimDraft(intact.Run, exactSeal, () => true)
+            { Continuable = true }, default)).Status == SchedulingStatus.Applied &&
+            (await reopenedCommit.ApplyAsync(new SchedulingMutation.AdvanceDraft(intact.Run, exactSeal,
+                DraftContinuationStage.BranchReconciled, () => true), default)).Status == SchedulingStatus.Applied,
+            "Only controlled exact branch reconciliation advances the draft position");
+        var resumedDraft = new PostgreSqlOrchestrationPersistence(source);
+        Check(await resumedDraft.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Publishing, Stage: BuildStage.CreateDraft } &&
+            (await resumedDraft.ApplyAsync(new SchedulingMutation.AdvanceDraft(intact.Run, exactSeal,
+                DraftContinuationStage.DraftIntent, () => true), default)).Status == SchedulingStatus.Applied,
+            "Restart recovers the branch result and allows the explicit draft fence");
+        var remoteReceipt = new PublishedDraft(10, 2, "https://example.invalid/fixture/repository/pull/2", "draft");
+        var recordReceipt = new SchedulingMutation.DraftReceipt(intact.Run, exactSeal, remoteReceipt) { IsReconciliation = true };
+        Check((await resumedDraft.ApplyAsync(recordReceipt, default)).Status == SchedulingStatus.Applied &&
+            (await resumedDraft.ApplyAsync(recordReceipt, default)).Status == SchedulingStatus.Applied &&
+            await resumedDraft.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Published, Stage: BuildStage.CreateDraft } &&
+            (await resumedDraft.ReadDraftHistoryAsync(exactSeal, default)).Events.Count(row => row.Receipt == remoteReceipt) == 1,
+            "Exact remote draft reconciliation records one receipt and advances the same run idempotently");
+        Console.WriteLine("PASS exact approval and recovered branch through one reconciled draft receipt");
         return;
 
         async Task<Guid> CompleteStage(string role)

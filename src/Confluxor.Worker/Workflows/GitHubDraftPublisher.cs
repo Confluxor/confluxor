@@ -50,7 +50,7 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
     {
         this.targets = targets.ToDictionary(t => (t.ReviewTarget.Workspace, t.ReviewTarget.RepositoryKey));
         this.branches = branches;
-        http = new(transport) { BaseAddress = apiOrigin, Timeout = TimeSpan.FromSeconds(30),
+        http = new(transport) { BaseAddress = apiOrigin, Timeout = Timeout.InfiniteTimeSpan,
             MaxResponseContentBufferSize = 1024 * 1024 };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Confluxor/1.0");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
@@ -117,6 +117,17 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         // the branch and marker. Legacy claims keep their original marker.
         var markerDigest = git.CandidateTree is null ? intent.Digest : intent.Digest.ToLowerInvariant();
         var marker = "<!-- orchestrix-draft:" + markerDigest + " -->";
+        var caller = token;
+        var policy = intent.ExecutionPolicy;
+        using var branchBudget = policy is not null && !reconcileOnly ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
+        using var draftBudget = policy is not null ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
+        if (branchBudget is not null)
+        {
+            branchBudget.CancelAfter(TimeSpan.FromSeconds(policy!.Stage(BuildStage.PushBranch).StartToCloseSeconds));
+            token = branchBudget.Token;
+        }
+        else UseDraftBudget();
+
         try
         {
             token.ThrowIfCancellationRequested();
@@ -185,8 +196,9 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 return new(DraftPublishState.Conflict);
             if (advance is not null)
             {
-                if (!await advance(DraftContinuationStage.BranchReconciled, token) ||
-                    !await advance(DraftContinuationStage.DraftIntent, token)) return new(DraftPublishState.Retry);
+                if (!await advance(DraftContinuationStage.BranchReconciled, token)) return new(DraftPublishState.Retry);
+                UseDraftBudget();
+                if (!await advance(DraftContinuationStage.DraftIntent, token)) return new(DraftPublishState.Retry);
                 if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
                     return new(DraftPublishState.Conflict);
             }
@@ -329,16 +341,25 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                     request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, GitHubDraftJsonContext.Default.GitHubDraftRequest));
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
                 }
-                return await http.SendAsync(request, ct);
+                using var legacyTimeout = policy is null ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+                legacyTimeout?.CancelAfter(TimeSpan.FromSeconds(30));
+                return await http.SendAsync(request, legacyTimeout?.Token ?? ct);
             }
             async Task<JsonElement> Parse(HttpResponseMessage response, CancellationToken? effectToken = null) =>
                 await response.Content.ReadFromJsonAsync(GitHubDraftJsonContext.Default.JsonElement, cancellationToken: effectToken ?? token);
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(DraftPublishState.Retry); }
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested) { return new(DraftPublishState.Retry); }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or KeyNotFoundException
             or InvalidOperationException or FormatException or System.ComponentModel.Win32Exception)
         {
             return new(DraftPublishState.Retry);
+        }
+
+        void UseDraftBudget()
+        {
+            if (draftBudget is null) return;
+            draftBudget.CancelAfter(TimeSpan.FromSeconds(policy!.Stage(BuildStage.CreateDraft).StartToCloseSeconds));
+            token = draftBudget.Token;
         }
     }
 

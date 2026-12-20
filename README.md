@@ -185,3 +185,5 @@ describes forward migrations 52 and 1052 and the offline engineering custody
 procedure. Installed continuation and publication have separate acceptance gates.
 The [Phase 1A verification record](docs/verification/build-lifecycle-phase1a.md)
 tracks durable stage and accounting coverage.
+[Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)
+describes local verification and how the exact reviewed commit reaches draft approval.
