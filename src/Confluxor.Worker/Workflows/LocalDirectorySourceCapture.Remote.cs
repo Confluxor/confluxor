@@ -196,7 +196,8 @@ internal sealed partial class LocalDirectorySourceCapture
     [UnsupportedOSPlatform("windows")]
     internal async Task<T?> WithReviewedRemoteSourceAsync<T>(EngineeringIntentExecution binding,
         bool allowLoopbackFixture, Func<CancellationToken, Task<bool>> currentAuthority,
-        Func<GitAcquiredCommit, RemoteSource, CancellationToken, Task<T?>> consume, CancellationToken token)
+        Func<GitAcquiredCommit, RemoteSource, CancellationToken, Task<T?>> consume, CancellationToken token,
+        bool useCallerDeadline = false)
         where T : class
     {
         var intent = binding.Intent;
@@ -207,7 +208,7 @@ internal sealed partial class LocalDirectorySourceCapture
             if (policy.RepositoryId != source.RepositoryId || policy.RepositoryName != source.RepositoryName ||
                 policy.Branch != source.Branch || policy.Commit != source.Commit || !await Current(token)) return null;
 
-            return await new GitFetchAuthorizedCommit(policy.GitExecutable).WithFetchedCommitAsync(
+            return await new GitFetchAuthorizedCommit(policy.GitExecutable, useCallerDeadline).WithFetchedCommitAsync(
                 Target(policy), new(intent.Workspace, intent.Run, "reacquire-reviewed-source", binding.Source.Digest),
                 (_, ct) => VerifyRemoteAuthorityAsync(policy, Current, ct),
                 async ct => await Current(ct) ? ReadRemoteCredential(policy.GitCredential) : null,

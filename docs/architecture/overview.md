@@ -756,3 +756,12 @@ Admission subtracts active holds and conservatively committed token exposure
 from the effective limit. Only confirmed provider usage advances consumption.
 The [Phase 1A verification record](../verification/build-lifecycle-phase1a.md)
 describes the offline coverage and the remaining lifecycle boundaries.
+
+Local verification saves the accepted candidate and the next Build position
+in one transaction. The remote commit step reads the accepted candidate and
+diff by digest and reacquires the exact sealed Git base in private custody.
+Within the pinned commit deadline it recreates and checks the deterministic
+commit and tree. The scheduler records the sealed manifest in the existing
+stage outputs and advances to draft approval in the same transaction. Exact
+replay must match that seal. A missing or corrupt verified artifact blocks the
+run before approval. The draft approval and effect checks remain separate.

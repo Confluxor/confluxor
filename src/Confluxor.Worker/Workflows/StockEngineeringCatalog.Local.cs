@@ -643,7 +643,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             token, expectedReference: reference))?.Candidate;
 
     private async Task<ReviewedBuild?> ReadIntentVerifiedBuildAsync(EngineeringRunIntent intent,
-        bool verifyCurrentRemoteSource, CancellationToken token, string? expectedReference = null)
+        bool verifyCurrentRemoteSource, CancellationToken token, string? expectedReference = null,
+        bool requireIntactCandidate = false)
     {
         if (SelectLocal(intent) is not { } selected) return null;
         var remote = intent.Policy.SourceKind == "remote-git";
@@ -654,7 +655,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
         ReviewedBuild? review;
         if (state.Current.Inputs.StageGraph is not null)
-            review = await ReadIntegratedIntentReviewAsync(selected, binding, state, expectedReference, token);
+            review = await ReadIntegratedIntentReviewAsync(selected, binding, state, expectedReference, token, requireIntactCandidate);
         else
         {
             if (!state.HasExactReceipt ||
@@ -670,16 +671,25 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     }
 
     private static async Task<ReviewedBuild?> ReadIntegratedIntentReviewAsync(LocalExecution selected,
-        EngineeringIntentExecution binding, EngineeringRunEvidence state, string? expectedReference, CancellationToken token)
+        EngineeringIntentExecution binding, EngineeringRunEvidence state, string? expectedReference, CancellationToken token,
+        bool requireIntactCandidate = false)
     {
         if (state.AcceptedIntegratedCandidate is not { } reference ||
             expectedReference is not null && reference != expectedReference ||
-            state.Current?.Inputs.StageGraph is not { } graph ||
-            await selected.Artifacts.ReadCandidateAsync(binding.Intent.Run, reference, token) is not { } candidate ||
-            !HasReviewDispatches(candidate, graph.ParallelAuthors) ||
+            state.Current?.Inputs.StageGraph is not { } graph)
+            return null;
+        var candidate = await selected.Artifacts.ReadCandidateAsync(binding.Intent.Run, reference, token);
+        if (candidate is null)
+        {
+            if (requireIntactCandidate) throw new InvalidDataException("The verified Build candidate is missing or changed.");
+            return null;
+        }
+        if (!HasReviewDispatches(candidate, graph.ParallelAuthors) ||
             binding.Intent.Imported && !await selected.Runs.HasAcceptedImportedReviewAsync(binding, reference, candidate, token))
             return null;
         var review = await selected.Artifacts.ReadReviewAsync(candidate, token);
+        if (requireIntactCandidate && (review is null || !review.HasBoundDiff()))
+            throw new InvalidDataException("The verified Build diff is missing or changed.");
         return review is null ? null : review with { CandidateReference = reference };
     }
 

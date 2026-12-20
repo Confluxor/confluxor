@@ -11,7 +11,7 @@ internal sealed partial class StockDraftArtifacts
     // artifact to its Git commit. The candidate never mutates a source ref.
     internal static async Task<MaterializedDraft?> MaterializeRemoteAsync(GitAcquiredCommit acquired, ReviewedBuild build,
         string repositoryKey, string baselineDigest, Func<CancellationToken, Task<bool>> current, CancellationToken token,
-        IReadOnlyCollection<string>? importedWritablePaths = null)
+        IReadOnlyCollection<string>? importedWritablePaths = null, bool useCallerDeadline = false)
     {
         var revision = acquired.Commit;
         if (!ValidBuild(build, revision) || !IsOid(revision, revision.Length) || !IsOid(acquired.Tree, revision.Length) ||
@@ -22,7 +22,7 @@ internal sealed partial class StockDraftArtifacts
             return null;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        if (!useCallerDeadline) timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var ct = timeout.Token;
         try
         {

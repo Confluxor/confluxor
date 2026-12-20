@@ -63,22 +63,69 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
         DraftReviewManifest? prior, CancellationToken token)
     {
         var accepted = await ReadRemoteDraftAsync(workspace, task, run, actor, token);
-        if (accepted is not { } admission || admission.Checkpoint.Inputs.EngineeringPolicyDigest is not { } policy ||
-            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token) is not { } review) return null;
+        if (accepted is not { } admission || admission.Checkpoint.Inputs.EngineeringPolicyDigest is not { } policy)
+            return null;
+        var intent = admission.Binding.Intent;
+        var buildPolicy = intent.Policy.BuildPolicy;
+        var commits = storage as IBuildCommitStore;
+        var budget = TimeSpan.Zero;
+        if (buildPolicy is not null)
+        {
+            if (commits is null || storage is not IBuildStageOutputStore stages ||
+                await stages.ReadBuildStageClockAsync(intent, token) is not { Revoked: false } clock)
+                return null;
+            if (clock.State == BuildRunState.CandidateReady)
+            {
+                if (prior is not null) return null;
+                if (clock.Deadlines(buildPolicy, BuildStage.CreateCommit) is not { } deadlines)
+                {
+                    if (storage is IBuildRunFaultStore faults)
+                        await faults.RecordBuildRunFaultAsync(intent, BuildReasonCode.ExecutionDeadlineExceeded, token);
+                    return null;
+                }
+                budget = deadlines.FinishBy - clock.ObservedAt;
+            }
+            else if (clock.State is BuildRunState.AwaitingApproval or BuildRunState.Publishing or BuildRunState.Published)
+                budget = TimeSpan.FromSeconds(buildPolicy.Stage(BuildStage.CreateCommit).StartToCloseSeconds);
+            else return null;
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (buildPolicy is not null) deadline.CancelAfter(budget);
+        var operation = deadline.Token;
+        ReviewedBuild? review;
+        try
+        {
+            review = await ReadIntentVerifiedBuildAsync(intent, verifyCurrentRemoteSource: false, operation,
+                expectedReference: admission.Reference, requireIntactCandidate: buildPolicy is not null);
+        }
+        catch (InvalidDataException) when (buildPolicy is not null && storage is IBuildRunFaultStore faults)
+        {
+            await faults.RecordBuildRunFaultAsync(intent, BuildReasonCode.ArtifactIntegrityError, token);
+            return null;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        if (review is null) return null;
         var checks = review.Candidate.Checks.Select(check => check.Name).Order(StringComparer.Ordinal).ToImmutableArray();
         var report = DraftReviewManifest.Report(review.Candidate);
         DraftReviewManifest Manifest(GitReviewBinding git) => new(workspace, task, run, actor,
             admission.Binding.Intent.TaskRevision, git, review.Candidate.DiffDigest, report, policy, admission.Reference, checks);
 
-        if (prior is not null)
+        try
         {
-            // The publication gateway separately rechecks live SCM authority at the effect.
-            // Here the prepared Git digest must still bind the same artifact and local grant.
-            return await Current(token) && Manifest(prior.Git).Seal() == prior.Seal() ? prior : null;
+            if (prior is not null)
+            {
+                // The publication gateway separately rechecks live SCM authority at the effect.
+                return Manifest(prior.Git).Seal() == prior.Seal() ? await Remember(prior, operation) : null;
+            }
+            return await WithRemoteDraftAsync(admission.Binding, review, Current,
+                (git, _, ct) => Remember(Manifest(git), ct), operation, useCallerDeadline: buildPolicy is not null);
         }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
 
-        return await WithRemoteDraftAsync(admission.Binding, review, Current,
-            (git, _, _) => Task.FromResult<DraftReviewManifest?>(Manifest(git)), token);
+        async Task<DraftReviewManifest?> Remember(DraftReviewManifest manifest, CancellationToken ct) =>
+            await Current(ct) && (buildPolicy is null ||
+                await commits!.RecordBuildCommitAsync(admission.Binding, admission.Checkpoint.Id, manifest, ct)) ? manifest : null;
         async Task<bool> Current(CancellationToken ct) =>
             await ReadRemoteDraftAsync(workspace, task, run, actor, ct) is { } fresh &&
             fresh.Checkpoint.Id == admission.Checkpoint.Id && fresh.Reference == admission.Reference && fresh.Binding == admission.Binding;
@@ -119,7 +166,8 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
 
     private async Task<T?> WithRemoteDraftAsync<T>(EngineeringIntentExecution binding, ReviewedBuild review,
         Func<CancellationToken, Task<bool>> current,
-        Func<GitReviewBinding, string, CancellationToken, Task<T?>> consume, CancellationToken token) where T : class
+        Func<GitReviewBinding, string, CancellationToken, Task<T?>> consume, CancellationToken token,
+        bool useCallerDeadline = false) where T : class
     {
         if (OperatingSystem.IsWindows() || SelectLocal(binding.Intent) is not { } selected ||
             DraftTarget is not { } target || remoteDraftRepositoryKey is not { } key) return null;
@@ -132,11 +180,12 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
                     source.RepositoryName != target.Repository || source.Branch != target.TargetBranch) return null;
                 var repository = binding.Source.Repository.ToString("D");
                 var materialized = await StockDraftArtifacts.MaterializeRemoteAsync(acquired, review, repository,
-                    binding.Source.Digest, current, ct, importedWritablePaths);
+                    binding.Source.Digest, current, ct, importedWritablePaths, useCallerDeadline);
                 if (materialized is null || !await current(ct)) return null;
                 return await consume(new(key, target.RepositoryId, target.Repository, target.TargetBranch,
                     source.Commit, materialized.Commit)
-                { CandidateTree = binding.Intent.Imported ? materialized.Tree : null }, materialized.BareRepository, ct);
-            }, token);
+                { CandidateTree = binding.Intent.Imported || binding.Intent.Policy.BuildPolicy is not null ? materialized.Tree : null },
+                    materialized.BareRepository, ct);
+            }, token, useCallerDeadline);
     }
 }

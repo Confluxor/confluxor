@@ -89,6 +89,12 @@ public interface IBuildRunRevocationStore
         Func<bool> currentIdentity, CancellationToken token);
 }
 
+public interface IBuildCommitStore
+{
+    Task<bool> RecordBuildCommitAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        DraftReviewManifest manifest, CancellationToken token);
+}
+
 public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid Dispatch, string Digest);
 
 public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,
@@ -97,7 +103,7 @@ public readonly record struct BuildStageClock(BuildRunState State, BuildStage St
     public BuildAttemptDeadlines? Deadlines(BuildExecutionPolicy policy, BuildStage requested, DateTimeOffset? queuedAt = null)
     {
         if (Revoked || requested != Stage || State is not (BuildRunState.SourceSealed or BuildRunState.Authoring or BuildRunState.Reviewing or
-            BuildRunState.Revising or BuildRunState.Verifying) || queuedAt < StageAvailableAt) return null;
+            BuildRunState.Revising or BuildRunState.Verifying or BuildRunState.CandidateReady) || queuedAt < StageAvailableAt) return null;
         var limits = policy.Stage(requested);
         var runCloseBy = AdmittedAt.AddSeconds(policy.RunSeconds);
         var stageCloseBy = StageAvailableAt.AddSeconds(limits.ScheduleToCloseSeconds);

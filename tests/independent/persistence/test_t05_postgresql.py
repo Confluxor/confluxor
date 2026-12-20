@@ -688,6 +688,23 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             snapshot.Accounts.Single(account => account.Definition.Resource == localSlot).Reserved == 0,
             "Reopened storage agrees on the durable position, verified candidate and local slot settlement");
         Console.WriteLine("PASS exact local verification, accepted result and durable candidate stage");
+        var verifiedCheckpoint = (await restarted.ReadEngineeringRunAsync(intact.Run, default)).Current!;
+        var reviewedCommit = new DraftReviewManifest(workspace, intact.Task, intact.Run, actor, intact.TaskRevision,
+            new("fixture", "7", "fixture/repository", "main", new('a', 40), new('b', 40)) { CandidateTree = new('c', 40) },
+            new('d', 64), new('e', 64), verifiedCheckpoint.Inputs.EngineeringPolicyDigest!, artifact, ["fixture-check"]);
+        IBuildCommitStore commits = restarted;
+        Check(!await commits.RecordBuildCommitAsync(executionBinding, Guid.NewGuid(), reviewedCommit, default) &&
+            !await commits.RecordBuildCommitAsync(executionBinding, verifiedCheckpoint.Id, reviewedCommit with { AcceptedEvidence = artifact + "a" }, default),
+            "Commit preparation refuses a different checkpoint and artifact");
+        Check(await commits.RecordBuildCommitAsync(executionBinding, verifiedCheckpoint.Id, reviewedCommit, default), "Record exact local commit materialization");
+        var reopenedCommit = new PostgreSqlOrchestrationPersistence(source);
+        Check(await reopenedCommit.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.AwaitingApproval, Stage: BuildStage.PushBranch } &&
+            await reopenedCommit.RecordBuildCommitAsync(executionBinding, verifiedCheckpoint.Id, reviewedCommit, default) &&
+            !await reopenedCommit.RecordBuildCommitAsync(executionBinding, verifiedCheckpoint.Id,
+                reviewedCommit with { Git = reviewedCommit.Git with { CandidateTree = new('f', 40) } }, default) &&
+            (await reopenedCommit.ReadAsync()).DraftIntents.All(row => row.Manifest.Run != intact.Run),
+            "Commit materialization survives restart, pins the tree and confers no publication approval");
+        Console.WriteLine("PASS durable exact Build commit identity and replay without publication approval");
         return;
 
         async Task<Guid> CompleteStage(string role)

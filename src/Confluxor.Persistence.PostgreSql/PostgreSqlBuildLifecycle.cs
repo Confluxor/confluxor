@@ -6,8 +6,72 @@ using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore, IBuildRunRevocationStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore,
+    IBuildRunRevocationStore, IBuildCommitStore
 {
+    public Task<bool> RecordBuildCommitAsync(EngineeringIntentExecution binding, Guid checkpoint,
+        DraftReviewManifest manifest, CancellationToken token)
+    {
+        var intent = binding.Intent;
+        if (intent is not { Mode: WorkflowMode.Build, Policy: { BuildPolicy: { } policy, SourceKind: "remote-git" } } ||
+            manifest.Run != intent.Run || manifest.Task != intent.Task || manifest.Workspace != intent.Workspace ||
+            manifest.Reviewer != intent.Principal || manifest.TaskRevision != intent.TaskRevision ||
+            !GitObjectId(manifest.Git.BaseCommit) || !GitObjectId(manifest.Git.CandidateCommit) ||
+            !GitObjectId(manifest.Git.CandidateTree) || manifest.Git.BaseCommit == manifest.Git.CandidateCommit ||
+            manifest.Git.BaseCommit.Length != manifest.Git.CandidateCommit.Length ||
+            manifest.Git.CandidateCommit.Length != manifest.Git.CandidateTree!.Length)
+            return Task.FromResult(false);
+
+        var seal = manifest.Seal().ToLowerInvariant();
+        return UseAsync(async (connection, committing, ct) =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+            var db = new Session(connection, transaction);
+            await CheckSchedulingFormatAsync(db, true, ct);
+            var state = await ReadEngineeringRunAsync(db, intent.Run, ct);
+            if (state.Current is not { Kind: ClarificationEventKind.Dispatched } current || current.Id != checkpoint ||
+                current.Inputs.EngineeringIntent != binding || current.Inputs.EngineeringPolicyDigest != manifest.PolicyDigest ||
+                state.AcceptedIntegratedCandidate != manifest.AcceptedEvidence ||
+                await IsRunSupersededAsync(db, intent.Run, ct) ||
+                !await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct) ||
+                await ReadBuildStageClockAsync(db, intent, policy.Digest(), ct) is not { Revoked: false } clock)
+                return false;
+
+            if (clock.State is BuildRunState.AwaitingApproval or BuildRunState.Publishing or BuildRunState.Published)
+                return await db.ScalarAsync("""
+                    SELECT EXISTS (SELECT FROM orchestration.engineering_stage_outputs
+                        WHERE run_id=$1 AND stage=$2 AND job_id=$1 AND output_digest=$3 AND artifact_ref=$4)
+                    """, ct, Uuid(intent.Run), Small((short)BuildStage.CreateCommit), Text(seal), Text(manifest.AcceptedEvidence)) is true;
+
+            var runDeadline = clock.AdmittedAt.AddSeconds(policy.RunSeconds);
+            var stageDeadline = clock.StageAvailableAt.AddSeconds(policy.Stage(BuildStage.CreateCommit).ScheduleToCloseSeconds);
+            if (clock is not { State: BuildRunState.CandidateReady, Stage: BuildStage.CreateCommit } ||
+                clock.ObservedAt >= runDeadline || clock.ObservedAt >= stageDeadline ||
+                await db.ScalarAsync("""
+                    SELECT stage_ordinal FROM orchestration.engineering_runs WHERE run_id=$1 FOR UPDATE
+                    """, ct, Uuid(intent.Run)) is not int ordinal ||
+                BuildRunMachine.Next(new(clock.State, clock.Stage, ordinal), new(BuildRunEventKind.CommitMaterialized, clock.Stage),
+                    policy, clock.ObservedAt, runDeadline) is not { } next)
+                return false;
+
+            await RequireOneAsync(db, """
+                INSERT INTO orchestration.engineering_stage_outputs
+                    (run_id,stage,ordinal,attempt,job_id,input_digest,output_digest,artifact_ref)
+                VALUES ($1,$2,$3,1,$1,$4,$5,$6)
+                """, ct, Uuid(intent.Run), Small((short)clock.Stage), Int(ordinal), Text(policy.Digest()),
+                Text(seal), Text(manifest.AcceptedEvidence));
+            await RequireOneAsync(db, """
+                UPDATE orchestration.engineering_runs SET state=$2,stage=$3,version=version+1,updated_at=GREATEST(updated_at,$4)
+                WHERE run_id=$1
+                """, ct, Uuid(intent.Run), Small((short)next.State), Small((short)next.Stage), Time(clock.ObservedAt));
+            committing();
+            await transaction.CommitAsync(ct);
+            return true;
+        }, token);
+
+        static bool GitObjectId(string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigitLower);
+    }
+
     public async Task<SchedulingResult> RevokeBuildRunAsync(Guid workspace, Guid task, Guid run, Guid actor, Guid operation,
         Func<bool> currentIdentity, CancellationToken token)
     {

@@ -1,5 +1,10 @@
 # Changelog
 
+- Record a policy-bound remote Build's exact reviewed commit manifest and
+  advance it to the existing draft approval boundary. Refuse replacement of
+  the pinned commit or tree, and report missing or corrupt verified artifacts
+  as an integrity block.
+
 - Reconstruct admitted imported Build plans from their saved stage graph and
   sealed source. Require the original policy digest and current workspace
   authority before use. Renew the pinned personal catalogue at child launch
