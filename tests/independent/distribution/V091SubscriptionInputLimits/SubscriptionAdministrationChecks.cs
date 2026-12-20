@@ -52,6 +52,8 @@ internal static class SubscriptionAdministrationChecks
             await using var registry = new ProviderRegistry();
             gateway.Register(registry, null, new FileEngineeringCandidateStore(directory.FullName));
             var capabilities = registry.ListEnabled().Single().Capabilities;
+            var personal = PersonalBuildGateway(deployment, gateway.Evidence.CertificateSha256, model);
+            personal.Register(registry, null, personalInstallation: true);
             var issuer = new FixtureIssuer(admin, anotherOperator);
             var identity = new ManagementIdentity(new(issuer, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical,
                 CryptoRequirement.Classical), TimeProvider.System), [issuer], "management");
@@ -64,7 +66,7 @@ internal static class SubscriptionAdministrationChecks
             await using var app = builder.Build();
             InstallationManagementApi.MapWithInfrastructure(app, identity, store, settings, null, _ => Task.FromResult(true),
                 _ => CryptoEvidence.VerifiedClassical, registry, _ => model, null, null, null, null,
-                qualifiedRoute: id => id == gateway.Route.ProviderId ? gateway : null);
+                qualifiedRoute: id => id == gateway.Route.ProviderId ? gateway : id == personal.Route.ProviderId ? personal : null);
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(address) };
@@ -81,8 +83,8 @@ internal static class SubscriptionAdministrationChecks
                 var bytes = await response.Content.ReadAsByteArrayAsync();
                 return (response.StatusCode, bytes.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(bytes));
             }
-            object Update(Guid operation, long expectedRevision, int maximumWords, int maximumSerializedBytes = 16384) =>
-                new { version = 1, operation, expectedRevision, provider = gateway.Route.ProviderId, maximumWords, maximumSerializedBytes };
+            object Update(Guid operation, long expectedRevision, int maximumWords, int maximumSerializedBytes = 16384, string? provider = null) =>
+                new { version = 1, operation, expectedRevision, provider = provider ?? gateway.Route.ProviderId, maximumWords, maximumSerializedBytes };
             var first = Guid.NewGuid();
             var baseline = await Send();
             check(baseline.Status == HttpStatusCode.OK &&
@@ -110,7 +112,12 @@ internal static class SubscriptionAdministrationChecks
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, capacityPath + query);
                 if (bearer is not null) request.Headers.Authorization = new("Bearer", bearer);
-                if (body) request.Content = new StringContent("{}");
+                if (body)
+                {
+                    // The server rejects the body without draining it. Do not pool that connection.
+                    request.Headers.ConnectionClose = true;
+                    request.Content = new StringContent("{}");
+                }
                 using var response = await http.SendAsync(request);
                 var bytes = await response.Content.ReadAsByteArrayAsync();
                 return (response.StatusCode, bytes.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(bytes));
@@ -174,12 +181,57 @@ internal static class SubscriptionAdministrationChecks
                 "configured exact boundary dispatches once and records observed tokens without a token ceiling");
             var retry = await adapter.ExecuteAsync(Request("one two", scope with { Dispatch = Guid.NewGuid() }));
             check(retry.Status != ExecutionStatus.Succeeded && calls == 1, "fresh dispatch ID cannot replay the same subscription work");
+
+            JsonElement Personal(JsonElement body) => body.GetProperty("routes").EnumerateArray()
+                .Single(route => route.GetProperty("provider").GetString() == personal.Route.ProviderId);
+            var qualified = Personal((await Send()).Body).GetProperty("qualifiedBuildBudget");
+            check(qualified.GetProperty("input").GetProperty("maximumWords").GetInt32() == 32768 &&
+                qualified.GetProperty("input").GetProperty("maximumSerializedBytes").GetInt32() == 229376 &&
+                qualified.GetProperty("outputTokens").GetInt32() == 45056 && qualified.GetProperty("executionSeconds").GetInt32() == 300,
+                "qualified personal Build reports its exact selected input, output and execution bounds");
+            var personalOperation = Guid.NewGuid();
+            var applied = await Send(body: Update(personalOperation, 2, 30000, 200000, personal.Route.ProviderId));
+            var selectedPersonal = Personal(applied.Body);
+            var recordedBudget = selectedPersonal.GetProperty("qualifiedBuildBudget");
+            check(applied.Status == HttpStatusCode.OK && selectedPersonal.GetProperty("storedOverride").GetProperty("maximumWords").GetInt32() == 30000 &&
+                recordedBudget.GetProperty("input").GetProperty("maximumSerializedBytes").GetInt32() == 200000 &&
+                recordedBudget.GetProperty("outputTokens").GetInt32() == 45056 && recordedBudget.GetProperty("executionSeconds").GetInt32() == 300,
+                "persisted personal input tightening is composed into the qualified Build without moving other bounds");
+            check((await Send(body: Update(Guid.NewGuid(), 3, 31000, 240000, personal.Route.ProviderId))).Status ==
+                    HttpStatusCode.UnprocessableEntity && store.Changes.Count == 3 &&
+                (await Send(body: Update(personalOperation, 2, 30000, 200000, personal.Route.ProviderId))).Status == HttpStatusCode.OK,
+                "personal input limits refuse expansion above qualification and replay the exact committed override");
         }
         finally
         {
             Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", prior);
             directory.Delete(true);
         }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static QualifiedGateway PersonalBuildGateway(Guid deployment, string certificate, string model)
+    {
+        var installation = new PersonalSenderInstallation(deployment, "budget-fixture");
+        var limits = new PersonalBuildLimits(new(32768, 229376), 45056, 300, 320, 600, 76800, 16384, 1048576);
+        var route = new NativeInferenceRoute("zz-qualified-personal-budget", NativeInferenceRoute.ChatGpt, model,
+            "registered-oauth", SubscriptionInputLimits.MaximumStored, limits.OutputTokens, limits.ExecutionSeconds)
+        {
+            SubscriptionInputLimits = limits.Input,
+            PersonalBuildBudget = new(limits.FinalUtf8Bytes, limits.WritableExcerptBytes, limits.RawStreamBytes,
+                limits.CoordinationSeconds, limits.CatalogueValiditySeconds) { Ceilings = limits }
+        };
+        route.Validate();
+        var now = DateTimeOffset.UtcNow;
+        var digest = new string('D', 64);
+        const string listener = "https://localhost:41200/v1/dedicated-subscription";
+        var evidence = new PersonalSubscriptionQualification.Observation(PersonalSubscriptionQualification.EvidenceKind,
+            installation, Guid.NewGuid(), route.Id, route.Model, listener, digest, digest, certificate, digest, digest, digest,
+            now, now.AddSeconds(limits.CatalogueValiditySeconds));
+        var sender = new DedicatedProviderSender.Configuration(1, 501, 501, route, digest, 4096, null,
+            "fixture-price", null, null) { PersonalInstallation = installation, PermitLedgerIdentity = "synthetic-ledger" };
+        return QualifiedGateway.FromPersonalCatalogue(new(evidence, digest, sender, now.AddMinutes(30), [], now),
+            TimeProvider.System, () => true);
     }
 
     private sealed class FixtureIssuer(Guid id, Guid anotherOperator) : IApiIdentityLinks, IApiIssuerAdapter

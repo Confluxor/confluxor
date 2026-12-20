@@ -377,7 +377,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
                   verify_without_inference=False, expire_before_review=False, rejection=None, capture_timeout=False,
-                  authority_timeout=False, repeated_author_recovery=False, verification_failure=None, legacy_progress=False):
+                  authority_timeout=False, repeated_author_recovery=False, verification_failure=None, legacy_progress=False,
+                  publication_fault=None):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -678,6 +679,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             self.assertEqual(4, len(calls), "Local failure does not trigger another inference stage")
             self.assertEqual("", Path(peer["gitWrites"]).read_text())
             self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+
             self.assertEqual("", self.docker("ps", "-aq", "--filter", "label=org.orchestrix.build.owner"))
             if verification_failure == "timeout":
                 reason = runtime.sql("orchestrix_test", "SELECT blocked_reason FROM orchestration.engineering_runs "
@@ -738,7 +740,51 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             self.assertNotEqual("Published", json.loads(run("publish-draft", 0))["Status"])
             self.assertEqual("", Path(peer["gitWrites"]).read_text())
             self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+
+            def current_fixture_run():
+                operation = str(uuid.UUID(env["FIXTURE_OPERATION"]))
+                return uuid.UUID(runtime.sql("orchestrix_test", "SELECT run_id FROM orchestration.engineering_run_intents "
+                    f"WHERE operation_id='{operation}'").stdout.strip())
+
+            def move_target():
+                git = ("--git-dir", peer["bareRepository"], "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost")
+                advanced = runtime.command("git", *git, "commit-tree", peer["tree"], "-p", peer["commit"],
+                                           "-m", "Advance the synthetic target").stdout.strip()
+                self.assertRegex(advanced, r"^[a-f0-9]{40}$")
+                runtime.command("git", *git, "update-ref", "refs/heads/main", advanced, peer["commit"])
+                self.state(sha=advanced)
+
+            if publication_fault == "pre-approval-drift":
+                move_target()
+                self.assertEqual("Conflict", json.loads(run("approve-draft", 0))["Status"])
+                self.assertEqual("0", runtime.sql("orchestrix_test", "SELECT count(*) FROM "
+                    f"orchestration.draft_publication_intents WHERE job_id='{current_fixture_run()}'").stdout.strip())
+                self.assertEqual("", Path(peer["gitWrites"]).read_text())
+                return
             self.assertEqual("Applied", json.loads(run("approve-draft", 0))["Status"])
+            if publication_fault is not None:
+                if publication_fault == "pre-push-drift":
+                    move_target()
+                elif publication_fault == "pre-draft-drift":
+                    self.state(advanceTargetAfterBranch=True)
+                elif publication_fault == "missing-diff":
+                    output = Path(runtime.base_catalog["outputDirectory"])
+                    missing = output / f"{current_fixture_run().hex}-{export['DiffDigest']}.diff"
+                    missing.unlink()
+                else:
+                    self.fail(f"Unknown synthetic publication fault: {publication_fault}")
+                refused = json.loads(run("publish-draft", 0))
+                self.assertEqual("Conflict", refused["Status"])
+                if publication_fault != "missing-diff":
+                    self.assertEqual("BaseAdvanced", refused["Reason"])
+                    self.assertNotEqual(peer["commit"], json.loads(self.git_state.read_text())["sha"])
+                blocked_reason = runtime.sql("orchestrix_test", "SELECT blocked_reason FROM orchestration.engineering_runs "
+                    f"WHERE state=11 AND run_id='{current_fixture_run()}'").stdout.strip()
+                self.assertEqual("14" if publication_fault == "missing-diff" else "15", blocked_reason)
+                refs = Path(peer["gitWrites"]).read_text().splitlines()
+                self.assertEqual(int(publication_fault == "pre-draft-drift"), len(refs))
+                self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+                return
             self.state(refuseNextBranchWrite=True)
             self.assertEqual("Retry", json.loads(run("publish-draft", 0))["Status"])
             self.assertEqual("", Path(peer["gitWrites"]).read_text(), "The controlled Git failure precedes any ref write")
@@ -1052,6 +1098,28 @@ class LegacyBuildProgress(FundedImportedBuild):
 
     def test_migrated_progress_remains_visible_after_source_expiry(self):
         self.run_build("Subscription", "fixture-subscription", 0, legacy_progress=True)
+
+
+class DurableDraftEffectRefusal(FundedImportedBuild):
+    retain_expired_gateway_metadata = True
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_moved_target_refuses_approval(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="pre-approval-drift")
+
+    def test_moved_target_refuses_push(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="pre-push-drift")
+
+    def test_moved_target_after_push_refuses_draft(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="pre-draft-drift")
+
+    def test_missing_verified_diff_refuses_publication(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="missing-diff")
 
 
 if __name__ == "__main__":

@@ -480,6 +480,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if ref not in previous:
                             observed_tree = run("--git-dir", str(BARE), "rev-parse", f"{commit}^{{tree}}").stdout.decode("ascii").strip()
                             log.write(json.dumps({"ref": "refs/heads/" + ref, "commit": commit, "tree": observed_tree}) + "\n")
+                if state.get("advanceTargetAfterBranch") is True and after.keys() - previous.keys():
+                    base = git_ref("main")
+                    tree = run("--git-dir", str(BARE), "rev-parse", f"{base}^{{tree}}").stdout.decode("ascii").strip()
+                    next_base = run("--git-dir", str(BARE), "commit-tree", tree, "-p", base,
+                                    "-m", "Advance the synthetic target").stdout.decode("ascii").strip()
+                    run("--git-dir", str(BARE), "update-ref", "refs/heads/main", next_base, base)
+                    state.update(advanceTargetAfterBranch=False, sha=next_base)
+                    write_json(STATE, state)
         raw_header, payload = result.stdout.split(b"\r\n\r\n", 1)
         headers = [line.decode("ascii").split(": ", 1) for line in raw_header.split(b"\r\n")]
         status = next((int(value.split(" ", 1)[0]) for key, value in headers if key.lower() == "status"), 200)

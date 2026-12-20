@@ -323,10 +323,10 @@
   },
   {
     "id": "v09.1-local-subscription-input-limits",
-    "count": 25,
+    "count": 36,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V091SubscriptionInputLimits/V091SubscriptionInputLimits.csproj",
     "platform": "posix64",
-    "terminal": "Subscription input limits: 25 passed, 0 failed, 0 skipped."
+    "terminal": "Subscription input limits: 36 passed, 0 failed, 0 skipped."
   }
 ]
