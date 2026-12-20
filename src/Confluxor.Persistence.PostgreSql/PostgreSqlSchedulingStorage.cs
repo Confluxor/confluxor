@@ -143,7 +143,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 await RecordBuildDraftTransitionAsync(db, operation, new DateTimeOffset(now), token);
             if (changed && operation is SchedulingMutation.RecordProviderOutcome
                 { Observation: { SenderAttestedNotSent: true, Dispatch: { } exact } } &&
-                result is SchedulingResult { Status: SchedulingStatus.Applied })
+                (result is SchedulingResult { Status: SchedulingStatus.Applied } ||
+                 result is ReconciliationDecisionResult { Resolution.Status: SchedulingStatus.Applied }))
                 await RequireOneAsync(db, """
                     UPDATE orchestration.scheduled_jobs SET outcome_class=$3
                     WHERE job_id=$1 AND dispatch_id=$2 AND terminal_confirmed AND step_key IS NOT NULL

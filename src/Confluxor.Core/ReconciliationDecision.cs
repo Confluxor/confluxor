@@ -15,6 +15,10 @@ public sealed record ReconciliationDecision(Guid Request, Guid Workspace, Guid A
     internal AuthoritativeProviderOutcome? ProviderOutcome { get; init; }
     public Guid SettlementLookupId => ProviderOutcome?.Receipt ?? Dispatch;
 
+    public SchedulingMutation.RecordProviderOutcome? ProviderSettlement() =>
+        Phase == ReconciliationPhase.Settlement && ProviderOutcome is { } observed
+            ? new(observed) : null;
+
     public ReconciliationDecisionResult Evaluate(SchedulingTransaction state, bool currentIdentity, ExecutionRecord? receipt)
     {
         var member = state.FindMembership(Workspace, Actor);

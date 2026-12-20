@@ -968,7 +968,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
             is { State: ScheduledState.ReconciliationRequired, DispatchId: var retained } && retained == dispatch,
             "Revocation preserves the original uncertain dispatch");
-        var original = (await store.ReadEngineeringRunAsync(child.Id, default)).Current?.ProviderDispatch
+        var originalEvidence = await store.ReadEngineeringRunAsync(child.Id, default);
+        var original = originalEvidence.Current?.ProviderDispatch
             ?? throw new Exception("Exact original dispatch binding");
         Check((await scheduler.ReconcileAsync(new(Guid.NewGuid(), child.Id, true, [new(outputTokens, 0)],
             $"build-not-sent:{dispatch:N}"))).Status == SchedulingStatus.Conflict,
@@ -978,9 +979,13 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         var outcomeConstructor = typeof(SchedulingMutation.RecordProviderOutcome).GetConstructor(
             BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(AuthoritativeProviderOutcome)], null)!;
         var record = (SchedulingMutation.RecordProviderOutcome)outcomeConstructor.Invoke([nonSendReceipt]);
-        Check((await store.ApplyAsync(record, default)) is { Status: SchedulingStatus.Applied, Job.TerminalConfirmed: true } &&
+        var nonSendJournal = new FixtureSubscriptionOutcome(original) { Observed = nonSendReceipt };
+        await using var nonSendRegistry = OutcomeRegistry(nonSendJournal);
+        Check(await OperatorRecovery(nonSendRegistry).ResolveAsync(workspace, actor, child.Id, dispatch,
+                originalEvidence.Job!.Version, () => true, default) is
+                { Status: SchedulingStatus.Applied, State: ScheduledState.Completed } &&
             (await store.ApplyAsync(record, default)).Status == SchedulingStatus.AlreadyApplied,
-            "An exact sender non-send proof confirms only the original Build attempt and only once");
+            "Both operator and scheduler recognize the same exact sender non-send and only one disposition");
         using var outcome = new NpgsqlCommand("""
             SELECT j.outcome_class=1 AND j.dispatch_id=$2 AND j.terminal_confirmed AND NOT EXISTS(
                 SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id
@@ -1075,16 +1080,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             ?? throw new Exception("Exact unsettled successor binding");
         var unsettled = afterRevocation.Jobs.Single(row => row.Work.Id == freshChild.Id);
         var verifiedJournal = new FixtureSubscriptionOutcome(retainedBinding);
-        await using var registry = new ProviderRegistry();
-        registry.Register(new(route.ProviderId, ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty,
-            CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown,
-            CapabilitySupport.Unknown, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
-            ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty) { Funding = ExecutionFunding.Subscription },
-            false, _ => throw new Exception("Receipt recovery must not invoke inference."),
-            monetaryEvidence: null, outcomeAuthority: verifiedJournal);
-        var operatorRecovery = new WorkspaceReconciliation(store,
-            (_, _) => throw new Exception("A coordinator receipt cannot stand in for a sender observation."), TimeProvider.System)
-            { Providers = registry };
+        await using var registry = OutcomeRegistry(verifiedJournal);
+        var operatorRecovery = OperatorRecovery(registry);
         Task<ReceiptResolution> ResolveSenderOutcome(Guid who, Guid selectedDispatch, long version) =>
             operatorRecovery.ResolveAsync(workspace, who, freshChild.Id, selectedDispatch, version, () => true, default);
         Check((await ResolveSenderOutcome(Guid.NewGuid(), nextDispatch, unsettled.Version)).Status == SchedulingStatus.NotFound &&
@@ -1110,6 +1107,22 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Console.WriteLine("PASS durable maintenance epoch excludes fresh effects and retains unresolved operations and accounting");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
+
+        ProviderRegistry OutcomeRegistry(FixtureSubscriptionOutcome journal)
+        {
+            var providers = new ProviderRegistry();
+            providers.Register(new(route.ProviderId, ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty,
+                CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown,
+                CapabilitySupport.Unknown, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
+                ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty) { Funding = ExecutionFunding.Subscription },
+                false, _ => throw new Exception("Receipt recovery must not invoke inference."),
+                monetaryEvidence: null, outcomeAuthority: journal);
+            return providers;
+        }
+
+        WorkspaceReconciliation OperatorRecovery(ProviderRegistry providers) => new(store,
+            (_, _) => throw new Exception("A coordinator receipt cannot stand in for a sender observation."), TimeProvider.System)
+            { Providers = providers };
     }
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
         is { State: ScheduledState.ReconciliationRequired }, "An uncertain stage retains its original dispatch");

@@ -23,6 +23,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IReconciliation
             if (decision.Phase == ReconciliationPhase.CaseDisclosure)
                 return await ReadReconciliationCasesAsync(decision, currentIdentity, token);
             return await TransactAsync(tx => decision.Evaluate(tx, currentIdentity(), receipt), dependencies, token,
+                operation: decision.ProviderSettlement(),
                 acknowledged: decision.Evidence, beforeCommit: result =>
                 {
                     if (result.MembershipRevision.HasValue && !currentIdentity()) throw new ReconciliationIdentityWithdrawn();
