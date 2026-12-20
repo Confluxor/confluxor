@@ -46,7 +46,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkspaceRespo
             WorkspaceProjection.SchedulerResource.Source s => FormattableString.Invariant(
                 $"workspace:admin/work-source/{s.Key.Workspace:N}/{s.Key.Connection:N}/{s.Key.Container.Length}:{s.Key.Container}/{s.Kind}"),
             WorkspaceProjection.RegisteredRun r => FormattableString.Invariant($"workflow:run/{r.View.Workspace:N}/{r.View.TaskId:N}/{r.View.Run:N}/{r.View.RegisteredRevision}/{r.View.Version}/{r.View.HistoryVersion}/{r.View.Page?.AfterVersion}/{r.View.Page?.Limit}"),
-            WorkspaceProjection.EngineeringRead e => FormattableString.Invariant($"engineering/{e.Binding.Kind}/{e.Binding.Workspace:N}/{e.Binding.TaskId:N}/{e.Binding.Run:N}/{e.Binding.Revision}/{e.Binding.Policy}/{e.Binding.ObservationVersion}/{e.Binding.CandidateReference}"),
+            WorkspaceProjection.EngineeringRead e => FormattableString.Invariant($"engineering/{e.Binding.Kind}/{e.Binding.Workspace:N}/{e.Binding.TaskId:N}/{e.Binding.Run:N}/{e.Binding.Revision}/{e.Binding.Policy}/{e.Binding.ObservationVersion}/{e.Binding.CandidateReference}") +
+                (e.Binding.BuildVersion is { } buildVersion ? FormattableString.Invariant($"/build/{buildVersion}") : ""),
             WorkspaceProjection.EngineeringOutput e => FormattableString.Invariant($"workflow:run/output/{e.Workspace:N}/{e.TaskId:N}/{e.Run:N}/{e.Dispatch:N}/{e.Mode}/{e.Continuation}"),
             WorkspaceProjection.PublishedReceipt published => $"draft:disclose/{published.Workspace:N}/{published.Task:N}/{published.Run:N}/{published.Digest}",
             WorkspaceProjection.Directory d => FormattableString.Invariant($"workspace:read/directory/{d.After:N}/{d.MaximumRows}"),

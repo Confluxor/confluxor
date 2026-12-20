@@ -50,6 +50,12 @@ public sealed record EngineeringRunGraph(int Version, Guid Run, string Revision,
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EngineeringRunLineage? Lineage { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildRunProgress? Lifecycle { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<BuildAttemptProgress> Attempts { get; init; }
 }
 
 public sealed partial class EngineeringWorkflowService
@@ -76,9 +82,17 @@ public sealed partial class EngineeringWorkflowService
         return rows != null && await DescribeGraphAsync(rows, token) is { } graph ? new(rows.Binding,graph) : null;
     }
 
-    private async Task<EngineeringRunGraph?> DescribeGraphAsync(EngineeringPresentationRows rows, CancellationToken token) =>
-        await DescribeGraphAsync(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, token) is { } graph
-            ? graph with { Lineage = rows.Lineage } : null;
+    private async Task<EngineeringRunGraph?> DescribeGraphAsync(EngineeringPresentationRows rows, CancellationToken token)
+    {
+        if (rows.Lifecycle is { } lifecycle)
+        {
+            // The durable view can be read after the grant is gone. It uses only stored attempts and evidence.
+            return DescribeGraph(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, rows.Attempts) is { } graph
+                ? graph with { Lineage = rows.Lineage, Lifecycle = lifecycle, Attempts = rows.Attempts } : null;
+        }
+        return await DescribeGraphAsync(rows.Snapshot, rows.Authority, rows.Binding.Actor, rows.Binding.Run, token) is { } legacy
+            ? legacy with { Lineage = rows.Lineage } : null;
+    }
 
     public EngineeringRunGraph? DescribeGraph(SchedulingTransaction tx, Guid workspace, Guid task, Guid principal, Guid run)
         => DescribeGraph(tx.Snapshot,tx.ResolveBacklogAuthority(workspace,task,principal),principal,run);
@@ -195,7 +209,8 @@ public sealed partial class EngineeringWorkflowService
             tokens.Length > 0 && tokens.All(row => row.Row.Actual == debit.OutputTokens);
     }
 
-    private EngineeringRunGraph? DescribeGraph(SchedulingSnapshot snapshot, StepInputAuthority? current, Guid principal, Guid run)
+    private EngineeringRunGraph? DescribeGraph(SchedulingSnapshot snapshot, StepInputAuthority? current, Guid principal, Guid run,
+        ImmutableArray<BuildAttemptProgress> attempts = default)
     {
         var parent = snapshot.Jobs.SingleOrDefault(j => j.Work.Id == run);
         var bound = snapshot.Clarifications.LastOrDefault(c => c.JobId == run)?.Inputs;
@@ -220,6 +235,7 @@ public sealed partial class EngineeringWorkflowService
         var stages = ImmutableArray.CreateBuilder<EngineeringStageStatus>();
         var roles = EngineeringStageGraph.Roles(parallel);
         var children = new Dictionary<string, ScheduledJob>(StringComparer.Ordinal);
+        var attemptByJob = attempts.IsDefault ? null : attempts.ToDictionary(attempt => attempt.Job);
         EngineeringStageStatus? retained = null;
         foreach (var child in snapshot.Jobs.Where(j => j.Work.WorkReference.StartsWith($"v02-stage:{run:N}:", StringComparison.Ordinal)))
         {
@@ -234,7 +250,12 @@ public sealed partial class EngineeringWorkflowService
                 retained = Describe("author", [], child, graph?.Find("author"), prior, child.State.ToString(), parts[4]);
                 continue;
             }
-            if (!children.TryAdd(parts[3], child)) return null;
+            if (children.TryAdd(parts[3], child)) continue;
+            var existing = children[parts[3]];
+            if (attemptByJob is null || !attemptByJob.TryGetValue(child.Work.Id, out var newer) ||
+                !attemptByJob.TryGetValue(existing.Work.Id, out var priorAttempt) || newer.Stage != priorAttempt.Stage ||
+                newer.Ordinal != priorAttempt.Ordinal || newer.Attempt == priorAttempt.Attempt) return null;
+            if (newer.Attempt > priorAttempt.Attempt) children[parts[3]] = child;
         }
         foreach (var role in roles)
         {

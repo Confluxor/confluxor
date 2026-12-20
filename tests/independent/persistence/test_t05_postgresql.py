@@ -913,9 +913,20 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check(await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true) &&
             !await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System),
             "Expired source projection preserves invocation but denies fresh handoff under the same scheduler identity");
+        var staleGraph = await store.ReadPresentationRowsAsync(workspace, intact.Task, actor, intact.Run,
+            EngineeringPresentationKind.Graph, default);
+        Check(staleGraph is { Binding.BuildVersion: > 0, Lifecycle: { State: "Authoring", Stage: "Author" },
+                Attempts: [{ Stage: "Author", Attempt: 1, State: "Dispatching" }] } &&
+            staleGraph.Attempts[0].Dispatch == dispatch &&
+            await store.ReadPresentationRowsAsync(workspace, intact.Task, Guid.NewGuid(), intact.Run,
+                EngineeringPresentationKind.Graph, default) is null,
+            "The authenticated durable graph remains readable after source expiry and preserves the exact in-flight attempt");
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: false);
         Check(!await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true),
             "Withdrawing the configured source revokes the original in-flight authorization");
+        Check(await store.ReadPresentationRowsAsync(workspace, intact.Task, actor, intact.Run,
+            EngineeringPresentationKind.Graph, default) is { Attempts: [{ State: "Dispatching" }] },
+            "Source withdrawal fences execution while current project read permission retains progress visibility");
         await SetFixtureSourceFreshness(stamp.AddMinutes(5), enabled: true);
         async Task RevokeFixtureGeneration(Guid target)
         {
@@ -1133,6 +1144,13 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     Check(await reopened.ReadBuildStageOutputAsync(executionBinding, BuildStage.Review, 0, default) == reviewOutput &&
         await reopened.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, reviewOutput,
             BuildRunEventKind.ReviewAccepted, () => true, default), "Exact reviewer successor approval survives output replay");
+    var recoveredGraph = await reopened.ReadPresentationRowsAsync(workspace, intact.Task, actor, intact.Run,
+        EngineeringPresentationKind.Graph, default);
+    Check(recoveredGraph?.Lifecycle is { State: "Verifying", Stage: "Verify" } &&
+        recoveredGraph.Attempts.Where(item => item.Stage == "Review").ToArray() is
+            [{ Attempt: 1, State: "ReconciliationRequired" } uncertainReview, { Attempt: 2, TerminalConfirmed: true } acceptedReview] &&
+        uncertainReview.Dispatch == reviewDispatch && acceptedReview.Dispatch == replacementDispatch,
+        "The durable graph preserves the original uncertain reviewer and separately identifies the accepted successor");
     using var revoke = new NpgsqlCommand("""
         INSERT INTO orchestration.engineering_revocations (revocation_id,scope_kind,scope_id,reason,revoked_at,revoked_by)
         VALUES ($1,6,$2,4,clock_timestamp(),$3)

@@ -772,3 +772,10 @@ advance the run within the corresponding existing scheduler transaction.
 Git and GitHub API operations share the pinned per-stage execution budget.
 Lookup can reconcile an existing exact draft after an interrupted response
 without creating a second draft or a second branch.
+
+The existing run graph reads the durable position and the original and
+successor attempt identities from the same database snapshot. It rechecks
+requester, project and task access at disclosure. A stale source observation
+can still close new admission and dispatch. An authorized requester can read
+retained progress after that observation expires through the portal's Stage
+graph tab.

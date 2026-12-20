@@ -168,7 +168,7 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
   }, { poll: 60_000 });
   const graph = useRead(tab === 'graph' ? path + '/graph' : null, value => {
     const row = record(value);
-    return { stages: rows(row.stages), lineage: object(row.lineage) };
+    return { stages: rows(row.stages), lineage: object(row.lineage), lifecycle: object(row.lifecycle), attempts: rows(row.attempts ?? []) };
   });
   const mutation = useAction<Row | null>();
   const binding = status.error ? undefined : status.data;
@@ -203,7 +203,18 @@ function Run({ workspace, task, run }: { workspace: string; task: string; run: s
       {tab === 'provider-evidence' && <PersonalProviderEvidence task={task} run={run}/>}
       {tab === 'governance' && <PersonalGovernance key={[workspace,task,run].join(':')} task={task} run={run}/>}
       {tab === 'overview' && <Investigation task={task} run={run}/>}
-      {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <>{graph.data.lineage && <Facts data={graph.data.lineage}/>}<StageGraph stages={graph.data.stages}/></>}</>}
+      {tab === 'graph' && <><Feedback error={graph.error} pending={graph.isPending}/>{!graph.error && graph.data && <>
+        {graph.data.lineage && <Facts data={graph.data.lineage}/>}
+        {graph.data.lifecycle && <Panel title="Build progress" actions={<button type="button" onClick={() => void graph.refetch()}>Refresh stages</button>}>
+          <Facts data={graph.data.lifecycle} fields={['state', 'stage', 'reasonCode', 'runDeadline', 'stageDeadline', 'approvalDeadline']
+            .filter(field => graph.data?.lifecycle?.[field] != null)}/>
+          {text(graph.data.lifecycle.remediation) && <p role="status">{text(graph.data.lifecycle.remediation)}</p>}
+        </Panel>}
+        <StageGraph stages={graph.data.stages}/>
+        {graph.data.attempts.length > 0 && <Panel title="Stage attempts">{graph.data.attempts.map(attempt =>
+          <Facts key={text(attempt.job)} data={attempt} fields={['stage', 'attempt', 'state', 'outcome', 'job', 'dispatch', 'leaseExpiresAt']
+            .filter(field => attempt[field] != null)}/>)}</Panel>}
+      </>}</>}
       {tab === 'output' && <RecordPanel path={path + '/output'} title="Engineering output"/>}
       {tab === 'history' && <RunHistory key={path} path={path+'/history'}/>}
       {tab === 'review' && <CandidateReview key={[task,run,binding.revision,binding.state].join(':')} task={task} run={run} revision={text(binding.revision)} path={path}/>}</>}

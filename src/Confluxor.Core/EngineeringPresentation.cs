@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Core.Workflows;
@@ -8,6 +9,7 @@ public sealed record EngineeringPresentationBinding(Guid Workspace, Guid TaskId,
     string Revision, string Policy, long ObservationVersion, EngineeringPresentationKind Kind, string? CandidateReference)
 {
     public DateTimeOffset? ExpiresAt { get; init; }
+    public long? BuildVersion { get; init; }
 
     public static EngineeringPresentationBinding? Authorize(Guid workspace, Guid task, Guid actor, Guid run,
         EngineeringPresentationKind kind, long version, StepInputAuthority? authority, ScheduledJob? job, ClarificationEvent? checkpoint,
@@ -57,6 +59,8 @@ public sealed record EngineeringPresentationRows(EngineeringPresentationBinding 
     SchedulingSnapshot Snapshot)
 {
     public EngineeringRunLineage? Lineage { get; init; }
+    public BuildRunProgress? Lifecycle { get; init; }
+    public ImmutableArray<BuildAttemptProgress> Attempts { get; init; } = [];
 }
 
 public sealed record EngineeringRunLineage(Guid Head, Guid? Predecessor, Guid? Successor);

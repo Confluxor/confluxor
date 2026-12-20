@@ -1,4 +1,5 @@
 using System.Data;
+using System.Collections.Immutable;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 
@@ -30,8 +31,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             var ids = new List<Guid> {run};
             if (kind == EngineeringPresentationKind.Graph)
             {
-                // The closed graph permits at most one stage per role. Use the existing C-collated prefix index.
-                var stages=EngineeringStageGraph.Roles(true).Length;
+                var lifecycle = binding.BuildVersion is not null;
+                var stages = EngineeringStageGraph.Roles(true).Length +
+                    (lifecycle ? 4 * (BuildExecutionPolicyCeilings.MaximumAttemptsPerStage - 1) : 0);
                 using var command=db.Command("""
                     SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $1 AND work_reference < $2
                     ORDER BY work_reference LIMIT $3
@@ -44,9 +46,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             if (snapshot.Jobs.Length!=ids.Count || snapshot.Jobs.Any(j =>
                 snapshot.Clarifications.LastOrDefault(c=>c.JobId==j.Work.Id)?.Inputs is not { } inputs ||
                 inputs.Authority.Scope!=authority.Scope || inputs.Authority.Requester!=actor)) return null;
+            var intent = snapshot.Clarifications.LastOrDefault(row => row.JobId == run)?.Inputs.EngineeringIntent?.Intent;
             return new(binding, authority, snapshot)
             {
-                Lineage = kind == EngineeringPresentationKind.Graph ? await ReadRunLineageAsync(db, run, ct) : null
+                Lineage = kind == EngineeringPresentationKind.Graph ? await ReadRunLineageAsync(db, run, ct) : null,
+                Lifecycle = binding.BuildVersion is not null && intent is not null ? await ReadBuildProgressAsync(db, intent, ct) : null,
+                Attempts = binding.BuildVersion is not null ? await ReadBuildAttemptProgressAsync(db, ids, ct) : []
             };
         },token);
 
@@ -61,6 +66,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         if (intent.Mode != WorkflowMode.Build ||
             (sourceKind != "remote-git" && !(allowLocalBuild && sourceKind is ("local-directory" or "local-git"))) ||
             intent.Workspace != workspace || intent.Task != task || intent.Principal != actor || intent.Run != run) return null;
+        if (allowLocalBuild && intent.Policy.BuildPolicy is not null)
+            return await ReadEngineeringProjectAsync(db, workspace, actor, intent.Project, token) is not null &&
+                MatchesSource(intent, binding.Source) && await ReadEngineeringSourceBaselineAsync(db, workspace, run, token) == binding.Source
+                ? (checkpoint.Inputs.Authority, DateTimeOffset.MaxValue) : null;
         if (allowLocalBuild && intent.Imported && await IsRunSupersededAsync(db, run, token))
         {
             // Check current project and task access before presenting the sealed historical revision.
@@ -111,8 +120,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         }
         var member = kind==EngineeringPresentationKind.Graph ? null : await CurrentMembershipAsync(db,workspace,actor,ct);
         var observationVersion = kind==EngineeringPresentationKind.Graph ? await SchedulingRevisionAsync(db,ct) : 0;
-        return EngineeringPresentationBinding.Authorize(workspace,task,actor,run,kind,observationVersion,
+        var result = EngineeringPresentationBinding.Authorize(workspace,task,actor,run,kind,observationVersion,
             authority,job,checkpoint,member,reference,await DirectoryClockAsync(db,ct),until);
+        if (result is null || kind != EngineeringPresentationKind.Graph ||
+            checkpoint?.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not { } policy) return result;
+        var buildVersion = await db.ScalarAsync("""
+            SELECT version FROM orchestration.engineering_runs WHERE run_id=$1 AND policy_digest=$2
+            """, ct, Uuid(run), Text(policy.Digest()));
+        return buildVersion is long version ? result with { BuildVersion = version } : null;
     }
 
     private static async Task<SchedulingStatus> ValidateEngineeringPresentationAsync(Session db,Guid actor,
@@ -132,5 +147,60 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
         return presentation.Candidate is { } candidate && expected.CandidateReference is { } reference &&
             await HasAcceptedImportedReviewAsync(db, accepted, binding, reference, candidate, ct)
             ? SchedulingStatus.Applied : SchedulingStatus.Denied;
+    }
+
+    private static async Task<BuildRunProgress?> ReadBuildProgressAsync(Session db, EngineeringRunIntent intent, CancellationToken token)
+    {
+        if (intent.Policy.BuildPolicy is not { } policy) return null;
+        using var command = db.Command("""
+            SELECT r.state,r.stage,r.stage_ordinal,r.version,r.blocked_reason,r.updated_at,i.created_at,clock_timestamp(),j.reason_code
+            FROM orchestration.engineering_runs r JOIN orchestration.engineering_run_intents i USING(run_id)
+            JOIN orchestration.scheduled_jobs j ON j.job_id=r.run_id
+            WHERE r.run_id=$1 AND r.policy_digest=$2
+            """, Uuid(intent.Run), Text(policy.Digest()));
+        await using var row = await command.ExecuteReaderAsync(token);
+        if (!await row.ReadAsync(token)) return null;
+        var state = (BuildRunState)row.GetInt16(0);
+        var stage = (BuildStage)row.GetInt16(1);
+        var reason = !row.IsDBNull(4) ? (BuildReasonCode)row.GetInt16(4) : state switch
+        {
+            BuildRunState.Cancelled => BuildReasonCode.BuildCancelled,
+            BuildRunState.Superseded => BuildReasonCode.BuildSuperseded,
+            BuildRunState.Failed when !row.IsDBNull(8) => (BuildReasonCode)row.GetInt16(8),
+            BuildRunState.Failed when stage is BuildStage.Review or BuildStage.ReviewRevision => BuildReasonCode.ReviewRejected,
+            _ => BuildReasonCode.None
+        };
+        var updated = row.GetFieldValue<DateTimeOffset>(5);
+        var runDeadline = row.GetFieldValue<DateTimeOffset>(6).AddSeconds(policy.RunSeconds);
+        var stageDeadline = updated.AddSeconds(policy.Stage(stage).ScheduleToCloseSeconds);
+        return new(state.ToString(), stage.ToString(), row.GetInt32(2), row.GetInt64(3),
+            reason == BuildReasonCode.None ? null : reason.ToString(), BuildRunProgress.Remedy(reason),
+            updated, row.GetFieldValue<DateTimeOffset>(7), runDeadline,
+            state is BuildRunState.AwaitingApproval or BuildRunState.Blocked or BuildRunState.Published or BuildRunState.Failed or
+                BuildRunState.Cancelled or BuildRunState.Superseded ? null : stageDeadline < runDeadline ? stageDeadline : runDeadline,
+            state == BuildRunState.AwaitingApproval && policy.ApprovalSeconds is { } seconds ? updated.AddSeconds(seconds) : null);
+    }
+
+    private static async Task<ImmutableArray<BuildAttemptProgress>> ReadBuildAttemptProgressAsync(Session db,
+        List<Guid> selected, CancellationToken token)
+    {
+        using var command = db.Command("""
+            SELECT step_key,attempt,job_id,dispatch_id,state,outcome_class,lease_expires_at,terminal_confirmed
+            FROM orchestration.scheduled_jobs WHERE job_id=ANY($1) AND step_key IS NOT NULL ORDER BY step_key,attempt
+            """, Ids(selected.ToArray()));
+        await using var rows = await command.ExecuteReaderAsync(token);
+        var result = ImmutableArray.CreateBuilder<BuildAttemptProgress>();
+        while (await rows.ReadAsync(token))
+        {
+            var key = rows.GetString(0).Split(':');
+            if (key.Length != 3 || key[0] != selected[0].ToString("N") || !short.TryParse(key[1], out var stage) ||
+                !Enum.IsDefined((BuildStage)stage) || !int.TryParse(key[2], out var ordinal) || ordinal < 0)
+                throw new InvalidDataException("A Build attempt has an invalid durable step identity.");
+            result.Add(new(((BuildStage)stage).ToString(), ordinal, rows.GetInt32(1), rows.GetGuid(2),
+                rows.IsDBNull(3) ? null : rows.GetGuid(3), ((ScheduledState)rows.GetInt16(4)).ToString(),
+                rows.IsDBNull(5) ? null : ((BuildAttemptOutcome)rows.GetInt16(5)).ToString(),
+                rows.IsDBNull(6) ? null : rows.GetFieldValue<DateTimeOffset>(6), rows.GetBoolean(7)));
+        }
+        return result.ToImmutable();
     }
 }

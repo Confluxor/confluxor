@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url":"https://127.0.0.1:44777/"}
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Engineer from '../src/pages/engineer';
 import { createScope, DataScope } from '../src/session';
@@ -46,4 +46,32 @@ it('keeps delivery guidance for a verified candidate without a completion receip
   show(false);
   expect(await screen.findByText(/Review delivery options/)).toBeTruthy();
   expect(screen.queryByText(/exact reviewed candidate was applied/)).toBeNull();
+});
+
+it('shows the durable block and original and successor attempts after source expiry', async () => {
+  const { scope } = createScope('fixture', workspace, () => {}, new AbortController().signal);
+  const path = base + '/backlog/' + task + '/runs/' + run;
+  const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const pathname = new URL(String(input), location.origin).pathname;
+    if (pathname === path) return Response.json({ id: run, task, revision, mode: 'Build', state: 'Queued', stale: true });
+    if (pathname === path + '/graph') return Response.json({
+      lifecycle: { state: 'Blocked', stage: 'Review', reasonCode: 'UncertainDispatch',
+        remediation: 'Check the original dispatch receipt and reservation before authorizing a successor.' },
+      attempts: [
+        { stage: 'Review', attempt: 1, state: 'ReconciliationRequired', job: id(7), dispatch: id(8) },
+        { stage: 'Review', attempt: 2, state: 'Queued', job: id(9) },
+      ],
+      stages: [],
+    });
+    return new Response(null, { status: 404 });
+  });
+  render(<DataScope scope={scope}><Engineer route={{ mode: 'user', workspace, page: 'runs', args: [task, run] }} principal={actor}/></DataScope>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage graph' }));
+  expect(await screen.findByText('UncertainDispatch')).toBeTruthy();
+  expect(screen.getByText(/Check the original dispatch receipt/)).toBeTruthy();
+  const attempts = screen.getByText('Stage attempts').closest('section');
+  expect(attempts).toBeTruthy();
+  expect(within(attempts!).getByText('ReconciliationRequired')).toBeTruthy();
+  expect(within(attempts!).getByText(id(9), { selector: 'code' })).toBeTruthy();
+  expect(requests.mock.calls.some(([url]) => String(url).endsWith('/continue'))).toBe(false);
 });

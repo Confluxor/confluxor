@@ -1,5 +1,9 @@
 # Changelog
 
+- Show the durable Build position, attempt identities, recovery guidance and
+  deadlines in the existing run graph and portal. An expired source observation
+  can close new dispatch while the authorized requester reads retained progress.
+
 - Advance policy-bound publication with the existing exact approval, branch
   readback and draft receipt transactions. Use pinned per-stage Git and API
   budgets and retain exact receipt reconciliation after an interrupted effect.
