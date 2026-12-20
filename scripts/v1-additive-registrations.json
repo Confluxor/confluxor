@@ -1,5 +1,14 @@
 [
   {
+    "id": "v1-build-verification-position",
+    "count": 1,
+    "mode": "python",
+    "platform": "posix64",
+    "tools": ["dotnet", "initdb", "postgres", "psql"],
+    "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
+    "command": ["tests/independent/persistence/test_t05_postgresql.py", "-v", "T05BuildVerificationAcceptance"]
+  },
+  {
     "id": "v1-build-lifecycle-policy",
     "count": 1,
     "mode": "dotnet",

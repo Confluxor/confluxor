@@ -127,6 +127,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
             var changed = await SaveSchedulingAsync(db, before, after, token,
                 (operation as SchedulingMutation.RegisterEngineeringIntent)?.Binding);
+            if (changed && operation is SchedulingMutation.CompleteIntentBuild verificationCompletion &&
+                verificationCompletion.Binding.Intent.Policy.BuildPolicy is { } policy &&
+                result is SchedulingResult { Job.State: ScheduledState.Completed, Job.TerminalConfirmed: true })
+                await RecordBuildVerificationAsync(db, verificationCompletion, policy, new DateTimeOffset(now), token);
             if (changed && operation is SchedulingMutation.RecordProviderOutcome
                 { Observation: { SenderAttestedNotSent: true, Dispatch: { } exact } } &&
                 result is SchedulingResult { Status: SchedulingStatus.Applied })

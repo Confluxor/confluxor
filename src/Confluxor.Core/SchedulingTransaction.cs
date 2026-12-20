@@ -252,7 +252,7 @@ public sealed partial class SchedulingTransaction
             }
         }
         var credit = CreditFor(job);
-        if (credit.Required)
+        if (!verificationOnly && credit.Required)
         {
             if (credit.Account is not { } member)
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity, job) { RefusedResource = MemberAllowanceUsd };

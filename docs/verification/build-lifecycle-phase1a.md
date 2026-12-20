@@ -201,3 +201,10 @@ consults a provider-specific dispatch stop. The global stop, authenticated
 principal, pinned policy, local capacity and containment checks remain
 mandatory. Complete offline continuation through the installed verifier
 still requires its dedicated acceptance fixture.
+
+The verifier reserves the local compute slot without acquiring a
+member inference allowance. A definite required-check failure keeps its
+failed receipt. Incomplete containment defers and releases the local slot
+without accepting a candidate. The stage's absolute deadline governs the
+verification call. The verified completion and durable run position
+commit in the same scheduler transaction.

@@ -90,6 +90,29 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
 
     private sealed class BuildRevocationIdentityWithdrawn : Exception;
 
+    private static async Task RecordBuildVerificationAsync(Session db, SchedulingMutation.CompleteIntentBuild complete,
+        BuildExecutionPolicy policy, DateTimeOffset now, CancellationToken token)
+    {
+        var id = complete.Binding.Intent.Run;
+        var policyDigest = policy.Digest();
+        if (await db.ScalarAsync("""
+            SELECT stage_ordinal FROM orchestration.engineering_runs
+            WHERE run_id=$1 AND state=$2 AND stage=$3 AND policy_digest=$4 FOR UPDATE
+            """, token, Uuid(id), Small((short)BuildRunState.Verifying), Small((short)BuildStage.Verify), Text(policyDigest)) is not int ordinal ||
+            BuildRunMachine.Next(new(BuildRunState.Verifying, BuildStage.Verify, ordinal),
+                new(complete.Passed ? BuildRunEventKind.StageSucceeded : BuildRunEventKind.VerificationFailed, BuildStage.Verify),
+                policy, now, DateTimeOffset.MaxValue) is not { } next)
+            throw new InvalidOperationException("A completed local verification cannot advance a different Build position.");
+
+        await RequireOneAsync(db, """
+            UPDATE orchestration.engineering_runs SET state=$2,stage=$3,version=version+1,updated_at=GREATEST(updated_at,$4)
+            WHERE run_id=$1
+            """, token, Uuid(id), Small((short)next.State), Small((short)next.Stage), Time(now));
+        if (next.Reason != BuildReasonCode.None)
+            await RequireOneAsync(db, "UPDATE orchestration.scheduled_jobs SET reason_code=$2 WHERE job_id=$1",
+                token, Uuid(id), Small((short)next.Reason));
+    }
+
     // The caller holds scheduler_state throughout this check and the subsequent lease reservation.
     private static async Task<SchedulingResult?> CheckBuildBudgetAsync(Session db, ScheduledJob job, CancellationToken token)
     {

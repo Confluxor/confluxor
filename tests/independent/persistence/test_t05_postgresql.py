@@ -390,6 +390,12 @@ class T05BuildMeteredBudgetAcceptance(_T05BuildDatabaseFixture, unittest.TestCas
             with self.subTest(lineage=lineage):
                 self.probe(lineage, "build-lifecycle-metered-budget")
 
+class T05BuildVerificationAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
+    def test_verified_candidate_advances_durable_run(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "build-lifecycle-verification")
+
 
 SOURCE = r'''
 using System.Reflection;
@@ -446,10 +452,11 @@ if (action == "apply")
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
-if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget")
+if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget" or "build-lifecycle-verification")
 {
     var sourceAuthority = action == "build-lifecycle-source-authority";
     var meteredBudget = action == "build-lifecycle-metered-budget";
+    var verifyResult = action == "build-lifecycle-verification";
     var workspace = Guid.NewGuid();
     var actor = Guid.NewGuid();
     Check(await store.TransactAsync(tx => tx.BootstrapWorkspace(workspace, actor)) == SchedulingStatus.Applied,
@@ -583,32 +590,46 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         MaximumOutputTokensPerRun = 76,
         MaximumRunUsd = meteredBudget ? 0.5m : 0,
         MaximumDailyUsd = meteredBudget ? 0.8m : 0,
-        Stages = execution.Stages.SetItem((int)BuildStage.Author - 1, stage with { ScheduleToStartSeconds = meteredBudget ? 60 : 2 })
+        Stages = execution.Stages.SetItem((int)BuildStage.Author - 1, stage with { ScheduleToStartSeconds = meteredBudget || verifyResult ? 60 : 2 })
     };
-    var intactPolicy = (sourceAuthority ? importedProfile : policy) with { BuildPolicy = stagePolicy };
+    var intactPolicy = (sourceAuthority || verifyResult ? importedProfile : policy) with { BuildPolicy = stagePolicy };
     EngineeringProfilePolicy? ResolveIntact(EngineeringProfileBinding requested) => requested == binding ? intactPolicy : null;
-    var stageCommand = (sourceAuthority ? importedCommand : command) with { Operation = Guid.NewGuid() };
+    var stageCommand = (sourceAuthority || verifyResult ? importedCommand : command) with { Operation = Guid.NewGuid() };
     var intact = (await store.CreateEngineeringRunIntentAsync(workspace, actor, stageCommand,
         ResolveIntact, () => true, default)).Intent ?? throw new Exception("Stage output intake");
     var sourceSeal = baseline with { Run = intact.Run };
     Check(await store.SealEngineeringSourceAsync(intact, sourceSeal, (_, requested) => ResolveIntact(requested),
         () => true, default) == sourceSeal, "Stage output source seal");
     var route = new RouteIdentity("fixture", "fixture-model");
-    var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route, "fixture-route", "fixture-grant", meteredBudget ? 0.5m : 0);
+    var qualified = new string('b', 64);
+    var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route,
+        verifyResult ? qualified : "fixture-route", verifyResult ? qualified : "fixture-grant", meteredBudget ? 0.5m : 0);
     var stamp = DateTimeOffset.UtcNow.AddSeconds(-2);
     var outputTokens = new ResourceKey(ResourceKind.OutputTokens);
     var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
     var usd = new ResourceKey(ResourceKind.MonetarySpend, "USD");
+    var localSlot = new ResourceKey(ResourceKind.LocalComputeSlots);
+    var verifierGraph = verifyResult ? new EngineeringStageGraph(1, false,
+        [.. EngineeringStageGraph.Roles(false).Select(role => new EngineeringStageGrant(role, route.ProviderId, route.Model, ExecutionFunding.Subscription, 0, 16))])
+        {
+            QualifiedIntentGrant = qualified, QualifiedGrantExpiresAt = stamp.AddMinutes(4),
+            ProviderManagedSubscriptionCompute = true, LocalVerificationWithoutInference = true
+        } : null;
     var work = new ScheduledWork(intact.Run, route.ProviderId, intact.Task.ToString("D"), intact.Project.ToString("D"),
-        "fixture-parent", intact.TaskRevision, ExecutionFunding.Local, [new(outputTokens, 64), new(concurrency, 1)], stamp);
+        "fixture-parent", intact.TaskRevision, ExecutionFunding.Local,
+        verifyResult ? [new(localSlot, 1)] : [new(outputTokens, 64), new(concurrency, 1)], stamp);
     await store.TransactAsync(tx =>
     {
         Check(tx.ChangeMemberCredit(workspace, actor, actor, new(Guid.NewGuid(), MemberCreditChange.EnrolPilot,
             meteredBudget ? 5 : 1, "Disposable Build acceptance")) == SchedulingStatus.Applied, "Synthetic member allowance");
-        Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, outputTokens, 64)).Status == SchedulingStatus.Applied &&
+        Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, outputTokens, verifyResult ? 256 : 64)).Status == SchedulingStatus.Applied &&
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, concurrency, 1)).Status == SchedulingStatus.Applied &&
             tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, concurrency, 1)).Status == SchedulingStatus.Applied,
             "Synthetic Build capacity");
+        if (verifyResult)
+            Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, outputTokens, 256)).Status == SchedulingStatus.Applied &&
+                tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, localSlot, 1)).Status == SchedulingStatus.Applied,
+                "Synthetic verifier and stage slot provisioning");
         if (meteredBudget)
             Check(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, usd, 5)).Status == SchedulingStatus.Applied &&
                 tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, route.ProviderId, usd, 5)).Status == SchedulingStatus.Applied &&
@@ -627,12 +648,13 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     SchedulingMutation Register(ScheduledWork value, StepInputDefinition definition) =>
         (SchedulingMutation)Activator.CreateInstance(registrationType, [value, workspace, intact.Task, actor, definition,
             facts, allowance with { MaximumUsd = value.Resources.FirstOrDefault(item => item.Resource == usd)?.Amount ?? 0 },
-            new string('f', 64), null, null, null, null, null, (Func<bool>)(() => true)])!;
+            new string('f', 64), null, value.Id == work.Id ? verifierGraph : null, null, null, null, (Func<bool>)(() => true)])!;
     var admission = (SchedulingMutation.RegisterEngineeringIntent)Activator.CreateInstance(
         typeof(SchedulingMutation.RegisterEngineeringIntent), BindingFlags.Instance | BindingFlags.NonPublic, null,
         [Register(work, parentDefinition), executionBinding, (Func<EngineeringProfileBinding, EngineeringProfilePolicy?>)ResolveIntact], null)!;
-    Check((await ((IEngineeringIntentScheduling)store).RegisterEngineeringIntentAsync(admission, default)).Status ==
-        SchedulingStatus.Applied, "Register the exact verified parent");
+    var parentRegistration = await ((IEngineeringIntentScheduling)store).RegisterEngineeringIntentAsync(admission, default);
+    Check(parentRegistration.Status == SchedulingStatus.Applied,
+        $"Register the exact verified parent: {parentRegistration.Status}/{parentRegistration.Reason}/{parentRegistration.RefusedResource?.Kind}");
     var checkpoint = (await store.ReadEngineeringRunAsync(intact.Run, default)).Current ?? throw new Exception("Build checkpoint");
     var readyClock = await store.ReadBuildStageClockAsync(intact, default);
     Check(readyClock is { State: BuildRunState.SourceSealed, Stage: BuildStage.Author } &&
@@ -643,6 +665,69 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     var child = work with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:author:{promptDigest}" };
     if (sourceAuthority) child = child with { Funding = ExecutionFunding.Subscription };
     var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author" };
+    if (verifyResult)
+    {
+        var ledger = new DurableScheduling(store);
+        var authorDispatch = await CompleteStage("author");
+        var reviewerDispatch = await CompleteStage("review");
+        var acquire = new SchedulingMutation.Acquire(work.Id, "fixture-verifier", Guid.NewGuid(), TimeSpan.FromSeconds(30));
+        typeof(SchedulingMutation.Acquire).GetProperty(nameof(SchedulingMutation.Acquire.EngineeringIntent))!.SetValue(acquire, executionBinding);
+        var local = await store.ApplyAsync(acquire, default);
+        var verifierJob = local is { Status: SchedulingStatus.Applied, Job: { } verifier } ? verifier
+            : throw new Exception($"Synthetic verifier lease: {local.Status}/{local.Reason}");
+        var artifact = "t04-candidate:" + new string('e', 64);
+        Check((await store.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(verifierJob, checkpoint.Id, artifact,
+            authorDispatch, reviewerDispatch, null, true, executionBinding, () => true), default)).Status == SchedulingStatus.Applied,
+            "Validated local result commits");
+        var restarted = new PostgreSqlOrchestrationPersistence(source);
+        var snapshot = await restarted.ReadAsync();
+        Check(await restarted.ReadBuildStageClockAsync(intact, default) is
+            { State: BuildRunState.CandidateReady, Stage: BuildStage.CreateCommit } &&
+            (await restarted.ReadEngineeringRunAsync(work.Id, default)).AcceptedIntegratedCandidate == artifact &&
+            snapshot.Reservations.Where(row => row.JobId == work.Id).ToArray() is [{ Reserved: 1, Held: 0 }] &&
+            snapshot.Accounts.Single(account => account.Definition.Resource == localSlot).Reserved == 0,
+            "Reopened storage agrees on the durable position, verified candidate and local slot settlement");
+        Console.WriteLine("PASS exact local verification, accepted result and durable candidate stage");
+        return;
+
+        async Task<Guid> CompleteStage(string role)
+        {
+            var stageWork = child with { Id = Guid.NewGuid(), Funding = ExecutionFunding.Subscription,
+                WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:{role}:{promptDigest}",
+                Resources = [new(outputTokens, 16), new(concurrency, 1)] };
+            var stageDefinition = definition with
+            {
+                Step = role, DefinitionRevision = EngineeringStageGraph.QualifiedStageRevision(qualified, stageWork.Id, role)
+            };
+            Check((await store.ApplyAsync(Register(stageWork, stageDefinition), default)).Status == SchedulingStatus.Applied,
+                "Qualified synthetic stage registration");
+            var stageLease = (await ledger.AcquireAsync(stageWork.Id, "fixture-stage", Guid.NewGuid(), TimeSpan.FromSeconds(30))).Job!;
+            var inputs = (await store.ReadEngineeringRunAsync(stageWork.Id, default)).Current!.Inputs;
+            var send = Guid.NewGuid();
+            var effect = new SchedulingMutation.GovernedDispatch(stageLease, send, inputs with
+            {
+                ContextReceipt = new(1, sourceSeal.Digest, inputs.EngineeringPolicyDigest!, route.Model, route.ProviderId,
+                    role, new(1024, 1024, 16, 0), [], promptDigest)
+            });
+            typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(effect, new ProviderDispatchBinding(workspace, actor, stageWork.Id, send, stageLease.Lease!.Epoch,
+                    route.ProviderId, route.Model, stageWork.Funding, qualified, null, stageWork.WorkVersion, "")
+                    { PersonalProviderManagedSubscription = true });
+            Check((await store.ApplyAsync(effect, default)).Status == SchedulingStatus.Applied &&
+                (await ledger.SettleAsync(stageLease.Lease, new(Guid.NewGuid(), stageWork.Id, true,
+                    [new(outputTokens, 8), new(new(ResourceKind.MemberAllowanceUsd), 0)], $"execution:{send:N}"))).Job is
+                        { State: ScheduledState.Completed }, "Qualified synthetic stage settlement");
+            var reviewStage = role == "review";
+            if (reviewStage)
+                Check(await store.RecordReviewAsync(new(workspace, intact.Task, intact.Run, send, new('c', 64), "accept", 0, 0, 0), default),
+                    "The review has an independent disposition");
+            Check(await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id,
+                new(inputs.BuildAttempt!, stageWork.Id, send, new('d', 64)),
+                reviewStage ? BuildRunEventKind.ReviewAccepted : BuildRunEventKind.StageSucceeded, () => true, default),
+                "Exact synthetic stage acceptance");
+            return send;
+        }
+    }
     if (meteredBudget)
     {
         var budgetLedger = new DurableScheduling(store);

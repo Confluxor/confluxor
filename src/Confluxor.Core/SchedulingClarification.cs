@@ -212,10 +212,11 @@ public sealed partial class SchedulingTransaction
         if (expected.Lease is not { } lease || CheckLease(lease, out var job) is not null ||
             job is not { State: ScheduledState.Leased, Governed: true } ||
             job.Version != expected.Version || job.Work.Funding != ExecutionFunding.Local ||
-            !MembershipAllows(job) || !CreditAllowsDispatch(job) || !CreditFor(job).Required ||
+            !MembershipAllows(job) || !CreditAllowsDispatch(job) ||
             clarifications.LastOrDefault(item => item.JobId == job.Work.Id)?.Inputs is not
                 { Definition.Mode: WorkflowMode.Build, EngineeringPolicyDigest: not null } inputs)
             return false;
+        if (!IsIndependentBuildVerification(job, inputs) && !CreditFor(job).Required) return false;
         return inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered &&
             (job.Claims == 1 || inputs.Evaluate(WorkflowBoundary.Retry, now).Covered);
     }

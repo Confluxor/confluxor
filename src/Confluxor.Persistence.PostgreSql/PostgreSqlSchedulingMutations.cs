@@ -67,6 +67,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                     await ReadCheckpointEventAsync(db, complete.Job.Work.Id, false, ct) is { } latest &&
                     latest.Id == complete.Checkpoint && latest.Inputs.EngineeringIntent == complete.Binding &&
                     !await IsRunSupersededAsync(db, complete.Binding.Intent.Run, ct) &&
+                    (complete.Binding.Intent.Policy.BuildPolicy is not { } build ||
+                        await ReadBuildStageClockAsync(db, complete.Binding.Intent, build.Digest(), ct) is
+                            { State: BuildRunState.Verifying, Stage: BuildStage.Verify, Revoked: false }) &&
                     await IntentBindingIsCurrentAsync(db, complete.Binding.Intent, complete.Binding.Source, ct),
                 SchedulingMutation.CancelEngineering cancellation =>
                     (db, ct) => MayCancelEngineeringIntentAsync(db, cancellation, ct),

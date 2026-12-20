@@ -144,6 +144,7 @@ public sealed partial class SchedulingTransaction
 
     private bool CreditAllowsDispatch(ScheduledJob job)
     {
+        if (IsIndependentBuildVerification(job, RegisteredInputs(job))) return true;
         var credit = CreditFor(job);
         return !credit.Required || credit.Account is { } account && CurrentQuote(job, credit.Quote) &&
             reservations.ContainsKey((job.Work.Id, job.Lease!.Epoch, account.Definition.Id));

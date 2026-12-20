@@ -205,16 +205,38 @@ public sealed partial class EngineeringWorkflowService
         if (stageRecovery is not null || !VerificationAuthorityCurrent() ||
             !localVerification && !await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
         var verificationLease = tree.Timeout + TimeSpan.FromSeconds(20);
+        DateTimeOffset? verificationFinishBy = null;
         if (intent?.Intent.Policy.BuildPolicy is { } buildPolicy)
         {
             var duration = TimeSpan.FromSeconds(buildPolicy.Stage(BuildStage.Verify).StartToCloseSeconds);
             if (tree.Timeout > duration || await ReadDeadlinesAsync(BuildStage.Verify, token) is not { } verificationWindow)
                 return Unavailable();
             verificationLease = duration + (verificationWindow.GrantExpiresAt - verificationWindow.FinishBy);
+            verificationFinishBy = verificationWindow.FinishBy;
         }
         var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), verificationLease, intent, token);
         if (lease is not { Status: SchedulingStatus.Applied, Job: { } leased }) return lease;
-        var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, token);
+        var remaining = verificationFinishBy - clock.GetUtcNow();
+        if (remaining <= TimeSpan.Zero) return await VerificationTimedOutAsync();
+        using var finish = remaining is { } budget ? new CancellationTokenSource(budget, clock) : null;
+        using var verificationLifetime = finish is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, finish.Token);
+        ReviewedBuild? reviewed;
+        try
+        {
+            reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, candidate, CurrentAsync, verificationLifetime?.Token ?? token);
+        }
+        catch (OperationCanceledException) when (finish?.IsCancellationRequested == true && !token.IsCancellationRequested)
+        {
+            return await VerificationTimedOutAsync();
+        }
+        if (verificationFinishBy <= clock.GetUtcNow()) return await VerificationTimedOutAsync();
+        if (localVerification && (reviewed is null ||
+            reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete)) &&
+            await CurrentAsync(token) && leased.Lease is { } incompleteLease)
+        {
+            var deferred = await scheduler.DeferAsync(incompleteLease, null, token);
+            return deferred.Status == SchedulingStatus.Applied ? deferred with { Status = SchedulingStatus.Deferred } : deferred;
+        }
         if (reviewed is null || reviewed.Candidate.DiffDigest != candidateDigest ||
             (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
         // Seal the contributing dispatch identities with the candidate bytes and independently verified report.
@@ -263,6 +285,16 @@ public sealed partial class EngineeringWorkflowService
 
         bool VerificationAuthorityCurrent() =>
             Controls.MayVerifyBuild(work.ProviderId, localVerification) && hasCurrentIdentity?.Invoke() != false;
+
+        async Task<SchedulingResult> VerificationTimedOutAsync()
+        {
+            if (leased.Lease is not { } expiredLease) return Unavailable();
+            var deferred = await scheduler.DeferAsync(expiredLease, null, token);
+            if (deferred.Status != SchedulingStatus.Applied) return deferred;
+            if (intent is not null && storage is IBuildRunFaultStore faults)
+                await faults.RecordBuildRunFaultAsync(intent.Intent, BuildReasonCode.ExecutionDeadlineExceeded, token);
+            return deferred with { Status = SchedulingStatus.Deferred };
+        }
 
         async Task<SchedulingResult> RejectParentAsync()
         {

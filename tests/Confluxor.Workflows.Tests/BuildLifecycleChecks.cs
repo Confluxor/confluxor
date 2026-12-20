@@ -233,7 +233,13 @@ internal static class BuildLifecycleChecks
         var work = new ScheduledWork(run, route.ProviderId, task.ToString("D"), null, "build", digest,
             ExecutionFunding.Local, [new(compute, 1)], now);
         var parent = new ScheduledJob(work, ScheduledState.Queued, now, now, 0, 1, Governed: true);
-        var inputs = new ScheduledStepInputs(new(1, digest, "build", WorkflowMode.Build, [], []), intent.DirectAuthority(), "build", [])
+        var verificationInput = new StepInputRequirement("verification", "Fixture verification input", TimeSpan.FromMinutes(1),
+            [new(Confluxor.Core.Context.ContextOrigin.Repository, "fixture-build")], [digest]);
+        var verificationAuthority = intent.DirectAuthority();
+        var inputs = new ScheduledStepInputs(new(1, digest, "build", WorkflowMode.Build,
+            [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry], [verificationInput]),
+            verificationAuthority, "build", [new(verificationAuthority.Scope, verificationInput.Key, digest,
+                new(Confluxor.Core.Context.ContextOrigin.Repository, "fixture-build", now, digest))])
             { EngineeringIntent = binding, StageGraph = graph };
         var repositoryScope = ImmutableHashSet.Create(repository.ToString("D"));
         var egress = ImmutableHashSet.Create(route.ProviderId);
@@ -255,7 +261,8 @@ internal static class BuildLifecycleChecks
         Require(readback.ComputePolicyDigest() == admitted.ComputePolicyDigest() &&
             (readback with { Step = readback.Step with { AllowedEgress = [] } }).ComputePolicyDigest() != admitted.ComputePolicyDigest(),
             "reading back a durable Build preserves its exact policy seal and rejects a different egress scope");
-        var checkpoint = new ClarificationEvent(Guid.NewGuid(), run, 1, ClarificationEventKind.Registered, now, actor, inputs, []);
+        var checkpoint = new ClarificationEvent(Guid.NewGuid(), run, 1, ClarificationEventKind.Registered, now, actor,
+            inputs with { EngineeringPolicyDigest = admitted.ComputePolicyDigest() }, []);
         var (author, authored, authorReceipt) = SettledStage("author");
         var (review, reviewed, reviewReceipt) = SettledStage("review");
         var stable = new string('c', 64);
@@ -281,9 +288,22 @@ internal static class BuildLifecycleChecks
         var unavailable = new SchedulingTransaction(ready with { AcceptedBuildStageJobs = [author.Work.Id] }, now);
         Require(Acquire(unavailable).Reason == SchedulingReason.PolicyDenied, "verification waits for the accepted independent review");
         var available = new SchedulingTransaction(ready, now);
-        Require(Acquire(available).Job?.State == ScheduledState.Leased &&
+        var verificationLease = Acquire(available).Job;
+        Require(verificationLease?.State == ScheduledState.Leased &&
             available.Snapshot.Reservations is [{ AccountId: var account, Held: 1 }] && account == capacity.Id,
             "verification leases only its local slot with no inference accounts configured");
+        var completion = new SchedulingMutation.CompleteIntentBuild(verificationLease!, checkpoint.Id,
+            "t04-candidate:" + digest, author.DispatchId!.Value, review.DispatchId!.Value, null, true, binding, () => true);
+        var completedVerification = completion.Apply(available);
+        Require(completedVerification is { Status: SchedulingStatus.Applied, Job.TerminalConfirmed: true } &&
+            available.Snapshot.Reservations.All(row => row.Held == 0) &&
+            available.Snapshot.Settlements.Any(row => row.Evidence.EvidenceReference == "t04-candidate:" + digest),
+            $"successful local verification settles its slot and records the exact candidate ({completedVerification.Status}/{completedVerification.Reason})");
+        var failed = new SchedulingTransaction(ready, now);
+        var failedResult = (completion with { Job = Acquire(failed).Job!, Passed = false }).Apply(failed);
+        Require(failedResult is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.WorkUnavailable, Job.TerminalConfirmed: true } &&
+            failed.Snapshot.Settlements.Any(row => row.Evidence.EvidenceReference == "v02-verification-failed:" + digest),
+            "a definite verification failure stays distinct from an accepted candidate");
         var busyJob = work with { Id = Guid.NewGuid(), WorkReference = "other-verification" };
         var busyLease = new LeaseIdentity(busyJob.Id, "other", Guid.NewGuid(), 1);
         var competing = new SchedulingTransaction(ready with
