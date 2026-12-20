@@ -9,7 +9,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         bool approval, CancellationToken token, BuildStage effect = BuildStage.PushBranch)
     {
         if ((await ReadCheckpointEventAsync(db, run, false, token))?.Inputs.EngineeringIntent?.Intent is not
-            { Policy.BuildPolicy: { } policy } intent) return true;
+            { Policy.BuildPolicy: { } policy } intent) return !await IsUnclassifiedLegacyBuildAsync(db, run, token);
 
         if (await ReadBuildStageClockAsync(db, intent, policy.Digest(), token) is not { Revoked: false } clock ||
             await db.ScalarAsync("""

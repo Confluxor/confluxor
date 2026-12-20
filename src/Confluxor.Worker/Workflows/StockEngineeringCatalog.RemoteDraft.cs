@@ -148,6 +148,8 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
                 requireCurrentBase && !clock.PublicationWindowOpen(policy))
                 return false;
         }
+        else if (requireCurrentBase && storage is IEngineeringIntentScheduling intents &&
+            await intents.IsUnclassifiedLegacyBuildAsync(admission.Binding.Intent, token)) return false;
         return requireCurrentBase
             ? await CheckCapturedRemoteSourceAsync(selected, admission.Binding, token)
             : await selected.Capture.RemoteRepositoryCurrentAsync(admission.Binding, AllowsLoopbackSourceFixture, token);

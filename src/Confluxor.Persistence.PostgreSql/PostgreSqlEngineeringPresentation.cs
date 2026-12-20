@@ -146,6 +146,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             """, token, Uuid(run)) is long version ? version : null;
     }
 
+    public Task<bool> IsUnclassifiedLegacyBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        ReadEngineeringAsync(async (db, ct) =>
+            await IsUnclassifiedLegacyBuildAsync(db, intent.Run, ct) &&
+            await ReadEngineeringProjectAsync(db, intent.Workspace, intent.Principal, intent.Project, ct) is not null &&
+            (await ReadCheckpointEventAsync(db, intent.Run, false, ct))?.Inputs.EngineeringIntent?.Intent == intent, token);
+
+    private static async Task<bool> IsUnclassifiedLegacyBuildAsync(Session db, Guid run, CancellationToken token) =>
+        await BuildLifecycleSchemaAvailableAsync(db, token) && await db.ScalarAsync("""
+            SELECT EXISTS (SELECT FROM orchestration.engineering_runs
+                WHERE run_id=$1 AND policy_digest IS NULL AND state=$2 AND blocked_reason=$3)
+            """, token, Uuid(run), Small((short)BuildRunState.Blocked), Small((short)BuildReasonCode.LegacyStateUnclassified)) is true;
+
     private static async Task<SchedulingStatus> ValidateEngineeringPresentationAsync(Session db,Guid actor,
         WorkspaceProjection.EngineeringRead presentation,CancellationToken ct)
     {

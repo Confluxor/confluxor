@@ -92,6 +92,10 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
         var checkpoint = context.Current;
         var intent = checkpoint?.Inputs.EngineeringIntent;
+        if (intent?.Intent is { Mode: WorkflowMode.Build, Policy.BuildPolicy: null } legacy &&
+            legacy.Workspace == workspace && legacy.Task == task && legacy.Run == run && legacy.Principal == principal &&
+            storage is IEngineeringIntentScheduling legacyRuns && await legacyRuns.IsUnclassifiedLegacyBuildAsync(legacy, token))
+            return await Refuse(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, BuildReasonCode.LegacyStateUnclassified);
         if (stageRecovery is not null && (intent?.Intent.Policy.BuildPolicy is null ||
             checkpoint?.Inputs.StageGraph is null || stageRecovery.Operator != principal || stageRecovery.Approval == Guid.Empty ||
             hasCurrentIdentity is null)) return (new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied), null);
@@ -572,6 +576,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return replay;
         }
         var buildIntent = (await scheduler.ReadEngineeringRunAsync(run, token)).Current?.Inputs.EngineeringIntent?.Intent;
+        if (buildIntent is { Mode: WorkflowMode.Build, Policy.BuildPolicy: null } legacy &&
+            storage is IEngineeringIntentScheduling legacyRuns && await legacyRuns.IsUnclassifiedLegacyBuildAsync(legacy, token))
+        {
+            await PublicationDecision(DraftGovernanceStage.PublicationDenied, intent.Manifest, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
+            return new(DraftPublishState.Conflict) { BuildReason = BuildReasonCode.LegacyStateUnclassified };
+        }
         var recordedManifest = buildIntent?.Policy.BuildPolicy is not null && plans is IIntentDraftPublication
             ? new PreparedDraft(intent.Manifest, null, RemoteIntent: true) : null;
         var prepared = await PrepareDraftDetailsAsync(workspace, task, principal, run, token,

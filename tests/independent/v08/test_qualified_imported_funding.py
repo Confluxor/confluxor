@@ -204,6 +204,11 @@ var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
             stage.Dispatch == originalDispatch && stage.Settlement is not null) &&
         await workflow.ReadGraphPresentationAsync(workspaceId, task, Guid.NewGuid(), run, ct) is null,
         "read migrated history and its original settled author through the authorized graph without a new policy");
+    var continuation = await workflow.ContinueAsync(workspaceId, task, actor, run, ct, Current);
+    var outsider = await workflow.ContinueAsync(workspaceId, task, Guid.NewGuid(), run, ct, Current);
+    Require(continuation is { Status: { Status: SchedulingStatus.Deferred, BuildReason: BuildReasonCode.LegacyStateUnclassified },
+            Output: null } && outsider.Status.BuildReason != BuildReasonCode.LegacyStateUnclassified,
+        "block new execution for a migrated run without disclosing its state to an unrelated principal");
     return 0;
 }
 var acquisition = await store.ReadEngineeringSourceAcquisitionAsync''',
@@ -610,17 +615,18 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 SELECT run_id,task_id FROM orchestration.engineering_run_intents
                 """).stdout.strip().split("|")
             env.update(FIXTURE_MIGRATED_RUN=run_id, FIXTURE_MIGRATED_TASK=task_id, FIXTURE_MIGRATED_AUTHOR=calls[0])
-            runtime.sql("orchestrix_test", """
-                UPDATE orchestration.work_sources SET payload=jsonb_set(payload,'{Checkpoint,FreshUntil}',
-                    to_jsonb(clock_timestamp()-interval '1 minute'));
-                """)
             ledger = """SELECT (SELECT count(*) FROM orchestration.scheduled_jobs),
                 (SELECT count(*) FROM accounting.resource_reservations),
                 (SELECT count(*) FROM accounting.settlement_events)"""
             recorded = runtime.sql("orchestrix_test", ledger).stdout
             run("legacy-progress", 0)
+            runtime.sql("orchestrix_test", """
+                UPDATE orchestration.work_sources SET payload=jsonb_set(payload,'{Checkpoint,FreshUntil}',
+                    to_jsonb(clock_timestamp()-interval '1 minute'));
+                """)
+            run("legacy-progress", 0)
             self.assertEqual(recorded, runtime.sql("orchestrix_test", ledger).stdout)
-            self.assertEqual(1, len(calls), "Historical reads cause no inference")
+            self.assertEqual(1, len(calls), "Historical reads and blocked continuations cause no inference")
             return
         if rejection == "malformed-author":
             assert_rejected(1, 3)

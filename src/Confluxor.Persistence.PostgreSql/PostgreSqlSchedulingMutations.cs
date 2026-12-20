@@ -47,16 +47,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                             """, ct, Uuid(registration.Work.Id), Text(recovery.Approval.ToString("D"))) is true),
                 SchedulingMutation.Acquire { EngineeringIntent: { } intent } =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
+                        !await IsUnclassifiedLegacyBuildAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct,
                             committedDispatch: intent.Intent.Policy.BuildPolicy is not null) &&
                         (intent.Intent.Policy.BuildPolicy is null || await BuildStageStartCurrentAsync(db, intent.Intent, BuildStage.Verify, ct)),
                 SchedulingMutation.GovernedDispatch { Inputs.EngineeringIntent: { } intent } dispatch =>
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
+                        !await IsUnclassifiedLegacyBuildAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct) &&
                         await BuildDispatchProviderCurrentAsync(db, dispatch, ct),
                 SchedulingMutation.Acquire acquire => (db, ct) => MayAcquireStageAsync(db, acquire.Job, ct),
                 SchedulingMutation.ResumeGeneratedBuild resume =>
-                    async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct),
+                    async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct) &&
+                        !await IsUnclassifiedLegacyBuildAsync(db, resume.Job.Work.Id, ct),
                 SchedulingMutation.RejectBuildOutput reject => async (db, ct) =>
                     reject.Binding.Intent.Policy.BuildPolicy is { } policy &&
                     await ReadBuildStageClockAsync(db, reject.Binding.Intent, policy.Digest(), ct) is
@@ -94,7 +97,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         async Task<bool> MayAcquireStageAsync(Session db, Guid id, CancellationToken ct)
         {
             budgetRefusal = null;
-            if (await IsRunSupersededAsync(db, id, ct)) return false;
+            if (await IsRunSupersededAsync(db, id, ct) || await IsUnclassifiedLegacyBuildAsync(db, id, ct)) return false;
             if (await ReadAuthorityJobAsync(db, id, ct) is not { } job) return true;
             if (!await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct, job.Work.Id)) return false;
             budgetRefusal = await CheckBuildBudgetAsync(db, job, ct);
@@ -120,7 +123,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
     {
         if (!reference.StartsWith("v02-stage:", StringComparison.Ordinal)) return true;
         if (!SchedulingTransaction.TryGeneratedStage(reference, out var parent, out var checkpoint, out var role)) return false;
-        if (await IsRunSupersededAsync(db, parent, token)) return false;
+        if (await IsRunSupersededAsync(db, parent, token) ||
+            starting && await IsUnclassifiedLegacyBuildAsync(db, parent, token)) return false;
         var current = await ReadCheckpointEventAsync(db, parent, false, token);
         if (current?.Id != checkpoint || current.Inputs.EngineeringIntent is { } binding &&
             !await IntentBindingIsCurrentAsync(db, binding.Intent, binding.Source, token, committedDispatch: !starting)) return false;

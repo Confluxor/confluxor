@@ -253,6 +253,9 @@ public interface IEngineeringIntentScheduling
 
     Task<bool> IsEngineeringRunSupersededAsync(Guid run, CancellationToken token) => Task.FromResult(false);
 
+    Task<bool> IsUnclassifiedLegacyBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        Task.FromResult(false);
+
     Task<SchedulingResult?> ReadEngineeringAdmissionAsync(EngineeringRunIntent intent, CancellationToken token) =>
         Task.FromResult<SchedulingResult?>(null);
 
