@@ -101,8 +101,10 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             if (subscription) message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
             using var client = new HttpClient(transport(route.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = route.MaximumResponseStreamBytes };
+            bool budgetedSubscription = subscription && route.PersonalBuildBudget is not null;
             phase = "transport";
-            using var response = await StartAsync(ct => client.SendAsync(message, ct));
+            using var response = await StartAsync(ct => client.SendAsync(message,
+                budgetedSubscription ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, ct));
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 var status = NativeInferenceRoute.Map(response.StatusCode);
@@ -110,6 +112,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 {
                     try
                     {
+                        if (budgetedSubscription) await response.Content.LoadIntoBufferAsync(route.MaximumResponseStreamBytes, deadline.Token);
                         using var errorBody = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(deadline.Token),
                             new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
                         if (errorBody.RootElement.TryGetProperty("error", out var detail) && detail.ValueKind == JsonValueKind.Object &&
@@ -121,7 +124,8 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                                     or "api_key_spend_limit_exceeded" => ExecutionStatus.FundingUnavailable,
                                 _ => status };
                     }
-                    catch (JsonException) { /* Keep the sanitized HTTP classification. */ }
+                    catch (Exception parseFailure) when (parseFailure is JsonException or HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
+                    { /* Keep the sanitized HTTP classification. */ }
                 }
                 if (subscription && dispatch is { } identity)
                     Console.Error.WriteLine($"Subscription response rejected: dispatch={identity} http={(int)response.StatusCode}");
@@ -150,10 +154,13 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     StringComparison.OrdinalIgnoreCase) || response.Content.Headers.ContentEncoding.Count != 0)
                 return Invalid("media");
             phase = subscription ? "stream" : "json";
+            if (budgetedSubscription) await response.Content.LoadIntoBufferAsync(route.MaximumResponseStreamBytes, deadline.Token);
             var body = await response.Content.ReadAsByteArrayAsync(deadline.Token);
             var options = new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false };
-            if (untyped && (body.Length == 0 || body.Length > route.MaximumResponseStreamBytes)) return Invalid("untyped-size");
-            using var doc = subscription ? FinalEvent(body, options, untyped) : JsonDocument.Parse(body, options);
+            if (untyped && (body.Length == 0 || body.Length > route.MaximumResponseStreamBytes))
+                return Invalid("untyped-size") with { OutputLimitExceeded = body.Length > route.MaximumResponseStreamBytes };
+            using var doc = subscription ? FinalEvent(body, options, untyped, acceptIncomplete: route.PersonalBuildBudget is not null)
+                : JsonDocument.Parse(body, options);
             phase = "envelope";
             var root = subscription ? doc.RootElement.GetProperty("response") : doc.RootElement;
             if (root.GetProperty("object").GetString() != "response" || root.GetProperty("model").GetString() != route.Model)
@@ -163,11 +170,24 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 receipt.GetString() is not { Length: > 0 and <= 256 } responseId ||
                 !responseId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')))
                 return Invalid("untyped-receipt");
+            var responseStatus = root.GetProperty("status").GetString();
+            if (budgetedSubscription && responseStatus == "incomplete" && doc.RootElement.GetProperty("type").GetString() == "response.incomplete")
+            {
+                var reported = root.TryGetProperty("usage", out var usageObject) && usageObject.ValueKind == JsonValueKind.Object
+                    ? Usage(usageObject) : null;
+                return Result(ExecutionStatus.PartialOutput, usage: reported) with
+                {
+                    OutputLimitExceeded = root.TryGetProperty("incomplete_details", out var details) && details.ValueKind == JsonValueKind.Object &&
+                        details.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String &&
+                        reason.GetString() == "max_output_tokens"
+                };
+            }
             phase = "usage";
             var usage = observedUsage = Usage(root.GetProperty("usage"));
             phase = "output";
-            if (root.GetProperty("status").GetString() == "incomplete") return Result(ExecutionStatus.PartialOutput, usage: usage);
-            if (usage.OutputTokens > route.OutputTokens || root.GetProperty("status").GetString() != "completed" ||
+            if (responseStatus == "incomplete") return Result(ExecutionStatus.PartialOutput, usage: usage);
+            if (usage.OutputTokens > route.OutputTokens) return Invalid("output-tokens", usage) with { OutputLimitExceeded = true };
+            if (responseStatus != "completed" || subscription && doc.RootElement.GetProperty("type").GetString() != "response.completed" ||
                 root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null ||
                 root.TryGetProperty("incomplete_details", out var partial) && partial.ValueKind != JsonValueKind.Null)
                 return Invalid("output", usage);
@@ -183,15 +203,21 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                     return Invalid("output", usage);
                 text = content[0].GetProperty("text").GetString();
             }
-            return string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false ||
-                route.PersonalBuildBudget is { } build && System.Text.Encoding.UTF8.GetByteCount(text) > build.FinalUtf8Bytes ? Invalid("output", usage) :
-                Result(ExecutionStatus.Succeeded, text, usage);
+            if (string.IsNullOrWhiteSpace(text) || route.OutputSchema?.Accepts(text) == false) return Invalid("output", usage);
+            if (route.PersonalBuildBudget is { } build && Encoding.UTF8.GetByteCount(text) > build.FinalUtf8Bytes)
+                return Invalid("output-bytes", usage) with { OutputLimitExceeded = true };
+            return Result(ExecutionStatus.Succeeded, text, usage);
         }
         catch (OperationCanceledException)
         {
             var status = token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut;
             ObserveInterruption(status);
             return Result(status);
+        }
+        catch (HttpRequestException ex) when (subscription && route.PersonalBuildBudget is not null &&
+            ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded && phase == "stream")
+        {
+            return Invalid("stream-bytes") with { OutputLimitExceeded = true };
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
@@ -235,7 +261,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         internal string Reason => reason;
     }
 
-    private static JsonDocument FinalEvent(byte[] body, JsonDocumentOptions options, bool requireFraming)
+    private static JsonDocument FinalEvent(byte[] body, JsonDocumentOptions options, bool requireFraming, bool acceptIncomplete)
     {
         // Read only dispatched SSE events. An unterminated final block cannot establish a received outcome.
         string wire = new UTF8Encoding(false, true).GetString(body).TrimStart('\uFEFF')
@@ -282,9 +308,9 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             var kind = item.RootElement.GetProperty("type").GetString();
             if (eventType is not (null or "" or "message") && eventType != kind)
                 throw new RejectedStream("stream-event-mismatch");
-            if (kind is "error" or "response.failed" or "response.incomplete")
+            if (kind is "error" or "response.failed" || kind == "response.incomplete" && !acceptIncomplete)
                 throw new RejectedStream("stream-unsuccessful");
-            if (kind == "response.completed") final = payload;
+            if (kind is "response.completed" or "response.incomplete") final = payload;
         }
         return JsonDocument.Parse(final ?? throw new RejectedStream("stream-missing-completion"), options);
     }

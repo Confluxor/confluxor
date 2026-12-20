@@ -130,6 +130,12 @@ generation preserves the original dispatch for reconciliation. Enforcement
 at the independent sender handoff and rotation through installed runtime
 selection require further integration.
 
+A budgeted subscription response distinguishes a proven token or response
+byte limit from an unparseable stream. A limit blocks the Build pending a
+policy change. Trusted reported usage can still settle the original attempt.
+When usage is absent, uncertainty remains accounted for. The late receipt
+path preserves the limit reason so continuation can block without replay.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

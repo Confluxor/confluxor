@@ -21,7 +21,11 @@ internal static class DedicatedSubscriptionHandoff
     internal static bool IsOutcomeRead(string? contentType) =>
         MediaTypeHeaderValue.TryParse(contentType, out var content) && content.MediaType == OutcomeMediaType;
 
-    internal sealed record Receipt(Guid Dispatch, string PermitSha256, ExecutionStatus Status, string? Text, TokenUsage? Usage);
+    internal sealed record Receipt(Guid Dispatch, string PermitSha256, ExecutionStatus Status, string? Text, TokenUsage? Usage)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool OutputLimitExceeded { get; init; }
+    }
     internal sealed record Outcome(ProviderDispatchBinding Binding, Receipt Receipt);
 
     internal static bool MatchesBinding(ProviderDispatchBinding binding, ScheduledProviderScope scope, QualifiedGateway gateway) =>
@@ -78,6 +82,9 @@ internal static class DedicatedSubscriptionHandoff
         var status = receipt.Status == ExecutionStatus.Succeeded && !validOutput ? ExecutionStatus.InvalidOutput : receipt.Status;
         // Preserve measured usage even when the bounded output cannot be accepted.
         return new ExecutionResult(status, null, validOutput ? receipt.Text : null, usage, TimeSpan.Zero, null)
-        { AdditionalUsageCreditsConsumed = usage is null || gateway.UsesPersonalSubscription ? null : 0 };
+        {
+            AdditionalUsageCreditsConsumed = usage is null || gateway.UsesPersonalSubscription ? null : 0,
+            OutputLimitExceeded = receipt.OutputLimitExceeded
+        };
     }
 }

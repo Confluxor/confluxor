@@ -452,6 +452,15 @@ internal static class BuildLifecycleChecks
             reconciliation.Snapshot.Accounts.Single(account => account.Definition.Id == ceiling.Id) is
                 { Consumed: 2, Reserved: 0, AssumedCeilingExposure: 0, EffectiveCommitted: 2 },
             "the trusted personal subscription journal settles only the original attempt and replaces assumed tokens once");
+        var outputLimited = recovered with
+        {
+            Outcome = ProviderTerminalOutcome.Failed, RetainedEngineeringOutputVerified = false, OutputLimitExceeded = true
+        };
+        var exhausted = new SchedulingTransaction(assumed.Snapshot, now.AddSeconds(32));
+        Require((bool)verification.Invoke(null, [committed, outputLimited])! &&
+            Record(exhausted, outputLimited).Job is { TerminalConfirmed: true } &&
+            exhausted.Snapshot.Settlements.Any(row => row.Evidence.EvidenceReference.StartsWith("build-output-limit:", StringComparison.Ordinal)),
+            "terminal output-limit evidence settles reported usage and retains the exact refusal for restart");
     }
 
     private static void Require(bool valid, string check)

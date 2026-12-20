@@ -321,6 +321,8 @@ public sealed partial class EngineeringWorkflowService
 
                 if (settled.Job is { State: ScheduledState.Completed, DispatchId: { } priorDispatch })
                 {
+                    if (settled.LastTerminalReference == SchedulingTransaction.BuildOutputLimitReference(priorDispatch))
+                        return (await BlockForOutputLimitAsync(ct), default, null);
                     if (!settled.HasExactReceipt || !settled.ConfirmsGeneratedStage(parent, checkpoint, role, priorDispatch) ||
                         hasCurrentIdentity?.Invoke() == false) return (Unavailable(), default, null);
                     var settledResponse = await ReadPersistedOutputAsync(settled, priorDispatch, ct);
@@ -466,6 +468,8 @@ public sealed partial class EngineeringWorkflowService
                         personal.CoordinationSeconds + PersonalBuildTechnicalBounds.SettlementMarginSeconds));
                 else lease = TimeSpan.FromMinutes(6);
                 var done = await execution.RunAsync(stageId, Worker, lease, ct);
+                if (lifecyclePolicy is not null && done.Execution?.OutputLimitExceeded == true)
+                    return (await BlockForOutputLimitAsync(ct), default, null);
                 if (stageOutputs is null && done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
                     role is "author" or "author-revision" && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
                     await scheduler.RecordHeldComputationAsync(await scheduler.ReadEngineeringRunAsync(stageId, ct), registry, ct);
@@ -535,6 +539,13 @@ public sealed partial class EngineeringWorkflowService
                         ExecutionDeadlineUtc = finishBy
                     }
                 };
+            }
+
+            async Task<SchedulingResult> BlockForOutputLimitAsync(CancellationToken cancel)
+            {
+                if (lifecyclePolicy is null || storage is not IBuildRunFaultStore faults) return Unavailable();
+                await faults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.BudgetExhausted, cancel);
+                return new(SchedulingStatus.Deferred, SchedulingReason.CapacityExhausted, parent);
             }
         }
 

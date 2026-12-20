@@ -174,6 +174,8 @@ public sealed record CoordinatedExecutionResult(
     public bool? ExpectedResponseMatched { get; init; }
     internal Observability.GovernanceAdapter? UnavailableAdapter { get; init; }
     public ExecutionStatus? ProviderStatus { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OutputLimitExceeded { get; init; }
     public int? ProviderExitCode { get; init; }
     public ToolActivity? ToolActivity { get; init; }
     public bool ObservedResourceLimitExceeded { get; init; }

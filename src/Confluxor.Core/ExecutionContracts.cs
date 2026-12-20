@@ -137,5 +137,7 @@ public sealed record ExecutionResult(
     public MonetaryChargeReceipt? ChargeReceipt { get; init; }
     public decimal? AdditionalUsageCreditsConsumed { get; init; }
     public int? LocalComputeSlotsUsed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OutputLimitExceeded { get; init; }
     public ToolActivity ToolActivity { get; init; } = new(ToolEventCoverage.Unavailable);
 }

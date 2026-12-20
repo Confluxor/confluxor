@@ -235,7 +235,9 @@ public sealed class ScheduledExecution(
         // the provider rejected its generated output. Unobserved dimensions stay held.
         var finalCharge = reserved is not null && (result.Consumption.MeteredSpend ?? result.Consumption.PrepaidCreditDebit) is not null ||
             creditLimit is not null && result.Consumption.AdditionalUsageCredits.HasValue;
-        var terminal = noDispatch || result.Consumption.Attempts > 0 && result.ProviderStatus == ExecutionStatus.Succeeded || finalCharge;
+        var reportedOutputLimit = inputs?.BuildAttempt is not null && committedBinding?.PersonalProviderManagedSubscription == true &&
+            result.OutputLimitExceeded && result.Consumption.Tokens is not null;
+        var terminal = noDispatch || result.Consumption.Attempts > 0 && (result.ProviderStatus == ExecutionStatus.Succeeded || reportedOutputLimit) || finalCharge;
         var observations = job.Work.Resources.Where(r => r.Resource.Kind is not
                 (ResourceKind.ConcurrentExecutions or ResourceKind.LocalComputeSlots))
             .Select(r => new ResourceObservation(r.Resource, noDispatch ? 0 : Observed(r.Resource, result.Consumption))).ToImmutableArray();
@@ -244,7 +246,8 @@ public sealed class ScheduledExecution(
                 noDispatch ? 0 : result.Consumption.Attempts == 1 ? quote.MaximumUsd : null));
         var outputValid = (acceptsOutput?.Invoke(result) ?? true) &&
             (committedBinding?.PersonalProviderManagedSubscription != true || result.Outcome == CoordinatedExecutionOutcome.Succeeded);
-        var reference = outputValid ? $"execution:{dispatchId:N}" : $"v02-invalid-output:{dispatchId:N}";
+        var reference = reportedOutputLimit ? SchedulingTransaction.BuildOutputLimitReference(dispatchId) :
+            outputValid ? $"execution:{dispatchId:N}" : $"v02-invalid-output:{dispatchId:N}";
         var adapter = result.ProviderStatus == ExecutionStatus.AuthenticationUnavailable
             ? GovernanceAdapter.Credentials : result.UnavailableAdapter;
         var evidence = new SettlementEvidence(Guid.NewGuid(), jobId, terminal, observations, reference)

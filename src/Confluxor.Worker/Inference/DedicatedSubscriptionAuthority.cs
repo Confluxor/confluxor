@@ -141,7 +141,7 @@ internal sealed class DedicatedSubscriptionAuthority(
             !string.IsNullOrWhiteSpace(result.FinalResponse) && System.Text.Encoding.UTF8.GetByteCount(result.FinalResponse) <= gateway.OutputBytes;
         var status = result.Status == ExecutionStatus.Succeeded && !valid ? ExecutionStatus.InvalidOutput : result.Status;
         var receipt = new DedicatedSubscriptionHandoff.Receipt(scope.Dispatch, DedicatedProviderSender.Digest(exactBody), status,
-            valid ? result.FinalResponse : null, usage);
+            valid ? result.FinalResponse : null, usage) { OutputLimitExceeded = result.OutputLimitExceeded };
         if (binding.PersonalProviderManagedSubscription && usage is not null)
             ExclusiveProviderDispatch.RecordSubscriptionOutcome(configuration, binding, intent.RequestSha256, receipt,
                 PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes);

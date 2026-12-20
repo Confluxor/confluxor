@@ -105,7 +105,32 @@ var expired = new OpenAiResponsesProvider(route,
 Require(await expired.ExecuteAsync(ExecutionRequest.ForPureInference("synthetic prompt", route.Model, providerLimit) with
     { ExecutionDeadlineUtc = now }) is { Status: ExecutionStatus.PolicyUnavailable, Usage: null },
     "the native subscription adapter refuses the exact expired boundary before touching credentials or transport");
+
+var budgetedRoute = route with { PersonalBuildBudget = new(32768, 8192, 262144, 60, 60) };
+var outputLimited = await ReadBuildResponse("""
+    data: {"type":"response.incomplete","response":{"object":"response","model":"fixture-model","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":5,"output_tokens":1024,"total_tokens":1029,"input_tokens_details":{"cached_tokens":0}}}}
+
+
+    """);
+Require(outputLimited is { Status: ExecutionStatus.PartialOutput, OutputLimitExceeded: true, Usage.OutputTokens: 1024,
+    FinalResponse: null }, "an explicit output token limit preserves reported usage and marks the result for repolicy");
+Require(await ReadBuildResponse("""
+    data: {"type":"response.incomplete","response":{"object":"response","model":"fixture-model","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}
+
+
+    """) is { Status: ExecutionStatus.PartialOutput, OutputLimitExceeded: true, Usage: null },
+    "output limits without usage do not manufacture an observation");
+Require(await ReadBuildResponse(new string('x', budgetedRoute.MaximumResponseStreamBytes + 1)) is
+    { Status: ExecutionStatus.InvalidOutput, OutputLimitExceeded: true, Usage: null },
+    "an oversized stream is a budget failure with unobserved usage");
+Require(await ReadBuildResponse("data: {malformed}\n\n") is
+    { Status: ExecutionStatus.InvalidOutput, OutputLimitExceeded: false, Usage: null },
+    "malformed streaming is distinct from a proven output limit");
 return 0;
+
+Task<ExecutionResult> ReadBuildResponse(string body) => new OpenAiResponsesProvider(budgetedRoute,
+    _ => new FixedResponseTransport(body), _ => credential, clock,
+    personalIdentityEncoding: true).ExecuteAsync(ExecutionRequest.ForPureInference("synthetic prompt", route.Model, providerLimit));
 
 static void Require(bool condition, string description)
 {
@@ -128,4 +153,13 @@ sealed class FailingTransport : HttpMessageHandler
 sealed class FixtureClock(DateTimeOffset now) : TimeProvider
 {
     public override DateTimeOffset GetUtcNow() => now;
+}
+
+sealed class FixedResponseTransport(string body) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "text/event-stream")
+        });
 }

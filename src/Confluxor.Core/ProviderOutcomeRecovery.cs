@@ -23,6 +23,7 @@ public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispat
     ProviderTerminalOutcome Outcome, ImmutableArray<ResourceObservation> Observations)
 {
     public bool RetainedEngineeringOutputVerified { get; init; }
+    public bool OutputLimitExceeded { get; init; }
     public PrivateMeteredDebit? PrivateDebit { get; init; }
 }
 
@@ -143,6 +144,8 @@ public sealed partial class DurableScheduling
 
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
+        (!observed.OutputLimitExceeded || original is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true } &&
+            observed.Outcome == ProviderTerminalOutcome.Failed && !observed.RetainedEngineeringOutputVerified) &&
         (!observed.RetainedEngineeringOutputVerified ||
             (original.Funding == ExecutionFunding.MeteredMonetary ||
                 original is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true }) &&
@@ -155,6 +158,8 @@ public sealed partial class DurableScheduling
 
 public sealed partial class SchedulingTransaction
 {
+    internal static string BuildOutputLimitReference(Guid dispatch) => $"build-output-limit:{dispatch:N}";
+
     internal SchedulingResult RecordHeldComputation(PendingMeteredComputation computation, Guid eventId)
     {
         var binding = computation.Dispatch;
@@ -233,9 +238,11 @@ public sealed partial class SchedulingTransaction
             return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         var prefix = $"late-provider:{binding.Dispatch:N}:";
         var execution = $"execution:{binding.Dispatch:N}";
-        var reference = observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;
+        var reference = observation.OutputLimitExceeded ? BuildOutputLimitReference(binding.Dispatch) :
+            observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;
         if (settlements.Values.Any(row => row.Evidence.JobId == binding.Job && row.Evidence.TerminalConfirmed &&
                 (row.Evidence.EvidenceReference.StartsWith(prefix, StringComparison.Ordinal) ||
+                 row.Evidence.EvidenceReference == BuildOutputLimitReference(binding.Dispatch) ||
                  observation.RetainedEngineeringOutputVerified && row.Evidence.EvidenceReference == execution) &&
                 row.Evidence.EvidenceReference != reference))
             return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
