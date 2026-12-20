@@ -6,7 +6,9 @@ import json
 import os
 import re
 from pathlib import Path
+import signal
 import ssl
+import subprocess
 import threading
 import time
 import traceback
@@ -919,6 +921,28 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             self.state(refuseNextBranchWrite=True)
             self.assertEqual("Retry", json.loads(run("publish-draft", 0))["Status"])
             self.assertEqual("", Path(peer["gitWrites"]).read_text(), "The controlled Git failure precedes any ref write")
+            self.state(holdBranchAcknowledgement=True)
+            invocation = [runtime.tools["dotnet"], str(driver), "publish-draft", str(runtime.port), runtime.workspace,
+                          runtime.owner, runtime.admin]
+            with subprocess.Popen(invocation, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, text=True, env=env, start_new_session=True) as worker:
+                try:
+                    worker.stdin.write(runtime.password + "\n")
+                    worker.stdin.close()
+                    limit = time.monotonic() + 55
+                    branch_stored = Path(peer["branchStored"])
+                    while not branch_stored.is_file() and worker.poll() is None and time.monotonic() < limit:
+                        time.sleep(0.05)
+                    self.assertTrue(branch_stored.is_file(), "The loopback remote durably wrote the branch before acknowledgement")
+                    self.assertIsNone(worker.poll(), "The original Worker must still be in flight when it is interrupted")
+                    self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+                finally:
+                    if worker.poll() is None:
+                        os.killpg(worker.pid, signal.SIGKILL)
+                    worker.wait(timeout=10)
+                    self.state(holdBranchAcknowledgement=False)
+            self.assertEqual(-signal.SIGKILL, worker.returncode)
+            self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()))
             self.state(loseNextDraftReply=True)
             lost = json.loads(run("publish-draft", 0))
             self.assertIn(lost["Status"], ("Unavailable", "Retry"))

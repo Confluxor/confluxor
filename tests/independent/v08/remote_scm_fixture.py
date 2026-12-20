@@ -52,6 +52,7 @@ HELD = ROOT / "upload-held"
 PULLS = ROOT / "pulls.json"
 STATE = ROOT / "git-api-state.json"
 PUBLICATION_WITHDRAWN = ROOT / "publication-owner-withdrawn"
+BRANCH_STORED = ROOT / "publication-branch-stored"
 ENDPOINT = Path.cwd() / "endpoint-at03.json"
 WORK_SOURCE = "disposable-at05-work-source-token"
 READ_API = "disposable-at03-api-token"
@@ -229,6 +230,7 @@ base=$({shlex.quote(GIT)} rev-parse --verify refs/heads/main)
             "publicationGitCredential": str(ROOT / "publication-git-credential"),
             "bareRepository": str(BARE), "state": str(STATE), "pulls": str(PULLS), "gitWrites": str(WRITES),
             "publicationWithdrawn": str(PUBLICATION_WITHDRAWN), "publicationRequests": str(PUBLICATION_REQUESTS),
+            "branchStored": str(BRANCH_STORED),
             "workSourceCredential": str(ROOT / "work-source-credential"), "workSourceIssue": issue({}),
             "files": ["src/range.py"]}
 
@@ -500,6 +502,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             log.write(json.dumps({"ref": "refs/heads/" + ref, "commit": commit, "tree": observed_tree}) + "\n")
                 if state.get("withdrawPublicationAfterBranch") is True and after.keys() - previous.keys():
                     private_file(PUBLICATION_WITHDRAWN, "withdrawn\n")
+                if state.get("holdBranchAcknowledgement") is True and after.keys() - previous.keys():
+                    private_file(BRANCH_STORED, "stored\n")
+                    expires = time.monotonic() + 20
+                    while time.monotonic() < expires and json.loads(STATE.read_text()).get("holdBranchAcknowledgement") is True:
+                        time.sleep(0.05)
                 if state.get("advanceTargetAfterBranch") is True and after.keys() - previous.keys():
                     base = git_ref("main")
                     tree = run("--git-dir", str(BARE), "rev-parse", f"{base}^{{tree}}").stdout.decode("ascii").strip()
