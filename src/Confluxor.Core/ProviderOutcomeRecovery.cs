@@ -24,6 +24,7 @@ public sealed record AuthoritativeProviderOutcome(ProviderDispatchBinding Dispat
 {
     public bool RetainedEngineeringOutputVerified { get; init; }
     public bool OutputLimitExceeded { get; init; }
+    public bool SenderAttestedNotSent { get; init; }
     public PrivateMeteredDebit? PrivateDebit { get; init; }
 }
 
@@ -144,6 +145,10 @@ public sealed partial class DurableScheduling
 
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
+        (!observed.SenderAttestedNotSent ||
+            original is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true } &&
+            observed.Outcome == ProviderTerminalOutcome.Failed && observed.Observations.IsDefaultOrEmpty && observed.PrivateDebit is null &&
+            !observed.RetainedEngineeringOutputVerified && !observed.OutputLimitExceeded) &&
         (!observed.OutputLimitExceeded || original is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true } &&
             observed.Outcome == ProviderTerminalOutcome.Failed && !observed.RetainedEngineeringOutputVerified) &&
         (!observed.RetainedEngineeringOutputVerified ||
@@ -159,6 +164,7 @@ public sealed partial class DurableScheduling
 public sealed partial class SchedulingTransaction
 {
     internal static string BuildOutputLimitReference(Guid dispatch) => $"build-output-limit:{dispatch:N}";
+    internal static string BuildNotSentReference(Guid dispatch) => $"build-not-sent:{dispatch:N}";
 
     internal SchedulingResult RecordHeldComputation(PendingMeteredComputation computation, Guid eventId)
     {
@@ -232,22 +238,34 @@ public sealed partial class SchedulingTransaction
         var binding = observation.Dispatch;
         if (!jobs.TryGetValue(binding.Job, out var job) || !MatchesProviderDispatch(job, binding))
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
+        var notSent = observation.SenderAttestedNotSent;
+        if (notSent && (!HasBuildStageAttempt(job) || !DurableScheduling.ValidProviderObservation(binding, observation) ||
+                job.State is not (ScheduledState.ReconciliationRequired or ScheduledState.Dispatching or ScheduledState.Completed) ||
+                job.TerminalConfirmed && !settlements.Values.Any(row => row.Evidence.JobId == binding.Job &&
+                    row.Evidence.Id == observation.Receipt && row.Evidence.EvidenceReference == BuildNotSentReference(binding.Dispatch))))
+            return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         if (observation.RetainedEngineeringOutputVerified &&
             clarifications.LastOrDefault(item => item.JobId == binding.Job && item.Kind == ClarificationEventKind.Dispatched)
                 is not { RetainsEngineeringOutput: true })
             return new(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied);
         var prefix = $"late-provider:{binding.Dispatch:N}:";
         var execution = $"execution:{binding.Dispatch:N}";
-        var reference = observation.OutputLimitExceeded ? BuildOutputLimitReference(binding.Dispatch) :
+        var reference = notSent ? BuildNotSentReference(binding.Dispatch) :
+            observation.OutputLimitExceeded ? BuildOutputLimitReference(binding.Dispatch) :
             observation.RetainedEngineeringOutputVerified ? execution : prefix + (int)observation.Outcome;
         if (settlements.Values.Any(row => row.Evidence.JobId == binding.Job && row.Evidence.TerminalConfirmed &&
                 (row.Evidence.EvidenceReference.StartsWith(prefix, StringComparison.Ordinal) ||
                  row.Evidence.EvidenceReference == BuildOutputLimitReference(binding.Dispatch) ||
-                 observation.RetainedEngineeringOutputVerified && row.Evidence.EvidenceReference == execution) &&
+                 row.Evidence.EvidenceReference == BuildNotSentReference(binding.Dispatch) ||
+                 (observation.RetainedEngineeringOutputVerified || notSent) && row.Evidence.EvidenceReference == execution) &&
                 row.Evidence.EvidenceReference != reference))
             return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
-        var amounts = observation.Observations;
-        if (ProviderCostKind(job.Work.Funding) is null && reservations.Values.Any(row => row.JobId == binding.Job &&
+        var amounts = notSent
+            ? reservations.Values.Where(row => row.JobId == binding.Job && row.Epoch == binding.LeaseEpoch)
+                .Select(row => accounts[row.AccountId].Definition.Resource).Distinct().Where(resource => !Occupancy(resource.Kind))
+                .Select(resource => new ResourceObservation(resource, 0)).ToImmutableArray()
+            : observation.Observations;
+        if (!notSent && ProviderCostKind(job.Work.Funding) is null && reservations.Values.Any(row => row.JobId == binding.Job &&
                 row.Epoch == binding.LeaseEpoch && accounts[row.AccountId].Definition.Resource == MemberAllowanceUsd))
         {
             var attempts = amounts.FirstOrDefault(row => row.Resource.Kind == ResourceKind.Attempts)?.Amount;

@@ -242,14 +242,15 @@ try
         }), "a final authority failure after the durable claim prevents transport");
     RefuseSend(() => _ = exactPermit.SendAsync(fenced.Job, deadline, wire, () => true,
         _ => Task.FromResult(++sends), default, () => ++attestations), "the same permit stays fenced after a proven non-send");
-    Require(sends == 0 && attestations == 1 && await journal.ConfirmsNotSentAsync(fenced, default) &&
-        await journal.LookupAsync(fenced, default) is null, "authenticated non-send proof carries no fabricated usage or artifact");
+    Require(sends == 0 && attestations == 1 &&
+        await journal.LookupAsync(fenced, default) is { SenderAttestedNotSent: true, Observations.IsEmpty: true } &&
+        await outputs.ReadAsync(fenced.Dispatch, default) is null, "authenticated non-send proof carries no fabricated usage or artifact");
 
     var interrupted = committed with { Job = Guid.NewGuid(), Dispatch = Guid.NewGuid() };
     RefuseSend(() => _ = exactPermit.SendAsync<int>(interrupted.Job, deadline, wire, () => true,
         _ => throw new InvalidOperationException("synthetic interruption"), default, () => ++attestations),
         "an interruption after the transport boundary remains uncertain");
-    Require(attestations == 1 && !await journal.ConfirmsNotSentAsync(interrupted, default),
+    Require(attestations == 1 && await journal.LookupAsync(interrupted, default) is null,
         "a transport failure cannot create non-send proof");
 
     Require(await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&

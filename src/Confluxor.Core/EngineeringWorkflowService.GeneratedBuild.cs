@@ -323,6 +323,8 @@ public sealed partial class EngineeringWorkflowService
                 {
                     if (settled.LastTerminalReference == SchedulingTransaction.BuildOutputLimitReference(priorDispatch))
                         return (await BlockForOutputLimitAsync(ct), default, null);
+                    if (settled.LastTerminalReference == SchedulingTransaction.BuildNotSentReference(priorDispatch))
+                        return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, parent), default, null);
                     if (!settled.HasExactReceipt || !settled.ConfirmsGeneratedStage(parent, checkpoint, role, priorDispatch) ||
                         hasCurrentIdentity?.Invoke() == false) return (Unavailable(), default, null);
                     var settledResponse = await ReadPersistedOutputAsync(settled, priorDispatch, ct);

@@ -16,7 +16,9 @@ internal sealed class DedicatedSubscriptionOutcomeJournal(QualifiedGateway gatew
 
     public async Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding dispatch, CancellationToken token)
     {
-        if (await ReadAsync(dispatch, token) is not { } observed || observed.Usage is not { } usage) return null;
+        if (await ReadAsync(dispatch, token) is not { } observed) return null;
+        if (observed.NotSent) return new(dispatch, dispatch.Dispatch, ProviderTerminalOutcome.Failed, []) { SenderAttestedNotSent = true };
+        if (observed.Usage is not { } usage) return null;
         var output = AcceptedOutput(observed);
         if (output is not null) await artifacts.StageAsync(dispatch.Dispatch, output, token);
         return new(dispatch, dispatch.Dispatch, output is null ? ProviderTerminalOutcome.Failed : ProviderTerminalOutcome.Succeeded,
@@ -32,9 +34,6 @@ internal sealed class DedicatedSubscriptionOutcomeJournal(QualifiedGateway gatew
         if (await artifacts.ReadAsync(dispatch.Dispatch, token) is { } local) return local;
         return await ReadAsync(dispatch, token) is { } receipt ? AcceptedOutput(receipt) : null;
     }
-
-    internal async Task<bool> ConfirmsNotSentAsync(ProviderDispatchBinding dispatch, CancellationToken token) =>
-        await ReadAsync(dispatch, token) is { NotSent: true };
 
     private bool Matches(ProviderDispatchBinding binding) =>
         gateway.InstallationCatalogueQualification && gateway.UsesPersonalSubscription &&

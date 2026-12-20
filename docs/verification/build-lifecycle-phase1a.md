@@ -148,8 +148,11 @@ stopped a request before it entered transport. It writes this proof only
 after acquiring and syncing the original exclusive permit. An authenticated
 read matches the proof to the original dispatch. A duplicate claim or a
 failure after entering transport leaves the prior outcome unchanged.
-The no-send proof carries no usage observation. Scheduler retry and
-settlement integration remain open.
+The proof carries no provider usage observation. Accounting can clear a
+typed Build attempt's assumed exposure only upon exact sender evidence
+that the attempt never entered transport. The stored disposition is
+separate from a successful stage artifact, and it cannot change untyped
+historical attempts. Bounded retry and restart acceptance remain open.
 
 The PostgreSQL lease transaction checks the pinned output ceiling per
 attempt and per Build run. It counts an original attempt's held, reported

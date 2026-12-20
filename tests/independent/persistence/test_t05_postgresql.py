@@ -625,6 +625,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
         "The durable position yields the exact stage horizon");
     var promptDigest = new string('a', 64);
     var child = work with { Id = Guid.NewGuid(), WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:author:{promptDigest}" };
+    if (sourceAuthority) child = child with { Funding = ExecutionFunding.Subscription };
     var definition = parentDefinition with { Mode = WorkflowMode.Analyze, Step = "author" };
     Check((await store.ApplyAsync(Register(child, definition), default)).Status == SchedulingStatus.Applied,
         "Durable generated author registration");
@@ -652,7 +653,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     {
         var bindingForDispatch = new ProviderDispatchBinding(workspace, actor, child.Id, dispatch, leased.Lease!.Epoch,
             route.ProviderId, route.Model, child.Funding, "fixture-qualification", null, child.WorkVersion, "")
-            { CredentialGeneration = credentialGeneration };
+            { CredentialGeneration = credentialGeneration, PersonalProviderManagedSubscription = true };
         typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(stageDispatch, bindingForDispatch);
     }
@@ -718,6 +719,27 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
         Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
             is { State: ScheduledState.ReconciliationRequired, DispatchId: var retained } && retained == dispatch,
             "Revocation preserves the original uncertain dispatch");
+        var original = (await store.ReadEngineeringRunAsync(child.Id, default)).Current?.ProviderDispatch
+            ?? throw new Exception("Exact original dispatch binding");
+        var nonSendReceipt = new AuthoritativeProviderOutcome(original, dispatch, ProviderTerminalOutcome.Failed, [])
+            { SenderAttestedNotSent = true };
+        var outcomeConstructor = typeof(SchedulingMutation.RecordProviderOutcome).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(AuthoritativeProviderOutcome)], null)!;
+        var record = (SchedulingMutation.RecordProviderOutcome)outcomeConstructor.Invoke([nonSendReceipt]);
+        Check((await store.ApplyAsync(record, default)) is { Status: SchedulingStatus.Applied, Job.TerminalConfirmed: true } &&
+            (await store.ApplyAsync(record, default)).Status == SchedulingStatus.AlreadyApplied,
+            "An exact sender non-send proof confirms only the original Build attempt and only once");
+        using var outcome = new NpgsqlCommand("""
+            SELECT j.outcome_class=1 AND j.dispatch_id=$2 AND j.terminal_confirmed AND NOT EXISTS(
+                SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id
+                    AND (r.held_amount<>0 OR r.actual_amount IS DISTINCT FROM 0))
+            FROM orchestration.scheduled_jobs j WHERE j.job_id=$1
+            """, connection);
+        outcome.Parameters.AddWithValue(child.Id);
+        outcome.Parameters.AddWithValue(dispatch);
+        Check(await outcome.ExecuteScalarAsync() is true &&
+            (await store.ReadEngineeringRunAsync(child.Id, default)) is { HasExactReceipt: false, LastTerminalReference: var reference } &&
+            reference == $"build-not-sent:{dispatch:N}", "Durable non-send accounting cannot stand in for an accepted result");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
     }

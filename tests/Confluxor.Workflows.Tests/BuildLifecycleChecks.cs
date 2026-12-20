@@ -461,6 +461,26 @@ internal static class BuildLifecycleChecks
             Record(exhausted, outputLimited).Job is { TerminalConfirmed: true } &&
             exhausted.Snapshot.Settlements.Any(row => row.Evidence.EvidenceReference.StartsWith("build-output-limit:", StringComparison.Ordinal)),
             "terminal output-limit evidence settles reported usage and retains the exact refusal for restart");
+
+        var notSent = new AuthoritativeProviderOutcome(committed, committed.Dispatch, ProviderTerminalOutcome.Failed, [])
+            { SenderAttestedNotSent = true };
+        var proven = new SchedulingTransaction(assumed.Snapshot, now.AddSeconds(32));
+        Require(!(bool)verification.Invoke(null, [committed, notSent with { Observations = [new(tokens, 0)] }])! &&
+            Record(proven, notSent with { Dispatch = committed with { LeaseEpoch = 2 } }).Status == SchedulingStatus.Conflict &&
+            Record(proven, notSent).Job is { State: ScheduledState.Completed, TerminalConfirmed: true } &&
+            Record(proven, notSent).Status == SchedulingStatus.AlreadyApplied &&
+            Record(proven, recovered).Status == SchedulingStatus.Conflict &&
+            proven.Snapshot.Reservations.Single(row => row.AccountId == ceiling.Id) is { Actual: 0, Held: 0 } &&
+            proven.Snapshot.Settlements.Any(row => row.Evidence.EvidenceReference == $"build-not-sent:{committed.Dispatch:N}"),
+            "only exact replayable sender non-send evidence replaces assumed exposure without accepting a result");
+        var historical = new SchedulingTransaction(assumed.Snapshot with
+        {
+            Clarifications = [.. assumed.Snapshot.Clarifications.Select(item => item with { Inputs = item.Inputs with { BuildAttempt = null } })]
+        }, now.AddSeconds(32));
+        Require(Record(historical, notSent).Status == SchedulingStatus.Conflict &&
+            historical.Snapshot.Reservations.Single(row => row.AccountId == ceiling.Id) is
+                { Actual: null, SettlementBasis: BuildSettlementBasis.AssumedCeiling },
+            "sender non-send disposition cannot alter an untyped historical attempt");
     }
 
     private static void Require(bool valid, string check)

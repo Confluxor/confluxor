@@ -127,6 +127,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
             _ = new SchedulingTransaction(after, new DateTimeOffset(now), outside);
             var changed = await SaveSchedulingAsync(db, before, after, token,
                 (operation as SchedulingMutation.RegisterEngineeringIntent)?.Binding);
+            if (changed && operation is SchedulingMutation.RecordProviderOutcome
+                { Observation: { SenderAttestedNotSent: true, Dispatch: { } exact } } &&
+                result is SchedulingResult { Status: SchedulingStatus.Applied })
+                await RequireOneAsync(db, """
+                    UPDATE orchestration.scheduled_jobs SET outcome_class=$3
+                    WHERE job_id=$1 AND dispatch_id=$2 AND terminal_confirmed AND step_key IS NOT NULL
+                    """, token, Uuid(exact.Job), Uuid(exact.Dispatch), Small((short)BuildAttemptOutcome.NotSent));
             var audit = acknowledged?.Invoke(result, new DateTimeOffset(now)) ??
                 (result is SchedulingResult status ? AuditSchedulingDecision(operation, status, before, new DateTimeOffset(now)) : null);
             if (!changed && audit is null)
