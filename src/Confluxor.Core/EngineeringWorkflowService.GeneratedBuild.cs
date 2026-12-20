@@ -282,6 +282,7 @@ public sealed partial class EngineeringWorkflowService
         {
             var refPrefix = $"v02-stage:{work.Id:N}:{checkpoint.Id:N}:{role}:";
             var lifecyclePolicy = intent?.Intent.Policy.BuildPolicy;
+            DateTimeOffset? finishBy = null;
             var stageKind = stageOutputs is null ? null : BuildStageAttempt.First(work.Id, role, "")?.Stage;
             if (stageOutputs is not null && BuildStageAttempt.First(work.Id, role, "") is { } stageIdentity &&
                 await stageOutputs.ReadBuildStageOutputAsync(intent!, stageIdentity.Stage, stageIdentity.Ordinal, ct) is { } acceptedOutput)
@@ -456,6 +457,7 @@ public sealed partial class EngineeringWorkflowService
                 {
                     if (await ReadDeadlinesAsync(dispatchStage, ct, stored.EnqueuedAt) is not { } dispatchWindow)
                         return (Unavailable(), default, null);
+                    finishBy = dispatchWindow.FinishBy;
                     lease = dispatchWindow.GrantExpiresAt - dispatchWindow.FinishBy +
                         TimeSpan.FromSeconds(lifecyclePolicy!.Stage(dispatchStage).StartToCloseSeconds);
                 }
@@ -527,7 +529,11 @@ public sealed partial class EngineeringWorkflowService
                 return request with
                 {
                     CoordinationTimeout = request.CoordinationTimeout < timeout ? request.CoordinationTimeout : timeout,
-                    Execution = request.Execution with { Timeout = request.Execution.Timeout is { } existing && existing < timeout ? existing : timeout }
+                    Execution = request.Execution with
+                    {
+                        Timeout = request.Execution.Timeout is { } existing && existing < timeout ? existing : timeout,
+                        ExecutionDeadlineUtc = finishBy
+                    }
                 };
             }
         }

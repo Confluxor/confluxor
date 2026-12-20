@@ -60,6 +60,13 @@ public sealed record ExecutionRequest(
     /// <summary>Expiry supplied by the trusted run-grant resolver for a qualified request.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTimeOffset? AuthorityExpiresAt { get; init; }
+    /// <summary>Absolute finish time of a durable attempt. Applies in addition to provider and grant limits.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTimeOffset? ExecutionDeadlineUtc { get; init; }
+
+    public TimeSpan LimitExecutionDuration(DateTimeOffset now, TimeSpan limit) =>
+        ExecutionDeadlineUtc is { } deadline && deadline - now < limit ? deadline - now : limit;
+
     [System.Text.Json.Serialization.JsonIgnore]
     public Context.ExecutionContextBudget? ContextBudget { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]

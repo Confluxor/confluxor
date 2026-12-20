@@ -41,9 +41,11 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
             !inputs.Evaluate(Workflows.WorkflowBoundary.Dispatch, clock.GetUtcNow()).Covered))
             return run.Stop(CoordinatedExecutionOutcome.ExecutionPolicyDenied, CoordinationReason.ExecutionPolicy);
 
-        var remaining = request.CoordinationTimeout - run.Elapsed;
+        var coordinationRemaining = request.CoordinationTimeout - run.Elapsed;
+        var remaining = request.Execution.LimitExecutionDuration(clock.GetUtcNow(), coordinationRemaining);
         if (remaining <= TimeSpan.Zero)
-            return run.Stop(CoordinatedExecutionOutcome.TimedOut, CoordinationDeadlineExceeded);
+            return run.Stop(CoordinatedExecutionOutcome.TimedOut, remaining < coordinationRemaining
+                ? ExecutionDeadlineExceeded : CoordinationDeadlineExceeded);
         using var deadline = new CancellationTokenSource(remaining, clock);
         using var coordination = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         var token = coordination.Token;
@@ -58,6 +60,8 @@ public sealed partial class ExecutionCoordinator(ProviderRegistry registry, Time
         }
 
         var result = await ExecuteCoreAsync(request, run, durable, checkDispatch, cancellationToken, deadline, token, checkOperationalDispatch, handoff).ConfigureAwait(false);
+        if (remaining < coordinationRemaining && result.Reason == CoordinationDeadlineExceeded && deadline.IsCancellationRequested)
+            result = result with { Reason = ExecutionDeadlineExceeded };
         return durable is null ? result : await durable.SettleAsync(result, run.AttemptInvoked).ConfigureAwait(false);
     }
 

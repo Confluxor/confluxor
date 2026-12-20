@@ -157,10 +157,11 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             (binding.FundingAuthority is not { Length: 64 } funding || !funding.All(char.IsAsciiHexDigit)))
             return Refused();
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(permit.Deadline - now);
+        using var authorizedDeadline = new CancellationTokenSource(permit.Deadline - now, clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, authorizedDeadline.Token);
         var claims = new ExclusiveProviderDispatch(ledgerPath, clock);
-        var request = ExecutionRequest.ForPureInference(permit.Prompt, route.Model, permit.Deadline - now);
+        var request = ExecutionRequest.ForPureInference(permit.Prompt, route.Model, permit.Deadline - now) with
+            { ExecutionDeadlineUtc = permit.Deadline };
         if (route.Protocol == NativeInferenceRoute.ChatGpt)
         {
             long handoffStarted = Stopwatch.GetTimestamp();

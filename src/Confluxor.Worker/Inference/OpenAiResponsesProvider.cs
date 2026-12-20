@@ -78,9 +78,10 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         }
         var duration = TimeSpan.FromSeconds(route.TimeoutSeconds);
         if (request.Timeout is { } timeout && timeout < duration) duration = timeout;
+        duration = request.LimitExecutionDuration(clock.GetUtcNow(), duration);
         if (duration <= TimeSpan.Zero) return Result(ExecutionStatus.PolicyUnavailable);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(duration);
+        using var authorizedDeadline = new CancellationTokenSource(duration, clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, authorizedDeadline.Token);
         Task<T> StartAsync<T>(Func<CancellationToken, Task<T>> start) => gateway is null ?
             request.StartProviderOperationAsync(start, deadline.Token) : gateway.StartQualifiedOperationAsync(request, start, deadline.Token);
         try

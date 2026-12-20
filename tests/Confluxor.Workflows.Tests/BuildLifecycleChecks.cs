@@ -33,6 +33,7 @@ internal static class BuildLifecycleChecks
         var deadlines = BuildAttemptDeadlines.Create(limits, now, now.AddSeconds(3), end);
         Require(deadlines?.FinishBy == now.AddSeconds(243) && deadlines.Value.GrantExpiresAt == now.AddSeconds(253),
             "derived execution and settlement deadlines");
+        CheckAbsoluteAttemptDeadline(now, deadlines!.Value);
         Require(BuildAttemptDeadlines.Create(limits, now, now.AddSeconds(60), end) is null, "exclusive lease start boundary");
         Require(BuildAttemptDeadlines.Create(limits, now, now, now.AddSeconds(239)) is null, "insufficient run horizon");
         Require(policy.SourceCaptureBudget(now, now.AddSeconds(59)) == TimeSpan.FromSeconds(240) &&
@@ -88,6 +89,27 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    private static void CheckAbsoluteAttemptDeadline(DateTimeOffset start, BuildAttemptDeadlines deadlines)
+    {
+        var request = ExecutionRequest.ForPureInference("synthetic", "fixture-model", TimeSpan.FromMinutes(4)) with
+            { ExecutionDeadlineUtc = deadlines.FinishBy };
+        Require(request.LimitExecutionDuration(start.AddSeconds(13), TimeSpan.FromMinutes(4)) == TimeSpan.FromSeconds(230) &&
+            request.LimitExecutionDuration(start.AddSeconds(13), TimeSpan.FromSeconds(20)) == TimeSpan.FromSeconds(20) &&
+            request.LimitExecutionDuration(deadlines.FinishBy, TimeSpan.FromMinutes(4)) == TimeSpan.Zero,
+            "elapsed coordination work reduces the remaining provider time without moving the absolute deadline");
+        var coordinated = new CoordinatedExecutionRequest("fixture", "synthetic-task", request,
+            new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] },
+            new() { MaximumOutputTokens = 40 }, new(), new() { OutputTokens = 40 }, TimeSpan.FromMinutes(4));
+        var registry = new ProviderRegistry();
+        try
+        {
+            var expired = new ExecutionCoordinator(registry, TimeProvider.System).ExecuteAsync(coordinated).GetAwaiter().GetResult();
+            Require(expired is { Outcome: CoordinatedExecutionOutcome.TimedOut, Reason: CoordinationReason.ExecutionDeadlineExceeded },
+                "an expired durable execution deadline is reported before provider acquisition");
+        }
+        finally { registry.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
     }
 
     private static void CheckPinnedIssueAuthority(BuildExecutionPolicy execution, DateTimeOffset now)

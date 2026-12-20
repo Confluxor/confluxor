@@ -106,6 +106,13 @@ The registration, lease and sender handoff paths still need fresh source
 authority. An observed content or assignment change, source withdrawal,
 membership withdrawal or explicit run revocation still stops the invocation.
 
+The policy-bound dispatch carries one absolute finish time from the durable
+stage clock. Time already spent coordinating reduces the remaining provider
+window. The coordinator, gateway and native provider cannot start a new
+duration beyond that boundary. The sender still enforces the earlier of its
+signed permit deadline and the caller's cancellation. Local verification and
+publication deadlines require separate Phase 1C acceptance.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

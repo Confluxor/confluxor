@@ -109,13 +109,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         var start = Stopwatch.GetTimestamp();
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, Stopwatch.GetElapsedTime(start), null);
         var now = gateway.Clock.GetUtcNow();
+        var duration = request.LimitExecutionDuration(now, request.Timeout ?? TimeSpan.Zero);
         if (!gateway.Current || now >= gateway.StatusExpiresAt ||
             request.ScheduledScope is not { } scope || scope.Dispatch == Guid.Empty
             || scope.Workspace == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty
             || !ScopeText(scope.Task) || !ScopeText(scope.Revision)
             || request.Mode != ExecutionMode.PureInference || request.Model != gateway.Route.Model
             || request.WorkingDirectory != null || request.Sandbox != null || request.ReasoningEffort != null
-            || request.Timeout is not { } duration || duration <= TimeSpan.Zero || duration > gateway.ProviderDuration
+            || request.Timeout is not { } configuredDuration || configuredDuration > gateway.ProviderDuration || duration <= TimeSpan.Zero
             || request.AuthorityExpiresAt is not { } grantExpiry || now + duration > grantExpiry || now + duration > gateway.ExpiresAt
             || string.IsNullOrWhiteSpace(request.Prompt) || gateway.LocalSubscriptionLimits is null &&
                 (request.Prompt.Length > gateway.InputBytes || Encoding.UTF8.GetByteCount(request.Prompt) > gateway.InputBytes)
@@ -190,8 +191,10 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             deadline > gateway.StatusExpiresAt))
             return Failure(ExecutionStatus.PolicyUnavailable);
 
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(duration);
+        var remaining = deadline - gateway.Clock.GetUtcNow();
+        if (remaining <= TimeSpan.Zero) return Failure(ExecutionStatus.TimedOut);
+        using var transportDeadline = new CancellationTokenSource(remaining, gateway.Clock);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, transportDeadline.Token);
         try
         {
             budget.Token.ThrowIfCancellationRequested();

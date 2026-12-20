@@ -99,6 +99,12 @@ Require(handler.Calls == 1 && result is { Status: ExecutionStatus.UnknownProvide
 Require(observation.Contains($"dispatch={dispatch} phase=transport status=UnknownProviderOutcome elapsedMs=", StringComparison.Ordinal) &&
     !observation.Contains("private fixture", StringComparison.Ordinal) && !observation.Contains("fixture-token", StringComparison.Ordinal),
     "transport failure diagnostic contains scoped timing and no request, response or exception text");
+var expired = new OpenAiResponsesProvider(route,
+    _ => throw new InvalidOperationException("Transport opened after the durable deadline."),
+    _ => throw new InvalidOperationException("Credential accessed after the durable deadline."), clock);
+Require(await expired.ExecuteAsync(ExecutionRequest.ForPureInference("synthetic prompt", route.Model, providerLimit) with
+    { ExecutionDeadlineUtc = now }) is { Status: ExecutionStatus.PolicyUnavailable, Usage: null },
+    "the native subscription adapter refuses the exact expired boundary before touching credentials or transport");
 return 0;
 
 static void Require(bool condition, string description)
