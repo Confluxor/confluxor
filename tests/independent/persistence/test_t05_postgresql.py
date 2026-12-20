@@ -1027,6 +1027,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         };
         typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(sending, nextBinding);
+        typeof(SchedulingMutation.GovernedDispatch).GetProperty("RetainsEngineeringOutput", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(sending, true);
         Check((await store.ApplyAsync(sending, default)).Status == SchedulingStatus.Applied,
             "The successor reaches only the synthetic committed-dispatch boundary");
         var operation = Guid.NewGuid();
@@ -1069,6 +1071,42 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             (await maintenanceWorker.ApplyAsync(new SchedulingMutation.Acquire(Guid.NewGuid(), "fixture-stale", Guid.NewGuid(),
                 TimeSpan.FromSeconds(15)), default)).BuildReason == BuildReasonCode.CustodyLost,
             "Exact maintenance exit leaves the old worker fenced and preserves uncertainty");
+        var retainedBinding = (await store.ReadEngineeringRunAsync(freshChild.Id, default)).Current?.ProviderDispatch
+            ?? throw new Exception("Exact unsettled successor binding");
+        var unsettled = afterRevocation.Jobs.Single(row => row.Work.Id == freshChild.Id);
+        var verifiedJournal = new FixtureSubscriptionOutcome(retainedBinding);
+        await using var registry = new ProviderRegistry();
+        registry.Register(new(route.ProviderId, ImmutableDictionary<ExecutionMode, CapabilitySupport>.Empty,
+            CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown,
+            CapabilitySupport.Unknown, ImmutableDictionary<ExecutionSandbox, CapabilitySupport>.Empty,
+            ImmutableDictionary<ToolIsolationGuarantee, CapabilitySupport>.Empty) { Funding = ExecutionFunding.Subscription },
+            false, _ => throw new Exception("Receipt recovery must not invoke inference."),
+            monetaryEvidence: null, outcomeAuthority: verifiedJournal);
+        var operatorRecovery = new WorkspaceReconciliation(store,
+            (_, _) => throw new Exception("A coordinator receipt cannot stand in for a sender observation."), TimeProvider.System)
+            { Providers = registry };
+        Task<ReceiptResolution> ResolveSenderOutcome(Guid who, Guid selectedDispatch, long version) =>
+            operatorRecovery.ResolveAsync(workspace, who, freshChild.Id, selectedDispatch, version, () => true, default);
+        Check((await ResolveSenderOutcome(Guid.NewGuid(), nextDispatch, unsettled.Version)).Status == SchedulingStatus.NotFound &&
+            (await ResolveSenderOutcome(actor, dispatch, unsettled.Version)).Status == SchedulingStatus.Conflict &&
+            (await ResolveSenderOutcome(actor, nextDispatch, unsettled.Version - 1)).Status == SchedulingStatus.Conflict &&
+            verifiedJournal.Reads == 0, "Unauthorised or mismatched recovery never reads the sender");
+        Check((await ResolveSenderOutcome(actor, nextDispatch, unsettled.Version)).Status == SchedulingStatus.Conflict &&
+            verifiedJournal.Reads == 1 && (await store.ReadAsync()).Reservations.SequenceEqual(afterRevocation.Reservations),
+            "Missing authenticated outcome preserves all historical accounting");
+        verifiedJournal.Observed = new(retainedBinding, nextDispatch, ProviderTerminalOutcome.Succeeded,
+            [new(new(ResourceKind.Attempts), 1), new(new(ResourceKind.InputTokens), 17), new(outputTokens, 31),
+                new(new(ResourceKind.TotalTokens), 48)])
+            { RetainedEngineeringOutputVerified = true };
+        var settledByOperator = await ResolveSenderOutcome(actor, nextDispatch, unsettled.Version);
+        Check(settledByOperator is { Status: SchedulingStatus.Applied, State: ScheduledState.Completed },
+            $"Exact authenticated sender recovery survives qualification rotation: {settledByOperator.Status}/{settledByOperator.State}");
+        var replayedByOperator = await ResolveSenderOutcome(actor, nextDispatch, unsettled.Version);
+        Check(replayedByOperator.Status == SchedulingStatus.AlreadyApplied && verifiedJournal.Reads == 2,
+            $"Exact authenticated receipt replay does not reread the sender: {replayedByOperator.Status}/{verifiedJournal.Reads}");
+        Check((await store.ReadEngineeringRunAsync(freshChild.Id, default)) is { HasExactReceipt: true } observed &&
+            observed.LastTerminalReference == $"execution:{nextDispatch:N}", "Receipt recovery preserves exact engineering output authority");
+        Console.WriteLine("PASS scoped operator recovery from the authenticated subscription journal");
         Console.WriteLine("PASS durable maintenance epoch excludes fresh effects and retains unresolved operations and accounting");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
@@ -1375,6 +1413,19 @@ else throw new Exception("Unknown fixture action");
 [JsonSerializable(typeof(DraftPublicationIntent))]
 [JsonSerializable(typeof(DraftPublicationEvent))]
 internal partial class FixtureJson : JsonSerializerContext;
+
+internal sealed class FixtureSubscriptionOutcome(ProviderDispatchBinding dispatch) : IProviderOutcomeAuthority
+{
+    public string Qualification => new('f', 64);
+    public int Reads { get; private set; }
+    public AuthoritativeProviderOutcome? Observed { get; set; }
+    public bool CanRead(ProviderDispatchBinding binding) => binding == dispatch;
+    public Task<AuthoritativeProviderOutcome?> LookupAsync(ProviderDispatchBinding binding, CancellationToken token)
+    {
+        Reads++;
+        return Task.FromResult(CanRead(binding) ? Observed : null);
+    }
+}
 '''
 
 if __name__ == '__main__':

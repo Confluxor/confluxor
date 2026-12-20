@@ -266,15 +266,20 @@ public sealed partial class SchedulingTransaction
                  (observation.RetainedEngineeringOutputVerified || notSent) && row.Evidence.EvidenceReference == execution) &&
                 row.Evidence.EvidenceReference != reference))
             return new(SchedulingStatus.Conflict, SchedulingReason.Replay);
-        var amounts = notSent
-            ? reservations.Values.Where(row => row.JobId == binding.Job && row.Epoch == binding.LeaseEpoch)
-                .Select(row => accounts[row.AccountId].Definition.Resource).Distinct().Where(resource => !Occupancy(resource.Kind))
-                .Select(resource => new ResourceObservation(resource, 0)).ToImmutableArray()
-            : observation.Observations;
+        var amounts = observation.Observations;
+        if (binding is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true })
+        {
+            // The sender reports full usage, even when a profile reserves only an
+            // output-token ceiling. Settle the exact quantities on its original accounts.
+            var committed = reservations.Values.Where(row => row.JobId == binding.Job && row.Epoch == binding.LeaseEpoch)
+                .Select(row => accounts[row.AccountId].Definition.Resource).Where(resource => !Occupancy(resource.Kind)).ToHashSet();
+            amounts = notSent ? [.. committed.Select(resource => new ResourceObservation(resource, 0))] :
+                [.. amounts.Where(observed => committed.Contains(observed.Resource))];
+        }
         if (!notSent && ProviderCostKind(job.Work.Funding) is null && reservations.Values.Any(row => row.JobId == binding.Job &&
                 row.Epoch == binding.LeaseEpoch && accounts[row.AccountId].Definition.Resource == MemberAllowanceUsd))
         {
-            var attempts = amounts.FirstOrDefault(row => row.Resource.Kind == ResourceKind.Attempts)?.Amount;
+            var attempts = observation.Observations.FirstOrDefault(row => row.Resource.Kind == ResourceKind.Attempts)?.Amount;
             amounts = amounts.Add(new(MemberAllowanceUsd, attempts == 1 ? CreditFor(job).Quote?.MaximumUsd : null));
         }
         return Reconcile(new(observation.Receipt, binding.Job, true,

@@ -1,5 +1,9 @@
 # Changelog
 
+- Reconcile an interrupted personal Build from the authenticated sender
+  journal using the original dispatch identity, including after credential
+  rotation. Preserve all reservations if the sender's outcome is unavailable.
+
 - Seal the effective Build input, response and egress limits with the admitted
   stage graph. Reconstruct the local verification plan from that record after
   the live provider route becomes unavailable.

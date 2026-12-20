@@ -812,3 +812,9 @@ excerpt boundaries, and provider egress identifiers into the existing stage
 graph. Local verification and draft preparation can reconstruct that exact
 plan without a current provider connection. A new inference dispatch still
 requires current sender authority.
+
+The existing workspace receipt-recovery operation uses the authenticated
+sender's exact original dispatch binding to settle personal subscription
+usage. A missing sender observation leaves the reservations held. The
+coordinator's local execution record cannot establish that a personal
+subscription handoff incurred zero usage.

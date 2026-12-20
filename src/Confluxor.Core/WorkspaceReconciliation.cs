@@ -88,19 +88,20 @@ public sealed class WorkspaceReconciliation(IAtomicSchedulingStorage storage,
         var result = admission.Resolution;
         if (result.Status == SchedulingStatus.Applied)
         {
-            var receipt = hasCurrentIdentity() ? await readExecution(dispatch, token) : null;
             AuthoritativeProviderOutcome? outcome = null;
+            var checkpoint = await new DurableScheduling(storage).ReadCheckpointAsync(job, 0, token);
+            var verifiedSenderRequired = checkpoint.Current?.ProviderDispatch is { PersonalProviderManagedSubscription: true };
+            var receipt = !verifiedSenderRequired && hasCurrentIdentity() ? await readExecution(dispatch, token) : null;
             if (Providers is { } providers && hasCurrentIdentity() &&
                 (receipt?.FinishedAt is null || receipt.Completion?.State == PersistedExecutionState.Interrupted))
             {
-                var checkpoint = await new DurableScheduling(storage).ReadCheckpointAsync(job, 0, token);
                 if (checkpoint is { Job: { State: ScheduledState.ReconciliationRequired } scheduled,
                         Current.ProviderDispatch: { } binding } &&
                     scheduled.Version == version && scheduled.DispatchId == dispatch &&
                     scheduled.Lease?.Epoch == binding.LeaseEpoch && binding.Workspace == workspace &&
                     binding.Job == job && binding.Dispatch == dispatch && hasCurrentIdentity() &&
                     providers.FindRegistration(binding.Provider)?.OutcomeAuthority is { } provider &&
-                    provider.Qualification == binding.Qualification)
+                    provider.CanRead(binding))
                     outcome = await provider.LookupAsync(binding, token);
             }
             result = (await DecideAsync(decision with { Phase = ReconciliationPhase.Settlement, ProviderOutcome = outcome },
@@ -173,11 +174,14 @@ public sealed partial class SchedulingTransaction
         if (!job.Governed || job.DispatchId != dispatch) return new(SchedulingStatus.Conflict);
         // Either authorized recovery path may have won. A completed provider settlement
         // acknowledges the exact preceding case without writing a second terminal event.
+        var senderAttestationRequired = RequiresPersonalSenderReceipt(id);
         if (job is { State: ScheduledState.Completed, TerminalConfirmed: true } &&
-            version == job.Version - 1 && ProviderCostKind(job.Work.Funding) is not null &&
+            version == job.Version - 1 && (ProviderCostKind(job.Work.Funding) is not null || senderAttestationRequired) &&
             settlements.Values.Any(row => row.Evidence.JobId == id && row.Evidence.TerminalConfirmed &&
                 (row.Evidence.EvidenceReference == $"execution:{dispatch:N}" ||
-                 row.Evidence.EvidenceReference.StartsWith($"late-provider:{dispatch:N}:", StringComparison.Ordinal))))
+                 row.Evidence.EvidenceReference.StartsWith($"late-provider:{dispatch:N}:", StringComparison.Ordinal) ||
+                 senderAttestationRequired && row.Evidence.EvidenceReference == BuildOutputLimitReference(dispatch) ||
+                 senderAttestationRequired && row.Evidence.EvidenceReference == BuildNotSentReference(dispatch))))
             return new(SchedulingStatus.AlreadyApplied, job.State);
         // One terminal execution receipt per dispatch. Preserve the first resolving actor even across retries.
         if (settlements.TryGetValue(dispatch, out var prior))
@@ -192,7 +196,7 @@ public sealed partial class SchedulingTransaction
         var check = CheckResolution(workspace, actor, id, dispatch, version);
         if (check.Status != SchedulingStatus.Applied) return check;
         var job = jobs[id];
-        if (record is null || record.ExecutionId != dispatch || record.TaskId != job.Work.TaskId ||
+        if (RequiresPersonalSenderReceipt(id) || record is null || record.ExecutionId != dispatch || record.TaskId != job.Work.TaskId ||
             record.ProjectId != job.Work.ProjectId || record.ProviderId != job.Work.ProviderId || record.FinishedAt is null ||
             record.Completion is not { } final || final.State == PersistedExecutionState.Interrupted)
             return new(SchedulingStatus.Conflict, job.State);
@@ -225,9 +229,9 @@ public sealed partial class SchedulingTransaction
         // The provider receipt is independent of the scheduler dispatch. The trusted authority's
         // exact dispatch binding and the committed lease and reservations authorize settlement.
         if (binding.Job != id || binding.Workspace != workspace || binding.Dispatch != dispatch ||
-            ProviderCostKind(job.Work.Funding) is null ||
+            ProviderCostKind(job.Work.Funding) is null && !RequiresPersonalSenderReceipt(id) ||
             !DurableScheduling.ValidProviderObservation(binding, outcome) || !MatchesProviderDispatch(job, binding) ||
-            job.Work.Resources.Any(demand => !Occupancy(demand.Resource.Kind) &&
+            !outcome.SenderAttestedNotSent && job.Work.Resources.Any(demand => !Occupancy(demand.Resource.Kind) &&
                 !outcome.Observations.Any(value => value.Resource == demand.Resource && value.Amount.HasValue)))
             return new(SchedulingStatus.Conflict, job.State);
         // Use the scheduler's exact receipt identity and retained-output disposition. The
@@ -235,6 +239,10 @@ public sealed partial class SchedulingTransaction
         var result = RecordProviderOutcome(outcome);
         return new(result.Status, result.Job?.State);
     }
+
+    private bool RequiresPersonalSenderReceipt(Guid job) =>
+        clarifications.LastOrDefault(row => row.JobId == job && row.Kind == ClarificationEventKind.Dispatched)
+            ?.ProviderDispatch is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true };
 
     private static string ResolutionReference(Guid dispatch, long version) =>
         FormattableString.Invariant($"resolution:{dispatch:N}:{version}:");
