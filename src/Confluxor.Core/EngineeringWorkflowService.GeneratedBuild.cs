@@ -191,10 +191,16 @@ public sealed partial class EngineeringWorkflowService
                 attempt.Stage != step.Stage || attempt.Ordinal != step.Ordinal ||
                 !await stageOutputs.AcceptBuildStageOutputAsync(intent!, checkpoint.Id, new(attempt, id, dispatch, digest),
                     completion, () => hasCurrentIdentity?.Invoke() != false, token)) return Unavailable();
-            return completion == BuildRunEventKind.ReviewRejected ||
+            if (completion == BuildRunEventKind.ReviewRejected ||
                 completion == BuildRunEventKind.RevisionRequested &&
-                    (role == "review-revision" || intent!.Intent.Policy.BuildPolicy?.MaximumRevisionRounds == 0)
-                ? await RejectParentAsync() : new(SchedulingStatus.Deferred, Job: parent);
+                    (role == "review-revision" || intent!.Intent.Policy.BuildPolicy?.MaximumRevisionRounds == 0))
+            {
+                var terminal = (await scheduler.ReadEngineeringRunAsync(work.Id, token)).Job;
+                return terminal is { State: ScheduledState.Rejected, Reason: SchedulingReason.WorkUnavailable }
+                    ? new(SchedulingStatus.Denied, terminal.Reason, terminal) { BuildReason = BuildReasonCode.ReviewRejected }
+                    : Unavailable();
+            }
+            return new(SchedulingStatus.Deferred, Job: parent);
         }
 
         bool MayDispatch(string provider) => Controls.MayDispatch(provider) && hasCurrentIdentity?.Invoke() != false;

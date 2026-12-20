@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using Confluxor.Core.Observability;
@@ -353,6 +354,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                 !child.HasExactReceipt || !child.ConfirmsGeneratedStage(parentJob, parent, role, output.Dispatch) ||
                 !currentIdentity()) return false;
 
+            if (position.State == BuildRunState.Failed &&
+                !await RejectParentForTerminalReviewAsync(db, new(parentJob, checkpoint, binding, output.Job,
+                    output.Dispatch, attempt.Stage, position.Reason, currentIdentity), now, ct)) return false;
+
             await RequireOneAsync(db, """
                 INSERT INTO orchestration.engineering_stage_outputs
                     (run_id,stage,ordinal,attempt,job_id,input_digest,output_digest,artifact_ref)
@@ -373,6 +378,25 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             await transaction.CommitAsync(ct);
             return true;
         }, token);
+    }
+
+    private static async Task<bool> RejectParentForTerminalReviewAsync(Session db, SchedulingMutation.RejectBuildOutput rejection,
+        DateTimeOffset now, CancellationToken token)
+    {
+        Guid[] selected = [rejection.Job.Work.Id, rejection.StageJob];
+        var before = await LoadSchedulingAsync(db, token, selected, clock: now);
+        var outside = before.Accounts.IsEmpty ? ImmutableDictionary<Guid, ReservationTotals>.Empty :
+            await ReadOutsideTotalsAsync(db, selected, before.Accounts.Select(a => a.Definition.Id).ToArray(), token);
+        var changes = new SchedulingTransaction(before, now, outside);
+        if (rejection.Apply(changes).Status != SchedulingStatus.Applied) return false;
+        var after = changes.Snapshot;
+        await SaveSchedulingAsync(db, before, after, token);
+        await AppendOperationalEventsAsync(db, SchedulingEventProjection.Changes(before, after, now), token);
+        await AdvanceSchedulingVersionAsync(db, now, token);
+        await RequireOneAsync(db, """
+            UPDATE orchestration.scheduled_jobs SET reason_code=$2 WHERE job_id=$1
+            """, token, Uuid(rejection.Job.Work.Id), Small((short)rejection.Reason));
+        return true;
     }
 
     private static async Task RecordRejectedBuildOutputAsync(Session db, SchedulingMutation.RejectBuildOutput rejection,

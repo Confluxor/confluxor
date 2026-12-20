@@ -251,7 +251,21 @@ async Task<EngineeringSourceBaseline?> CaptureExactAsync(EngineeringRunIntent in
 }''',
 ).replace(
     'IEngineeringOutputStore outputs = action == "execute"',
-    'IEngineeringOutputStore outputs = action is "execute" or "author"',
+    'IEngineeringOutputStore outputs = action is "execute" or "author" or "interrupt-settled-review"',
+).replace(
+    'new StopAfterSettledOutput(artifacts)',
+    'new StopAfterSettledOutput(artifacts, action == "interrupt-settled-review")',
+).replace(
+    'sealed class StopAfterSettledOutput(IEngineeringOutputStore inner)',
+    'sealed class StopAfterSettledOutput(IEngineeringOutputStore inner, bool reviewerOnly)',
+).replace(
+    'if (output is not null) Environment.Exit(73);',
+    '''if (output is not null)
+        {
+            if (!reviewerOnly) Environment.Exit(73);
+            using var document = JsonDocument.Parse(output);
+            if (document.RootElement.TryGetProperty("disposition", out _)) Environment.Exit(83);
+        }''',
 ).replace(
     'if (action == "resume")',
     '''if (action == "author")
@@ -303,6 +317,37 @@ if (action == "resume")''',
     return 77;
 }
 if (action == "resume")''',
+).replace(
+    'if (action == "resume")',
+    '''if (action == "refuse-review-commit")
+{
+    var intent = acquisition.Intent;
+    var parent = (await store.ReadEngineeringRunAsync(intent.Run, ct)).Current
+        ?? throw new InvalidOperationException("read interrupted review parent");
+    var binding = parent.Inputs.EngineeringIntent ?? throw new InvalidOperationException("read exact parent binding");
+    var reviewer = await store.ReadPriorStageAsync($"v02-stage:{intent.Run:N}:{parent.Id:N}:review:", ct)
+        ?? throw new InvalidOperationException("read settled reviewer identity");
+    var child = await store.ReadEngineeringRunAsync(reviewer.Job, ct);
+    Require(child.HasExactReceipt, "read exact settled reviewer after interruption");
+    var dispatch = child.Job!.DispatchId!.Value;
+    var attempt = child.Current!.Inputs.BuildAttempt!;
+    var response = await outputs.ReadAsync(dispatch, ct) ?? throw new InvalidOperationException("read settled reviewer result");
+    using var json = JsonDocument.Parse(response);
+    Require(json.RootElement.GetProperty("disposition").GetString() == "revise", "the settled reviewer requests one revision");
+    var diff = json.RootElement.GetProperty("diff").GetString()!;
+    Require(await store.RecordReviewAsync(new(workspaceId, intent.Task, intent.Run, dispatch, diff, "revise", 0, 0, 1), ct),
+        "bind the retained review disposition before accepting the stage");
+    var authorityChecks = 0;
+    Require(!await store.AcceptBuildStageOutputAsync(binding, parent.Id, new(attempt, reviewer.Job, dispatch,
+            Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(response)))),
+        BuildRunEventKind.RevisionRequested, () => ++authorityChecks < 4, ct) && authorityChecks == 4 &&
+        (await store.ReadBuildStageClockAsync(intent, ct)) is { State: BuildRunState.Reviewing, Stage: BuildStage.Review } &&
+        (await store.ReadEngineeringRunAsync(intent.Run, ct)).Job is { State: ScheduledState.Queued } &&
+        await store.ReadBuildStageOutputAsync(binding, BuildStage.Review, 0, ct) is null,
+        "withdraw authority at commit and roll back the review output and terminal scheduling state together");
+    return 84;
+}
+if (action is "resume" or "interrupt-settled-review")''',
 ).replace(
     '    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })',
     '''    if (Environment.GetEnvironmentVariable("FIXTURE_EXPECT_VERIFICATION_FAILURE") is { } verificationFailure)
@@ -664,6 +709,12 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 ("Reviewing/Review", "Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"), 1
             ):
                 if (rejection, expected_calls) in (("no-revision-budget", 2), ("same-diff", 3), ("second-revise", 4)):
+                    if rejection == "no-revision-budget":
+                        run("interrupt-settled-review", 83)
+                        self.assertEqual(2, len(calls), "The interrupted review was already settled")
+                        run("refuse-review-commit", 84)
+                        self.assertEqual("0", runtime.sql("orchestrix_test", "SELECT count(*) FROM "
+                            "orchestration.engineering_stage_outputs WHERE stage=3").stdout.strip())
                     assert_rejected(expected_calls, 3 if rejection == "same-diff" else 2)
                     return
                 if interrupt_stage == expected_calls - 1:

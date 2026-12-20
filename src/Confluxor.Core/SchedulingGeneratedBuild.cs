@@ -19,10 +19,10 @@ public sealed partial class SchedulingTransaction
         return Save(job with { State = ScheduledState.Queued, Version = job.Version + 1 }, SchedulingStatus.Applied);
     }
 
-    internal SchedulingResult RejectGeneratedBuild(ScheduledJob expected)
+    internal SchedulingResult RejectGeneratedBuild(ScheduledJob expected, bool admittedSource = false)
     {
         if (!jobs.TryGetValue(expected.Work.Id, out var job) || job.Version != expected.Version ||
-            job.State != ScheduledState.Queued || !job.Governed || !MembershipAllows(job))
+            job.State != ScheduledState.Queued || !job.Governed || !MembershipAllows(job, admittedSource))
             return new(SchedulingStatus.Conflict, SchedulingReason.StaleLease);
         return Save(job with { State = ScheduledState.Rejected, EligibleAt = null, Reason = SchedulingReason.WorkUnavailable,
             Version = job.Version + 1 }, SchedulingStatus.Applied);
@@ -43,7 +43,7 @@ public sealed partial class SchedulingTransaction
         var evidence = EngineeringRunEvidence.FromRecords(child, current,
             settlements.Values.Where(row => row.Evidence.JobId == rejection.StageJob));
         return evidence.HasExactReceipt && evidence.ConfirmsGeneratedStage(rejection.Job, parent, role, rejection.StageDispatch)
-            ? RejectGeneratedBuild(rejection.Job) with { BuildReason = rejection.Reason } : denied;
+            ? RejectGeneratedBuild(rejection.Job, admittedSource: true) with { BuildReason = rejection.Reason } : denied;
     }
 
     internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
