@@ -142,7 +142,8 @@ public sealed partial class DurableScheduling
     internal static bool ValidProviderObservation(ProviderDispatchBinding original, AuthoritativeProviderOutcome observed) =>
         observed.Dispatch == original && observed.Receipt != Guid.Empty && Enum.IsDefined(observed.Outcome) &&
         (!observed.RetainedEngineeringOutputVerified ||
-            original.Funding == ExecutionFunding.MeteredMonetary &&
+            (original.Funding == ExecutionFunding.MeteredMonetary ||
+                original is { Funding: ExecutionFunding.Subscription, PersonalProviderManagedSubscription: true }) &&
             observed.Outcome == ProviderTerminalOutcome.Succeeded) &&
         !observed.Observations.IsDefault && observed.Observations.Length <= 32 &&
         !observed.Observations.Any(row => row?.Resource is null || row.Amount is < 0 or > SchedulingTransaction.MaximumQuantity ||

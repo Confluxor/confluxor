@@ -73,8 +73,12 @@ Build dispatch uncertain when its local attempt counter reports zero. The
 native subscription receiver can authenticate a read of the original journal
 entry over the existing listener. It returns exactly the matched dispatch and
 receipt, including when the short catalogue observation has expired. The read
-route has no provider dispatch callback. Worker-side readback and settlement,
-and sender-attested no-send classification, remain part of the integration.
+route has no provider dispatch callback. The Worker uses the pinned receiver
+credential and certificate to recover the exact binding and observed usage.
+It writes valid output to the existing private artifact store before submitting
+the reported usage for settlement. A retained output can then be read locally
+without an active catalogue observation. Sender-attested no-send classification
+and full restart acceptance remain part of the integration.
 
 The budgeted personal catalogue path can open a pinned selection after the
 catalogue receipt expires. Sender startup may establish private custody in

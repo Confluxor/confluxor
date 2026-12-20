@@ -417,6 +417,11 @@ public sealed class QualifiedGateway
                 Evidence.InstrumentPublicKey!, metered.AuthorityPublicKey)
             : null;
         var exclusive = artifacts?.ProviderDispatch(Clock);
+        var subscriptionOutcomes = InstallationCatalogueQualification && UsesPersonalSubscription &&
+            PersonalBuildBudget is not null && artifacts is not null && custody is not null
+            ? new DedicatedSubscriptionOutcomeJournal(this, artifacts,
+                () => custody.Read(Route.ProviderId, Route.Model, CredentialVariable),
+                () => GatewayInferenceProvider.CreatePinnedTransport(this, () => custody.Current)) : null;
 
         bool Ready() => (Evidence.DedicatedMetered is not null
             ? meteredOutcomes is not null && deployment != Guid.Empty
@@ -431,7 +436,8 @@ public sealed class QualifiedGateway
                 { EpochCredentials = custody, OutcomeJournal = outcomes, MeteredOutcomeJournal = meteredOutcomes,
                     ExclusiveDispatch = exclusive, InputLimits = inputLimits, Deployment = deployment });
         }, monetary ? new(Route, Funding, PriceVersion, "USD", EvidenceDigest, VerifiedAt, ExpiresAt) : null,
-            usageCreditEvidence: null, outcomeAuthority: (IProviderOutcomeAuthority?)meteredOutcomes ?? outcomes,
+            usageCreditEvidence: null, outcomeAuthority: (IProviderOutcomeAuthority?)meteredOutcomes ??
+                (IProviderOutcomeAuthority?)subscriptionOutcomes ?? outcomes,
             committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest,
             personalProviderManagedSubscription: UsesPersonalSubscription);
     }

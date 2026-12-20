@@ -385,11 +385,18 @@ internal static class BuildLifecycleChecks
 
         var tokens = new ResourceKey(ResourceKind.OutputTokens);
         var tokenCeiling = ceiling with { Resource = tokens };
+        var scope = WithAttempt(attempt);
+        var committed = new ProviderDispatchBinding(Guid.Parse(inputs.Authority.Scope.Workspace), actor, jobId, job.DispatchId!.Value,
+            lease.Epoch, work.ProviderId, "fixture-model", ExecutionFunding.Subscription, digest, null, work.WorkVersion,
+            SchedulingTransaction.ComputeReservationDigest([(slot.Id, occupancy, 1), (tokenCeiling.Id, tokens, 3)]))
+            { PersonalProviderManagedSubscription = true };
         var subscription = WithAttempt(attempt) with
         {
             Accounts = [new(slot, 0, 1), new(tokenCeiling, 0, 3)],
             Jobs = [job with { Work = work with { Funding = ExecutionFunding.Subscription,
-                Resources = [new(occupancy, 1), new(tokens, 3)] } }]
+                Resources = [new(occupancy, 1), new(tokens, 3)] } }],
+            Clarifications = [.. scope.Clarifications, new(Guid.NewGuid(), jobId, job.Version, ClarificationEventKind.Dispatched,
+                now, actor, inputs with { BuildAttempt = attempt }, []) { ProviderDispatch = committed, RetainsEngineeringOutput = true }]
         };
         var assumed = new SchedulingTransaction(subscription, now.AddSeconds(31));
         Require(assumed.Recover() == 1 && assumed.Snapshot.Reservations.Single(row => row.AccountId == slot.Id).Held == 0 &&
@@ -405,6 +412,24 @@ internal static class BuildLifecycleChecks
             reopened.Snapshot.Accounts.Single(account => account.Definition.Id == ceiling.Id) is
                 { Consumed: 2, Reserved: 0, AssumedCeilingExposure: 0, EffectiveCommitted: 2 },
             "late reported usage replaces assumed exposure once");
+
+        var recovered = new AuthoritativeProviderOutcome(committed, committed.Dispatch, ProviderTerminalOutcome.Succeeded,
+            [new(tokens, 2)]) { RetainedEngineeringOutputVerified = true };
+        var constructor = typeof(SchedulingMutation.RecordProviderOutcome).GetConstructors(
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Single(candidate => candidate.GetParameters()[0].ParameterType == typeof(AuthoritativeProviderOutcome));
+        SchedulingResult Record(SchedulingTransaction transaction, AuthoritativeProviderOutcome received) =>
+            ((SchedulingMutation.RecordProviderOutcome)constructor.Invoke([received])).Apply(transaction);
+        var verification = typeof(DurableScheduling).GetMethod("ValidProviderObservation",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Require((bool)verification.Invoke(null, [committed, recovered])!, "an exact personal subscription receipt can attest retained output");
+        var reconciliation = new SchedulingTransaction(assumed.Snapshot, now.AddSeconds(32));
+        Require(Record(reconciliation, recovered with { Dispatch = committed with { LeaseEpoch = 2 } }).Status == SchedulingStatus.Conflict &&
+            Record(reconciliation, recovered).Job?.State == ScheduledState.Completed &&
+            Record(reconciliation, recovered).Status == SchedulingStatus.AlreadyApplied &&
+            reconciliation.Snapshot.Accounts.Single(account => account.Definition.Id == ceiling.Id) is
+                { Consumed: 2, Reserved: 0, AssumedCeilingExposure: 0, EffectiveCommitted: 2 },
+            "the trusted personal subscription journal settles only the original attempt and replaces assumed tokens once");
     }
 
     private static void Require(bool valid, string check)

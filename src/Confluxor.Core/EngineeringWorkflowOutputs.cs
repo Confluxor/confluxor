@@ -44,16 +44,18 @@ public sealed partial class EngineeringWorkflowService
             evidence.Current?.ProviderDispatch, token);
     }
 
-    private Task<string?> ReadPersistedOutputAsync(Guid dispatch, bool retainsEngineeringOutput,
+    private async Task<string?> ReadPersistedOutputAsync(Guid dispatch, bool retainsEngineeringOutput,
         ProviderDispatchBinding? committed, CancellationToken token)
     {
         if (!retainsEngineeringOutput)
-            return outputs?.ReadAsync(dispatch, token) ?? Task.FromResult<string?>(null);
+            return outputs is null ? null : await outputs.ReadAsync(dispatch, token);
+        if (committed is { PersonalProviderManagedSubscription: true } && committed.Dispatch == dispatch &&
+            outputs is not null && await outputs.ReadAsync(dispatch, token) is { } privateOutput)
+            return privateOutput;
         return committed is not null && committed.Dispatch == dispatch &&
             registry.FindRegistration(committed.Provider)?.OutcomeAuthority is IProviderRetainedEngineeringOutputAuthority authority &&
             authority.Qualification == committed.Qualification
-            ? authority.ReadRetainedEngineeringOutputAsync(committed, token)
-            : Task.FromResult<string?>(null);
+            ? await authority.ReadRetainedEngineeringOutputAsync(committed, token) : null;
     }
 
     public async Task<bool> ReconcileExecutionAsync(CancellationToken token)

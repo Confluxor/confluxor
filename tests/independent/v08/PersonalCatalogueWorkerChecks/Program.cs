@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
@@ -190,6 +191,42 @@ try
         await ReadOutcome("wrong-token", committed) is IStatusCodeHttpResult { StatusCode: 403 },
         "outcome readback refuses mismatched dispatch identity and incorrect receiver authority");
 
+    var outputDirectory = Path.Combine(profileRoot, "output");
+    Directory.CreateDirectory(outputDirectory, privateDirectory);
+    IEngineeringOutputStore outputs = new FileEngineeringCandidateStore(outputDirectory, workspace);
+    var workerCredential = JsonSerializer.Serialize(new GatewayInferenceProvider.Credential(reopened.Endpoint.AbsoluteUri,
+        reopened.Evidence.CertificateSha256, route.Id, handoffToken), QualifiedGateway.Json);
+    var reads = 0;
+    var mismatch = false;
+    var journal = new DedicatedSubscriptionOutcomeJournal(reopened, outputs, () => workerCredential,
+        () => new FixtureOutcomeTransport(async (request, token) =>
+        {
+            reads++;
+            Require(request.Method == HttpMethod.Post && request.RequestUri == reopened.Endpoint &&
+                request.Content!.Headers.ContentType?.MediaType == DedicatedSubscriptionHandoff.OutcomeMediaType &&
+                request.Headers.Authorization?.Parameter == handoffToken, "the Worker uses only the authenticated readback operation");
+            var original = JsonSerializer.Deserialize<ProviderDispatchBinding>(await request.Content!.ReadAsByteArrayAsync(token), QualifiedGateway.Json)!;
+            var response = await ReadOutcome(handoffToken, original);
+            if (response is not IValueHttpResult { Value: DedicatedSubscriptionHandoff.Outcome outcome })
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (mismatch) outcome = outcome with { Binding = outcome.Binding with { LeaseEpoch = 2 } };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(outcome, QualifiedGateway.Json), Encoding.UTF8, "application/json")
+            };
+        }));
+    mismatch = true;
+    Require(await journal.LookupAsync(committed, default) is null && await outputs.ReadAsync(committed.Dispatch, default) is null,
+        "a mismatched readback cannot create usage evidence or a retained artifact");
+    mismatch = false;
+    var recovered = await journal.LookupAsync(committed, default);
+    Require(recovered is { RetainedEngineeringOutputVerified: true, Outcome: ProviderTerminalOutcome.Succeeded } &&
+        recovered.Dispatch == committed && recovered.Observations.Single(item => item.Resource.Kind == ResourceKind.OutputTokens).Amount == 6 &&
+        await outputs.ReadAsync(committed.Dispatch, default) == receipt.Text,
+        "the Worker retains exact sender output and reports observed usage before reconciliation");
+    Require(await journal.ReadRetainedEngineeringOutputAsync(committed, default) == receipt.Text && reads == 2,
+        "a verified output can be read locally without another receiver request");
+
     Require(await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&
         budgetedNative.LoadQualification().ModelQualificationCurrent,
         "both Worker and receiver see the renewal after expiry");
@@ -281,4 +318,10 @@ sealed class UnreachableDispatch : ISenderDispatchAuthority
     public Task<Task<T>?> BeginAsync<T>(ProviderDispatchBinding binding, string task, SubscriptionInputDispatchCheck check,
         DateTimeOffset deadline, Func<CancellationToken, Task<T>> begin, CancellationToken token) =>
         throw new Exception("An outcome read must never enter sender dispatch authority.");
+}
+
+sealed class FixtureOutcomeTransport(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> read) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        read(request, cancellationToken);
 }

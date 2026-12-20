@@ -201,10 +201,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             try { raw = EpochCredentials is {} custody ? custody.Read(gateway.Route.ProviderId,gateway.Route.Model,gateway.CredentialVariable) : credential(); }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or DecoderFallbackException)
             { return Failure(ExecutionStatus.AuthenticationUnavailable); }
-            if (raw is not { Length: > 0 and <= 8192 }
-                || JsonSerializer.Deserialize<Credential>(raw, QualifiedGateway.Json) is not { } auth
-                || auth.Endpoint != gateway.Endpoint.AbsoluteUri || auth.CertificateSha256 != gateway.Evidence.CertificateSha256
-                || auth.Provider != gateway.Route.ProviderId || !ValidToken(auth.Token))
+            if (ReadReceiverCredential(gateway, raw) is not { } auth)
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
             if (dedicatedPermit is not null)
                 return await DedicatedSubscriptionHandoff.SendAsync(gateway, request, dedicatedPermit, auth.Token,
@@ -362,7 +359,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             && (gateway.Funding != ExecutionFunding.PrepaidMonetaryCredit || gateway.PrepaidBalance?.Amount >= grant.Maximum.Amount);
     }
 
-    internal SocketsHttpHandler CreateTransport(Func<bool>? current = null)
+    internal static Credential? ReadReceiverCredential(QualifiedGateway gateway, string? raw) =>
+        raw is { Length: > 0 and <= 8192 } && JsonSerializer.Deserialize<Credential>(raw, QualifiedGateway.Json) is { } auth &&
+        auth.Endpoint == gateway.Endpoint.AbsoluteUri && auth.CertificateSha256 == gateway.Evidence.CertificateSha256 &&
+        auth.Provider == gateway.Route.ProviderId && ValidToken(auth.Token) ? auth : null;
+
+    internal SocketsHttpHandler CreateTransport(Func<bool>? current = null) => CreatePinnedTransport(gateway, current);
+
+    internal static SocketsHttpHandler CreatePinnedTransport(QualifiedGateway gateway, Func<bool>? current)
     {
         int connections = 0;
         var chain = new X509ChainPolicy
