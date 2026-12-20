@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Confluxor.Core;
 using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
@@ -60,6 +61,9 @@ internal sealed partial class ProviderEpochCredentials
 
     internal IReadOnlyList<(string Provider, string Model, Guid Version)> SelectedVersions() =>
         entries.Values.Select(entry => (entry.Provider, entry.Model, entry.CredentialVersion)).ToArray();
+
+    internal Guid? SelectedGeneration(RouteIdentity route) => entries.TryGetValue(route.ProviderId, out var entry) &&
+        entry.Model == route.Model ? entry.CredentialVersion : null;
 
     internal bool Current => epoch.Current();
     internal string EpochReceipt => epoch.ApprovalReceipt;

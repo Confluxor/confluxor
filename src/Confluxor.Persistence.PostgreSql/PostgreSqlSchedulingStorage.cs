@@ -583,6 +583,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                 await SaveOneAsync(insert, token, parameters);
             }
             else if (job != old)
+            {
                 await SaveOneAsync("""
                     UPDATE orchestration.scheduled_jobs SET eligible_at = $2, state = $3, claims = $4, version = $5,
                         lease_owner = $6, lease_token = $7, lease_epoch = $8, lease_expires_at = $9, dispatch_id = $10,
@@ -590,6 +591,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAtomicScheduli
                     """, token, Uuid(w.Id), Time(job.EligibleAt), Small((short)job.State), Int(job.Claims), Big(job.Version),
                     Text(job.Lease?.WorkerId), Uuid(job.Lease?.Token), Big(job.Lease?.Epoch), Time(job.LeaseExpiresAt),
                     Uuid(job.DispatchId), Bool(job.TerminalConfirmed), Small((short)job.Reason), Big(old.Version));
+                if (job is { State: ScheduledState.Dispatching, DispatchId: { } dispatch } && dispatch != old.DispatchId &&
+                    after.Clarifications.LastOrDefault(item => item.JobId == w.Id && item.Kind == ClarificationEventKind.Dispatched) is
+                        { Inputs.BuildAttempt: not null } dispatched)
+                    await SaveOneAsync("""
+                        UPDATE orchestration.scheduled_jobs SET dispatched_at=$2, credential_generation=$3
+                        WHERE job_id=$1 AND dispatch_id=$4
+                        """, token, Uuid(w.Id), Time(dispatched.RecordedAt), Uuid(dispatched.ProviderDispatch?.CredentialGeneration), Uuid(dispatch));
+            }
         }
         var oldClarifications = before.Clarifications.Select(item => item.Id).ToHashSet();
         foreach (var item in after.Clarifications.Where(item => !oldClarifications.Contains(item.Id)))

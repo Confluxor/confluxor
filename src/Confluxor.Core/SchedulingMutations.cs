@@ -142,6 +142,8 @@ public abstract record SchedulingMutation
     {
         internal ProviderDispatchBinding? Provider { get; init; }
         internal bool RetainsEngineeringOutput { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public ProviderDispatchBinding? PlannedProviderDispatch => Provider;
     }
     public sealed record RecordProviderOutcome : SchedulingMutation
     {

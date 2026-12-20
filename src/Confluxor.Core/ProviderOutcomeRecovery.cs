@@ -14,6 +14,8 @@ public sealed record ProviderDispatchBinding(Guid Workspace, Guid Principal, Gui
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PersonalProviderManagedSubscription { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? CredentialGeneration { get; init; }
 }
 
 /// <summary>An exact, authenticated terminal observation produced by a trusted provider adapter.</summary>

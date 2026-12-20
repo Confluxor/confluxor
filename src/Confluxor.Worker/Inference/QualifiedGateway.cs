@@ -439,7 +439,9 @@ public sealed class QualifiedGateway
             usageCreditEvidence: null, outcomeAuthority: (IProviderOutcomeAuthority?)meteredOutcomes ??
                 (IProviderOutcomeAuthority?)subscriptionOutcomes ?? outcomes,
             committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest,
-            personalProviderManagedSubscription: UsesPersonalSubscription);
+            personalProviderManagedSubscription: UsesPersonalSubscription,
+            credentialGeneration: Evidence.DedicatedSubscription is not null || Evidence.DedicatedMetered is not null
+                ? custody?.SelectedGeneration(Route) : null);
     }
 
     private static bool CanonicalEs256(byte[] encoded, string digest)

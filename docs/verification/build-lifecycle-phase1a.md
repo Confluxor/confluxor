@@ -120,6 +120,16 @@ pending fence locally. A pending operation without its exact replacement
 continues to block reuse of the old refresh token. Proactive refresh and
 credential-generation continuity through the Build runtime remain open.
 
+Policy-bound dispatch records the observed dispatch instant and the opaque
+credential generation selected by the existing file-backed custody. The
+Worker's durable dispatch admission and invocation checks recognize route
+and credential-generation revocation. Historical attempts retain their
+original records. The native regression confirms that revoking a different
+generation leaves the current invocation alone and that revoking the recorded
+generation preserves the original dispatch for reconciliation. Enforcement
+at the independent sender handoff and rotation through installed runtime
+selection require further integration.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

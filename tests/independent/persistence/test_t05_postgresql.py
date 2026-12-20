@@ -620,12 +620,23 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     var leased = acquisition is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Leased } job }
         ? job : throw new Exception("Synthetic stage lease");
     var dispatch = Guid.NewGuid();
-    Check((await scheduler.DispatchGovernedAsync(leased, dispatch, registered with
+    var stageDispatch = new SchedulingMutation.GovernedDispatch(leased, dispatch, registered with
     {
         ContextReceipt = new(1, sourceSeal.Digest, registered.EngineeringPolicyDigest!, route.Model, route.ProviderId,
             "author", new(1024, 1024, 64, 0), [], promptDigest),
         BuildAttempt = null
-    })).Status == SchedulingStatus.Applied, "Synthetic dispatch preserves the durable registration identity");
+    });
+    var credentialGeneration = Guid.NewGuid();
+    if (sourceAuthority)
+    {
+        var bindingForDispatch = new ProviderDispatchBinding(workspace, actor, child.Id, dispatch, leased.Lease!.Epoch,
+            route.ProviderId, route.Model, child.Funding, "fixture-qualification", null, child.WorkVersion, "")
+            { CredentialGeneration = credentialGeneration };
+        typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(stageDispatch, bindingForDispatch);
+    }
+    Check((await store.ApplyAsync(stageDispatch, default)).Status == SchedulingStatus.Applied,
+        "Synthetic dispatch preserves the durable registration identity");
     var output = new BuildStageOutput(expected, child.Id, dispatch, new string('e', 64));
     Check(!await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
         BuildRunEventKind.StageSucceeded, () => true, default), "An unsettled dispatch cannot advance the run");
@@ -649,6 +660,14 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     }
     if (sourceAuthority)
     {
+        using var saved = new NpgsqlCommand("""
+            SELECT credential_generation FROM orchestration.scheduled_jobs
+            WHERE job_id=$1 AND dispatch_id=$2 AND dispatched_at IS NOT NULL
+            """, connection);
+        saved.Parameters.AddWithValue(child.Id);
+        saved.Parameters.AddWithValue(dispatch);
+        Check(await saved.ExecuteScalarAsync() is Guid generation && generation == credentialGeneration,
+            "The existing job row records the opaque credential generation and exact dispatch time");
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: true);
         Check(await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true) &&
             !await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System),
@@ -656,10 +675,29 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: false);
         Check(!await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true),
             "Withdrawing the configured source revokes the original in-flight authorization");
+        await SetFixtureSourceFreshness(stamp.AddMinutes(5), enabled: true);
+        async Task RevokeFixtureGeneration(Guid target)
+        {
+            using var revoke = new NpgsqlCommand("""
+                INSERT INTO orchestration.engineering_revocations
+                    (revocation_id,scope_kind,scope_id,reason,revoked_at,revoked_by)
+                VALUES ($1,3,$2,3,clock_timestamp(),$3)
+                """, connection);
+            revoke.Parameters.AddWithValue(Guid.NewGuid());
+            revoke.Parameters.AddWithValue(target.ToString("D"));
+            revoke.Parameters.AddWithValue(actor);
+            Check(await revoke.ExecuteNonQueryAsync() == 1, "Insert exact fixture credential revocation");
+        }
+        await RevokeFixtureGeneration(Guid.NewGuid());
+        Check(await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true),
+            "Revoking another credential does not affect the original attempt");
+        await RevokeFixtureGeneration(credentialGeneration);
+        Check(!await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true),
+            "Genuine revocation applies to the exact credential selected for this dispatch");
         Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
             is { State: ScheduledState.ReconciliationRequired, DispatchId: var retained } && retained == dispatch,
             "Revocation preserves the original uncertain dispatch");
-        Console.WriteLine("PASS source expiry, strict launch, genuine revocation and preserved uncertain dispatch");
+        Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
     }
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job
