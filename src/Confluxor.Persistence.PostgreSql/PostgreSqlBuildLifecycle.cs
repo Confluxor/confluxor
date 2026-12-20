@@ -289,7 +289,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         if (JsonSerializer.Deserialize(rows.GetString(5), SchedulingTypes.ClarificationEvent) is not
             { JobId: var registeredJob, Inputs.BuildAttempt: { } attempt } || registeredJob != job ||
             attempt.Run != intent.Run || attempt.Stage != stage || attempt.Ordinal != ordinal ||
-            attempt.Number != rows.GetInt32(0) || attempt.InputDigest != rows.GetString(1))
+            attempt.Number != rows.GetInt32(0) || attempt.InputDigest.ToLowerInvariant() != rows.GetString(1))
             throw new InvalidDataException("Stored Build artifact differs from the registered attempt.");
         return new(attempt, job, dispatch, rows.GetString(4));
     }
@@ -356,7 +356,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                     (run_id,stage,ordinal,attempt,job_id,input_digest,output_digest,artifact_ref)
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
                 """, ct, Uuid(attempt.Run), Small((short)attempt.Stage), Int(attempt.Ordinal), Int(attempt.Number),
-                Uuid(output.Job), Text(attempt.InputDigest), Text(output.Digest), Text(output.Dispatch.ToString("N")));
+                Uuid(output.Job), Text(attempt.InputDigest.ToLowerInvariant()), Text(output.Digest), Text(output.Dispatch.ToString("N")));
             await RequireOneAsync(db, """
                 UPDATE orchestration.engineering_runs SET state=$2,stage=$3,stage_ordinal=$4,
                     version=version+1,updated_at=GREATEST(updated_at,$5) WHERE run_id=$1 AND state=$6

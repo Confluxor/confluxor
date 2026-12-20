@@ -177,7 +177,7 @@ public sealed partial class EngineeringWorkflowService
         async Task<SchedulingResult?> AcceptOutputAsync(string role, Guid? job, Guid dispatch, string response, BuildRunEventKind completion)
         {
             var step = BuildStageAttempt.First(work.Id, role, "")!;
-            var digest = Sha(Encoding.UTF8.GetBytes(response));
+            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response)));
             if (await stageOutputs!.ReadBuildStageOutputAsync(intent!, step.Stage, step.Ordinal, token) is { } existing)
                 return existing.Dispatch == dispatch && existing.Digest == digest ? null : Unavailable();
             if (job is not { } id || (await scheduler.ReadEngineeringRunAsync(id, token)).Current?.Inputs.BuildAttempt is not { } attempt ||
@@ -335,7 +335,8 @@ public sealed partial class EngineeringWorkflowService
                 var priorResponse = priorEvidence.HasExactReceipt && priorEvidence.Current?.Inputs.BuildAttempt == acceptedOutput.Attempt &&
                     priorEvidence.ConfirmsGeneratedStage(parent, checkpoint, role, acceptedOutput.Dispatch) && hasCurrentIdentity?.Invoke() != false
                     ? await ReadPersistedOutputAsync(priorEvidence, acceptedOutput.Dispatch, ct) : null;
-                if (priorResponse is not null && Sha(Encoding.UTF8.GetBytes(priorResponse)) == acceptedOutput.Digest &&
+                if (priorResponse is not null &&
+                    Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(priorResponse))) == acceptedOutput.Digest &&
                     policy.AcceptsResponse(priorResponse))
                     return (new(SchedulingStatus.AlreadyApplied, Job: priorEvidence.Job), acceptedOutput.Dispatch, priorResponse);
                 if (storage is IBuildRunFaultStore faults)

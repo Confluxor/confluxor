@@ -145,7 +145,16 @@ if (action == "execute")
     var intent = registered.Intent!;
     async Task<bool> Authorized(CancellationToken token) =>
         (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, token))?.Intent == intent;
-    var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture: true, Authorized, ct)
+    var captureAuthority = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, ct)
+        ?? throw new InvalidOperationException("read pinned source capture authority");
+    using var captureLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    if (captureAuthority.CaptureTimeRemaining is { } captureBudget)
+    {
+        Require(captureBudget > TimeSpan.Zero, "source capture before its pinned deadline");
+        captureLifetime.CancelAfter(captureBudget);
+    }
+    var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture: true, Authorized, captureLifetime.Token,
+        captureAuthority.Instruction)
         ?? throw new InvalidOperationException("capture pinned remote Git");
     var source = await store.SealEngineeringSourceAsync(intent, captured, ResolveForProject, Current, ct)
         ?? throw new InvalidOperationException("seal pinned remote Git");
@@ -241,6 +250,7 @@ class DockerDatabase(installed.InstalledEngineeringWorker):
         container = case.docker("run", "-d", "--pull", "never", "--publish", "127.0.0.1::5432",
                                 "--env-file", str(variables), POSTGRES)
         case.addClassCleanup(case.docker, "rm", "-f", "-v", container)
+        cls.container = container
         variables.unlink()
         host, port = case.docker("port", container, "5432/tcp").rsplit(":", 1)
         if host != "127.0.0.1":

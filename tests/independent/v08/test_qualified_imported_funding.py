@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 import ssl
 import threading
+import time
 import traceback
 import unittest
 from unittest.mock import patch
@@ -83,6 +84,7 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
             return await workflow.SubmitIntentAsync(other, sealedOther, Resolve, Current, ct);
         }
     }
+    if (intent.Policy.BuildPolicy is not null) return 76; // Restart once before the first author dispatch.
     var (returned, _) = await workflow.ContinueAsync''',
 ).replace(
     '    throw new InvalidOperationException($"Fixture failed at author interruption',
@@ -91,6 +93,32 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
         returned.Job?.State == ScheduledState.ReconciliationRequired))
         return 73; // Author debit is intentionally withheld until the next process.
     throw new InvalidOperationException($"Fixture failed at author interruption''',
+).replace(
+    'IEngineeringOutputStore outputs = action == "execute"',
+    'IEngineeringOutputStore outputs = action is "execute" or "author"',
+).replace(
+    'if (action == "resume")',
+    '''if (action == "author")
+{
+    var intent = acquisition.Intent;
+    var (returned, _) = await workflow.ContinueAsync(workspaceId, intent.Task, actor, intent.Run, ct, Current);
+    throw new InvalidOperationException($"Fixture failed at author restart ({returned.Status}/{returned.Reason})");
+}
+if (action == "resume")''',
+).replace(
+    '    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })',
+    '''    if (intent.Policy.BuildPolicy is not null && completed.Status == SchedulingStatus.Deferred)
+    {
+        var stage = await store.ReadBuildStageClockAsync(intent, ct);
+        Console.WriteLine($"Durable checkpoint {stage?.State}/{stage?.Stage} ({completed.Reason})");
+        return 75; // A separate process reopens the same run for the next stage.
+    }
+    if (intent.Policy.BuildPolicy is not null && completed.Status != SchedulingStatus.Applied)
+    {
+        var stage = await store.ReadBuildStageClockAsync(intent, ct);
+        Console.WriteLine($"Durable checkpoint {stage?.State}/{stage?.Stage} ({completed.Reason})");
+    }
+    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })''',
 )
 
 
@@ -112,7 +140,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
     def test_metered_monetary(self):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
-    def run_build(self, funding, provider, maximum):
+    def run_build(self, funding, provider, maximum, durable=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -152,6 +180,13 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         policy = dict(id=str(uuid.uuid4()), workspace=runtime.workspace, project=project, repository=self.repo,
                       sourceKind="remote-git", sourcePolicy=self.source_policy, executionPolicy=build_pin,
                       principals=[runtime.owner], workSourceConnection=connection, workSourceContainer=container)
+        if durable:
+            stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=130,
+                         heartbeatSeconds=2, maximumAttempts=2)
+            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=120, maximumInputBytes=229376,
+                maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096, maximumFinalOutputBytes=8192,
+                maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0, maximumRevisionRounds=1,
+                stages=[stage] * 9)
         profiles = dict(version=1, policies=[policy])
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, profiles)
@@ -177,19 +212,47 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             result = invoke(action, env)
             if result.returncode != expected:
                 stages = [line.strip() for line in result.stdout.splitlines()
-                          if "Fixture failed at " in line or line.startswith("Work source read failure")]
+                          if "Fixture failed at " in line or line.startswith(("Work source read failure", "Durable checkpoint"))]
                 stages.extend(line.group(1) for line in re.finditer(
                     r"(?m)^(?:Unhandled exception\. |\s+at )([\w.+<>]+)(?=[:(])", result.stdout))
                 self.fail(f"qualified runtime exit {result.returncode} after {len(calls)} recipient calls · " + " · ".join(stages + failures))
+            if expected == 75:
+                return next(line for line in result.stdout.splitlines() if line.startswith("Durable checkpoint "))
             return next((line for line in result.stdout.splitlines() if line.startswith("{")), None)
 
-        run("execute", 73)
+        def restart_database():
+            self.docker("restart", "--time", "5", runtime.container)
+            host, port = self.docker("port", runtime.container, "5432/tcp").rsplit(":", 1)
+            self.assertEqual("127.0.0.1", host)
+            runtime.port = int(port)
+            runtime.env["PGPORT"] = env["PGPORT"] = port
+            for _ in range(50):
+                if runtime.command("psql", "-XqAt", "-c", "SELECT 1", expected=None).returncode == 0:
+                    return
+                time.sleep(0.2)
+            self.fail("The disposable PostgreSQL fixture did not reopen after its controlled restart")
+
+        if durable:
+            run("execute", 76)
+            self.assertEqual([], calls, "Admission does not dispatch the author")
+            restart_database()
+            run("author", 73)
+        else:
+            run("execute", 73)
         self.assertEqual(1, len(calls), failures)
         if funding == "MeteredMonetary":
             unsettled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.resource_reservations "
                 "WHERE held_amount=0.025 AND actual_amount IS NULL")
             self.assertGreaterEqual(int(unsettled.stdout), 4)
             publish_debit()
+        if durable:
+            for expected_calls, next_stage in enumerate(
+                ("Reviewing/Review", "Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"), 1
+            ):
+                restart_database()
+                self.assertEqual(f"Durable checkpoint {next_stage} (None)", run("resume", 75))
+                self.assertEqual(expected_calls, len(calls))
+            restart_database()
         packet = run("resume", 0)
         export = json.loads(packet)
         self.assertEqual((peer["commit"], peer["tree"]), (export["BaseCommit"], export["BaseTree"]))
@@ -389,6 +452,14 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return f"https://localhost:{server.server_port}{path}", runtime.openssl("x509", "-in", str(cert), "-outform", "DER"), publish_debit
+
+
+class DurableFundedImportedBuild(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_durable_subscription_restarts_each_stage(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True)
 
 
 if __name__ == "__main__":

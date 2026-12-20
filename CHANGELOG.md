@@ -1,5 +1,9 @@
 # Changelog
 
+- Persist canonical stage evidence digests so a settled author or reviewer
+  can advance the Build immediately after a restart. Preserve the existing
+  provider request identifier and diff protocol.
+
 - Use the same bounded pinned read for historical personal output manifests in
   the host, Worker and sender so a ten-entry incident history can start closed.
 

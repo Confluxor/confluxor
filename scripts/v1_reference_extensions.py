@@ -52,7 +52,7 @@ JOURNEYS = {
     "personal_build_inflight_authority": (("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight"), 4),
     "personal_subscription_generation": (("ManagedPersonalFirstPass",), 1),
     "personal_subscription_workflow": (("PersonalFirstPass", "PersonalRevision", "PersonalDenial"), 3),
-    "qualified_imported_funding": (("FundedImportedBuild",), 2),
+    "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild"), 3),
     "qualified_imported_runtime": (("QualifiedImportedRuntime",), 1),
     "qualified_imported_stage": (("QualifiedImportedStage",), 3),
     "remote_candidate_export": (("RemoteCandidateExport",), 1),

@@ -752,6 +752,8 @@ For a policy-bound Build, the engine records the input digest and attempt
 number on the existing scheduler job. It binds an accepted output digest to
 the exact settled dispatch before advancing the run. A subsequent poll
 validates the stored bytes against that digest before reusing the result.
+The stage output record normalizes digest text to lowercase. Prior request
+references and wire diff digests retain their established formats.
 Admission subtracts active holds and conservatively committed token exposure
 from the effective limit. Only confirmed provider usage advances consumption.
 The [Phase 1A verification record](../verification/build-lifecycle-phase1a.md)
