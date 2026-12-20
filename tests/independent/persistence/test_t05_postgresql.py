@@ -570,8 +570,12 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
         pinned.ContentRevision == imported.TaskContentRevision,
         "The same content-bound intent and instruction remain authorized after re-projection");
 
-    var stagePolicy = execution with { Stages = execution.Stages.SetItem((int)BuildStage.Author - 1,
-        stage with { ScheduleToStartSeconds = 2 }) };
+    var stagePolicy = execution with
+    {
+        MaximumOutputTokensPerAttempt = 64,
+        MaximumOutputTokensPerRun = 76,
+        Stages = execution.Stages.SetItem((int)BuildStage.Author - 1, stage with { ScheduleToStartSeconds = 2 })
+    };
     var intactPolicy = (sourceAuthority ? importedProfile : policy) with { BuildPolicy = stagePolicy };
     EngineeringProfilePolicy? ResolveIntact(EngineeringProfileBinding requested) => requested == binding ? intactPolicy : null;
     var stageCommand = (sourceAuthority ? importedCommand : command) with { Operation = Guid.NewGuid() };
@@ -750,6 +754,10 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
     Check((await store.ReadAsync()).Accounts.Any(account => account.Definition.Resource == outputTokens &&
         account is { Consumed: 0, Reserved: 0, AssumedCeilingExposure: 64, EffectiveCommitted: 64 }),
         "Assumed exposure is committed and remains separate from actual usage after reload");
+    Check(await scheduler.AcquireAsync(replacement.Id, "fixture-successor", Guid.NewGuid(), TimeSpan.FromSeconds(30)) is
+        { Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted, RefusalScope: CapacityScope.Task,
+          RefusedResource.Kind: ResourceKind.OutputTokens, Job.State: ScheduledState.Queued },
+        "The run budget counts a prior assumed ceiling without acquiring a new lease");
     var independent = work with { Id = Guid.NewGuid(), WorkReference = "fixture-independent",
         Resources = [new(outputTokens, 48), new(concurrency, 1)] };
     Check((await store.TransactAsync(tx => tx.Enqueue(independent))).Status == SchedulingStatus.Applied,

@@ -8,6 +8,68 @@ namespace Confluxor.Persistence.PostgreSql;
 
 public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore
 {
+    // The caller holds scheduler_state throughout this check and the subsequent lease reservation.
+    private static async Task<SchedulingResult?> CheckBuildBudgetAsync(Session db, ScheduledJob job, CancellationToken token)
+    {
+        if (job.State is not (ScheduledState.Queued or ScheduledState.Deferred) ||
+            !SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var run, out _, out _) ||
+            (await ReadCheckpointEventAsync(db, run, false, token))?.Inputs.EngineeringIntent?.Intent is not
+                { Policy.BuildPolicy: { } policy } intent)
+            return null;
+
+        var output = new ResourceKey(ResourceKind.OutputTokens);
+        var outputDemand = job.Work.Resources.FirstOrDefault(row => row.Resource == output)?.Amount ?? 0;
+        if (outputDemand > policy.MaximumOutputTokensPerAttempt ||
+            outputDemand > 0 && outputDemand + await CommittedRunAmountAsync(output, token) > policy.MaximumOutputTokensPerRun)
+            return Refuse(output, CapacityScope.Task);
+
+        if (job.Work.Funding != Confluxor.Core.ExecutionFunding.MeteredMonetary) return null;
+        var money = new ResourceKey(ResourceKind.MonetarySpend, "USD");
+        if (job.Work.Resources.FirstOrDefault(row => row.Resource == money) is not { } estimate ||
+            job.Work.Resources.Any(row => row.Resource.Kind == ResourceKind.MonetarySpend && row.Resource != money))
+            return new(SchedulingStatus.Denied, SchedulingReason.MissingEstimate, job) { RefusedResource = money };
+        if (estimate.Amount + await CommittedRunAmountAsync(money, token) > policy.MaximumRunUsd)
+            return Refuse(money, CapacityScope.Task);
+
+        // Carry outstanding workspace exposure across midnight. An earlier day's settled
+        // consumption stays in its original window. Group shared funding accounts once.
+        var daily = (decimal)(await db.ScalarAsync("""
+            WITH utc AS (SELECT date_trunc('day', clock_timestamp(), 'UTC') AS start_at)
+            SELECT COALESCE(SUM(committed),0) FROM (
+                SELECT MAX(COALESCE(r.actual_amount,0) + r.held_amount) AS committed
+                FROM accounting.resource_reservations r
+                JOIN accounting.capacity_accounts a USING(account_id)
+                JOIN orchestration.scheduled_jobs j USING(job_id)
+                CROSS JOIN utc
+                WHERE a.scope=2 AND a.scope_id=$1 AND a.resource_kind=$2 AND a.currency='USD'
+                  AND (r.held_amount>0 OR COALESCE(j.dispatched_at,
+                      (SELECT MAX((e.payload->>'RecordedAt')::timestamptz) FROM orchestration.clarification_events e
+                       WHERE e.job_id=j.job_id AND e.event_kind=7), j.enqueued_at)>=utc.start_at)
+                GROUP BY r.job_id,r.lease_epoch
+            ) exposure
+            """, token, Text(CapacityDefinition.WorkspaceFundingScope(intent.Workspace)), Small((short)money.Kind)) ?? 0m);
+        return estimate.Amount + daily > policy.MaximumDailyUsd ? Refuse(money, CapacityScope.Daily) : null;
+
+        async Task<decimal> CommittedRunAmountAsync(ResourceKey resource, CancellationToken cancel) =>
+            (decimal)(await db.ScalarAsync("""
+                SELECT COALESCE(SUM(committed),0) FROM (
+                    SELECT MAX(COALESCE(r.actual_amount,0) + r.held_amount +
+                        CASE WHEN r.settlement_basis=2 THEN r.reserved_amount ELSE 0 END) AS committed
+                    FROM accounting.resource_reservations r
+                    JOIN accounting.capacity_accounts a USING(account_id)
+                    JOIN orchestration.scheduled_jobs j USING(job_id)
+                    WHERE j.work_reference >= $1 AND j.work_reference < $2
+                      AND a.resource_kind=$3 AND a.currency IS NOT DISTINCT FROM $4
+                    GROUP BY r.job_id,r.lease_epoch
+                ) exposure
+                """, cancel, Text(StageBoundary(run, ':')), Text(StageBoundary(run, ';')), Small((short)resource.Kind),
+                Text(resource.Currency)) ?? 0m);
+
+        SchedulingResult Refuse(ResourceKey resource, CapacityScope scope) =>
+            new(SchedulingStatus.Deferred, SchedulingReason.CapacityExhausted, job)
+                { RefusedResource = resource, RefusalScope = scope };
+    }
+
     public Task<BuildStageClock?> ReadBuildStageClockAsync(EngineeringRunIntent intent, CancellationToken token) =>
         intent.Policy.BuildPolicy is { } policy
         ? ReadEngineeringAsync((db, ct) => ReadBuildStageClockAsync(db, intent, policy.Digest(), ct), token)

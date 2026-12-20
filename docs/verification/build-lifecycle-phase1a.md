@@ -151,6 +151,15 @@ failure after entering transport leaves the prior outcome unchanged.
 The no-send proof carries no usage observation. Scheduler retry and
 settlement integration remain open.
 
+The PostgreSQL lease transaction checks the pinned output ceiling per
+attempt and per Build run. It counts an original attempt's held, reported
+or assumed exposure once even when the attempt uses overlapping accounts.
+The same scheduler lock covers the budget check and reservation. The
+native fixture verifies that assumed exposure can block a successor.
+Metered lease admission also checks the run's USD allowance and the
+workspace's UTC-day allowance under the same lock, including open
+exposure from prior days. The metered daily-window fixture remains open.
+
 An operator-pinned engineering profile can supply a versioned `buildPolicy`.
 The policy is included in the profile identity, and invalid ceilings fail
 profile loading. Existing profiles without that field retain their established

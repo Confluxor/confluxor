@@ -27,10 +27,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             return current;
         }, token);
 
-    public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token) =>
+    public Task<SchedulingResult> ApplyAsync(SchedulingMutation mutation, CancellationToken token)
+    {
+        SchedulingResult? budgetRefusal = null;
         // The engineering cancellation visits all child stages and requester authority.
-        mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
-        TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
+        return mutation is SchedulingMutation.ConfigureWorkspaceFunding funding ? ApplyWorkspaceFundingAsync(funding, token) :
+            TransactAsync(mutation.Apply, mutation is SchedulingMutation.CancelEngineering ? null :
             MutationDependencies.For(mutation), token, mutation,
             mayApply: mutation switch
             {
@@ -51,10 +53,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                     async (db, ct) => !await IsRunSupersededAsync(db, intent.Intent.Run, ct) &&
                         await IntentBindingIsCurrentAsync(db, intent.Intent, intent.Source, ct) &&
                         await BuildDispatchProviderCurrentAsync(db, dispatch, ct),
-                SchedulingMutation.Acquire acquire => async (db, ct) =>
-                    !await IsRunSupersededAsync(db, acquire.Job, ct) &&
-                    (await ReadAuthorityJobAsync(db, acquire.Job, ct) is not { } job ||
-                     await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct, job.Work.Id)),
+                SchedulingMutation.Acquire acquire => (db, ct) => MayAcquireStageAsync(db, acquire.Job, ct),
                 SchedulingMutation.ResumeGeneratedBuild resume =>
                     async (db, ct) => !await IsRunSupersededAsync(db, resume.Job.Work.Id, ct),
                 SchedulingMutation.ApproveDraft approve =>
@@ -75,7 +74,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             },
             deny: () => mutation is SchedulingMutation.CancelEngineering
                 ? new SchedulingResult(SchedulingStatus.NotFound)
-                : new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+                : budgetRefusal ?? new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied));
+
+        async Task<bool> MayAcquireStageAsync(Session db, Guid id, CancellationToken ct)
+        {
+            budgetRefusal = null;
+            if (await IsRunSupersededAsync(db, id, ct)) return false;
+            if (await ReadAuthorityJobAsync(db, id, ct) is not { } job) return true;
+            if (!await GeneratedStageAuthorityCurrentAsync(db, job.Work.WorkReference, ct, job.Work.Id)) return false;
+            budgetRefusal = await CheckBuildBudgetAsync(db, job, ct);
+            return budgetRefusal is null;
+        }
+    }
 
     private static async Task<bool> BuildDispatchProviderCurrentAsync(Session db, SchedulingMutation.GovernedDispatch dispatch,
         CancellationToken token) => dispatch.Inputs.BuildAttempt is null && dispatch.PlannedProviderDispatch?.CredentialGeneration is null ||
