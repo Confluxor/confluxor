@@ -226,6 +226,8 @@ async Task<EngineeringSourceBaseline?> CaptureExactAsync(EngineeringRunIntent in
 {
     var intent = acquisition.Intent;
     var (returned, _) = await workflow.ContinueAsync(workspaceId, intent.Task, actor, intent.Run, ct, Current);
+    if (returned.Reason == SchedulingReason.UncertainDispatch || returned.Job?.State == ScheduledState.ReconciliationRequired)
+        return 78;
     throw new InvalidOperationException($"Fixture failed at author restart ({returned.Status}/{returned.Reason})");
 }
 if (action == "resume")''',
@@ -247,6 +249,7 @@ if (action == "resume")''',
     var checkpoint = parent.Current ?? throw new InvalidOperationException("read exact recovery parent");
     var role = (await store.ReadBuildStageClockAsync(intent, ct))?.Stage switch
     {
+        BuildStage.Author => "author",
         BuildStage.Review => "review",
         BuildStage.AuthorRevision => "author-revision",
         BuildStage.ReviewRevision => "review-revision",
@@ -258,9 +261,10 @@ if (action == "resume")''',
     Require(predecessor.Job is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false },
         "retain the original uncertain attempt");
     var pending = predecessor.Job!;
+    var attempt = predecessor.Current?.Inputs.BuildAttempt ?? throw new InvalidOperationException("read prior attempt number");
     var successor = Guid.NewGuid();
     var approval = new BuildStageRecovery(Guid.NewGuid(), actor, original.Job, pending.DispatchId!.Value,
-        pending.Version, successor, 2, DateTimeOffset.UtcNow.AddSeconds(30));
+        pending.Version, successor, checked(attempt.Number + 1), DateTimeOffset.UtcNow.AddSeconds(30));
     var (registered, _) = await workflow.ContinueAsync(workspaceId, intent.Task, actor, intent.Run, ct, Current, approval);
     Require(registered is { Status: SchedulingStatus.Applied, Job.State: ScheduledState.Queued } &&
         registered.Job.Work.Id == successor, $"register exact stage successor ({registered.Status}/{registered.Reason})");
@@ -335,7 +339,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
 
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
                   verify_without_inference=False, expire_before_review=False, rejection=None, capture_timeout=False,
-                  authority_timeout=False):
+                  authority_timeout=False, repeated_author_recovery=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -354,6 +358,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         failures = []
         self.interrupt_stage = interrupt_stage
         self.interrupted_dispatch = None
+        self.interrupted_dispatches = []
+        self.interruption_count = 2 if repeated_author_recovery else int(interrupt_stage is not None)
         self.rejection = rejection
         endpoint, der, publish_debit = self.funded_recipient(funding, provider, calls, failures)
         env, qualification, expiry = self.funded_qualification(funding, provider, endpoint, der)
@@ -397,6 +403,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 stages[0] = dict(stage, startToCloseSeconds=5)
             if authority_timeout:
                 stages[2] = dict(stage, startToCloseSeconds=5)
+            if repeated_author_recovery:
+                stages[1] = dict(stage, maximumAttempts=3)
             if publication:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
                 stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
@@ -457,8 +465,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 time.sleep(0.2)
             self.fail("The disposable PostgreSQL fixture did not reopen after its controlled restart")
 
-        def uncertain_capacity():
-            dispatch = str(uuid.UUID(self.interrupted_dispatch))
+        def uncertain_capacity(operation=None):
+            dispatch = str(uuid.UUID(operation or self.interrupted_dispatch))
             result = runtime.sql("orchestrix_test", "SELECT j.state,j.terminal_confirmed,a.resource_kind,"
                 "r.reserved_amount,r.held_amount,r.actual_amount,r.settlement_basis FROM orchestration.scheduled_jobs j "
                 "JOIN accounting.resource_reservations r USING(job_id) "
@@ -512,6 +520,33 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             self.assertEqual("0|0", effects, "Rejected work creates no verification result or draft intent")
             self.assertFalse(failures)
 
+        if repeated_author_recovery:
+            run("execute", 76)
+            run("author", 78)
+            original_holds = {}
+            for number in (1, 2):
+                failed = calls[-1]
+                self.assertEqual(number, len(calls))
+                original_holds[failed] = uncertain_capacity(failed)
+                self.assertIn(["4", "f", "5", "1024", "0", "", "2"], original_holds[failed])
+                self.assertIn(["4", "f", "9", "1", "0", "0", ""], original_holds[failed])
+                run("resume", 78)
+                self.assertEqual(number, len(calls), "Reopening without approval never replays a prior author")
+                run("recover-stage", 77)
+                self.assertEqual(number, len(calls), "Recording an exact successor sends nothing")
+                if number == 1:
+                    run("resume", 78)
+            self.assertEqual("Durable checkpoint Reviewing/Review (None)", run("resume", 75))
+            self.assertEqual(3, len(set(calls)))
+            self.assertEqual(original_holds, {failed: uncertain_capacity(failed) for failed in original_holds})
+            lineage = runtime.sql("orchestrix_test", """
+                SELECT string_agg(concat_ws(':',j.attempt,j.terminal_confirmed,o.job_id IS NOT NULL),',' ORDER BY j.attempt)
+                FROM orchestration.scheduled_jobs j LEFT JOIN orchestration.engineering_stage_outputs o USING(job_id)
+                WHERE j.step_key IS NOT NULL
+                """).stdout.strip()
+            self.assertEqual("1:f:f,2:f:f,3:t:t", lineage)
+            self.assertFalse(failures)
+            return
         if durable:
             run("execute", 76)
             self.assertEqual([], calls, "Admission does not dispatch the author")
@@ -767,16 +802,17 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                                  (permit["inputTokens"], permit["outputTokens"], permit["reservedUsd"]))
                 case.assertNotIn(dispatch, calls)
                 for previous in calls:
-                    if previous == getattr(case, "interrupted_dispatch", None):
+                    if previous in case.interrupted_dispatches:
                         continue
                     settled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.settlement_events "
                         "WHERE terminal_confirmed AND evidence_reference='execution:" + uuid.UUID(previous).hex + "'")
                     case.assertEqual("1", settled.stdout.strip())
-                number = len(calls) - int(getattr(case, "interrupted_dispatch", None) is not None)
+                number = len(calls) - len(case.interrupted_dispatches)
                 prompt = json.loads(permit["prompt"])
                 case.assertEqual(("author-v3", "review-v3", "author-v3", "review-v3")[number], prompt["stage"])
-                if getattr(case, "interrupt_stage", None) == number and case.interrupted_dispatch is None:
+                if case.interrupt_stage == number and len(case.interrupted_dispatches) < case.interruption_count:
                     case.interrupted_dispatch = dispatch
+                    case.interrupted_dispatches.append(dispatch)
                     calls.append(dispatch)
                     return None
                 text = local.document(local.BEFORE.replace("lower <", "lower <="))
@@ -873,6 +909,15 @@ class DurableReviewerRecovery(FundedImportedBuild):
 
     def test_uncertain_reviewer_accepts_an_exact_successor_only(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, interrupt_stage=1)
+
+
+class DurableRepeatedAuthorRecovery(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_third_author_attempt_keeps_both_uncertain_ancestors(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, interrupt_stage=0,
+                       repeated_author_recovery=True)
 
 
 class DurableAuthorRevisionRecovery(FundedImportedBuild):
