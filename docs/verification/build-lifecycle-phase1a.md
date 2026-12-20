@@ -253,3 +253,9 @@ is explicitly pinned in the version 2 policy, is still an uncertain expired
 dispatch with unchanged holds, and has a same-run completed, terminally settled
 author. No historical reservation is released or marked as consumed. The
 qualified installation and review-only successor still require live acceptance.
+The next stopped-pilot rebind exposed an additional no-effect qualification
+record: `Deferred` for capacity, expired, with zero claims and no dispatch,
+reservation or settlement. The mixed-history guard now excludes only that
+inert state from required dispatch bindings. A read-only native regression
+checks that the previous eight-entry policy still refuses and the nine-entry
+policy accepts this preserved state. Qualification remains pending.

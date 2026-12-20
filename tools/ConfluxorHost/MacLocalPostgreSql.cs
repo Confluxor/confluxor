@@ -182,6 +182,8 @@ internal static class MacLocalPostgreSql
         var expected = string.Join(", ", authors.Select(plan =>
             $"('{plan.Operation:D}'::uuid, '{plan.Dispatch:D}'::uuid, '{plan.Qualification}')"));
         var qualificationIds = string.Join(", ", qualifications.Select(plan => $"'{plan.Operation:D}'::uuid"));
+        // Keep expired, never-claimed qualification records, while allowing the
+        // mixed-history guard to ignore them during disabled-sender rotation.
         return $$"""
             IF EXISTS (
                 WITH expected(job, dispatch, qualification) AS (VALUES {{expected}}),
@@ -285,6 +287,17 @@ internal static class MacLocalPostgreSql
                 SELECT FROM orchestration.scheduled_jobs j
                 WHERE j.provider_id='{{provider}}' AND j.job_id NOT IN ({{qualificationIds}})
                     AND NOT EXISTS (SELECT FROM verified v WHERE j.job_id IN (v.child,v.parent))
+                    AND NOT (j.work_reference='{{PersonalProviderQualification.WorkReference}}'
+                        AND j.state={{(int)ScheduledState.Deferred}}
+                        AND j.reason={{(int)SchedulingReason.CapacityExhausted}}
+                        AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
+                        AND NOT j.terminal_confirmed
+                        AND EXISTS (SELECT FROM orchestration.clarification_events registered
+                            WHERE registered.job_id=j.job_id
+                              AND registered.event_kind={{(int)ClarificationEventKind.Registered}}
+                              AND (registered.payload#>>'{Inputs,UsageQuote,ExpiresAt}')::timestamptz < clock_timestamp())
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id))
                     AND NOT (j.state={{(int)ScheduledState.Completed}} AND j.terminal_confirmed
                         AND EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id AND s.terminal_confirmed)
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id AND r.held_amount<>0))

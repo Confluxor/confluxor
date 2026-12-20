@@ -1,5 +1,10 @@
 # Changelog
 
+- Allow disabled-sender mixed-history rebinding to retain an expired personal
+  qualification that deferred before any claim, dispatch, reservation or
+  settlement. The inert record stays durable; active or uncertain work still
+  requires its exact protected history binding.
+
 - Preserve the pinned uncertain legacy review as local qualification occupancy
   only when its same-run author is completed and terminally settled, and the
   review dispatch and full unknown-usage holds remain intact. This closes the

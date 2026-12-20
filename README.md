@@ -197,3 +197,6 @@ The isolated private pilot retains uncertain historical Build review usage in
 its capacity ledger. A pinned local qualification may isolate that expired
 review's concurrency occupancy only after the original author is terminally
 settled; the original reservation remains held for reconciliation.
+Stopped private pilot sender rebinding can retain an expired qualification
+that deferred before any claim, dispatch or reservation; its recorded history
+is preserved and no uncertain usage is released.

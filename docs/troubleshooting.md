@@ -908,3 +908,8 @@ terminally settled author from the same run, unchanged review holds, and the
 original dispatch binding. Keep unresolved usage reserved. Correct the
 installed runtime or policy and recheck the durable operation before starting
 a new qualification.
+If a disabled-sender mixed-history rebind refuses after a qualification
+deferred before dispatch, verify the job is expired, unclaimed, undispatched,
+unreserved and unsettled. The retained job remains in the database; only this
+exact inert state is excluded from the history binding check. A qualification
+with any provider effect still requires reconciliation.

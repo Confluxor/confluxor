@@ -565,3 +565,6 @@ guard found during installed qualification. Pilot readiness remains open until
 the exact corrected runtime is approved and a live Host–Worker–Sender
 qualification succeeds. Independent review, engine verification, commit
 creation and native draft publication follow in that order.
+The next pilot readiness gate is a fresh exact runtime installation followed
+by the supported closed sender rebind and one bounded qualification. The
+no-effect deferred qualification record is retained for audit.

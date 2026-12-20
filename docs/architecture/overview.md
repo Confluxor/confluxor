@@ -907,3 +907,6 @@ occupancy only if its original author is completed and terminally settled.
 The review dispatch identity and every unknown-usage reservation remain in
 the durable ledger. This affects local capacity admission only; it does not
 settle, replay, or revoke the original review.
+An expired source-free qualification with no claim, dispatch, reservation or
+settlement remains durable but does not require an uncertain-dispatch manifest
+entry during stopped sender rebinding.

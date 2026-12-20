@@ -1399,3 +1399,8 @@ accepted the reviewer-inclusive pinned history. The private candidate adds a
 reviewer guard that requires the same-run settled author and unchanged review
 holds. Pilot qualification and review-only continuation remain open pending
 the exact revised runtime.
+The follow-on rebind revealed one expired, no-effect `Deferred` qualification
+outside the nine-entry history manifest. The Host correction treats only that
+exact inert state as nonblocking; the original uncertain review and all holds
+remain protected. The read-only native mixed-history regression passes at the
+new candidate, while live qualification is still open.
