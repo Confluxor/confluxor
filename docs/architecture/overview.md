@@ -820,6 +820,12 @@ metadata with the route disabled. This lets completed stages continue through
 local verification and SCM publication. An expired gateway cannot admit,
 dispatch or recover a sender operation through that registration.
 
+The policy-bound personal route can also reopen when its catalogue observation
+has expired and the selected grant and receiver pins still validate. Startup
+does not read the catalogue. The registry exposes the route as disabled until
+the existing authenticated, bounded renewal obtains a current observation for
+the same enrolled route. Grant or enrollment changes still fence dispatch.
+
 The draft publisher may resume a branch intent whose ref is absent when it
 has no branch acknowledgement. The native Git writer uses an atomic
 create-only lease and rechecks the approved candidate and target at launch.

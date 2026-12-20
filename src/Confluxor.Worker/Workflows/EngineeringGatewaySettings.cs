@@ -151,6 +151,7 @@ internal sealed class EngineeringGatewayRoutes
     private readonly string? trustKey;
     private readonly string? trustKeyDigest;
     private readonly bool personalInstallation;
+    private readonly bool allowCatalogueRenewalAtStartup;
     internal bool PersonalInstallation => personalInstallation;
     internal EngineeringGatewayRoutes(EngineeringGatewaySettings settings, string? trustKey, TimeProvider clock, bool parallelAuthors = false,
         Func<bool>? credentialEpoch = null, string? trustKeyDigest = null, bool personalInstallation = false,
@@ -168,6 +169,7 @@ internal sealed class EngineeringGatewayRoutes
         this.trustKey = trustKey;
         this.trustKeyDigest = trustKeyDigest;
         this.personalInstallation = personalInstallation;
+        allowCatalogueRenewalAtStartup = local && retainExpiredMetadata;
         preferences = settings.Routing?.ToPreferences();
         if (preferences is { } p && (string.IsNullOrWhiteSpace(p.Version) || !Enum.IsDefined(p.Priority) ||
             p.Priority == RoutePriority.Provider && string.IsNullOrWhiteSpace(p.PreferredProvider) ||
@@ -195,7 +197,8 @@ internal sealed class EngineeringGatewayRoutes
         {
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
-            service.Register(declarations, null, personalInstallation: personalInstallation);
+            service.Register(declarations, null, personalInstallation: personalInstallation,
+                allowCatalogueRenewalAtStartup: allowCatalogueRenewalAtStartup);
             var configured = settings.Capacity?.GetValueOrDefault(service.Route.ProviderId) ??
                 new EngineeringConcurrency(service.Route.Model, service.Evidence.MaximumConcurrent);
             if (!configured.Valid || configured.Model != service.Route.Model || configured.RouteLimit > service.Evidence.MaximumConcurrent)
@@ -343,7 +346,9 @@ internal sealed class EngineeringGatewayRoutes
         FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default)
     {
         custody?.RequireCoverage(services.Values);
-        foreach (var service in services.Values) service.Register(registry, custody, artifacts, inputLimits, deployment, personalInstallation);
+        foreach (var service in services.Values)
+            service.Register(registry, custody, artifacts, inputLimits, deployment, personalInstallation,
+                allowCatalogueRenewalAtStartup);
     }
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)

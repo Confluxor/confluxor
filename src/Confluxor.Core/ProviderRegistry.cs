@@ -51,7 +51,16 @@ public sealed class ProviderRegistry : IAsyncDisposable
         Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
         VerifiedUsageCreditRoute? usageCreditEvidence, Scheduling.IProviderOutcomeAuthority? outcomeAuthority,
         string? committedDispatchQualification, bool personalProviderManagedSubscription, Guid? credentialGeneration,
-        string? stableBuildRoute)
+        string? stableBuildRoute) => Register(capabilities, enabled, factory, monetaryEvidence, usageCreditEvidence,
+            outcomeAuthority, committedDispatchQualification, personalProviderManagedSubscription, credentialGeneration,
+            stableBuildRoute, null);
+
+    /// <summary>Registers a route with a synchronous readiness check that does not acquire resources or start work.</summary>
+    public void Register(ProviderCapabilities capabilities, bool enabled,
+        Func<CancellationToken, Task<IProviderCapabilitySource>> factory, VerifiedMonetaryRoute? monetaryEvidence,
+        VerifiedUsageCreditRoute? usageCreditEvidence, Scheduling.IProviderOutcomeAuthority? outcomeAuthority,
+        string? committedDispatchQualification, bool personalProviderManagedSubscription, Guid? credentialGeneration,
+        string? stableBuildRoute, Func<bool>? availability)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentException.ThrowIfNullOrWhiteSpace(capabilities.ProviderId);
@@ -82,7 +91,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
                 PersonalProviderManagedSubscription = personalProviderManagedSubscription, CredentialGeneration = credentialGeneration,
                 StableBuildRoute = stableBuildRoute
             };
-            if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory)))
+            if (!entries.TryAdd(capabilities.ProviderId, new(registration, factory, availability)))
                 throw new ArgumentException("The provider identifier is already registered.", nameof(capabilities));
         }
     }
@@ -141,7 +150,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
         lock (gate)
         {
             ThrowIfDisposing();
-            return entries.GetValueOrDefault(providerId)?.Registration;
+            return entries.GetValueOrDefault(providerId)?.EffectiveRegistration;
         }
     }
 
@@ -178,7 +187,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
         {
             ThrowIfDisposing();
             entry = GetEntry(providerId);
-            if (!entry.Registration.Enabled)
+            if (!entry.EffectiveRegistration.Enabled)
                 throw new InvalidOperationException("The provider is disabled.");
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -193,6 +202,8 @@ public sealed class ProviderRegistry : IAsyncDisposable
         lock (gate)
         {
             ThrowIfDisposing();
+            if (!entry.EffectiveRegistration.Enabled)
+                throw new InvalidOperationException("The provider is disabled.");
             cancellationToken.ThrowIfCancellationRequested();
             return provider;
         }
@@ -247,7 +258,7 @@ public sealed class ProviderRegistry : IAsyncDisposable
         {
             ThrowIfDisposing();
             return entries.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => pair.Value.Registration).Where(predicate).ToArray();
+                .Select(pair => pair.Value.EffectiveRegistration).Where(predicate).ToArray();
         }
     }
 
@@ -339,11 +350,13 @@ public sealed class ProviderRegistry : IAsyncDisposable
     }
 
     private sealed class Entry(ProviderRegistration registration,
-        Func<CancellationToken, Task<IProviderCapabilitySource>> factory)
+        Func<CancellationToken, Task<IProviderCapabilitySource>> factory, Func<bool>? availability)
     {
         internal int Discovering;
         internal Func<int, Func<bool>, CancellationToken, Task<PublicModelPage>>? Discover { get; set; }
         internal ProviderRegistration Registration { get; } = registration;
+        internal ProviderRegistration EffectiveRegistration => Registration.Enabled && availability?.Invoke() == false
+            ? Registration with { Enabled = false } : Registration;
         internal Func<CancellationToken, Task<IProviderCapabilitySource>> Factory { get; } = factory;
         internal TaskCompletionSource<IProviderCapabilitySource>? Attempt { get; set; }
     }

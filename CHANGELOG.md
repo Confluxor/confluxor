@@ -1,5 +1,9 @@
 # Changelog
 
+- Let a policy-bound personal Worker start with its authenticated catalogue
+  route closed after observation expiry. A permitted renewal can restore
+  readiness without restarting the Worker or replacing the enrollment.
+
 - Keep signed provider metadata readable after expiry for admitted Builds.
   Expired routes remain disabled on restart while local verification and
   publication continue under their own authority.

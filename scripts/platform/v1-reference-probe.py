@@ -31,6 +31,18 @@ def host(name, scratch, *arguments, data=None):
                 *BUILD, "--", *map(str, arguments)], data)
 
 
+def personal_catalogue(scratch):
+    project = f"{registration.V08}/PersonalCatalogueWorkerChecks/PersonalCatalogueWorkerChecks.csproj"
+    result = subprocess.run(["dotnet", "run", "--project", project, "--no-launch-profile",
+                             "--artifacts-path", str(scratch / "artifacts"), *BUILD], cwd=ROOT, env=ENV,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, timeout=240)
+    print(result.stdout, end="")
+    if result.returncode == 0:
+        count = sum(line.startswith("PASS ") for line in result.stdout.splitlines())
+        print(f"Personal catalogue: {count} passed, 0 failed, 0 skipped.")
+    return result.returncode
+
+
 @contextmanager
 def scm(scratch):
     git = str(Path(shutil.which("git")).resolve())
@@ -145,12 +157,14 @@ def main():
     if len(sys.argv) != 2:
         return 2
     name = sys.argv[1]
-    if name not in {*registration.HOST, "cli-export-tls"}:
+    if name not in {*registration.HOST, "cli-export-tls", registration.PERSONAL_CATALOGUE}:
         return 2
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="confluxor-reference-probe-",
                                      dir="/private/tmp" if sys.platform == "darwin" else None) as directory:
         scratch = Path(directory).resolve()
+        if name == registration.PERSONAL_CATALOGUE:
+            return personal_catalogue(scratch)
         if name == "cli-export-tls":
             output = scratch / "cli"
             status = run(["dotnet", "publish", "tools/ConfluxorCli/ConfluxorCli.csproj", "-c", "Release",

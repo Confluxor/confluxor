@@ -387,9 +387,13 @@ public sealed class QualifiedGateway
     public void Register(ProviderRegistry registry) => Register(registry, null);
 
     internal void Register(ProviderRegistry registry, ProviderEpochCredentials? custody,
-        Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null, Guid deployment = default, bool personalInstallation = false)
+        Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null,
+        Guid deployment = default, bool personalInstallation = false, bool allowCatalogueRenewalAtStartup = false)
     {
-        if (!BaseCurrent && !DormantMetadataOnly || UsesPersonalSubscription && !personalInstallation) throw Invalid();
+        var renewable = allowCatalogueRenewalAtStartup && InstallationCatalogueQualification && RenewCatalogue is not null;
+        var canRetainCatalogue = renewable && CredentialEpoch?.Invoke() != false && Clock.GetUtcNow() < ExpiresAt;
+        if (!BaseCurrent && !DormantMetadataOnly && !canRetainCatalogue || UsesPersonalSubscription && !personalInstallation)
+            throw Invalid();
         var yes = CapabilitySupport.Supported;
         var no = CapabilitySupport.Unsupported;
         var monetary = MonetaryExecutionPolicy.IsMonetary(Funding);
@@ -446,7 +450,8 @@ public sealed class QualifiedGateway
             committedDispatchQualification: Evidence.DedicatedSubscription is null && Evidence.DedicatedMetered is null ? null : EvidenceDigest,
             personalProviderManagedSubscription: UsesPersonalSubscription,
             credentialGeneration: !DormantMetadataOnly && (Evidence.DedicatedSubscription is not null || Evidence.DedicatedMetered is not null)
-                ? custody?.SelectedGeneration(Route) : null, stableBuildRoute: StableBuildRoute);
+                ? custody?.SelectedGeneration(Route) : null, stableBuildRoute: StableBuildRoute,
+            availability: renewable ? () => ModelQualificationCurrent : null);
     }
 
     private static bool CanonicalEs256(byte[] encoded, string digest)

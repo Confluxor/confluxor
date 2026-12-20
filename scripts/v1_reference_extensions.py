@@ -12,6 +12,7 @@ V08 = "tests/independent/v08"
 EXPORT_TLS = "tests/independent/engineering/test_cli_export_tls.py"
 LOCAL_VERIFIER = "mcr.microsoft.com/playwright@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5"
 POSTGRES_IMAGE = "postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+PERSONAL_CATALOGUE = "native-personal-catalogue"
 
 HOST = {
     "CandidateExportOrigin": r"Candidate export origin: (4) passed, 0 failed, 0 skipped\.",
@@ -81,6 +82,9 @@ def inventory(suite, python):
     yield suite("v1-cli-export-tls", python + ["scripts/platform/v1-reference-probe.py", "cli-export-tls"],
                 {"checks": r"Pinned CLI export TLS: (5) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet", "openssl"))
+    yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
+                {"checks": r"Personal catalogue: (37) passed, 0 failed, 0 skipped\."},
+                "local integration", ("dotnet",))
     for name, (classes, bodies) in JOURNEYS.items():
         tools = ("dotnet",) if name == STAGE_CONTRACT else ("dotnet", "git", "openssl", "docker")
         if name not in {*NATIVE_DATABASE, STAGE_CONTRACT}:
@@ -108,7 +112,7 @@ def docker_cli(config, *arguments):
 
 
 def missing_prerequisite(selector):
-    if selector.removeprefix("native-host-") in HOST_MAC and sys.platform != "darwin":
+    if (selector == PERSONAL_CATALOGUE or selector.removeprefix("native-host-") in HOST_MAC) and sys.platform != "darwin":
         return "Requires the macOS native fixture"
     journey = selector.removeprefix("v08-").replace("-", "_")
     qualified = selector.startswith("v08-") and journey in JOURNEYS and journey not in {*NATIVE_DATABASE, STAGE_CONTRACT}

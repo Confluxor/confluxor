@@ -171,6 +171,17 @@ try
     Require(!reopened.ModelQualificationCurrent &&
         !budgetedNative.LoadQualification(allowExpiredCatalogue: true).ModelQualificationCurrent,
         "expired catalogue permits custody startup with dispatch closed");
+    var budgetedConfiguration = configuration with { PersonalCatalogueEpoch = budgetedEpoch };
+    Refuse(() => new EngineeringGatewayRoutes(budgetedConfiguration, null, clock, personalInstallation: true,
+        personalCatalogue: renewSelection), "strict Worker startup refuses an expired catalogue observation");
+    var coldRoutes = new EngineeringGatewayRoutes(budgetedConfiguration, null, clock, personalInstallation: true,
+        personalCatalogue: renewSelection, retainExpiredMetadata: true);
+    await using var coldRegistry = new ProviderRegistry();
+    coldRoutes.Register(coldRegistry);
+    var coldGateway = coldRoutes.FindService(route.Id) ?? throw new InvalidOperationException("Cold route missing.");
+    Require(!coldRegistry.ListRegistered().Single().Enabled &&
+        !coldRoutes.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true) && catalogueReads == 1,
+        "cold Worker startup retains the route disabled without an authenticated read");
     Refuse(() => budgetedNative.LoadQualification(), "expired catalogue cannot authorize a native handoff");
 
     const string handoffToken = "synthetic-outcome-capability";
@@ -255,13 +266,15 @@ try
     Require(attestations == 1 && await journal.LookupAsync(interrupted, default) is null,
         "a transport failure cannot create non-send proof");
 
-    Require(await reopened.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&
-        budgetedNative.LoadQualification().ModelQualificationCurrent,
-        "both Worker and receiver see the renewal after expiry");
+    Require(await coldGateway.EnsureCatalogueLaunchWindowAsync(default) && catalogueReads == 2 &&
+        budgetedNative.LoadQualification().ModelQualificationCurrent &&
+        coldRoutes.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true) && coldRegistry.ListEnabled().Count == 1,
+        "the cold Worker registry and receiver become current after one authenticated renewal");
 
     clock.Now = clock.Now.AddSeconds(61);
     rejectCatalogue = true;
-    Require(!await reopened.EnsureCatalogueLaunchWindowAsync(default) && !reopened.ModelQualificationCurrent,
+    Require(!await coldGateway.EnsureCatalogueLaunchWindowAsync(default) && !coldGateway.ModelQualificationCurrent &&
+        coldRegistry.ListEnabled().Count == 0,
         "failed renewal leaves dispatch closed");
     rejectCatalogue = false;
     store.Replace(session with { AccessToken = "rotated-fixture-access" });
