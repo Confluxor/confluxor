@@ -323,6 +323,7 @@ if (action == "resume")''',
         {
             "malformed-author" => BuildStage.Author,
             "same-diff" => BuildStage.AuthorRevision,
+            "no-revision-budget" => BuildStage.Review,
             _ => BuildStage.ReviewRevision,
         };
         Require(completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Rejected } &&
@@ -461,7 +462,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=120, maximumInputBytes=229376,
                 maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=8192 if interrupt_stage is not None else 4096,
                 maximumFinalOutputBytes=8192,
-                maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0, maximumRevisionRounds=1,
+                maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
+                maximumRevisionRounds=int(rejection != "no-revision-budget"),
                 stages=stages)
         profiles = dict(version=1, policies=[policy])
         profile_file = self.local / "qualified-profiles.json"
@@ -661,7 +663,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             for expected_calls, next_stage in enumerate(
                 ("Reviewing/Review", "Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"), 1
             ):
-                if (rejection, expected_calls) in (("same-diff", 3), ("second-revise", 4)):
+                if (rejection, expected_calls) in (("no-revision-budget", 2), ("same-diff", 3), ("second-revise", 4)):
                     assert_rejected(expected_calls, 3 if rejection == "same-diff" else 2)
                     return
                 if interrupt_stage == expected_calls - 1:
@@ -777,16 +779,22 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                     output = Path(runtime.base_catalog["outputDirectory"])
                     missing = output / f"{current_fixture_run().hex}-{export['DiffDigest']}.diff"
                     missing.unlink()
+                elif publication_fault == "missing-head":
+                    output = Path(runtime.base_catalog["outputDirectory"])
+                    missing = output / f"{current_fixture_run().hex}-{manifest['Digest'].lower()}.remote-head"
+                    self.assertEqual(manifest["CandidateCommit"], missing.read_text())
+                    missing.unlink()
                 else:
                     self.fail(f"Unknown synthetic publication fault: {publication_fault}")
                 refused = json.loads(run("publish-draft", 0))
                 self.assertEqual("Conflict", refused["Status"])
-                if publication_fault != "missing-diff":
+                artifact_failure = publication_fault in ("missing-diff", "missing-head")
+                if not artifact_failure:
                     self.assertEqual("BaseAdvanced", refused["Reason"])
                     self.assertNotEqual(peer["commit"], json.loads(self.git_state.read_text())["sha"])
                 blocked_reason = runtime.sql("orchestrix_test", "SELECT blocked_reason FROM orchestration.engineering_runs "
                     f"WHERE state=11 AND run_id='{current_fixture_run()}'").stdout.strip()
-                self.assertEqual("14" if publication_fault == "missing-diff" else "15", blocked_reason)
+                self.assertEqual("14" if artifact_failure else "15", blocked_reason)
                 refs = Path(peer["gitWrites"]).read_text().splitlines()
                 self.assertEqual(int(publication_fault == "pre-draft-drift"), len(refs))
                 self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
@@ -1041,6 +1049,9 @@ class DurableBuildOutputRejection(FundedImportedBuild):
     def test_refuse_second_revision_request(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, rejection="second-revise")
 
+    def test_refuse_first_revision_request_when_policy_disables_revisions(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, rejection="no-revision-budget")
+
 
 class DurableReviewerRecovery(FundedImportedBuild):
     test_subscription = None
@@ -1126,6 +1137,10 @@ class DurableDraftEffectRefusal(FundedImportedBuild):
     def test_missing_verified_diff_refuses_publication(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
                        publication_fault="missing-diff")
+
+    def test_missing_candidate_head_marker_refuses_publication(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, publication=True,
+                       publication_fault="missing-head")
 
 
 if __name__ == "__main__":

@@ -13,8 +13,10 @@ custody and catalogue renewal checks. Integrated continuation, sender
 reconciliation, operational maintenance and cumulative acceptance remain open.
 
 Phase 1C records local verification and reviewed commit preparation as
-durable transitions. Native publication continuation, operational maintenance
-and the integrated acceptance matrix remain required before pilot execution.
+durable transitions. Native loopback verification has exercised review
+artifact checks, target drift and draft acknowledgement recovery. Operational
+maintenance and the integrated acceptance matrix remain required before pilot
+execution.
 
 The issue #50 Build prerequisite adds opt-in personal subscription execution budgets. Independent exact-candidate and live-provider qualification remain separate gates. Direct-intent replay revalidates its current qualification. The local runtime also supports a pinned quarantine capacity upgrade and automatic catalogue renewal between Build stages.
 

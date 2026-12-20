@@ -192,7 +192,8 @@ public sealed partial class EngineeringWorkflowService
                 !await stageOutputs.AcceptBuildStageOutputAsync(intent!, checkpoint.Id, new(attempt, id, dispatch, digest),
                     completion, () => hasCurrentIdentity?.Invoke() != false, token)) return Unavailable();
             return completion == BuildRunEventKind.ReviewRejected ||
-                completion == BuildRunEventKind.RevisionRequested && role == "review-revision"
+                completion == BuildRunEventKind.RevisionRequested &&
+                    (role == "review-revision" || intent!.Intent.Policy.BuildPolicy?.MaximumRevisionRounds == 0)
                 ? await RejectParentAsync() : new(SchedulingStatus.Deferred, Job: parent);
         }
 

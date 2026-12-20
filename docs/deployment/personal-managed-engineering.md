@@ -62,7 +62,9 @@ An authorized reviewer gives explicit approval through the installed candidate
 approval flow. The publisher checks the manifest and current repository
 authority before recording a claim and creating the draft. If acknowledgement
 is lost, use the installed candidate reconciliation command for the same
-digest.
+digest. A policy-bound Build reports `ArtifactIntegrityError` if the verified
+diff or commit marker is missing or damaged. Preserve the candidate custody
+and compare it with the verified backup before trying to continue.
 
 For a new named production profile, use the installed tools. Use its existing
 name throughout if already prepared. The commands below leave inference

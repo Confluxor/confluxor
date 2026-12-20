@@ -117,6 +117,12 @@
   classify historical reservations without changing their balances or usage.
 - Add an owner-approved repository-only initialization path that verifies the
   private checkpoint without clearing unresolved live effects.
+- Fence new execution and publication for unclassified migrated Builds. Keep
+  the historical graph and accounting evidence available under existing access
+  controls.
+- Verify the private remote-candidate commit marker before approving or
+  publishing a policy-bound Build. Stop after a valid request to revise when
+  the pinned revision budget is zero.
 
 - Keep the macOS subscription TLS connection open for the installed route's
   qualified execution window, with bounded setup and response overhead.

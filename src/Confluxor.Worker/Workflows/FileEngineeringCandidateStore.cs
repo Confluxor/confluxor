@@ -35,6 +35,19 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         byte[] permitAuthorityPublicKey) =>
         new(directory, this, policy, reconciliationPublicKey, permitAuthorityPublicKey);
 
+    internal async Task VerifyRemoteCommitMarkerAsync(DraftReviewManifest manifest, bool materializing,
+        CancellationToken token)
+    {
+        var seal = manifest.Seal().ToLowerInvariant();
+        var path = Path.Combine(directory, $"{manifest.Run:N}-{seal}.remote-head");
+        var expected = System.Text.Encoding.ASCII.GetBytes(manifest.Git.CandidateCommit);
+        if (materializing)
+            await WriteImmutableAsync(path, expected, manifest.Run, "stage-remote-candidate-head", token);
+        if (await ReadArtifactAsync(path, expected.Length, expected.Length, token) is not { } actual ||
+            !actual.AsSpan().SequenceEqual(expected))
+            throw new InvalidDataException("The recorded candidate commit marker is unavailable or has changed.");
+    }
+
     internal bool PrivateDirectory()
     {
         try

@@ -72,6 +72,7 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
         var buildPolicy = intent.Policy.BuildPolicy;
         var commits = storage as IBuildCommitStore;
         var budget = TimeSpan.Zero;
+        var materializingCommit = false;
         if (buildPolicy is not null)
         {
             if (commits is null || storage is not IBuildStageOutputStore stages ||
@@ -87,6 +88,7 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
                     return null;
                 }
                 budget = deadlines.FinishBy - clock.ObservedAt;
+                materializingCommit = true;
             }
             else if (clock.State is BuildRunState.AwaitingApproval or BuildRunState.Publishing or BuildRunState.Published)
                 budget = TimeSpan.FromSeconds(buildPolicy.Stage(BuildStage.CreateCommit).StartToCloseSeconds);
@@ -125,10 +127,20 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
                 (git, _, ct) => Remember(Manifest(git), ct), operation, useCallerDeadline: buildPolicy is not null);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        catch (InvalidDataException) when (buildPolicy is not null && storage is IBuildRunFaultStore faults)
+        {
+            await faults.RecordBuildRunFaultAsync(intent, BuildReasonCode.ArtifactIntegrityError, token);
+            return null;
+        }
 
-        async Task<DraftReviewManifest?> Remember(DraftReviewManifest manifest, CancellationToken ct) =>
-            await Current(ct) && (buildPolicy is null ||
-                await commits!.RecordBuildCommitAsync(admission.Binding, admission.Checkpoint.Id, manifest, ct)) ? manifest : null;
+        async Task<DraftReviewManifest?> Remember(DraftReviewManifest manifest, CancellationToken ct)
+        {
+            if (!await Current(ct)) return null;
+            if (buildPolicy is null) return manifest;
+            if (SelectLocal(intent) is not { } selected) return null;
+            await selected.Artifacts.VerifyRemoteCommitMarkerAsync(manifest, materializingCommit, ct);
+            return await commits!.RecordBuildCommitAsync(admission.Binding, admission.Checkpoint.Id, manifest, ct) ? manifest : null;
+        }
         async Task<bool> Current(CancellationToken ct) =>
             await ReadRemoteDraftAsync(workspace, task, run, actor, ct) is { } fresh &&
             fresh.Checkpoint.Id == admission.Checkpoint.Id && fresh.Reference == admission.Reference && fresh.Binding == admission.Binding;
