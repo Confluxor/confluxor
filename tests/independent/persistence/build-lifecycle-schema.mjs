@@ -13,7 +13,9 @@ export async function checkBuildLifecycleSchema(PGlite, stages, sql, lifecycleBo
     const rows = async (statement, parameters = []) => (await db.query(statement, parameters, {rowMode: 'array'})).rows;
     try {
         await db.exec("CREATE ROLE fixture_runtime; SET orchestrix.runtime_role='fixture_runtime'; REVOKE ALL ON SCHEMA public FROM PUBLIC;");
-        for (const stage of stages.slice(0, -1)) await db.exec(sql(stage));
+        const lifecycle = stages.indexOf('portable.1052__build_execution_lifecycle.sql');
+        assert.ok(lifecycle >= 0, 'The Build lifecycle migration must be present');
+        for (const stage of stages.slice(0, lifecycle)) await db.exec(sql(stage));
         assert.deepEqual(await rows(lifecycleBoundary, [false]), [[true]]);
         await db.exec(`INSERT INTO orchestration.workspace_membership_events VALUES ('${workspace}','${owner}',1,1,1,NULL,'2026-12-19Z');
             INSERT INTO orchestration.projects VALUES ('${project}','2026-12-19Z');
@@ -45,7 +47,7 @@ export async function checkBuildLifecycleSchema(PGlite, stages, sql, lifecycleBo
         await assert.rejects(db.exec(securityDecision), {code: '23514'});
         await assert.rejects(db.exec('UPDATE orchestration.scheduled_jobs SET reason=17'), {code: '23514'});
         const before = await rows(`SELECT account_id, capacity, consumed, reserved FROM accounting.capacity_accounts ORDER BY account_id`);
-        await db.exec(sql(stages.at(-1)));
+        for (const stage of stages.slice(lifecycle)) await db.exec(sql(stage));
         assert.deepEqual(await rows(lifecycleBoundary, [true]), [[true]]);
         assert.deepEqual(await rows(lifecycleBoundary, [false]), [[false]]);
         assert.deepEqual(await rows(`SELECT account_id, capacity, consumed, reserved FROM accounting.capacity_accounts ORDER BY account_id`), before);

@@ -1,5 +1,9 @@
 # Changelog
 
+- Authorize typed Build dispatches through the existing restricted subscription
+  sender with forward migrations 53 and 1053. Bind the sender to the durable
+  attempt, active task head, stable route and exact credential generation.
+
 - Keep migrated Build history visible to its authorized owner. Ambiguous
   legacy runs show the recorded block and original stage evidence without
   acquiring an execution policy or new deadline.

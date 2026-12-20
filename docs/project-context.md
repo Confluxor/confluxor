@@ -9,6 +9,11 @@ for the migration and verification boundaries.
 for policy-bound intake, stage identity, settlement and output replay. The
 isolated pilot remains stopped with its original recovery evidence in custody.
 
+Forward migration 1053 extends the existing PostgreSQL sender function to
+check typed dispatch metadata and the current task head. The matching legacy
+migration is 53. Both retain the original 52/1052 migration bytes and require
+the same restricted sender role.
+
 The private Mac integration branch supports qualified Local, Subscription
 and MeteredMonetary routes for imported Build. The funded route uses the
 existing dedicated sender contracts. Metered admission commits the combined

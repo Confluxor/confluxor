@@ -748,6 +748,12 @@ candidate exercises the policy-bound path offline. The installed pilot
 awaits cumulative lifecycle qualification. The [Phase 0 contract](../verification/build-lifecycle-phase0.md)
 records the schema and historical accounting invariants.
 
+Migration 1053 extends the existing restricted sender function to check the
+durable attempt and current task head, the checkpoint's subscription flag,
+and the exact credential generation and stable route. It retains the same
+sender role and uses the existing scheduler lock for revocation and
+maintenance checks.
+
 Intake and new inference handoffs require current source evidence. An
 authorized requester receives `AuthorityRenewalPending` for an expired
 observation and `SourceChanged` when the pinned issue content has moved.

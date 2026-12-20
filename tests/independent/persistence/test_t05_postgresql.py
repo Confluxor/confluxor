@@ -396,6 +396,12 @@ class T05BuildVerificationAcceptance(_T05BuildDatabaseFixture, unittest.TestCase
             with self.subTest(lineage=lineage):
                 self.probe(lineage, "build-lifecycle-verification")
 
+class T05TypedSenderJsonAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
+    def test_typed_binding_projection_keeps_accounting_and_authorization_fields(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "typed-sender-json")
+
 
 SOURCE = r'''
 using System.Reflection;
@@ -440,7 +446,7 @@ if (action == "apply")
         { Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator };
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
-    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 52)
+    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 53)
         .Select(id => (long)id).ToArray();
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(expected), "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
@@ -453,6 +459,27 @@ if (action == "apply")
 }
 await using var source = new PostgreSqlConnectionSource(runtime, password);
 var store = new PostgreSqlOrchestrationPersistence(source);
+if (action == "typed-sender-json")
+{
+    await using var db = await source.OpenConnectionAsync();
+    await using var query = new NpgsqlCommand("""
+        WITH sample(checkpoint) AS (VALUES (
+            '{"PersonalProviderManagedSubscription":true,"ProviderDispatch":{"CredentialGeneration":"fixture-generation",
+             "StableBuildRoute":"fixture-route","Funding":1,"FundingAuthority":null,
+             "ReservationDigest":"fixture-reservation","Qualification":"fixture-qualification"}}'::jsonb
+        ))
+        SELECT ((checkpoint -> 'ProviderDispatch'::text) -
+                    ARRAY['PersonalProviderManagedSubscription','CredentialGeneration','StableBuildRoute']::text[]) =
+            '{"Funding":1,"FundingAuthority":null,"ReservationDigest":"fixture-reservation","Qualification":"fixture-qualification"}'::jsonb
+            AND checkpoint -> 'PersonalProviderManagedSubscription'::text = 'true'::jsonb
+            AND NOT ((checkpoint -> 'ProviderDispatch'::text) ? 'PersonalProviderManagedSubscription')
+            AND ((checkpoint -> 'ProviderDispatch'::text) - 'PersonalProviderManagedSubscription'::text) ? 'CredentialGeneration'
+        FROM sample;
+        """, db);
+    Check(await query.ExecuteScalarAsync() is true, "Typed sender projection must keep the exact funding, reservation and qualification tuple");
+    Console.WriteLine($"PASS {args[0]} typed JSONB sender projection preserves funding and authority fields");
+    return;
+}
 if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget" or "build-lifecycle-verification")
 {
     var sourceAuthority = action == "build-lifecycle-source-authority";
@@ -696,7 +723,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     {
         var ledger = new DurableScheduling(store);
         var authorDispatch = await CompleteStage("author");
-        var reviewerDispatch = await CompleteStage("review");
+        var reviewerDispatch = await CompleteStage("review", authorDispatch);
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: true);
         Check(!await ((IEngineeringIntentScheduling)store).IsEngineeringIntentCurrentAsync(intact, executionBinding.Source, default) &&
             await ((IEngineeringIntentScheduling)store).IsAdmittedBuildCurrentAsync(intact, executionBinding.Source, default),
@@ -707,6 +734,10 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         var verifierJob = local is { Status: SchedulingStatus.Applied, Job: { } verifier } ? verifier
             : throw new Exception($"Synthetic verifier lease: {local.Status}/{local.Reason}");
         var artifact = "t04-candidate:" + new string('e', 64);
+        Check((await store.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(verifierJob, checkpoint.Id, artifact,
+            authorDispatch, authorDispatch, null, true, executionBinding, () => true), default)).Status != SchedulingStatus.Applied &&
+            (await store.ReadEngineeringRunAsync(work.Id, default)).AcceptedIntegratedCandidate is null,
+            "Verification cannot accept the author dispatch as independent review");
         Check((await store.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(verifierJob, checkpoint.Id, artifact,
             authorDispatch, reviewerDispatch, null, true, executionBinding, () => true), default)).Status == SchedulingStatus.Applied,
             "Validated local result commits");
@@ -774,7 +805,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Console.WriteLine("PASS stale source continuation through verification and publication with real withdrawal preserved");
         return;
 
-        async Task<Guid> CompleteStage(string role)
+        async Task<Guid> CompleteStage(string role, Guid? priorDispatch = null)
         {
             var stageWork = child with { Id = Guid.NewGuid(), Funding = ExecutionFunding.Subscription,
                 WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:{role}:{promptDigest}",
@@ -788,16 +819,25 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             var stageLease = (await ledger.AcquireAsync(stageWork.Id, "fixture-stage", Guid.NewGuid(), TimeSpan.FromSeconds(30))).Job!;
             var inputs = (await store.ReadEngineeringRunAsync(stageWork.Id, default)).Current!.Inputs;
             var send = Guid.NewGuid();
-            var effect = new SchedulingMutation.GovernedDispatch(stageLease, send, inputs with
+            var dispatchInputs = inputs with
             {
                 ContextReceipt = new(1, sourceSeal.Digest, inputs.EngineeringPolicyDigest!, route.Model, route.ProviderId,
                     role, new(1024, 1024, 16, 0), [], promptDigest)
-            });
-            typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(effect, new ProviderDispatchBinding(workspace, actor, stageWork.Id, send, stageLease.Lease!.Epoch,
-                    route.ProviderId, route.Model, stageWork.Funding, qualified, null, stageWork.WorkVersion, "")
-                    { PersonalProviderManagedSubscription = true });
-            Check((await store.ApplyAsync(effect, default)).Status == SchedulingStatus.Applied &&
+            };
+            SchedulingMutation.GovernedDispatch BuildDispatch(Guid dispatch)
+            {
+                var effect = new SchedulingMutation.GovernedDispatch(stageLease, dispatch, dispatchInputs);
+                typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(effect, new ProviderDispatchBinding(workspace, actor, stageWork.Id, dispatch, stageLease.Lease!.Epoch,
+                        route.ProviderId, route.Model, stageWork.Funding, qualified, null, stageWork.WorkVersion, "")
+                        { PersonalProviderManagedSubscription = true });
+                return effect;
+            }
+            if (priorDispatch is { } prior)
+                Check((await store.ApplyAsync(BuildDispatch(prior), default)).Status != SchedulingStatus.Applied &&
+                    (await store.ReadEngineeringRunAsync(stageWork.Id, default)).Job is { State: ScheduledState.Leased, DispatchId: null },
+                    "A reviewer cannot claim the prior author's dispatch identity");
+            Check((await store.ApplyAsync(BuildDispatch(send), default)).Status == SchedulingStatus.Applied &&
                 (await ledger.SettleAsync(stageLease.Lease, new(Guid.NewGuid(), stageWork.Id, true,
                     [new(outputTokens, 8), new(new(ResourceKind.MemberAllowanceUsd), 0)], $"execution:{send:N}"))).Job is
                         { State: ScheduledState.Completed }, "Qualified synthetic stage settlement");

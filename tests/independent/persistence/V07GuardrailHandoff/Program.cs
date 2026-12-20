@@ -23,7 +23,7 @@ await using (var migration = Connect(PostgreSqlConnectionPurpose.TestMigration))
 {
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    Need(result.Error == MigrationError.None && result.Committed.Length == 52, "portable migrations over VerifyFull");
+    Need(result.Error == MigrationError.None && result.Committed.Length == 53, "portable migrations over VerifyFull");
 }
 await using var source = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(source);
