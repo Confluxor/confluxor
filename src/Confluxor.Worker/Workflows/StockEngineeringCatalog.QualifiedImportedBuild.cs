@@ -141,7 +141,7 @@ public sealed partial class StockEngineeringCatalog
             QualifiedIntentGrant = grant.Revision,
             QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt,
             ProviderManagedSubscriptionCompute = !mixed && service.UsesPersonalSubscription,
-            LocalVerificationWithoutInference = !mixed && service.UsesPersonalSubscription,
+            LocalVerificationWithoutInference = intent.Policy.BuildPolicy is not null || !mixed && service.UsesPersonalSubscription,
             AdmittedInputs = intent.Policy.BuildPolicy is null ? null : new(build.Policy.MaximumExcerptBytes,
                 build.Policy.MaximumResponseBytes, build.Policy.EffectiveSubscriptionInputLimits, [.. egress.Order(StringComparer.Ordinal)])
         };

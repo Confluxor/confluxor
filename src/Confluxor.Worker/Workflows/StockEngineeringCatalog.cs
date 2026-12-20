@@ -74,6 +74,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
 
+    internal bool RetainsProviderProvisioningMetadata(string provider) => gateways?.RetainsProvisioningMetadata(provider) == true;
+
     internal bool HasQualifiedGateway => gateways is not null;
     internal bool HasCatalogDraftChecks => settings.Checks.Length > 0;
 

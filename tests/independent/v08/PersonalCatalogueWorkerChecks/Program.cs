@@ -180,8 +180,12 @@ try
     coldRoutes.Register(coldRegistry);
     var coldGateway = coldRoutes.FindService(route.Id) ?? throw new InvalidOperationException("Cold route missing.");
     Require(!coldRegistry.ListRegistered().Single().Enabled &&
-        !coldRoutes.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true) && catalogueReads == 1,
-        "cold Worker startup retains the route disabled without an authenticated read");
+        !coldRoutes.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true) && catalogueReads == 1 &&
+        LocalExecutionProvisioning.MatchesProviders(coldRegistry, [new(route.Id, ExecutionFunding.Subscription)],
+            coldRoutes.RetainsProvisioningMetadata) &&
+        !LocalExecutionProvisioning.MatchesProviders(coldRegistry, [new(route.Id, ExecutionFunding.MeteredMonetary)],
+            coldRoutes.RetainsProvisioningMetadata),
+        "cold Worker accepts exact funding provisioning while the route is disabled without a catalogue read");
     Refuse(() => budgetedNative.LoadQualification(), "expired catalogue cannot authorize a native handoff");
 
     const string handoffToken = "synthetic-outcome-capability";

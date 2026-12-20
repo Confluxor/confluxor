@@ -43,7 +43,7 @@ internal sealed partial class LocalExecutionProvisioning
             (document.Version == 3) != (document.WorkspaceMeteredCapacity is not null) ||
             catalog.HasDirectMeteredRoute && document.Version != 3)
             throw InvalidPlan();
-        if (!MatchesProviders(registry, document.Providers) ||
+        if (!MatchesProviders(registry, document.Providers, catalog.RetainsProviderProvisioningMetadata) ||
             (document.Providers.All(provider => provider.Funding == ExecutionFunding.Local) && member != 0) ||
             (rehearsalTls && (!catalog.IsDeterministicRehearsal || document.Providers.Length != 1 || member != 0 ||
                 document.Providers[0] != new PersonalProviderFunding(StockEngineeringCatalog.RehearsalProvider, ExecutionFunding.Local))))
@@ -95,7 +95,7 @@ internal sealed partial class LocalExecutionProvisioning
             document.Catalog != catalog.RunningFileDigest)
             throw InvalidManagedPlan();
         var plan = new ManagedExecutionCapacity(document.Workspace, document.Administrator, [.. document.Providers], document.Capacity);
-        if (!plan.Valid || !MatchesProviders(registry, document.Providers) ||
+        if (!plan.Valid || !MatchesProviders(registry, document.Providers, catalog.RetainsProviderProvisioningMetadata) ||
             (rehearsalTls && (!catalog.IsDeterministicRehearsal || document.Providers.Length != 1 ||
                 document.Providers[0] != new PersonalProviderFunding(StockEngineeringCatalog.RehearsalProvider, ExecutionFunding.Local))) ||
             !Has(CapacityScope.Global, null, document.Providers.Max(provider => catalog.DirectOutputTokensRequired(provider.Id))) ||
@@ -115,11 +115,13 @@ internal sealed partial class LocalExecutionProvisioning
                 account.Resource.Kind == ResourceKind.OutputTokens && account.Limit >= (rehearsalTls ? catalog.RehearsalTokenCapacity : Math.Max(1, outputTokens)));
     }
 
-    private static bool MatchesProviders(ProviderRegistry registry, PersonalProviderFunding[] providers)
+    internal static bool MatchesProviders(ProviderRegistry registry, PersonalProviderFunding[] providers,
+        Func<string, bool> retainsProvisioningMetadata)
     {
-        var enabled = registry.ListRegistered().Where(entry => entry.Enabled).ToArray();
-        return enabled.Length == providers.Length &&
-            providers.All(provider => enabled.Any(entry => entry.Capabilities.ProviderId == provider.Id &&
+        var configured = registry.ListRegistered().Where(entry => entry.Enabled ||
+            retainsProvisioningMetadata(entry.Capabilities.ProviderId)).ToArray();
+        return configured.Length == providers.Length &&
+            providers.All(provider => configured.Any(entry => entry.Capabilities.ProviderId == provider.Id &&
                 entry.Capabilities.Funding == provider.Funding));
     }
 

@@ -522,7 +522,10 @@ profile to the managed GitHub work source and the pinned remote Git source.
 | `MeteredMonetary` | Four times the signed per-call USD maximum | Dedicated metered sender, independently qualified all-in tariff, and global, provider, workspace and member USD ceilings. |
 
 Provision global and provider output-token capacity and a provider
-`LocalComputeSlots` account for the final local verification lease. Metered
+`LocalComputeSlots` account for the final local verification lease. Policy-bound
+Builds also use a global `LocalComputeSlots` account to bound contention across
+routes. An expired catalogue observation leaves its matching provisioning plan
+valid and inference disabled. Metered
 admission commits the full amount for author, review and the optional revision
 pair. Each child lease reserves its exact amount under the same accounting
 lock, and its hold or actual debit offsets the run commitment. Unknown debit

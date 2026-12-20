@@ -1,5 +1,9 @@
 # Changelog
 
+- Apply the contained local verification slot to policy-bound Builds across
+  qualified funding routes. Verification can continue from settled review
+  evidence after the inference route is disabled or expires.
+
 - Let a policy-bound personal Worker start with its authenticated catalogue
   route closed after observation expiry. A permitted renewal can restore
   readiness without restarting the Worker or replacing the enrollment.

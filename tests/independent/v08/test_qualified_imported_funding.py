@@ -87,6 +87,12 @@ var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
 ).replace(
     'var profile = await store.SaveEngineeringCodeProfileAsync',
     '''
+    if (Environment.GetEnvironmentVariable("FIXTURE_LIFECYCLE") == "1")
+    {
+        var localSlot = await store.TransactAsync(tx => tx.Configure(new(Guid.NewGuid(), CapacityScope.Global,
+            null, new(ResourceKind.LocalComputeSlots), 1)), ct);
+        Require(localSlot.Status == SchedulingStatus.Applied, "configure an independent installation verification slot");
+    }
     if (Env("FIXTURE_FUNDING") == "MeteredMonetary")
     {
         var setup = await store.TransactAsync(tx => tx.Configure(new(Guid.NewGuid(), CapacityScope.Project,
@@ -156,6 +162,15 @@ var reviewed = await catalog.ReadLocalVerifiedBuildAsync''',
     var intent = acquisition.Intent;
     var (returned, _) = await workflow.ContinueAsync(workspaceId, intent.Task, actor, intent.Run, ct, Current);
     throw new InvalidOperationException($"Fixture failed at author restart ({returned.Status}/{returned.Reason})");
+}
+if (action == "resume")''',
+).replace(
+    'if (action == "resume")',
+    '''if (Environment.GetEnvironmentVariable("FIXTURE_VERIFY_WITHOUT_INFERENCE") is { } expiredProvider)
+{
+    Require(!registry.ListEnabled().Any(item => item.Capabilities.ProviderId == expiredProvider),
+        "restart verification with the expired provider absent from enabled routes");
+    catalog.Controls.DisableProvider(expiredProvider);
 }
 if (action == "resume")''',
 ).replace(
@@ -230,7 +245,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
     def test_metered_monetary(self):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
-    def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False):
+    def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
+                  verify_without_inference=False):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -312,6 +328,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             WORK_SOURCE_FIXTURE_FILE=str(fixture_file), WORK_SOURCE_FIXTURE_SHA256=fixture_pin,
             WORK_SOURCES=json.dumps([source])).items()})
         env.update(FIXTURE_FUNDING=funding, FIXTURE_PROJECT=project, FIXTURE_POLICY=policy["id"], FIXTURE_OPERATION=str(uuid.uuid4()))
+        if durable:
+            env["FIXTURE_LIFECYCLE"] = "1"
         if interrupt_stage is not None:
             env["FIXTURE_REVIEW_RECOVERY"] = "1"
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
@@ -383,6 +401,11 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 self.assertEqual(f"Durable checkpoint {next_stage} (None)", run("resume", 75))
                 self.assertEqual(expected_calls + int(self.interrupted_dispatch is not None), len(calls))
             restart_database()
+        if verify_without_inference:
+            remaining = (self.qualification_status_expires - datetime.now(timezone.utc)).total_seconds()
+            if remaining > 0:
+                time.sleep(remaining + 0.25)
+            env["FIXTURE_VERIFY_WITHOUT_INFERENCE"] = provider
         packet = run("resume", 0)
         export = json.loads(packet)
         self.assertEqual((peer["commit"], peer["tree"]), (export["BaseCommit"], export["BaseTree"]))
@@ -469,6 +492,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         metered = funding == "MeteredMonetary"
         model = local.MODEL
         expires = stamp(59 if not metered else 180)
+        self.qualification_status_expires = datetime.fromisoformat(expires)
         price = "fixture-price-v1"
         payload = dict(version=6 if metered else 5,
             contract="dedicated-metered-v1" if metered else "dedicated-subscription-v1",
@@ -632,11 +656,12 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
 
 
 class DurableFundedImportedBuild(FundedImportedBuild):
+    retain_expired_gateway_metadata = True
     test_subscription = None
     test_metered_monetary = None
 
     def test_durable_subscription_restarts_each_stage(self):
-        self.run_build("Subscription", "fixture-subscription", 0, durable=True)
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, verify_without_inference=True)
 
 
 class DurableReviewerRecovery(FundedImportedBuild):

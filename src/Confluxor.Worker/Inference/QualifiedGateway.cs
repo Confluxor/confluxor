@@ -153,7 +153,8 @@ public sealed class QualifiedGateway
             throw new InvalidOperationException("The provider model qualification is already bound.");
     }
 
-    private bool DormantMetadataOnly { get; init; }
+    internal bool DormantMetadataOnly { get; private init; }
+    internal bool SupportsCatalogueRenewal => RenewCatalogue is not null;
     private bool BaseCurrent => !DormantMetadataOnly && CredentialEpoch?.Invoke() != false &&
         (CatalogueRefresh is null || CurrentCatalogue() is not null) &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
@@ -390,7 +391,7 @@ public sealed class QualifiedGateway
         Workflows.FileEngineeringCandidateStore? artifacts = null, ISubscriptionInputLimitConfiguration? inputLimits = null,
         Guid deployment = default, bool personalInstallation = false, bool allowCatalogueRenewalAtStartup = false)
     {
-        var renewable = allowCatalogueRenewalAtStartup && InstallationCatalogueQualification && RenewCatalogue is not null;
+        var renewable = allowCatalogueRenewalAtStartup && InstallationCatalogueQualification && SupportsCatalogueRenewal;
         var canRetainCatalogue = renewable && CredentialEpoch?.Invoke() != false && Clock.GetUtcNow() < ExpiresAt;
         if (!BaseCurrent && !DormantMetadataOnly && !canRetainCatalogue || UsesPersonalSubscription && !personalInstallation)
             throw Invalid();

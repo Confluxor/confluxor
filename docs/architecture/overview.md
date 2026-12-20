@@ -815,6 +815,11 @@ graph. Local verification and draft preparation can reconstruct that exact
 plan without a current provider connection. A new inference dispatch still
 requires current sender authority.
 
+Policy-bound Builds use a local compute slot for contained verification
+independently of the author and reviewer funding routes. The verifier still
+requires sealed source and review evidence, current workspace authority and
+the installation's global execution permission.
+
 A policy-bound Worker may reopen expired, authenticated static gateway
 metadata with the route disabled. This lets completed stages continue through
 local verification and SCM publication. An expired gateway cannot admit,

@@ -74,15 +74,19 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
             WorkspaceProviderPolicy.ValidRevision(QualifiedIntentGrant) && QualifiedGrantExpiresAt is { Offset.Ticks: 0 }) &&
         (Grants.All(g => g.Qualification is null && g.Recipient is null) || HasQualifiedPair()) &&
         (!ProviderManagedSubscriptionCompute || maximum == 0 && HasProviderManagedSubscriptionCompute()) &&
-        (!LocalVerificationWithoutInference || HasProviderManagedSubscriptionCompute()) &&
+        (!LocalVerificationWithoutInference || AllowsInferenceFreeVerifier()) &&
         (AdmittedInputs is null || QualifiedIntentGrant is not null && AdmittedInputs.Valid &&
             AdmittedInputs.Egress.All(provider => Grants.Any(grant => grant.Provider == provider))) &&
         FitsTotal(maximum);
 
     internal bool MatchesInferenceFreeVerifier(ScheduledWork work) =>
-        LocalVerificationWithoutInference && HasProviderManagedSubscriptionCompute() &&
+        LocalVerificationWithoutInference && AllowsInferenceFreeVerifier() &&
         work.Funding == ExecutionFunding.Local && work.ProviderId == Grants[0].Provider &&
         work.Resources is [{ Resource.Kind: ResourceKind.LocalComputeSlots, Amount: 1 }];
+
+    private bool AllowsInferenceFreeVerifier() => HasProviderManagedSubscriptionCompute() ||
+        QualifiedIntentGrant is not null && !ParallelAuthors && Grants is { Length: 4 } &&
+        AdmittedInputs is { Valid: true };
 
     internal bool HasProviderManagedSubscriptionCompute() =>
         ProviderManagedSubscriptionCompute && QualifiedIntentGrant is not null && !ParallelAuthors &&
