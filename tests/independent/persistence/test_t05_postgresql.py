@@ -766,6 +766,41 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority")
         var acquiredSuccessor = await scheduler.AcquireAsync(freshChild.Id, "fixture-successor", Guid.NewGuid(), TimeSpan.FromSeconds(30));
         Check(acquiredSuccessor.Job is { State: ScheduledState.Leased, DispatchId: null },
             $"The exact successor acquires new capacity: {acquiredSuccessor.Status} / {acquiredSuccessor.Reason}");
+        var nextJob = acquiredSuccessor.Job!;
+        var nextInputs = (await store.ReadEngineeringRunAsync(freshChild.Id, default)).Current!.Inputs with
+            { ContextReceipt = stageDispatch.Inputs.ContextReceipt };
+        var nextDispatch = Guid.NewGuid();
+        var sending = new SchedulingMutation.GovernedDispatch(nextJob, nextDispatch, nextInputs);
+        var nextBinding = original with
+        {
+            Job = freshChild.Id, Dispatch = nextDispatch, LeaseEpoch = nextJob.Lease!.Epoch,
+            CredentialGeneration = Guid.NewGuid(), ReservationDigest = ""
+        };
+        typeof(SchedulingMutation.GovernedDispatch).GetProperty("Provider", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(sending, nextBinding);
+        Check((await store.ApplyAsync(sending, default)).Status == SchedulingStatus.Applied,
+            "The successor reaches only the synthetic committed-dispatch boundary");
+        var operation = Guid.NewGuid();
+        Check((await store.RevokeBuildRunAsync(workspace, intact.Task, intact.Run, Guid.NewGuid(), operation, () => true, default)).Status ==
+            SchedulingStatus.NotFound && await store.ReadDispatchAuthorityAsync(nextJob.Lease!, nextDispatch, default) is not null,
+            "An unauthorized principal cannot revoke a committed dispatch");
+        Check((await store.RevokeBuildRunAsync(workspace, intact.Task, intact.Run, actor, operation, () => true, default)).Status ==
+            SchedulingStatus.Applied &&
+            (await store.RevokeBuildRunAsync(workspace, intact.Task, intact.Run, actor, operation, () => true, default)).Status ==
+                SchedulingStatus.AlreadyApplied &&
+            await store.ReadDispatchAuthorityAsync(nextJob.Lease!, nextDispatch, default) is null &&
+            await store.ReadBuildStageClockAsync(intact, default) is { Revoked: true, State: BuildRunState.Blocked },
+            "An exact administrator revocation atomically closes handoff and persists across replay");
+        var afterRevocation = await store.ReadAsync();
+        Check(afterRevocation.Jobs.Single(entry => entry.Work.Id == freshChild.Id) is
+            { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false, DispatchId: var retainedDispatch } &&
+            retainedDispatch == nextDispatch, "Revocation preserves the successor's exact unresolved dispatch");
+        Check(afterRevocation.Reservations.Any(row => row.JobId == freshChild.Id &&
+            row.Actual is null && row.AssumedCeilingExposure == 64), "Revocation preserves unknown usage and the full assumed exposure");
+        var historical = afterRevocation.Jobs.Single(entry => entry.Work.Id == child.Id);
+        Check((historical with { Work = historical.Work with { Resources = stopped.Work.Resources } }) == stopped &&
+            historical.Work.Resources.SequenceEqual(stopped.Work.Resources),
+            "Revocation preserves the original proven non-send attempt");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");
         return;
     }

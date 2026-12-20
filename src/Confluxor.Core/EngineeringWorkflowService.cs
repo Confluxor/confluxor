@@ -303,6 +303,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run, CancellationToken token) =>
         CancelAsync(workspace, task, principal, run, null, token);
 
+    public Task<SchedulingResult> RevokeBuildRunAsync(Guid workspace, Guid task, Guid run, Guid actor, Guid operation,
+        Func<bool> currentIdentity, CancellationToken token) =>
+        storage is IBuildRunRevocationStore revocations
+            ? revocations.RevokeBuildRunAsync(workspace, task, run, actor, operation, currentIdentity, token)
+            : Task.FromResult(new SchedulingResult(SchedulingStatus.NotFound));
+
     public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run,
         Func<bool>? hasCurrentIdentity, CancellationToken token) =>
         scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run)

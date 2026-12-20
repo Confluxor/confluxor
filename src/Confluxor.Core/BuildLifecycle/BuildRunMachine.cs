@@ -83,6 +83,12 @@ public interface IBuildRunFaultStore
     Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token);
 }
 
+public interface IBuildRunRevocationStore
+{
+    Task<Scheduling.SchedulingResult> RevokeBuildRunAsync(Guid workspace, Guid task, Guid run, Guid actor, Guid operation,
+        Func<bool> currentIdentity, CancellationToken token);
+}
+
 public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid Dispatch, string Digest);
 
 public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,

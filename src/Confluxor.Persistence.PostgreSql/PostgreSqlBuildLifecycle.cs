@@ -6,8 +6,90 @@ using Confluxor.Core.Workflows;
 
 namespace Confluxor.Persistence.PostgreSql;
 
-public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore
+public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultStore, IBuildStageOutputStore, IBuildRunRevocationStore
 {
+    public async Task<SchedulingResult> RevokeBuildRunAsync(Guid workspace, Guid task, Guid run, Guid actor, Guid operation,
+        Func<bool> currentIdentity, CancellationToken token)
+    {
+        if (workspace == Guid.Empty || task == Guid.Empty || run == Guid.Empty || actor == Guid.Empty || operation == Guid.Empty)
+            return new(SchedulingStatus.NotFound);
+
+        bool replay = false;
+        SchedulingResult denial = new(SchedulingStatus.NotFound);
+        try
+        {
+            return await TransactAsync(tx =>
+            {
+                tx.FenceRevokedBuildRun(run);
+                return new SchedulingResult(replay ? SchedulingStatus.AlreadyApplied : SchedulingStatus.Applied);
+            }, new MutationDependencies(run, WakeWaiters: true, StageParent: run), token,
+                acknowledged: Audit, beforeCommit: _ =>
+                {
+                    if (!currentIdentity()) throw new BuildRevocationIdentityWithdrawn();
+                }, mayApply: AuthorizeAsync, deny: () => denial);
+        }
+        catch (BuildRevocationIdentityWithdrawn)
+        {
+            return new(SchedulingStatus.NotFound);
+        }
+
+        OperationalEvent Audit(SchedulingResult result, DateTimeOffset now)
+        {
+            bool allowed = result.Status is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied;
+            var entry = allowed
+                ? new OperationalEvent(0, 1, "job", workspace, task, run, null, null,
+                    null, null, null, null, null, now, default, null, null)
+                : SecurityEvent(SecurityDecision.AuthorizationDenied, null, null, null, null, SchedulingReason.PolicyDenied, now);
+            return entry with
+            {
+                Governance = new(GovernanceRule.EngineeringContinuation,
+                    allowed ? replay ? GovernanceOutcome.Replayed : GovernanceOutcome.Changed : GovernanceOutcome.Denied,
+                    operation, actor, After: allowed ? (int)BuildReasonCode.AuthorityRevoked : null)
+                    { Workspace = allowed ? workspace : null }
+            };
+        }
+
+        async Task<bool> AuthorizeAsync(Session db, CancellationToken ct)
+        {
+            denial = new(SchedulingStatus.NotFound);
+            replay = false;
+            if (!currentIdentity() || !await BuildLifecycleSchemaAvailableAsync(db, ct) ||
+                await CurrentMembershipAsync(db, workspace, actor, ct) is not
+                    { Status: MembershipStatus.Active, Role: WorkspaceRole.Administrator } ||
+                await db.ScalarAsync("""
+                    SELECT EXISTS(SELECT FROM orchestration.engineering_runs r
+                    JOIN orchestration.engineering_run_intents i USING(run_id)
+                    WHERE r.run_id=$1 AND i.workspace_id=$2 AND i.task_id=$3 AND r.policy_digest IS NOT NULL
+                      AND (r.state BETWEEN 1 AND 9 OR r.state=11))
+                    """, ct, Uuid(run), Uuid(workspace), Uuid(task)) is not true) return false;
+
+            var now = await DirectoryClockAsync(db, ct);
+            var inserted = await db.ExecuteAsync("""
+                INSERT INTO orchestration.engineering_revocations (revocation_id,scope_kind,scope_id,reason,revoked_at,revoked_by)
+                VALUES ($1,6,$2,$3,$4,$5) ON CONFLICT (revocation_id) DO NOTHING
+                """, ct, Uuid(operation), Text(run.ToString("D")), Small((short)BuildReasonCode.AuthorityRevoked), Time(now), Uuid(actor));
+            replay = inserted == 0;
+            if (replay && await db.ScalarAsync("""
+                SELECT EXISTS(SELECT FROM orchestration.engineering_revocations
+                    WHERE revocation_id=$1 AND scope_kind=6 AND scope_id=$2 AND revoked_by=$3 AND reason=$4)
+                """, ct, Uuid(operation), Text(run.ToString("D")), Uuid(actor), Small((short)BuildReasonCode.AuthorityRevoked)) is not true)
+            {
+                denial = new(SchedulingStatus.Conflict);
+                return false;
+            }
+            if (!replay)
+                await db.ExecuteAsync("""
+                    UPDATE orchestration.engineering_runs SET state=11, blocked_reason=$2,
+                        resume_to=CASE WHEN state=11 THEN resume_to ELSE state END,
+                        version=version+1, updated_at=GREATEST(updated_at,$3)
+                    WHERE run_id=$1 AND (state BETWEEN 1 AND 9 OR state=11 AND blocked_reason<>$2)
+                    """, ct, Uuid(run), Small((short)BuildReasonCode.AuthorityRevoked), Time(now));
+            return true;
+        }
+    }
+
+    private sealed class BuildRevocationIdentityWithdrawn : Exception;
+
     // The caller holds scheduler_state throughout this check and the subsequent lease reservation.
     private static async Task<SchedulingResult?> CheckBuildBudgetAsync(Session db, ScheduledJob job, CancellationToken token)
     {

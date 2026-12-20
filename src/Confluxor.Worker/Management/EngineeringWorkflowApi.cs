@@ -86,6 +86,19 @@ internal static partial class EngineeringWorkflowApi
                 () => Actor(context) == actor, context.RequestAborted);
             return Actor(context) == actor ? Reply(result) : Results.Unauthorized();
         });
+        app.MapPost(route + "/revoke", async (HttpContext context, Guid workspace, Guid task, Guid run, Guid operation) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (Actor(context) is not { } actor) return Results.Unauthorized();
+            bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
+                "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
+            if (!Current()) return Results.Unauthorized();
+            if (HasBody(context) || operation == Guid.Empty || context.Request.Query.Count != 1 ||
+                context.Request.Query["operation"].Count != 1) return Results.BadRequest();
+            var result = await workflows.RevokeBuildRunAsync(workspace, task, run, actor.PrincipalId,
+                operation, Current, context.RequestAborted);
+            return Current() ? Reply(result) : Results.Unauthorized();
+        });
         app.MapGet(route + "/candidate", async (HttpContext context, Guid workspace, Guid task, Guid run) =>
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();

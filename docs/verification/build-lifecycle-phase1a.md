@@ -146,6 +146,14 @@ generation preserves the original dispatch for reconciliation. Enforcement
 at the independent sender handoff and rotation through installed runtime
 selection require further integration.
 
+An authenticated workspace administrator can revoke a policy-bound Build
+through its existing run API. The revocation marks the durable run
+blocked and fences its active attempts in the scheduler transaction. An
+already committed dispatch remains in reconciliation with its exact
+identity and exposure. The restricted sender cannot start an attempt
+after that fence. Replaying the operation ID does not create a second
+revocation. Other revocation scopes still need complete native acceptance.
+
 A budgeted subscription response distinguishes a proven token or response
 byte limit from an unparseable stream. A limit blocks the Build pending a
 policy change. Trusted reported usage can still settle the original attempt.

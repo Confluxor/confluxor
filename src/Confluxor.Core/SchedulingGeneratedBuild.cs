@@ -186,6 +186,13 @@ public sealed partial class SchedulingTransaction
         EngineeringRunEvidence.FromRecords(job, clarifications.LastOrDefault(item => item.JobId == job.Work.Id),
             settlements.Values.Where(item => item.Evidence.JobId == job.Work.Id)).SenderConfirmedNotSent(dispatch);
 
+    public void FenceRevokedBuildRun(Guid run)
+    {
+        foreach (var job in jobs.Values.Where(job => job.State is ScheduledState.Leased or ScheduledState.Dispatching &&
+            (job.Work.Id == run || TryGeneratedStage(job.Work.WorkReference, out var parent, out _, out _) && parent == run)).ToArray())
+            Cancel(job.Work.Id, recordClarification: false);
+    }
+
     private static bool GeneratedParentAllows(ScheduledJob child, Func<Guid, ScheduledJob?> findJob,
         Func<Guid, ClarificationEvent?> checkpoint, Func<ScheduledStepInputs, bool> membershipAllows, DateTimeOffset now)
     {
