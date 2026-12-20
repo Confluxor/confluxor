@@ -21,6 +21,12 @@ if (args is ["--docker-lifecycle"])
     return;
 }
 
+if (args is ["--build-draft-lifecycle"])
+{
+    await BuildDraftLifecycleChecks.RunAsync();
+    return;
+}
+
 if (args is ["--reject-https-peer", var evidenceFile, var rootKey, var address])
 {
     await QualifiedTlsJourney.RejectPeerAsync(evidenceFile, rootKey, address);
@@ -86,6 +92,7 @@ Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
 if (OperatingSystem.IsMacOS()) await LocalManifestDeliveryChecks.RunAsync();
 await DockerContainment.SyntheticLauncherAsync();
 BuildLifecycleChecks.Run();
+await BuildDraftLifecycleChecks.RunAsync();
 GeneratedBuildChecks.Run();
 OperationalDriftChecks.Run();
 await AppleFoundationModelsChecks.RunAsync();

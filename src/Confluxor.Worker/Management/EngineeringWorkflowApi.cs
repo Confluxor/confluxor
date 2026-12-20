@@ -175,7 +175,16 @@ internal static partial class EngineeringWorkflowApi
                 DraftPublishState.Conflict => StatusCodes.Status409Conflict,
                 _ => StatusCodes.Status503ServiceUnavailable
             };
-            var response = new EngineeringPublicationResponse(result.State.ToString(), result.PullRequest);
+            var response = new EngineeringPublicationResponse(result.State.ToString(), result.PullRequest)
+            {
+                ReasonCode = result.BuildReason?.ToString(), ObservedBaseCommit = result.ObservedBaseCommit
+            };
+            if (result.BuildReason == BuildReasonCode.BaseAdvanced && CurrentIdentity())
+            {
+                context.Response.Headers["X-Confluxor-Engineering"] = "base-advanced";
+                if (result.ObservedBaseCommit is { } observed)
+                    context.Response.Headers["X-Confluxor-Observed-Base"] = observed;
+            }
             if (result.State == DraftPublishState.Published && reader is not null)
                 return await WritePublishedReceiptAsync(context, delivery!, reader, workspace, task, reviewer.PrincipalId,
                     run, digest, response, CurrentIdentity);
@@ -276,7 +285,13 @@ internal sealed record EngineeringReviewResponse(EngineeringCandidate Evidence, 
     RemoteDraftSource? RemoteSource = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     bool? DeliveryCompleted = null);
-internal sealed record EngineeringPublicationResponse(string State, PublishedDraft? PullRequest);
+internal sealed record EngineeringPublicationResponse(string State, PublishedDraft? PullRequest)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasonCode { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObservedBaseCommit { get; init; }
+}
 internal sealed record EngineeringExportResponse(int Version, EngineeringCandidate Evidence, string ReportDigest,
     string BaseCommit, string BaseTree, string FileMode, ReadOnlyMemory<byte> Diff);
 internal sealed record EngineeringManifestResponse(DraftReviewManifest Manifest, string Digest);

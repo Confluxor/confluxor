@@ -772,6 +772,10 @@ advance the run within the corresponding existing scheduler transaction.
 Git and GitHub API operations share the pinned per-stage execution budget.
 Lookup can reconcile an existing exact draft after an interrupted response
 without creating a second draft or a second branch.
+The publisher compares the live target commit with the approved base before a
+branch push and again before draft creation. A verified move records
+`BaseAdvanced` and exposes the observed commit to the authorized caller. If the
+branch was already pushed, its existing claim stays available for reconciliation.
 
 The existing run graph reads the durable position and the original and
 successor attempt identities from the same database snapshot. It rechecks

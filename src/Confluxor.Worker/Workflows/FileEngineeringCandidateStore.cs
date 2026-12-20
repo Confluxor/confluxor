@@ -166,6 +166,15 @@ public sealed class FileEngineeringCandidateStore : IEngineeringReviewStore, IEn
         return bytes is not null && Convert.ToHexString(SHA256.HashData(bytes)) == digest ? new(accepted, bytes) : null;
     }
 
+    internal async Task<ReviewedBuild> ReadVerifiedReviewAsync(Guid run, string reference, CancellationToken token)
+    {
+        if (await ReadCandidateAsync(run, reference, token) is not { } candidate)
+            throw new InvalidDataException("The verified Build candidate is missing or changed.");
+        if (await ReadReviewAsync(candidate, token) is not { } review || !review.HasBoundDiff())
+            throw new InvalidDataException("The verified Build diff is missing or changed.");
+        return review;
+    }
+
     async Task IEngineeringOutputStore.StageAsync(Guid dispatch, string response, CancellationToken token)
     {
         if (dispatch == Guid.Empty || !GeneratedBuildPolicy.ResponseFits(response, GeneratedBuildPolicy.MaximumSupportedResponseBytes))

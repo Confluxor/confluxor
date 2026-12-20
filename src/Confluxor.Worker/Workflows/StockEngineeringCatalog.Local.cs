@@ -679,18 +679,13 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             expectedReference is not null && reference != expectedReference ||
             state.Current?.Inputs.StageGraph is not { } graph)
             return null;
-        var candidate = await selected.Artifacts.ReadCandidateAsync(binding.Intent.Run, reference, token);
-        if (candidate is null)
-        {
-            if (requireIntactCandidate) throw new InvalidDataException("The verified Build candidate is missing or changed.");
-            return null;
-        }
+        var intact = requireIntactCandidate ? await selected.Artifacts.ReadVerifiedReviewAsync(binding.Intent.Run, reference, token) : null;
+        var candidate = intact?.Candidate ?? await selected.Artifacts.ReadCandidateAsync(binding.Intent.Run, reference, token);
+        if (candidate is null) return null;
         if (!HasReviewDispatches(candidate, graph.ParallelAuthors) ||
             binding.Intent.Imported && !await selected.Runs.HasAcceptedImportedReviewAsync(binding, reference, candidate, token))
             return null;
-        var review = await selected.Artifacts.ReadReviewAsync(candidate, token);
-        if (requireIntactCandidate && (review is null || !review.HasBoundDiff()))
-            throw new InvalidDataException("The verified Build diff is missing or changed.");
+        var review = intact ?? await selected.Artifacts.ReadReviewAsync(candidate, token);
         return review is null ? null : review with { CandidateReference = reference };
     }
 

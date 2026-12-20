@@ -540,10 +540,13 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var intent = draft.Intents.SingleOrDefault(i => i.Digest == digest);
         var checkedPublisher = publisher as IEffectCheckedDraftPublisher;
         var useScopedChecks = checkedPublisher is not null && plans is IDraftPublicationPlans && gitReviews is ICurrentDraftReview;
-        PreparedDraft? prepared = null;
-        if (intent is not null && intent.Manifest.Workspace == workspace && intent.Manifest.Task == task &&
-            intent.Manifest.Run == run && intent.Manifest.Reviewer == principal && hasCurrentIdentity() &&
-            draft.Events.Any(e => e.Digest == digest && e.Receipt is not null))
+        if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
+            intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !Controls.PublicationEnabled || !hasCurrentIdentity())
+        {
+            await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
+            return new(DraftPublishState.Conflict);
+        }
+        if (draft.Events.Any(e => e.Digest == digest && e.Receipt is not null))
         {
             var replay = await DiscloseReceiptAsync(workspace, task, principal, run, digest,
                 () => Controls.PublicationEnabled && hasCurrentIdentity(), token);
@@ -552,9 +555,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 replay.State, replay.State == DraftPublishState.Published ? GovernanceOutcome.Replayed : GovernanceOutcome.Denied);
             return replay;
         }
-        if (intent is null || intent.Manifest.Workspace != workspace || intent.Manifest.Task != task ||
-            intent.Manifest.Run != run || intent.Manifest.Reviewer != principal || !Controls.PublicationEnabled || !hasCurrentIdentity() ||
-            (prepared = await PrepareDraftDetailsAsync(workspace, task, principal, run, token, preparePublication: useScopedChecks))?.Manifest.Seal() != digest ||
+        var buildIntent = (await scheduler.ReadEngineeringRunAsync(run, token)).Current?.Inputs.EngineeringIntent?.Intent;
+        var recordedManifest = buildIntent?.Policy.BuildPolicy is not null && plans is IIntentDraftPublication
+            ? new PreparedDraft(intent.Manifest, null, RemoteIntent: true) : null;
+        var prepared = await PrepareDraftDetailsAsync(workspace, task, principal, run, token,
+            preparePublication: useScopedChecks, prior: recordedManifest);
+        if (prepared?.Manifest.Seal() != digest ||
             !Controls.PublicationEnabled || !hasCurrentIdentity())
         {
             await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
@@ -564,7 +570,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var claimed = !draft.Events.IsEmpty;
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
-        var effect = intent with { ExecutionPolicy = await ReadDraftExecutionPolicyAsync(run, token) };
+        var effect = intent with { ExecutionPolicy = buildIntent?.Policy.BuildPolicy };
         var result = useScopedChecks
             ? await checkedPublisher!.ContinueWithEffectChecksAsync(effect, claimed, stages, StillCurrent,
                 StillApproved, ClaimBranch, Advance, token)
@@ -592,6 +598,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         }
         if (result.State != DraftPublishState.Published)
         {
+            if (result.BuildReason == BuildReasonCode.BaseAdvanced && buildIntent is not null &&
+                hasCurrentIdentity() && storage is IBuildRunFaultStore faults)
+                await faults.RecordBuildRunFaultAsync(buildIntent, BuildReasonCode.BaseAdvanced, token);
             // A claim can survive both a lost acknowledgement and process interruption.
             // The persisted claim, rather than a retryable adapter result, remains authoritative.
             await PublicationDecision(claimed ? DraftGovernanceStage.PublicationUnconfirmed :

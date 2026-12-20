@@ -119,6 +119,8 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         var marker = "<!-- orchestrix-draft:" + markerDigest + " -->";
         var caller = token;
         var policy = intent.ExecutionPolicy;
+        var baseAdvanced = false;
+        string? observedBase = null;
         using var branchBudget = policy is not null && !reconcileOnly ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
         using var draftBudget = policy is not null ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
         if (branchBudget is not null)
@@ -136,7 +138,7 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             if (string.IsNullOrWhiteSpace(credential)) return new(DraftPublishState.Unavailable);
             if (!await stillApproved(token) ||
                 !(reconcileOnly && configured.BranchSource is not null ? await CurrentRepository() : await CurrentTarget()))
-                return new(DraftPublishState.Conflict);
+                return Conflict();
             var prior = await FindPull();
             if (prior is not null) return prior;
 
@@ -146,7 +148,7 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             var remote = await Ref(branch);
             if (remote is not null && remote != git.CandidateCommit)
                 return new(DraftPublishState.Conflict);
-            if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
+            if (!await CurrentTarget() || !await stillApproved(token)) return Conflict();
 
             // An existing claim permits observing the branch. It cannot authorize a second push.
             if (hasClaim && remote is null || !hasClaim && advance is not null && remote is not null)
@@ -154,17 +156,17 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             if (!hasClaim && !await claimCreate(token)) return new(DraftPublishState.Retry);
             // A claim can outlive its actor's permission. Refuse a known withdrawal before starting another outbound read.
             if (!await stillApproved(token) || configured.Current?.Invoke() == false || !await CurrentTarget())
-                return new(DraftPublishState.Conflict);
+                return Conflict();
             remote = await Ref(branch);
             if (!hasClaim && advance is not null && remote is not null)
                 return new(DraftPublishState.Retry);
             if (remote is null)
             {
                 if (hasClaim) return new(DraftPublishState.Retry);
-                if (!await CurrentTarget() || !await stillApproved(token)) return new(DraftPublishState.Conflict);
+                if (!await CurrentTarget() || !await stillApproved(token)) return Conflict();
                 if (configured.BranchSource is { } lease)
                 {
-                    if (!await PushLeasedBranch(lease)) return new(DraftPublishState.Retry);
+                    if (!await PushLeasedBranch(lease)) return baseAdvanced ? Conflict() : new(DraftPublishState.Retry);
                 }
                 else
                 {
@@ -188,19 +190,19 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 if (remote is null) return new(DraftPublishState.Retry);
             }
             if (remote != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
-                return new(DraftPublishState.Conflict);
+                return Conflict();
 
             prior = await FindPull();
             if (prior is not null) return prior;
             if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
-                return new(DraftPublishState.Conflict);
+                return Conflict();
             if (advance is not null)
             {
                 if (!await advance(DraftContinuationStage.BranchReconciled, token)) return new(DraftPublishState.Retry);
                 UseDraftBudget();
                 if (!await advance(DraftContinuationStage.DraftIntent, token)) return new(DraftPublishState.Retry);
                 if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
-                    return new(DraftPublishState.Conflict);
+                    return Conflict();
             }
             using var response = await Send(HttpMethod.Post, root + "/pulls", new GitHubDraftRequest(
                 $"Confluxor draft for run {m.Run:D}", branch, git.TargetBranch,
@@ -270,8 +272,17 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 _ => throw new InvalidOperationException("The Git writer cannot verify current launch authority.")
             };
 
-            async Task<bool> CurrentTarget(CancellationToken? effectToken = null) =>
-                await CurrentRepository(effectToken) && await Ref(git.TargetBranch, effectToken) == git.BaseCommit;
+            async Task<bool> CurrentTarget(CancellationToken? effectToken = null)
+            {
+                if (!await CurrentRepository(effectToken)) return false;
+                var tip = await Ref(git.TargetBranch, effectToken);
+                if (tip == git.BaseCommit) return true;
+                if (tip is not null && (tip.Length != git.BaseCommit.Length || !tip.All(char.IsAsciiHexDigitLower)))
+                    throw new JsonException("The repository returned an invalid target commit.");
+                baseAdvanced = true;
+                observedBase = tip;
+                return false;
+            }
 
             async Task<bool> CurrentRepository(CancellationToken? effectToken = null)
             {
@@ -352,8 +363,14 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or KeyNotFoundException
             or InvalidOperationException or FormatException or System.ComponentModel.Win32Exception)
         {
-            return new(DraftPublishState.Retry);
+            return baseAdvanced ? Conflict() : new(DraftPublishState.Retry);
         }
+
+        DraftPublishResult Conflict() => new(DraftPublishState.Conflict)
+        {
+            BuildReason = policy is not null && baseAdvanced ? BuildReasonCode.BaseAdvanced : null,
+            ObservedBaseCommit = policy is not null && baseAdvanced ? observedBase : null
+        };
 
         void UseDraftBudget()
         {

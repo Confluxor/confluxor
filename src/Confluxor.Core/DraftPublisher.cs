@@ -43,7 +43,11 @@ public interface IDraftGovernanceJournal
 }
 
 public sealed record PublishedDraft(long Id, int Number, string Url, string Status);
-public sealed record DraftPublishResult(DraftPublishState State, PublishedDraft? PullRequest = null);
+public sealed record DraftPublishResult(DraftPublishState State, PublishedDraft? PullRequest = null)
+{
+    public BuildReasonCode? BuildReason { get; init; }
+    public string? ObservedBaseCommit { get; init; }
+}
 
 /// <summary>Find an already existing external draft. Implementations have no create or claim callback.</summary>
 public interface IDraftPublicationLookup

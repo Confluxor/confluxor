@@ -49,7 +49,7 @@ const errors: Record<number, string> = {
   503: 'The service or outcome is unavailable. Verify current state before resubmitting.',
 };
 export class ApiError extends Error {
-  constructor(readonly status: number, message = errors[status] ?? 'Request unavailable.') { super(message); }
+  constructor(readonly status: number, message = errors[status] ?? 'Request unavailable.', readonly reasonCode?: string) { super(message); }
 }
 
 export const accessDenied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
@@ -61,6 +61,14 @@ export async function bounded(url: string | URL, init: RequestInit = {}, maxByte
   });
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined);
+    if (response.status === 409 && init.method === 'POST' &&
+        /\/candidate\/publication\/[a-f0-9]{64}\/publish$/i.test(new URL(url, location.origin).pathname) &&
+        response.headers.get('X-Confluxor-Engineering') === 'base-advanced') {
+      const tip = response.headers.get('X-Confluxor-Observed-Base');
+      if (tip && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tip))
+        throw new ApiError(409, `The target branch advanced to ${tip}. Confluxor stopped publication.`, 'BaseAdvanced');
+      throw new ApiError(409, 'The target branch changed. Confluxor stopped publication.', 'BaseAdvanced');
+    }
     if (response.status === 422 && init.method === 'POST' &&
         /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname) &&
         response.headers.get('X-Confluxor-Engineering') === 'capacity-required')

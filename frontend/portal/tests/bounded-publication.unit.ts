@@ -47,3 +47,25 @@ it('leaves uncertain publication available for one explicit reconciliation witho
     fetch.mockRestore();
   }
 });
+
+it('reports a validated observed base commit only for a draft publication conflict', async () => {
+  const tip = 'a'.repeat(40);
+  const response = (commit: string) => Response.json({ state: 'Conflict' }, { status: 409, headers: {
+    'X-Confluxor-Engineering': 'base-advanced', 'X-Confluxor-Observed-Base': commit,
+  } });
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(async () => response(tip))
+    .mockImplementationOnce(async () => response('unvalidated text'))
+    .mockImplementationOnce(async () => response(tip));
+  try {
+    const request = scopedRequest('fixture', new AbortController().signal, vi.fn());
+    await expect(request(exact + '/publish', record, { method: 'POST' })).rejects.toMatchObject({ status: 409,
+      message: `The target branch advanced to ${tip}. Confluxor stopped publication.` });
+    await expect(request(exact + '/publish', record, { method: 'POST' })).rejects.toMatchObject({
+      message: 'The target branch changed. Confluxor stopped publication.' });
+    await expect(request(exact + '/reconcile', record, { method: 'POST' })).rejects.toMatchObject({
+      message: 'Stale revision or conflicting state. Refresh and review the current record.' });
+  } finally {
+    fetch.mockRestore();
+  }
+});

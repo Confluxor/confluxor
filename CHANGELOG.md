@@ -1,5 +1,8 @@
 # Changelog
 
+- Report a verified target-branch move before pushing or creating a draft.
+  Preserve the exact approved candidate and any prior branch evidence.
+
 - Apply the pinned verification duration through contained checks, artifact
   staging and completion. Bind Docker recovery to the scheduler's local
   verification lease and refuse headless macOS custody in locations requiring
