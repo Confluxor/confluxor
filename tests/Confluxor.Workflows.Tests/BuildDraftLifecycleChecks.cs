@@ -70,9 +70,25 @@ internal static class BuildDraftLifecycleChecks
             await File.WriteAllBytesAsync(diff, new byte[originalDiff.Length]);
             await RequireFailure();
             await File.WriteAllBytesAsync(diff, originalDiff);
+
+            var originalMetadata = await File.ReadAllTextAsync(metadata);
+            var changedReport = originalMetadata.Replace("fixture-check", "other-check", StringComparison.Ordinal);
+            if (changedReport == originalMetadata)
+                throw new InvalidOperationException("The fixture did not alter the recorded verification check.");
+            await File.WriteAllTextAsync(metadata, changedReport);
+            await RequireFailure();
+            await File.WriteAllTextAsync(metadata, originalMetadata);
+
+            var displacedDiff = diff + ".original";
+            File.Move(diff, displacedDiff);
+            File.CreateSymbolicLink(diff, displacedDiff);
+            await RequireFailure();
+            File.Delete(diff);
+            File.Move(displacedDiff, diff);
+
             File.Delete(metadata);
             await RequireFailure();
-            Console.WriteLine("PASS exact commit preparation refuses a tampered diff or missing verified candidate");
+            Console.WriteLine("PASS exact commit preparation refuses a tampered diff or report, a symlinked diff, or a missing verified candidate");
 
             async Task RequireFailure()
             {

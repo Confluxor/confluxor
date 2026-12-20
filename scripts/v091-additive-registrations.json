@@ -57,7 +57,7 @@
   },
   {
     "id": "v09.1-joined-native-subscription-authority",
-    "count": 5,
+    "count": 6,
     "mode": "python",
     "platform": "darwin-arm64",
     "tools": [
@@ -71,7 +71,7 @@
     "command": [
       "tests/independent/distribution/V091JoinedNativeSubscriptionSender/run-registered.py"
     ],
-    "terminal": "PASS V09.1 joined native subscription authority (5 checks)"
+    "terminal": "PASS V09.1 joined native subscription authority (6 checks)"
   },
   {
     "id": "v09.1-committed-subscription-dispatch",

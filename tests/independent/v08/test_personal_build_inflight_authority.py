@@ -179,6 +179,86 @@ LAUNCH_AT_OFFSET = r'''
         state = returned.Job?.State.ToString(), refused = returned.RefusedResource?.Kind.ToString() });
     if (Env("FIXTURE_FUNDING") == "Subscription") return 75;'''
 
+PROJECTION_BUMP = r'''
+if (action == "projection-bump")
+{
+    Task<BacklogItem> ReadProjection() => store.TransactAsync(tx =>
+        tx.ReadBacklog(workspaceId, actor, Guid.Empty, 20)!.Value.Single(item => item.Source == scope), ct);
+    var prior = await ReadProjection();
+    var changed = await store.TransactAsync(tx => tx.SetSourceMapping(scope, admin, "99", actor,
+        tx.ReadWorkSource(scope, admin)?.Version ?? -1), ct);
+    var next = await ReadProjection();
+    Require(changed == SchedulingStatus.Applied && prior.Id == next.Id && prior.Revision != next.Revision &&
+        prior.Issue?.ContentRevision is { } content && next.Issue?.ContentRevision == content,
+        "bump the authenticated projection without changing the sealed issue identity");
+    return 0;
+}
+'''
+
+JOINED_RECOVERY_CHECKS = r'''
+if (action == "drained-maintenance")
+{
+    catalog.Controls.StopAll();
+    var state = await store.BindBuildRuntimeAsync(ct);
+    Require(state is { Enabled: false, ActiveLeases: 0, UnresolvedDispatches: 1 },
+        "drain with exactly one unresolved reviewer");
+    var id = Guid.Parse(Env("FIXTURE_DEPLOYMENT"));
+    var entered = await store.ChangeBuildMaintenanceAsync(id, actor, Guid.NewGuid(), state!.Epoch, true, Current, ct);
+    Require(entered is { Status: SchedulingStatus.Applied, State: { Enabled: true, ActiveLeases: 0, UnresolvedDispatches: 1 } },
+        "enter maintenance while retaining the original uncertain operation");
+    var exited = await store.ChangeBuildMaintenanceAsync(id, actor, Guid.NewGuid(), entered.State!.Epoch, false, Current, ct);
+    Require(exited is { Status: SchedulingStatus.Applied, State: { Enabled: false, ActiveLeases: 0, UnresolvedDispatches: 1 } } &&
+        exited.State.Epoch == state.Epoch + 2, "leave maintenance without changing the uncertain operation");
+    return 0;
+}
+if (action == "duplicate-submissions")
+{
+    var intent = acquisition.Intent;
+    var currentTask = await store.TransactAsync(tx =>
+        tx.ReadBacklog(workspaceId, actor, Guid.Empty, 20)!.Value.Single(item => item.Id == intent.Task), ct);
+    var requests = Enumerable.Range(0, 2).Select(_ => PrepareDuplicate()).ToArray();
+    var duplicates = await Task.WhenAll(requests);
+    await Task.WhenAll(duplicates.Select(SubmitDuplicateAsync));
+    return 0;
+
+    async Task<(EngineeringRunIntent Intent, EngineeringSourceBaseline Source)> PrepareDuplicate()
+    {
+        var request = new EngineeringRunIntentRequest(Guid.NewGuid(), intent.Project, intent.Profile,
+            intent.ProfileRevision, WorkflowMode.Build, intent.Task, currentTask.Revision, null);
+        var registered = await store.CreateEngineeringRunIntentAsync(workspaceId, actor, request, Resolve, Current, ct);
+        Require(registered is { Status: SchedulingStatus.Applied, Intent: not null }, "prepare an authorized duplicate for the same task");
+        var competing = registered.Intent!;
+        return (competing, await CaptureExactAsync(competing) ?? throw new InvalidOperationException("seal competing exact source"));
+    }
+
+    async Task SubmitDuplicateAsync((EngineeringRunIntent Intent, EngineeringSourceBaseline Source) duplicate)
+    {
+        var result = await workflow.SubmitIntentAsync(duplicate.Intent, duplicate.Source, Resolve, Current, ct);
+        for (var retry = 0; retry < 10 && result.Reason == SchedulingReason.WorkUnavailable; retry++)
+        {
+            await Task.Delay(300, ct);
+            result = await workflow.SubmitIntentAsync(duplicate.Intent, duplicate.Source, Resolve, Current, ct);
+        }
+        Require(result is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.TaskExecutionConflict,
+            Job: null, RefusedResource: null }, $"reject the competing run at the task head ({result.Status}/{result.Reason})");
+    }
+}
+if (action == "published-timeline")
+{
+    var intent = acquisition.Intent;
+    var presented = await workflow.ReadGraphPresentationAsync(workspaceId, intent.Task, actor, intent.Run, ct);
+    Require(presented?.Value is { Lifecycle.State: "Published" } timeline &&
+        timeline.Attempts.Count(item => item is { Stage: "Author", TerminalConfirmed: true }) == 1 &&
+        timeline.Attempts.Count(item => item is { Stage: "Review", TerminalConfirmed: true }) == 1 &&
+        timeline.Attempts.Count(item => item is { Stage: "Review", State: "ReconciliationRequired", TerminalConfirmed: false }) == 1 &&
+        timeline.Attempts.Where(item => item.Stage is "Author" or "Review").All(item => item.Dispatch.HasValue),
+        "the authenticated timeline preserves the completed stages and interrupted review");
+    Require(await store.ReadBuildMaintenanceAsync(ct) is { Enabled: false, ActiveLeases: 0, UnresolvedDispatches: 1 },
+        "publish with no orphaned active occupancy and one retained unresolved review");
+    return 0;
+}
+'''
+
 FIXTURE_TYPES = r'''
 sealed class FixtureCatalogue : HttpMessageHandler
 {
@@ -244,6 +324,10 @@ def personal_catalogue_driver(typed=False):
     if typed:
         driver = _replace_once(driver,
             '    if (intent.Policy.BuildPolicy is not null) return 76; // Restart once before the first author dispatch.\n', '')
+        driver = _replace_once(driver, '\nasync Task<EngineeringSourceBaseline?> CaptureExactAsync', JOINED_RECOVERY_CHECKS +
+            '\nasync Task<EngineeringSourceBaseline?> CaptureExactAsync')
+        driver = _replace_once(driver, '\nif (action == "execute")\n{',
+            PROJECTION_BUMP + '\nif (action == "execute")\n{')
     driver = _replace_once(driver,
         'var clock = TimeProvider.System;\n'
         'var catalog = StockEngineeringCatalog.Load(Management("ENGINEERING_FILE"), store, clock, '
@@ -309,6 +393,7 @@ class InflightScenario(funded.FundedImportedBuild):
     test_subscription = None
     test_metered_monetary = None
     typed = False
+    recover_and_publish = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -354,7 +439,7 @@ class InflightScenario(funded.FundedImportedBuild):
         custody.mkdir(mode=0o700)
         t0_file, clock_signal = self.local / "t0", self.local / "clock-offset"
         renewals = self.local / "catalogue-renewals"
-        state = dict(calls=[], failures=[], receiver=None)
+        state = dict(calls=[], failures=[], receiver=None, bindings={}, lookups=[])
         signals = {"withdraw": lambda: self.publish(Path(state["receiver"]) / "withdrawn", b"withdrawn\n"),
                    "expire": lambda: self.publish(clock_signal, b"40")}
         port = self.receiver(state, cert, key, t0_file, reply_at, signals.get(trigger), trigger_after)
@@ -376,6 +461,9 @@ class InflightScenario(funded.FundedImportedBuild):
             config["gateways"]["personalBuildRoute"] = selection["stable"]
         else:
             config["gateways"]["personalCatalogueEpoch"] = selection["epoch"]
+        publication_env = {}
+        if self.recover_and_publish:
+            self.configure_native_publication(config, publication_env)
         catalog_pin = journey._local_policy(catalog, config)
         checker = journey._BOUNDARY_CHECK.replace(
             'exec(compile(source.read(), path, "exec"), namespace)',
@@ -399,10 +487,14 @@ class InflightScenario(funded.FundedImportedBuild):
         if self.typed:
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=190,
                          heartbeatSeconds=2, maximumAttempts=2)
-            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=120,
+            stages = [stage] * 9
+            if self.recover_and_publish:
+                stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
+                stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
+            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=240 if self.recover_and_publish else 120,
                 maximumInputBytes=32768, maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096,
                 maximumFinalOutputBytes=8192, maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
-                maximumRevisionRounds=1, stages=[stage] * 9)
+                maximumRevisionRounds=1, stages=stages)
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, dict(version=1, policies=[policy]))
         fixture_file = self.local / "qualified-source-fixture.json"
@@ -413,7 +505,7 @@ class InflightScenario(funded.FundedImportedBuild):
                       owner=owner, repository=repo, readers=[runtime.owner], freshnessMinutes=60,
                       credential="CONFLUXOR_WORK_SOURCE_TOKEN_QUALIFIED_FIXTURE")
         prefix = "CONFLUXOR_MANAGEMENT_"
-        env = {**base, **personal}
+        env = {**base, **personal, **publication_env}
         env.update({prefix + k: v for k, v in dict(ENGINEERING_FILE=str(catalog), LOCAL_BUILD_FILE=str(build),
             LOCAL_BUILD_SHA256=build_pin, PROFILE_POLICY_FILE=str(profile_file), PROFILE_POLICY_SHA256=profile_pin,
             REMOTE_SOURCE_POLICY_DIR=str(self.local / "policies"), LOCAL_SOURCE_ARTIFACT_DIR=str(self.artifacts),
@@ -429,15 +521,33 @@ class InflightScenario(funded.FundedImportedBuild):
             env["FIXTURE_CLOCK_SIGNAL"] = str(clock_signal)
         if self.typed:
             env.update(FIXTURE_LIFECYCLE="1", FIXTURE_RENEWALS=str(renewals))
+        if self.recover_and_publish:
+            env["FIXTURE_REVIEW_RECOVERY"] = "1"
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
 
+        def run(action, expected):
+            result = invoke(action, env)
+            diagnostic = [line for line in result.stdout.splitlines() if line.startswith("Durable checkpoint ")]
+            self.assertEqual(expected, result.returncode, self.stages(result.stdout) + diagnostic + state["failures"])
+            if expected == 75:
+                checkpoint, = diagnostic
+                return checkpoint
+            return next((line for line in result.stdout.splitlines() if line.startswith("{")), None)
+
+        if self.recover_and_publish:
+            state["bump_projection"] = lambda: run("projection-bump", 0)
         result = invoke("execute", env)
         driver_trace = [json.loads(line[6:]) for line in result.stdout.splitlines() if line.startswith("TRACE ")]
         observation = next((row for row in driver_trace if row["event"] == "observation"), None)
         self.assertIsNotNone(observation, self.stages(result.stdout))
         self.assertFalse(state["failures"], state["failures"])
+        if self.recover_and_publish:
+            first = state["calls"][0]
+            self.assertLess(first["arrived"], first["projectionBumped"])
+            self.assertLess(first["projectionBumped"], first["replied"])
+            print("Authenticated projection changed during the original author dispatch.", flush=True)
         t0 = int(t0_file.read_text()) / 1000
-        run = observation["run"]
+        run_id = observation["run"]
         review_exit = None
         if self.typed:
             self.assertEqual(73, result.returncode, self.stages(result.stdout))
@@ -451,16 +561,17 @@ class InflightScenario(funded.FundedImportedBuild):
             # Keep the Worker and PostgreSQL clocks aligned. Only legacy timing
             # probes use a synthetic Worker-only time jump.
             time.sleep(review_at - real_elapsed)
-            review = invoke("interrupt-settled-review", env)
-            review_exit = review.returncode
-            diagnostic = [line for line in review.stdout.splitlines() if line.startswith("Durable checkpoint ")]
-            self.assertEqual(83, review_exit, self.stages(review.stdout) + diagnostic + state["failures"])
+            if self.recover_and_publish:
+                self.finish_interrupted_review(driver, env, run, state, run_id, t0)
+            else:
+                run("interrupt-settled-review", 83)
+                review_exit = 83
             self.assertFalse(state["failures"], state["failures"])
         trace = dict(scenario=name, expect=EXPECT, revision=self.revision(), launchSeconds=launch, replySeconds=reply_at,
                      trigger=trigger, launchLeadMs=lead_ms, exit=result.returncode,
                      observationExpires=funded.datetime.fromisoformat(observation["expiresUtc"]).timestamp() - t0,
                      calls=state["calls"], driver=[self.relative(row, t0) for row in driver_trace],
-                     jobs=self.jobs(run, t0), events=self.events(run, t0))
+                     jobs=self.jobs(run_id, t0), events=self.events(run_id, t0))
         if self.typed:
             trace["renewals"] = renewals.read_text().splitlines() if renewals.is_file() else []
             trace["reviewExit"] = review_exit
@@ -468,6 +579,59 @@ class InflightScenario(funded.FundedImportedBuild):
             trace["stages"] = self.stages(result.stdout)
         self.record(trace)
         return trace
+
+    def finish_interrupted_review(self, driver, env, run, state, run_id, t0):
+        run("resume", 78)
+        author, uncertain = (call["dispatch"] for call in state["calls"])
+
+        def original():
+            return next(job for job in self.jobs(run_id, t0) if job["dispatch"] == uncertain)
+
+        interrupted = original()
+        self.assertEqual("ReconciliationRequired", interrupted["state"])
+        self.assertFalse(any(item["terminal"] for item in interrupted["settlements"]))
+        dispatch = str(uuid.UUID(uncertain))
+
+        def ledger():
+            return self.query("SELECT r.reservation_class,r.reserved_amount,r.held_amount,"
+                              "coalesce(r.actual_amount::text,''),coalesce(r.settlement_basis::text,'') "
+                              "FROM accounting.resource_reservations r JOIN orchestration.scheduled_jobs j USING(job_id) "
+                              f"WHERE j.dispatch_id='{dispatch}' ORDER BY r.lease_epoch,r.account_id")
+
+        reservations = ledger()
+        self.assertIn(["1", "1", "0", "0", ""], reservations)
+        self.assertIn(["2", "1024", "0", "", "2"], reservations)
+        run("drained-maintenance", 0)
+        self.assertEqual(interrupted, original())
+        self.assertEqual(reservations, ledger())
+        counts = "SELECT (SELECT count(*) FROM orchestration.scheduled_jobs), " \
+                 "(SELECT count(*) FROM accounting.resource_reservations)"
+        before_duplicate = self.query(counts)
+        run("duplicate-submissions", 0)
+        self.assertEqual(before_duplicate, self.query(counts))
+        self.assertEqual(2, len(state["calls"]))
+        print("Maintenance preserved the uncertain review ledger and concurrent duplicates had no effect.", flush=True)
+        run("recover-stage", 77)
+        self.assertEqual(2, len(state["calls"]), "Successor registration does not send")
+        self.assertEqual("Durable checkpoint Verifying/Verify (None)", run("resume", 75))
+        export = json.loads(run("resume", 0))
+        successor = state["calls"][-1]["dispatch"]
+        self.assertEqual((author, successor), (export["AuthorDispatch"], export["ReviewDispatch"]))
+        self.assertEqual(3, len({call["dispatch"] for call in state["calls"]}))
+        self.assertEqual(interrupted, original())
+        print("The explicit reviewer successor accepted the original author's work and local verification passed.", flush=True)
+        manifest = json.loads(run("manifest", 0))
+        self.assertEqual(manifest, json.loads(run("manifest", 0)))
+        env["FIXTURE_REVIEWED_DRAFT"] = manifest["Digest"]
+        run("approve-draft", 0)
+        self.verify_interrupted_native_publication(driver, env, manifest, run, precede_with_refusal=False)
+        run("published-timeline", 0)
+        self.assertEqual(interrupted, original())
+        self.assertEqual(reservations, ledger())
+        self.assertEqual(3, len(state["calls"]), "Verification and publication do not send")
+        self.assertTrue(state["lookups"], "The uncertain reviewer must be queried before a successor is registered")
+        self.assertEqual({uncertain}, set(state["lookups"]))
+        print("One candidate commit and one reconciled draft remained visible with the original interrupted review.", flush=True)
 
     def receiver(self, state, cert, key, t0_file, reply_at, trigger, trigger_after):
         case = self
@@ -485,21 +649,45 @@ class InflightScenario(funded.FundedImportedBuild):
                     case.assertEqual("/v1/dedicated-subscription", self.path)
                     case.assertEqual("Bearer qualified-fixture-token", self.headers["Authorization"])
                     raw = self.rfile.read(int(self.headers["Content-Length"]))
+                    if (case.recover_and_publish and self.headers.get_content_type() ==
+                            "application/vnd.confluxor.subscription-outcome+json"):
+                        binding = json.loads(raw)
+                        dispatch = binding["dispatch"]
+                        case.assertTrue(state["bindings"].get(dispatch) == binding)
+                        state["lookups"].append(dispatch)
+                        self.send_response(404)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                     permit = json.loads(raw)
                     dispatch = permit["scope"]["dispatch"]
+                    if case.recover_and_publish:
+                        state["bindings"][dispatch] = permit["dispatchBinding"]
                     prompt = json.loads(permit["prompt"])
                     expected_stage = "review-v3" if case.typed and state["calls"] else "author-v3"
                     case.assertEqual(expected_stage, prompt["stage"])
                     if expected_stage == "author-v3":
                         grant, = prompt["writable"]
                 except (AssertionError, KeyError, ValueError, OSError) as failure:
-                    state["failures"].append(f"{type(failure).__name__}: receiver request")
+                    content_type = self.headers.get_content_type()
+                    state["failures"].append(f"{type(failure).__name__}: receiver request ({content_type})")
                     self.send_error(400)
                     return
                 call = dict(dispatch=dispatch, arrived=round(arrived - t0, 3),
                             permitIssued=round(funded.datetime.fromisoformat(permit["issued"]).timestamp() - t0, 3),
                             permitDeadline=round(funded.datetime.fromisoformat(permit["deadline"]).timestamp() - t0, 3))
                 state["calls"].append(call)
+                if case.recover_and_publish and len(state["calls"]) == 1:
+                    try:
+                        state["bump_projection"]()
+                        call["projectionBumped"] = round(time.time() - t0, 3)
+                    except AssertionError as failure:
+                        state["failures"].append(str(failure))
+                        self.close_connection = True
+                        return
+                if case.recover_and_publish and len(state["calls"]) == 2:
+                    self.close_connection = True
+                    return
                 if trigger is not None:
                     def fire():
                         trigger()
@@ -705,7 +893,16 @@ class TypedCatalogueRenewal(InflightScenario):
         self.assert_bounded_renewed_review(self.scenario("typed-renewal-after-expiry", 7, 12, lead_ms=0, review_at=66))
 
 
+class TypedReviewPublicationRecovery(InflightScenario):
+    typed = True
+    recover_and_publish = True
+
+    def test_review_successor_and_native_publication_recover_the_same_author(self):
+        trace = self.scenario("typed-review-publication-recovery", 7, 19, lead_ms=0, review_at=35)
+        self.assertIn(trace["renewals"], (["renewed"], ["renewed", "renewed"]))
+
+
 if __name__ == "__main__":
     unittest.main(defaultTest=("AuthorAnsweredAt40",) if EXPECT == "baseline" else
                   ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight",
-                   "TypedCatalogueRenewal"))
+                   "TypedCatalogueRenewal", "TypedReviewPublicationRecovery"))

@@ -20,6 +20,7 @@ internal sealed class NativeFixture : IDisposable
     private readonly DirectoryInfo socket;
     internal QualifiedGateway Gateway { get; }
     internal DedicatedSubscriptionNativeHost.Selection Selection { get; }
+    internal string ConfigurationDirectory { get; }
     internal string Ledger { get; }
     internal string SerializedHandoffCredential { get; }
 
@@ -29,7 +30,8 @@ internal sealed class NativeFixture : IDisposable
         root = Directory.CreateDirectory(Path.Combine(custody, $"joined-native-{Guid.NewGuid():N}"), DirectoryMode);
         // Only the disposable Unix socket uses this short platform path.
         socket = Directory.CreateDirectory("/private/tmp/cfx-" + Guid.NewGuid().ToString("N"), DirectoryMode);
-        string directory = Directory.CreateDirectory(Path.Combine(root.FullName, "configuration"), DirectoryMode).FullName;
+        ConfigurationDirectory = Directory.CreateDirectory(Path.Combine(root.FullName, "configuration"), DirectoryMode).FullName;
+        string directory = ConfigurationDirectory;
         Ledger = Directory.CreateDirectory(Path.Combine(root.FullName, "ledger"), DirectoryMode).FullName;
         using var descriptor = PosixPrivateStorage.OpenDirectory(Ledger);
         using var enrollment = ECDsa.Create(ECCurve.NamedCurves.nistP256);

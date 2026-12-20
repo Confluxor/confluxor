@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Confluxor.Core;
@@ -11,6 +12,8 @@ using Confluxor.Worker.Inference;
 using Npgsql;
 
 if (!OperatingSystem.IsMacOS()) return 77;
+if (args is ["--crash-worker", var childPort, var childCa, var childConfiguration, var childJob])
+    return await RunCrashWorkerAsync(int.Parse(childPort), childCa, childConfiguration, Guid.Parse(childJob));
 if (args is not [var portText, var ca, var serverEvidence] || !int.TryParse(portText, out int port) ||
     !File.Exists(ca) || !File.Exists(serverEvidence))
     throw new ArgumentException("The disposable PostgreSQL listener, trust root and server evidence are required.");
@@ -18,7 +21,7 @@ string password = Console.ReadLine() ?? throw new InvalidOperationException("The
 string custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY")
     ?? throw new InvalidOperationException("Persistent engineering custody is required.");
 AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(70));
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(100));
 var token = deadline.Token;
 var identity = PostgreSqlDeploymentIdentity.Orchestrix;
 await using (var migration = ConnectionSource(PostgreSqlConnectionPurpose.TestMigration, identity.Test.Migrator))
@@ -121,6 +124,10 @@ try
         File.Exists(Path.Combine(native.Ledger, $"{interrupted.Job:N}.inference-permit", "request.sha256")),
         "the truncated native stream preserves its consumed permit, unresolved usage and original reservations");
     Console.WriteLine("PASS truncated native SSE keeps the exact consumed permit and unknown usage across scheduler reopen");
+
+    Volatile.Write(ref truncate, false);
+    await VerifyCrashBeforeSettlementAsync();
+    Console.WriteLine("PASS native Worker crash fences replay before lease expiry and retains the consumed permit and exposure after recovery");
 }
 finally
 {
@@ -128,7 +135,7 @@ finally
     if (!frontend.HasExited) frontend.Kill();
     await listener.StopAsync();
 }
-Console.WriteLine("PASS V09.1 joined native subscription authority (5 checks)");
+Console.WriteLine("PASS V09.1 joined native subscription authority (6 checks)");
 return 0;
 
 PostgreSqlConnectionSource ConnectionSource(PostgreSqlConnectionPurpose purpose, string username) => new(new(purpose,
@@ -216,7 +223,7 @@ async Task BootstrapAsync()
     }, token) == SchedulingStatus.Applied, "member allowance enrolled");
 }
 
-async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync(bool replay = false)
+async Task<ScheduledWork> PrepareAsync()
 {
     var now = DateTimeOffset.UtcNow;
     now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
@@ -232,16 +239,13 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync(bool replay = f
     Require(await store.RegisterTaskAsync(new TaskMetadata(work.TaskId, null, now), token) ==
         PersistenceWriteResult.Applied, "durable task registered");
     Require((await scheduler.EnqueueWorkspaceAsync(work, inputs, token)).Status == SchedulingStatus.Applied, "workspace task enqueued");
-    var request = new CoordinatedExecutionRequest(provider, work.TaskId,
-        ExecutionRequest.ForPureInference(prompt, model, TimeSpan.FromSeconds(8)) with
-        {
-            AuthorityExpiresAt = gateway.StatusExpiresAt,
-            ContextReceipt = new(1, "fixture", new string('F', 64), model, gateway.Recipient, "analyze",
-                new(4096, 4096, 10, 1), [], new string('0', 64))
-        },
-        new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] }, new() { MaximumOutputTokens = 10 },
-        new() { SubscriptionInference = true, RequireNoUsageCreditConsumption = true }, new() { OutputTokens = 10 },
-        TimeSpan.FromSeconds(8));
+    return work;
+}
+
+async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync(bool replay = false)
+{
+    var work = await PrepareAsync();
+    var request = Request(gateway, work.TaskId);
     var coordinated = new ScheduledExecution(scheduler, store, registry, new Resolver(request), TimeProvider.System);
     var result = await coordinated.RunAsync(work.Id, "fixture-worker", TimeSpan.FromSeconds(25), token);
     if (replay)
@@ -255,6 +259,104 @@ async Task<(Guid Job, ScheduledExecutionResult Result)> RunAsync(bool replay = f
     }
     return (work.Id, result);
 }
+
+async Task VerifyCrashBeforeSettlementAsync()
+{
+    var work = await PrepareAsync();
+    var start = new ProcessStartInfo("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+    foreach (var argument in new[] { typeof(Resolver).Assembly.Location, "--crash-worker", portText, ca,
+                 native.ConfigurationDirectory, work.Id.ToString("D") })
+        start.ArgumentList.Add(argument);
+    using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the disposable Worker.");
+    var expectedSends = sends + 1;
+    ScheduledJob? inFlight;
+    try
+    {
+        await child.StandardInput.WriteLineAsync(password);
+        await child.StandardInput.WriteLineAsync(native.SerializedHandoffCredential);
+        child.StandardInput.Close();
+        Require(await child.StandardOutput.ReadLineAsync(token) == "native-result-before-settlement",
+            "the Worker received the real sender outcome before its settlement write");
+        inFlight = (await store.ReadEngineeringRunAsync(work.Id, token)).Job;
+        Require(inFlight is { State: ScheduledState.Dispatching, DispatchId: not null, LeaseExpiresAt: not null, TerminalConfirmed: false } &&
+            sends == expectedSends && File.Exists(Path.Combine(native.Ledger, $"{work.Id:N}.inference-permit", "request.sha256")),
+            "the real sender consumed exactly one permit and the Worker still owns its durable dispatch");
+    }
+    finally
+    {
+        if (!child.HasExited) child.Kill();
+        await child.WaitForExitAsync(token);
+    }
+    Require(child.ExitCode != 0, "the disposable Worker was interrupted rather than settled");
+    var dispatch = inFlight!;
+    var reopened = new PostgreSqlOrchestrationPersistence(runtime);
+    var reopenedScheduler = new DurableScheduling(reopened);
+    var restarted = new ScheduledExecution(reopenedScheduler, reopened, registry, new Resolver(Request(gateway, work.TaskId)), TimeProvider.System);
+    var before = await reopened.ReadAsync(token);
+    var held = before.Reservations.Where(row => row.JobId == work.Id).OrderBy(row => row.AccountId).ToArray();
+    Require(held.Length > 0 && held.All(row => row.Actual is null && row.Held == row.Reserved),
+        "all original legacy holds remain unsettled after the process crash");
+    var repeated = await restarted.RunAsync(work.Id, "fixture-before-lease-expiry", TimeSpan.FromSeconds(25), token);
+    Require(repeated is { Scheduling: { Status: SchedulingStatus.Denied, Reason: SchedulingReason.NotEligible }, Execution: null } &&
+        sends == expectedSends, $"the scheduler lease fences pre-expiry replay: {Describe(repeated)}");
+    var remaining = dispatch.LeaseExpiresAt!.Value - DateTimeOffset.UtcNow;
+    if (remaining > TimeSpan.Zero) await Task.Delay(remaining + TimeSpan.FromMilliseconds(50), token);
+    Require(await reopenedScheduler.RecoverAsync(token) > 0, "recover the expired dispatch under the scheduler lock");
+    var recovered = (await reopened.ReadEngineeringRunAsync(work.Id, token)).Job;
+    var after = await reopened.ReadAsync(token);
+    Require(recovered is { State: ScheduledState.ReconciliationRequired, Reason: SchedulingReason.UncertainDispatch, TerminalConfirmed: false } &&
+        recovered.DispatchId == dispatch.DispatchId && held.SequenceEqual(after.Reservations.Where(row => row.JobId == work.Id)
+            .OrderBy(row => row.AccountId)) && sends == expectedSends,
+        "lease recovery keeps the exact original dispatch and holds without another send");
+    var afterExpiry = await restarted.RunAsync(work.Id, "fixture-after-lease-expiry", TimeSpan.FromSeconds(25), token);
+    Require(afterExpiry.Execution is null && sends == expectedSends, "post-expiry replay also sends nothing");
+}
+
+static async Task<int> RunCrashWorkerAsync(int port, string ca, string configuration, Guid job)
+{
+    AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
+    var password = Console.ReadLine() ?? throw new InvalidOperationException("Disposable database password required.");
+    var handoff = Console.ReadLine() ?? throw new InvalidOperationException("Synthetic handoff credential required.");
+    var deployment = PostgreSqlDeploymentIdentity.Orchestrix;
+    await using var runtime = new PostgreSqlConnectionSource(new(PostgreSqlConnectionPurpose.TestRuntime,
+        PostgreSqlTlsMode.VerifyFull, deployment, PostgreSqlMigrationLineage.PortableV1)
+    {
+        Host = "127.0.0.1", Port = port, RootCertificateFile = ca, Database = deployment.Test.Database,
+        Username = deployment.Test.Runtime, RequireDecisionRetention = true, ApplicationName = "joined-native-crash-worker"
+    }, password);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+    var token = deadline.Token;
+    var store = new PostgreSqlOrchestrationPersistence(runtime);
+    var work = (await store.ReadEngineeringRunAsync(job, token)).Job?.Work
+        ?? throw new InvalidOperationException("The crash fixture job is missing.");
+    var gateway = QualifiedGateway.Load(File.ReadAllBytes(Path.Combine(configuration, "qualification.json")),
+        File.ReadAllBytes(Path.Combine(configuration, "qualification.der")), TimeProvider.System, null);
+    Environment.SetEnvironmentVariable(gateway.CredentialVariable, handoff);
+    await using var registry = new ProviderRegistry();
+    gateway.Register(registry);
+    var worker = new ScheduledExecution(new DurableScheduling(store), store, registry, new Resolver(Request(gateway, work.TaskId)),
+        TimeProvider.System, stageOutput: async (_, completed, settlement) =>
+        {
+            Require(completed.FinalResponse == "synthetic proof", "the native response reached the Worker intact");
+            Console.WriteLine("native-result-before-settlement");
+            Console.Out.Flush();
+            await Task.Delay(Timeout.InfiniteTimeSpan, settlement);
+        });
+    await worker.RunAsync(job, "fixture-crash-worker", TimeSpan.FromSeconds(25), token);
+    return 1;
+}
+
+static CoordinatedExecutionRequest Request(QualifiedGateway gateway, string task) =>
+    new(gateway.Route.ProviderId, task,
+        ExecutionRequest.ForPureInference(prompt, gateway.Route.Model, TimeSpan.FromSeconds(8)) with
+        {
+            AuthorityExpiresAt = gateway.StatusExpiresAt,
+            ContextReceipt = new(1, "fixture", new string('F', 64), gateway.Route.Model, gateway.Recipient, "analyze",
+                new(4096, 4096, 10, 1), [], new string('0', 64))
+        },
+        new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] }, new() { MaximumOutputTokens = 10 },
+        new() { SubscriptionInference = true, RequireNoUsageCreditConsumption = true }, new() { OutputTokens = 10 },
+        TimeSpan.FromSeconds(8));
 
 string Describe(ScheduledExecutionResult result) =>
     $"{result.Scheduling.Status}/{result.Scheduling.Reason}/{result.Execution?.Outcome}/{result.Execution?.Reason}/{result.Execution?.ProviderStatus}; sends={sends}";

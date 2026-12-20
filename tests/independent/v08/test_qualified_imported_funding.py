@@ -236,10 +236,10 @@ var baseline = acquisition.Baseline ?? throw new InvalidOperationException("read
 
 async Task<EngineeringSourceBaseline?> CaptureExactAsync(EngineeringRunIntent intent)
 {
-    var authority = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, ct)
+    var authority = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, intent.Operation, ResolveForProject, Current, ct)
         ?? throw new InvalidOperationException("read pinned source capture authority");
     async Task<bool> Authorized(CancellationToken token) =>
-        (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, token))?.Intent == intent;
+        (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, intent.Operation, ResolveForProject, Current, token))?.Intent == intent;
     using var captureLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
     if (authority.CaptureTimeRemaining is { } captureBudget)
     {
@@ -434,6 +434,20 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
     def test_metered_monetary(self):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
+    def configure_native_publication(self, config, env):
+        peer, runtime = self.peer, self.runtime
+        config.update(repository=self.repo, draftTarget=dict(repositoryId=str(peer["repositoryId"]),
+            repository=peer["repository"], targetBranch="main", reviewers=[runtime.owner]))
+        selection = self.local / "native-draft.json"
+        pin = journey._local_policy(selection, dict(version=1, workspace=runtime.workspace,
+            repositoryKey=self.repo, repositoryId=str(peer["repositoryId"]), repository=peer["repository"], targetBranch="main",
+            apiTransport="classical", apiCredentialFile=peer["publicationApiCredential"], gitTransport="https-classical",
+            gitHttpsCredentialFile=peer["publicationGitCredential"], gitHttpsPublicKeyPin=peer["gitPublicKeyPin"],
+            ssh=None, branchContinuationApproved=True, remoteBuildsOnly=True, fixture=dict(origin=peer["uri"],
+                certificatePath=peer["cert"], certificateSha256=peer["pin"])))
+        env.update(FIXTURE_PUBLICATION_FILE=str(selection), FIXTURE_PUBLICATION_SHA256=pin)
+        return selection
+
     def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None, publication=False,
                   verify_without_inference=False, expire_before_review=False, rejection=None, capture_timeout=False,
                   authority_timeout=False, repeated_author_recovery=False, verification_failure=None, legacy_progress=False,
@@ -470,16 +484,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         if publication:
             publication_credentials = [Path(peer[leaf]).read_text().strip()
                 for leaf in ("publicationApiCredential", "publicationGitCredential")]
-            config.update(repository=self.repo, draftTarget=dict(repositoryId=str(peer["repositoryId"]),
-                repository=peer["repository"], targetBranch="main", reviewers=[runtime.owner]))
-            publication_file = self.local / "native-draft.json"
-            publication_pin = journey._local_policy(publication_file, dict(version=1, workspace=runtime.workspace,
-                repositoryKey=self.repo, repositoryId=str(peer["repositoryId"]), repository=peer["repository"], targetBranch="main",
-                apiTransport="classical", apiCredentialFile=peer["publicationApiCredential"], gitTransport="https-classical",
-                gitHttpsCredentialFile=peer["publicationGitCredential"], gitHttpsPublicKeyPin=peer["gitPublicKeyPin"], ssh=None,
-                branchContinuationApproved=True, remoteBuildsOnly=True,
-                fixture=dict(origin=peer["uri"], certificatePath=peer["cert"], certificateSha256=peer["pin"])))
-            env.update(FIXTURE_PUBLICATION_FILE=str(publication_file), FIXTURE_PUBLICATION_SHA256=publication_pin)
+            publication_file = self.configure_native_publication(config, env)
         catalog_pin = journey._local_policy(catalog, config)
         build = self.local / "qualified-build.json"
         checker = journey._BOUNDARY_CHECK.replace(
@@ -918,50 +923,59 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 self.assertEqual(int(publication_fault == "pre-draft-drift"), len(refs))
                 self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
                 return
+            self.verify_interrupted_native_publication(driver, env, manifest, run)
+        print(f"{funding}: GitHub import admitted, four distinct author/review calls settled, "
+              "protected Docker check passed, exact export survived restart.", flush=True)
+
+    def verify_interrupted_native_publication(self, driver, env, manifest, run, *, precede_with_refusal=True):
+        runtime, peer = self.runtime, self.peer
+        if precede_with_refusal:
             self.state(refuseNextBranchWrite=True)
             self.assertEqual("Retry", json.loads(run("publish-draft", 0))["Status"])
             self.assertEqual("", Path(peer["gitWrites"]).read_text(), "The controlled Git failure precedes any ref write")
-            self.state(holdBranchAcknowledgement=True)
-            invocation = [runtime.tools["dotnet"], str(driver), "publish-draft", str(runtime.port), runtime.workspace,
-                          runtime.owner, runtime.admin]
-            with subprocess.Popen(invocation, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, text=True, env=env, start_new_session=True) as worker:
-                try:
-                    worker.stdin.write(runtime.password + "\n")
-                    worker.stdin.close()
-                    limit = time.monotonic() + 55
-                    branch_stored = Path(peer["branchStored"])
-                    while not branch_stored.is_file() and worker.poll() is None and time.monotonic() < limit:
-                        time.sleep(0.05)
-                    self.assertTrue(branch_stored.is_file(), "The loopback remote durably wrote the branch before acknowledgement")
-                    self.assertIsNone(worker.poll(), "The original Worker must still be in flight when it is interrupted")
-                    self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
-                finally:
-                    if worker.poll() is None:
-                        os.killpg(worker.pid, signal.SIGKILL)
-                    worker.wait(timeout=10)
-                    self.state(holdBranchAcknowledgement=False)
-            self.assertEqual(-signal.SIGKILL, worker.returncode)
-            self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()))
-            self.state(loseNextDraftReply=True)
-            lost = json.loads(run("publish-draft", 0))
-            self.assertIn(lost["Status"], ("Unavailable", "Retry"))
-            history = runtime.sql("orchestrix_test",
-                "SELECT state,stage,blocked_reason FROM orchestration.engineering_runs").stdout.strip()
-            self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()),
-                             f"One branch was pushed: {lost}, lifecycle {history}")
-            self.assertEqual(1, len(json.loads(Path(peer["pulls"]).read_bytes())),
-                             f"The SCM accepted the exact draft despite its lost acknowledgement: {lost}")
-            recovered = json.loads(run("reconcile-draft", 0))
-            self.assertEqual({"Status": "Published", "Lifecycle": "Published", "Reason": None}, recovered)
-            self.assertEqual(recovered, json.loads(run("publish-draft", 0)))
-            write, = [json.loads(line) for line in Path(peer["gitWrites"]).read_text().splitlines()]
-            self.assertEqual(manifest["CandidateCommit"], write["commit"])
-            self.assertEqual("refs/heads/orchestrix/draft/" + manifest["Digest"].lower(), write["ref"])
-            self.assertEqual(1, len(json.loads(Path(peer["pulls"]).read_bytes())))
-            self.assertEqual(1, Path(peer["requests"]).read_text().splitlines().count(f"POST /repos/{peer['repository']}/pulls"))
-        print(f"{funding}: GitHub import admitted, four distinct author/review calls settled, "
-              "protected Docker check passed, exact export survived restart.", flush=True)
+        self.state(holdBranchAcknowledgement=True)
+        invocation = [runtime.tools["dotnet"], str(driver), "publish-draft", str(runtime.port), runtime.workspace,
+                      runtime.owner, runtime.admin]
+        with subprocess.Popen(invocation, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, env=env, start_new_session=True) as worker:
+            try:
+                worker.stdin.write(runtime.password + "\n")
+                worker.stdin.close()
+                limit = time.monotonic() + 55
+                branch_stored = Path(peer["branchStored"])
+                while not branch_stored.is_file() and worker.poll() is None and time.monotonic() < limit:
+                    time.sleep(0.05)
+                if not branch_stored.is_file():
+                    returned = worker.stdout.read() if worker.poll() is not None else ""
+                    outcome = next((line for line in returned.splitlines() if line.startswith("{")), "")
+                    self.fail("The loopback remote did not record a branch before acknowledgement. "
+                              f"Publisher exit {worker.poll()}, returned {outcome}")
+                self.assertIsNone(worker.poll(), "The original Worker must still be in flight when it is interrupted")
+                self.assertEqual([], json.loads(Path(peer["pulls"]).read_bytes()))
+            finally:
+                if worker.poll() is None:
+                    os.killpg(worker.pid, signal.SIGKILL)
+                worker.wait(timeout=10)
+                self.state(holdBranchAcknowledgement=False)
+        self.assertEqual(-signal.SIGKILL, worker.returncode)
+        self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()))
+        self.state(loseNextDraftReply=True)
+        lost = json.loads(run("publish-draft", 0))
+        self.assertIn(lost["Status"], ("Unavailable", "Retry"))
+        history = runtime.sql("orchestrix_test",
+            "SELECT state,stage,blocked_reason FROM orchestration.engineering_runs").stdout.strip()
+        self.assertEqual(1, len(Path(peer["gitWrites"]).read_text().splitlines()),
+                         f"One branch was pushed: {lost}, lifecycle {history}")
+        self.assertEqual(1, len(json.loads(Path(peer["pulls"]).read_bytes())),
+                         f"The SCM accepted the exact draft despite its lost acknowledgement: {lost}")
+        recovered = json.loads(run("reconcile-draft", 0))
+        self.assertEqual({"Status": "Published", "Lifecycle": "Published", "Reason": None}, recovered)
+        self.assertEqual(recovered, json.loads(run("publish-draft", 0)))
+        write, = [json.loads(line) for line in Path(peer["gitWrites"]).read_text().splitlines()]
+        self.assertEqual(manifest["CandidateCommit"], write["commit"])
+        self.assertEqual("refs/heads/orchestrix/draft/" + manifest["Digest"].lower(), write["ref"])
+        self.assertEqual(1, len(json.loads(Path(peer["pulls"]).read_bytes())))
+        self.assertEqual(1, Path(peer["requests"]).read_text().splitlines().count(f"POST /repos/{peer['repository']}/pulls"))
 
     def funded_qualification(self, funding, provider, endpoint, der):
         runtime = self.runtime
