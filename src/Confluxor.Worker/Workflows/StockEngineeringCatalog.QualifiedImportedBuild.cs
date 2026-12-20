@@ -125,6 +125,8 @@ public sealed partial class StockEngineeringCatalog
             return null;
         var stages = EngineeringStageGraph.Roles(false).Select(role =>
             (Role: role, Stage: role is "review" or "review-revision" ? review : grant)).ToArray();
+        var egress = stages.Where(stage => stage.Stage.Gateway.Service.Location == InferenceLocation.OutsideDeployment)
+            .Select(stage => stage.Stage.Gateway.Service.Route.ProviderId).ToImmutableHashSet(StringComparer.Ordinal);
         var graph = new EngineeringStageGraph(1, false, [.. stages.Select(stage =>
         {
             var selected = stage.Stage.Gateway.Service;
@@ -139,7 +141,9 @@ public sealed partial class StockEngineeringCatalog
             QualifiedIntentGrant = grant.Revision,
             QualifiedGrantExpiresAt = grant.Gateway.Grant.ExpiresAt,
             ProviderManagedSubscriptionCompute = !mixed && service.UsesPersonalSubscription,
-            LocalVerificationWithoutInference = !mixed && service.UsesPersonalSubscription
+            LocalVerificationWithoutInference = !mixed && service.UsesPersonalSubscription,
+            AdmittedInputs = intent.Policy.BuildPolicy is null ? null : new(build.Policy.MaximumExcerptBytes,
+                build.Policy.MaximumResponseBytes, build.Policy.EffectiveSubscriptionInputLimits, [.. egress.Order(StringComparer.Ordinal)])
         };
         var plan = prepared.Plan;
         var definition = plan.Step.Inputs;
@@ -169,8 +173,7 @@ public sealed partial class StockEngineeringCatalog
                     StageGraph = graph, Capacity = null, MaximumAllowanceUsd = maximum,
                     MaximumOutputTokens = graph.Grants.Max(stage => stage.MaximumOutputTokens),
                     InferenceRecipients = graph.Grants.Select(stage => stage.Provider).ToImmutableHashSet(StringComparer.Ordinal),
-                    AllowedEgress = stages.Where(stage => stage.Stage.Gateway.Service.Location == InferenceLocation.OutsideDeployment)
-                        .Select(stage => stage.Stage.Gateway.Service.Route.ProviderId).ToImmutableHashSet(StringComparer.Ordinal)
+                    AllowedEgress = egress
                 }
             }
         };
@@ -193,18 +196,40 @@ public sealed partial class StockEngineeringCatalog
         SelectLocal(binding.Intent, historicalActivity: true) is { Configuration.ReviewImportedBuild: true } selected &&
         MatchesRecordedIntentGrant(selected, binding);
 
+    public bool MatchesSealedLocalBuild(EngineeringIntentExecution binding, EngineeringStageGraph graph) =>
+        graph.AdmittedInputs is null ? MatchesAdmittedBuild(binding) :
+            graph.AdmittedInputs.Valid && SelectLocal(binding.Intent, historicalActivity: true) is { Configuration.ReviewImportedBuild: true } &&
+            ExactIntentSource(binding.Intent, binding.Source);
+
+    public async Task<GeneratedBuildPolicy?> ReadAdmittedBuildInputsAsync(EngineeringIntentExecution binding, EngineeringStageGraph graph,
+        CancellationToken token)
+    {
+        if (graph.AdmittedInputs is not { } admitted) return await ResolveIntentBuildPolicyAsync(binding, token);
+        if (!admitted.Valid || SelectLocal(binding.Intent, historicalActivity: true) is not { Configuration.ReviewImportedBuild: true } selected ||
+            !ExactIntentSource(binding.Intent, binding.Source)) return null;
+        return (await PlanLocalAsync(selected, binding.Intent, binding.Source, token,
+            useSealedSource: true, admittedInputs: admitted))?.Policy;
+    }
+
     public Task<EngineeringSubmissionPlan?> ReadAdmittedBuildPlanAsync(EngineeringIntentExecution binding,
         ScheduledJob parent, ClarificationEvent checkpoint, GeneratedBuildPolicy policy, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var inputs = checkpoint.Inputs;
         var intent = binding.Intent;
-        if (!MatchesAdmittedBuild(binding) || inputs.EngineeringIntent != binding || parent.Work.Id != intent.Run ||
-            inputs.Definition is not { } definition || inputs.StageGraph is not { } graph ||
+        if (inputs.EngineeringIntent != binding || parent.Work.Id != intent.Run ||
+            inputs.Definition is not { } definition || inputs.StageGraph is not { } graph || !MatchesSealedLocalBuild(binding, graph) ||
             graph.QualifiedIntentGrant != binding.GrantRevision || graph.Find("author") is not { } author ||
-            policy.Baseline.Run != intent.Run || policy.Baseline.TaskRevision != intent.TaskRevision ||
-            !TryAdmittedEgress(graph, out var egress, out var authorEgress))
+            policy.Baseline.Run != intent.Run || policy.Baseline.TaskRevision != intent.TaskRevision || !graph.Within(binding.MaximumAllowanceUsd))
             return Task.FromResult<EngineeringSubmissionPlan?>(null);
+
+        ImmutableHashSet<string> egress, authorEgress;
+        if (graph.AdmittedInputs is { } sealedInputs)
+        {
+            egress = sealedInputs.Egress.ToImmutableHashSet(StringComparer.Ordinal);
+            authorEgress = egress.Contains(author.Provider) ? ImmutableHashSet.Create(author.Provider) : [];
+        }
+        else if (!TryAdmittedEgress(graph, out egress, out authorEgress)) return Task.FromResult<EngineeringSubmissionPlan?>(null);
 
         var plan = ReconstructAdmittedBuildPlan(parent.Work, definition, graph, author, binding.Source.Repository,
             binding.MaximumAllowanceUsd, policy, egress, authorEgress);

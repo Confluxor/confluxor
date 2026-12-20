@@ -485,7 +485,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     }
 
     private async Task<(GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt)?> PlanLocalAsync(LocalExecution local,
-        EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token, bool useSealedSource = false)
+        EngineeringRunIntent intent, EngineeringSourceBaseline source, CancellationToken token, bool useSealedSource = false,
+        AdmittedBuildInputs? admittedInputs = null)
     {
         var snapshot = await local.Capture.ReadAsync(source, token);
         var configuration = local.Configuration;
@@ -512,19 +513,20 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             paths.Any(path => !AllowedPath(path) ||
                 !files.ContainsKey(path) && !(snapshot.AbsentPaths?.Contains(path, StringComparer.Ordinal) ?? false)))
             return null;
-        var personalRoute = configuration.ReviewImportedBuild ? gateways?.FindService(configuration.Recipient) : null;
+        var personalRoute = admittedInputs is null && configuration.ReviewImportedBuild ? gateways?.FindService(configuration.Recipient) : null;
         var personalBudget = personalRoute?.PersonalBuildBudget;
         var scopeBudget = configuration.PersonalBudget;
-        if (scopeBudget is not null && (personalBudget is null ||
+        if (admittedInputs is null && scopeBudget is not null && (personalBudget is null ||
             scopeBudget.Input is { ValidPersonalWire: false } ||
             scopeBudget.FinalUtf8Bytes is <= 0 || scopeBudget.FinalUtf8Bytes > personalBudget.FinalUtf8Bytes ||
             scopeBudget.WritableExcerptBytes is <= 0 || scopeBudget.WritableExcerptBytes > personalBudget.WritableExcerptBytes))
             return null;
-        int finalBytes = scopeBudget?.FinalUtf8Bytes ?? personalBudget?.FinalUtf8Bytes ?? GeneratedBuildPolicy.DefaultResponseBytes;
-        if (scopeBudget?.WritableExcerptBytes > finalBytes) return null;
-        int excerptBytes = Math.Min(finalBytes, scopeBudget?.WritableExcerptBytes ??
+        int finalBytes = admittedInputs?.MaximumResponseBytes ?? scopeBudget?.FinalUtf8Bytes ?? personalBudget?.FinalUtf8Bytes ??
+            GeneratedBuildPolicy.DefaultResponseBytes;
+        if (admittedInputs is null && scopeBudget?.WritableExcerptBytes > finalBytes) return null;
+        int excerptBytes = admittedInputs?.MaximumExcerptBytes ?? Math.Min(finalBytes, scopeBudget?.WritableExcerptBytes ??
             personalBudget?.WritableExcerptBytes ?? GeneratedBuildPolicy.DefaultExcerptBytes);
-        SubscriptionInputLimits? effectiveInput = null;
+        var effectiveInput = admittedInputs?.EffectiveSubscriptionInputLimits;
         if (personalBudget is not null)
         {
             if (personalRoute is not { LocalSubscriptionLimits: { } baselineLimits } ||
@@ -573,8 +575,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     public async Task<string?> StageIntentBuildReviewAsync(EngineeringIntentExecution binding, ReviewedBuild review, CancellationToken token) =>
         SelectLocal(binding.Intent, historicalActivity: binding.Intent.Policy.BuildPolicy is not null) is { } selected &&
-            (binding.Intent.Policy.BuildPolicy is not null && selected.Configuration.ReviewImportedBuild && selected.Configuration.Reviewer is null
-                ? MatchesRecordedIntentGrant(selected, binding) : ExactIntentGrant(selected, binding)) &&
+            (binding.Intent.Policy.BuildPolicy is not null && selected.Configuration.ReviewImportedBuild
+                ? ExactIntentSource(binding.Intent, binding.Source) : ExactIntentGrant(selected, binding)) &&
             review.Candidate.Run == binding.Intent.Run && review.Candidate.TaskRevision == binding.Intent.TaskRevision &&
             review.Candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
             HasReviewDispatches(review.Candidate, selected.Configuration.ParallelAuthorPaths is { Length: > 0 }) &&
@@ -651,7 +653,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         var remote = intent.Policy.SourceKind == "remote-git";
         var state = await selected.Runs.ReadEngineeringRunAsync(intent.Run, token);
         if (state.Current?.Inputs.EngineeringIntent is not { } binding || binding.Intent != intent ||
-            !(forPublication ? RemoteDraftGrantCurrent(binding) : MatchesRecordedIntentGrant(selected, binding)) ||
+            !(forPublication ? RemoteDraftGrantCurrent(binding) : intent.Policy.BuildPolicy is not null
+                ? ExactIntentSource(intent, binding.Source) : MatchesRecordedIntentGrant(selected, binding)) ||
             state.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } ||
             state.HasConflictingReceipt) return null;
 

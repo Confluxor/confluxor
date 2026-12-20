@@ -806,3 +806,9 @@ current workspace, task and project authority. They continue after a projection
 expiry while the source remains authorized and the sealed revision still
 matches. Publication separately checks current SCM credentials and the exact
 target commit at its effect boundaries.
+
+Newly admitted Builds also seal the effective input limits, response and
+excerpt boundaries, and provider egress identifiers into the existing stage
+graph. Local verification and draft preparation can reconstruct that exact
+plan without a current provider connection. A new inference dispatch still
+requires current sender authority.

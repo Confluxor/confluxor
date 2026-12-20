@@ -86,6 +86,7 @@ internal static class BuildLifecycleChecks
         CheckUncertainOccupancy(now);
         CheckVerificationSlot(policy, now);
         CheckPinnedIssueAuthority(policy, now);
+        CheckAdmittedInputSeal(now);
         Console.WriteLine("PASS Build lifecycle policy and transitions");
 
         void Advance(BuildRunEventKind kind, BuildRunState expected, BuildStage stage, BuildReasonCode reason = BuildReasonCode.None)
@@ -94,6 +95,42 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    private static void CheckAdmittedInputSeal(DateTimeOffset now)
+    {
+        const string provider = "fixture-provider";
+        var digest = new string('a', 64);
+        var scope = new StepInputScope(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), "fixture-revision");
+        var repository = Guid.NewGuid();
+        var work = new ScheduledWork(Guid.NewGuid(), provider, scope.Task, null, "fixture", scope.Revision,
+            ExecutionFunding.Local, [new(new(ResourceKind.LocalComputeSlots), 1)], now);
+        var definition = new StepInputDefinition(1, "fixture", "fixture", WorkflowMode.Build,
+            [WorkflowBoundary.Enqueue, WorkflowBoundary.Dispatch], []);
+        var grants = EngineeringStageGraph.Roles(false).Select(role =>
+            new EngineeringStageGrant(role, provider, "fixture-model", ExecutionFunding.Subscription, 0, 64)).ToImmutableArray();
+        var admitted = new AdmittedBuildInputs(512, 1024, new(2048, 8192), [provider]);
+        var graph = new EngineeringStageGraph(1, false, grants)
+        {
+            QualifiedIntentGrant = digest, QualifiedGrantExpiresAt = now.AddMinutes(5),
+            ProviderManagedSubscriptionCompute = true, LocalVerificationWithoutInference = true,
+            AdmittedInputs = admitted
+        };
+        var source = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("README.md", [.. "fixture"u8]);
+        var policy = new GeneratedBuildPolicy(new(work.Id, work.WorkVersion,
+            ImmutableDictionary<string, string>.Empty.Add(repository.ToString("D"), digest), source, source,
+            ["fixture-check"], TimeSpan.FromSeconds(30)), ["README.md"])
+        {
+            VerificationPolicyDigest = digest, MaximumExcerptBytes = 512, MaximumResponseBytes = 1024,
+            EffectiveSubscriptionInputLimits = admitted.EffectiveSubscriptionInputLimits
+        };
+        Require(graph.Within(0) && !(graph with { AdmittedInputs = admitted with { Egress = ["unapproved"] } }).Within(0),
+            "admitted inputs must use declared recipients and validated limits");
+        var routes = ImmutableHashSet.Create(provider);
+        var initial = StockEngineeringCatalog.ReconstructAdmittedBuildPlan(work, definition, graph, grants[0], repository, 0, policy, routes, routes);
+        var changed = StockEngineeringCatalog.ReconstructAdmittedBuildPlan(work, definition,
+            graph with { AdmittedInputs = admitted with { MaximumResponseBytes = 2048 } }, grants[0], repository, 0, policy, routes, routes);
+        Require(initial.ComputePolicyDigest() != changed.ComputePolicyDigest(), "admitted reconstruction limits are covered by the durable binding");
     }
 
     private static void CheckAbsoluteAttemptDeadline(DateTimeOffset start, BuildAttemptDeadlines deadlines)

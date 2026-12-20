@@ -613,7 +613,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         [.. EngineeringStageGraph.Roles(false).Select(role => new EngineeringStageGrant(role, route.ProviderId, route.Model, ExecutionFunding.Subscription, 0, 16))])
         {
             QualifiedIntentGrant = qualified, QualifiedGrantExpiresAt = stamp.AddMinutes(4),
-            ProviderManagedSubscriptionCompute = true, LocalVerificationWithoutInference = true
+            ProviderManagedSubscriptionCompute = true, LocalVerificationWithoutInference = true,
+            AdmittedInputs = new(512, 1_024, new(2_048, 8_192), [route.ProviderId])
         } : null;
     var work = new ScheduledWork(intact.Run, route.ProviderId, intact.Task.ToString("D"), intact.Project.ToString("D"),
         "fixture-parent", intact.TaskRevision, ExecutionFunding.Local,
@@ -694,6 +695,9 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             "Reopened storage agrees on the durable position, verified candidate and local slot settlement");
         Console.WriteLine("PASS exact local verification, accepted result and durable candidate stage");
         var verifiedCheckpoint = (await restarted.ReadEngineeringRunAsync(intact.Run, default)).Current!;
+        Check(verifiedCheckpoint.Inputs.StageGraph?.AdmittedInputs is { MaximumExcerptBytes: 512, MaximumResponseBytes: 1_024,
+            EffectiveSubscriptionInputLimits: { MaximumWords: 2_048, MaximumSerializedBytes: 8_192 } } sealedInputs &&
+            sealedInputs.Egress.SequenceEqual([route.ProviderId]), "Reopened verification retains the exact admitted inputs");
         var reviewedCommit = new DraftReviewManifest(workspace, intact.Task, intact.Run, actor, intact.TaskRevision,
             new("fixture", "7", "fixture/repository", "main", new('a', 40), new('b', 40)) { CandidateTree = new('c', 40) },
             new('d', 64), new('e', 64), verifiedCheckpoint.Inputs.EngineeringPolicyDigest!, artifact, ["fixture-check"]);

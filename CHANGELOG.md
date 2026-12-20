@@ -1,5 +1,9 @@
 # Changelog
 
+- Seal the effective Build input, response and egress limits with the admitted
+  stage graph. Reconstruct the local verification plan from that record after
+  the live provider route becomes unavailable.
+
 - Continue admitted local verification and exact draft publication after a
   source projection expires. Recheck the sealed revision and real source or
   requester withdrawal before proceeding.

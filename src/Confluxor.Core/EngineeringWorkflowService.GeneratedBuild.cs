@@ -202,7 +202,9 @@ public sealed partial class EngineeringWorkflowService
                 (await intents.IsEngineeringRunSupersededAsync(intent.Intent.Run, ct) ||
                  !(alreadyVerifying ? await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, ct) :
                     await intents.IsEngineeringIntentCurrentAsync(intent.Intent, intent.Source, ct)))) return null;
-            return await intentPlans!.ResolveIntentBuildPolicyAsync(intent, ct);
+            return durableQualifiedBuild && graph is not null
+                ? await qualifiedStages!.ReadAdmittedBuildInputsAsync(intent, graph, ct)
+                : await intentPlans!.ResolveIntentBuildPolicyAsync(intent, ct);
         }
 
         if (stageRecovery is not null || !VerificationAuthorityCurrent() ||

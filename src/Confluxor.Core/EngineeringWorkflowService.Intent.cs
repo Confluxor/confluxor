@@ -77,6 +77,11 @@ public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
 {
     bool MatchesAdmittedBuild(EngineeringIntentExecution binding) => IsIntentCurrent(binding);
 
+    bool MatchesSealedLocalBuild(EngineeringIntentExecution binding, EngineeringStageGraph graph) => MatchesAdmittedBuild(binding);
+
+    Task<GeneratedBuildPolicy?> ReadAdmittedBuildInputsAsync(EngineeringIntentExecution binding, EngineeringStageGraph graph,
+        CancellationToken token) => ResolveIntentBuildPolicyAsync(binding, token);
+
     Task<EngineeringSubmissionPlan?> ReadAdmittedBuildPlanAsync(EngineeringIntentExecution binding,
         ScheduledJob parent, ClarificationEvent checkpoint, GeneratedBuildPolicy policy, CancellationToken token) =>
         Task.FromResult<EngineeringSubmissionPlan?>(null);

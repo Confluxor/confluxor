@@ -13,6 +13,16 @@ public sealed record EngineeringStageGrant(string Role, string Provider, string 
     public string? Recipient { get; init; }
 }
 
+public sealed record AdmittedBuildInputs(int MaximumExcerptBytes, int MaximumResponseBytes,
+    SubscriptionInputLimits? EffectiveSubscriptionInputLimits, ImmutableArray<string> Egress)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Valid => MaximumExcerptBytes is > 0 and <= GeneratedBuildPolicy.MaximumSupportedExcerptBytes &&
+        MaximumResponseBytes is > 0 and <= GeneratedBuildPolicy.MaximumSupportedResponseBytes &&
+        EffectiveSubscriptionInputLimits is null or { ValidPersonalWire: true } && !Egress.IsDefault &&
+        Egress.SequenceEqual(Egress.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+}
+
 /// <summary>A versioned, server-selected graph. Its closed topology bounds both cycles and the number of chargeable effects.</summary>
 public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, ImmutableArray<EngineeringStageGrant> Grants)
 {
@@ -27,6 +37,9 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool LocalVerificationWithoutInference { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AdmittedBuildInputs? AdmittedInputs { get; init; }
 
     public static string QualifiedStageRevision(string grant, Guid child, string role) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -62,6 +75,8 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         (Grants.All(g => g.Qualification is null && g.Recipient is null) || HasQualifiedPair()) &&
         (!ProviderManagedSubscriptionCompute || maximum == 0 && HasProviderManagedSubscriptionCompute()) &&
         (!LocalVerificationWithoutInference || HasProviderManagedSubscriptionCompute()) &&
+        (AdmittedInputs is null || QualifiedIntentGrant is not null && AdmittedInputs.Valid &&
+            AdmittedInputs.Egress.All(provider => Grants.Any(grant => grant.Provider == provider))) &&
         FitsTotal(maximum);
 
     internal bool MatchesInferenceFreeVerifier(ScheduledWork work) =>
@@ -135,6 +150,20 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
                 w.Write("provider-managed-subscription-compute");
             if (LocalVerificationWithoutInference)
                 w.Write("local-verification-without-inference");
+            if (AdmittedInputs is { } admitted)
+            {
+                w.Write("admitted-build-inputs-v1");
+                w.Write(admitted.MaximumExcerptBytes);
+                w.Write(admitted.MaximumResponseBytes);
+                w.Write(admitted.EffectiveSubscriptionInputLimits is not null);
+                if (admitted.EffectiveSubscriptionInputLimits is { } input)
+                {
+                    w.Write(input.MaximumWords);
+                    w.Write(input.MaximumSerializedBytes);
+                }
+                w.Write(admitted.Egress.Length);
+                foreach (var provider in admitted.Egress) w.Write(provider);
+            }
         }
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray()));
     }

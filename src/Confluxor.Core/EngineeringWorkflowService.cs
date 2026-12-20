@@ -114,7 +114,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 { Stage: BuildStage.Verify, State: BuildRunState.Verifying, Revoked: false };
         var scoped = plans as IEngineeringIntentWorkflowPlans;
         bool MatchesContinuation() => intent is null || (durableImportedBuild
-            ? ((IQualifiedImportedBuildStages)plans).MatchesAdmittedBuild(intent)
+            ? localVerification ? ((IQualifiedImportedBuildStages)plans).MatchesSealedLocalBuild(intent, checkpoint.Inputs.StageGraph!)
+                : ((IQualifiedImportedBuildStages)plans).MatchesAdmittedBuild(intent)
             : scoped?.IsIntentCurrent(intent) == true);
         if (intent is not null && (scoped is null || storage is not IEngineeringIntentScheduling intents ||
             !MatchesContinuation() || !(localVerification ? await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token) :
