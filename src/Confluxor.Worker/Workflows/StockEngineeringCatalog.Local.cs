@@ -571,7 +571,9 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     }
 
     public async Task<string?> StageIntentBuildReviewAsync(EngineeringIntentExecution binding, ReviewedBuild review, CancellationToken token) =>
-        SelectLocal(binding.Intent) is { } selected && ExactIntentGrant(selected, binding) &&
+        SelectLocal(binding.Intent, historicalActivity: binding.Intent.Policy.BuildPolicy is not null) is { } selected &&
+            (binding.Intent.Policy.BuildPolicy is not null && selected.Configuration.ReviewImportedBuild && selected.Configuration.Reviewer is null
+                ? MatchesRecordedIntentGrant(selected, binding) : ExactIntentGrant(selected, binding)) &&
             review.Candidate.Run == binding.Intent.Run && review.Candidate.TaskRevision == binding.Intent.TaskRevision &&
             review.Candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
             HasReviewDispatches(review.Candidate, selected.Configuration.ParallelAuthorPaths is { Length: > 0 }) &&

@@ -108,6 +108,10 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             checkpoint?.Inputs.Definition is not { } definition || checkpoint.Inputs.EngineeringPolicyDigest is null ||
             checkpoint.Inputs.Authority.Scope != authority.Scope || checkpoint.Inputs.Authority.Requester != principal)
             return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
+        var localVerification = durableImportedBuild && checkpoint.Inputs.StageGraph?.LocalVerificationWithoutInference == true &&
+            storage is IBuildStageOutputStore stages &&
+            await stages.ReadBuildStageClockAsync(intent!.Intent, token) is
+                { Stage: BuildStage.Verify, State: BuildRunState.Verifying, Revoked: false };
         var scoped = plans as IEngineeringIntentWorkflowPlans;
         bool MatchesContinuation() => intent is null || (durableImportedBuild
             ? ((IQualifiedImportedBuildStages)plans).MatchesAdmittedBuild(intent)
@@ -120,7 +124,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         using var workerSpan = EngineTrace.Start(EngineOperation.WorkerExecution, run, workspace, task,
             admissionTraceParent: context.Registration?.AdmissionTraceParent);
         await scheduler.RecoverAsync(token);
-        bool CurrentIdentity() => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false && MatchesContinuation();
+        bool CurrentRecordedIdentity() => Controls.DispatchEnabled && hasCurrentIdentity?.Invoke() != false && MatchesContinuation();
+        bool CurrentIdentity() => CurrentRecordedIdentity() && Controls.MayVerifyBuild(job.Work.ProviderId, localVerification);
         if (!CurrentIdentity())
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
         var continuation = storage as IEngineeringContinuationAuthority;
@@ -215,7 +220,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
             {
                 if (checkpoint.Inputs.StageGraph is not null)
-                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, CurrentIdentity,
+                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token,
+                        durableImportedBuild ? CurrentRecordedIdentity : CurrentIdentity,
                         () => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false &&
                             scoped?.IsIntentInvocationCurrent(intent) == true, stageRecovery), null);
                 if (outputs is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);

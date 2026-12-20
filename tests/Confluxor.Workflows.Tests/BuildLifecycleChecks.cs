@@ -213,6 +213,15 @@ internal static class BuildLifecycleChecks
         var source = new EngineeringSourceBaseline(workspace, run, repository, digest, digest);
         var route = new RouteIdentity("fixture", "fixture-model");
         var binding = new EngineeringIntentExecution(intent, source, route, digest, digest, 0);
+        var controls = new EngineeringOperationalControls();
+        var localGate = typeof(EngineeringOperationalControls).GetMethod("MayVerifyBuild",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        bool MayVerify(bool independent) => (bool)localGate.Invoke(controls, [route.ProviderId, independent])!;
+        controls.DisableProvider(route.ProviderId);
+        Require(MayVerify(true) && !MayVerify(false) && !controls.MayDispatch(route.ProviderId),
+            "a disabled provider cannot dispatch and does not block independent local verification");
+        controls.StopDispatch();
+        Require(!MayVerify(true), "the global stop remains effective for local verification");
         var graph = new EngineeringStageGraph(1, false, [.. EngineeringStageGraph.Roles(false).Select(role =>
             new EngineeringStageGrant(role, route.ProviderId, route.Model, ExecutionFunding.Subscription, 0, 16))])
         {

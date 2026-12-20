@@ -1,5 +1,14 @@
 [
   {
+    "id": "v1-build-lifecycle-policy",
+    "count": 1,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
+    "runOptions": ["--", "--build-lifecycle"],
+    "terminal": "PASS Build lifecycle policy and transitions"
+  },
+  {
     "id": "v1-build-metered-budgets",
     "count": 1,
     "mode": "python",

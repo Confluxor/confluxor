@@ -42,6 +42,7 @@ public sealed partial class EngineeringWorkflowService
         var graph = checkpoint.Inputs.StageGraph;
         var qualifiedStages = graph?.QualifiedIntentGrant is not null ? plans as IQualifiedImportedBuildStages : null;
         var durableQualifiedBuild = qualifiedStages is not null && intent?.Intent is { Imported: true, Policy.BuildPolicy: not null };
+        var localVerification = durableQualifiedBuild && graph?.LocalVerificationWithoutInference == true;
         if (policy?.Valid != true) return Unavailable();
         var admitted = intent is null ? await plans.PrepareAsync(authority, WorkflowMode.Build, work.Id, token)
             : durableQualifiedBuild ? await qualifiedStages!.ReadAdmittedBuildPlanAsync(intent, parent, checkpoint, policy, token)
@@ -201,7 +202,8 @@ public sealed partial class EngineeringWorkflowService
             return await intentPlans!.ResolveIntentBuildPolicyAsync(intent, ct);
         }
 
-        if (stageRecovery is not null || !await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
+        if (stageRecovery is not null || !VerificationAuthorityCurrent() ||
+            !localVerification && !await EnsureStageWindowAsync("review-revision", token)) return Unavailable();
         var verificationLease = tree.Timeout + TimeSpan.FromSeconds(20);
         if (intent?.Intent.Policy.BuildPolicy is { } buildPolicy)
         {
@@ -237,7 +239,7 @@ public sealed partial class EngineeringWorkflowService
         bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
         if (intent is not null)
             return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
-                reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, () => MayDispatch(work.ProviderId))
+                reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, VerificationAuthorityCurrent)
                 { Revised = accepted.Revised }, token);
         return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
             ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
@@ -255,9 +257,12 @@ public sealed partial class EngineeringWorkflowService
         }
 
         async Task<bool> CurrentAsync(CancellationToken ct) =>
-            MayDispatch(work.ProviderId) && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
+            VerificationAuthorityCurrent() && await scheduler.MayRunBuildChecksAsync(leased, ct) &&
             (await ReadPolicyAsync(ct))?.Digest() == policy.Digest() &&
-            MayDispatch(work.ProviderId);
+            VerificationAuthorityCurrent();
+
+        bool VerificationAuthorityCurrent() =>
+            Controls.MayVerifyBuild(work.ProviderId, localVerification) && hasCurrentIdentity?.Invoke() != false;
 
         async Task<SchedulingResult> RejectParentAsync()
         {

@@ -194,3 +194,10 @@ identity. Installed activation, end-to-end recovery through the native sender,
 historical exposure maintenance and complete restart acceptance remain open.
 The AT-01 through AT-32 and A0 results are tracked for the integrated
 candidate. No installed pilot or live requests were used for this increment.
+
+Once a policy-bound personal Build has durable author and review evidence,
+its independent local verifier no longer renews provider visibility or
+consults a provider-specific dispatch stop. The global stop, authenticated
+principal, pinned policy, local capacity and containment checks remain
+mandatory. Complete offline continuation through the installed verifier
+still requires its dedicated acceptance fixture.
