@@ -42,7 +42,7 @@ export function InstallationFinance({canManage=false}:{canManage?:boolean}) {
   if (accessDenied(view.error)) return null;
   const page = view.error ? undefined : view.data;
   const next = page?.nextAfter;
-  return <Panel title="Global financial accounts" actions={<button type="button" onClick={() => void view.refetch()}>Refresh financial accounts</button>}>
+  return <><Panel title="Global financial accounts" actions={<button type="button" onClick={() => void view.refetch()}>Refresh financial accounts</button>}>
     <Feedback error={view.error} pending={view.isPending}/>
     {page && <>{page.accounts.length ? <Table caption="Global capacity accounts" data={page.accounts} columns={[
       {key:'id',title:'Account'}, {key:'resource',title:'Resource unit'}, {key:'currency'}, {key:'quotaWindow'},
@@ -55,5 +55,53 @@ export function InstallationFinance({canManage=false}:{canManage?:boolean}) {
       <button type="button" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0,-1))}>Previous accounts</button>
       <button type="button" disabled={!next} onClick={() => { if (next) setCursors([...cursors,next]); }}>More accounts</button>
     </div>
+  </Panel><PersonalBuildCapacity/></>;
+}
+
+function personalCapacityPage(value:unknown) {
+  const page = record(value);
+  const accounts = rows(page.accounts);
+  const quantity = (amount:unknown): amount is number => typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0;
+  const providerId = (id:unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}$/.test(id);
+  const bad = () => new ApiError(0,'Personal Build capacity evidence could not be verified.');
+  if (page.version !== 1 || typeof page.hasMore !== 'boolean' || accounts.length > 100) throw bad();
+  const verified = accounts.map(row => {
+    const {scope,provider,resource,capacity,confirmedConsumed,assumedCeilingExposure,effectiveCommitted,reserved,unknownActualUsageCount} = row;
+    if (!(scope === 'Global' && provider === null || scope === 'Provider' && providerId(provider)) ||
+        !(resource === 'OutputTokens' || resource === 'ConcurrentExecutions') ||
+        !quantity(capacity) || !quantity(confirmedConsumed) || !quantity(assumedCeilingExposure) ||
+        !quantity(effectiveCommitted) || effectiveCommitted !== confirmedConsumed + assumedCeilingExposure ||
+        !quantity(reserved) || !quantity(unknownActualUsageCount)) throw bad();
+    return {scope,provider,resource,capacity,confirmedConsumed,assumedCeilingExposure,effectiveCommitted,reserved,unknownActualUsageCount};
+  });
+  if (page.configuredOutputOverlay == null) return {accounts:verified,hasMore:page.hasMore};
+  const {provider,originalOutputTokens,configuredOutputTokens,maximumResponseTokens} = record(page.configuredOutputOverlay);
+  if (!providerId(provider) || !quantity(originalOutputTokens) || !quantity(configuredOutputTokens) ||
+      configuredOutputTokens <= originalOutputTokens || !quantity(maximumResponseTokens) ||
+      maximumResponseTokens === 0 || maximumResponseTokens > configuredOutputTokens) throw bad();
+  return {accounts:verified,hasMore:page.hasMore,overlay:{provider,originalOutputTokens,configuredOutputTokens,maximumResponseTokens}};
+}
+
+function PersonalBuildCapacity() {
+  const [visible,setVisible] = useState(false);
+  const view = useRead(visible ? '/api/v1/platform/finance/personal-capacity' : null,personalCapacityPage);
+  if (!visible) return <button type="button" onClick={() => setVisible(true)}>Read personal Build capacity</button>;
+  const page = view.error ? undefined : view.data;
+  return <Panel title="Personal Build capacity"
+    actions={<button type="button" onClick={() => void view.refetch()}>Refresh personal Build capacity</button>}>
+    <Feedback error={view.error} pending={view.isPending}/>
+    {page && <>
+      <Table caption="Personal Build capacity accounts" data={page.accounts} columns={[
+        {key:'scope'}, {key:'provider'}, {key:'resource',title:'Resource unit'}, {key:'capacity',title:'Declared capacity'},
+        {key:'confirmedConsumed',title:'Confirmed consumption'}, {key:'assumedCeilingExposure',title:'Assumed ceiling exposure'},
+        {key:'effectiveCommitted',title:'Effective commitment'}, {key:'reserved',title:'Held reservations'},
+        {key:'unknownActualUsageCount',title:'Attempts with unknown usage'},
+      ]}/>
+      {page.hasMore && <p>Only the first 100 accounts are shown.</p>}
+      {page.overlay && <Table caption="Configured output overlay" data={[page.overlay]} columns={[
+        {key:'provider'}, {key:'originalOutputTokens',title:'Baseline output tokens'},
+        {key:'configuredOutputTokens',title:'Configured output tokens'}, {key:'maximumResponseTokens',title:'Maximum response tokens'},
+      ]}/>}
+    </>}
   </Panel>;
 }

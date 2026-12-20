@@ -825,3 +825,9 @@ Historical personal output manifests share an 8 KiB read limit at host,
 Worker and sender startup. It accommodates ten indented original attempt
 bindings with the longest supported provider identifier. The exact file pin,
 individual identities and all capacity ceilings are still checked.
+
+The owner capacity endpoint and the installation finance panel show confirmed
+consumption, assumed ceiling exposure, effective commitment and the number of
+attempts with unknown usage. Held reservations and the configured output
+overlay remain separate. The existing personal-capacity CLI emits the same
+read-only response.

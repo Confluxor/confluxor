@@ -1,5 +1,8 @@
 # Changelog
 
+- Expose confirmed usage, assumed ceiling exposure, effective commitment and
+  unresolved usage separately in the existing owner capacity view.
+
 - Persist canonical stage evidence digests so a settled author or reviewer
   can advance the Build immediately after a restart. Preserve the existing
   provider request identifier and diff protocol.

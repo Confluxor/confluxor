@@ -1053,6 +1053,31 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             retainedDispatch == nextDispatch, "Revocation preserves the successor's exact unresolved dispatch");
         Check(afterRevocation.Reservations.Any(row => row.JobId == freshChild.Id &&
             row.Actual is null && row.AssumedCeilingExposure == 64), "Revocation preserves unknown usage and the full assumed exposure");
+        Check(await store.ReadPersonalCapacityAsync(actor, actor, default) is null,
+            "A personal capacity read requires its own bootstrapped workspace");
+        using (var personalWorkspace = new NpgsqlCommand("""
+            INSERT INTO orchestration.personal_workspace VALUES(true,$1,$2,1,$3,$4,'Disposable Build workspace')
+            """, connection))
+        {
+            personalWorkspace.Parameters.AddWithValue(workspace);
+            personalWorkspace.Parameters.AddWithValue(actor);
+            personalWorkspace.Parameters.AddWithValue(Guid.NewGuid());
+            personalWorkspace.Parameters.AddWithValue(Guid.NewGuid());
+            Check(await personalWorkspace.ExecuteNonQueryAsync() == 1, "Seed the fixture's already-provisioned personal workspace");
+        }
+        var personalGlobal = afterRevocation.Accounts.Single(row => row.Definition.Scope == CapacityScope.Global &&
+            row.Definition.Resource == outputTokens).Definition.Id;
+        var capacityReader = new PostgreSqlOrchestrationPersistence(source)
+        {
+            ReadPersonalOutputPolicy = () => new(1, actor, workspace, route.ProviderId, personalGlobal, Guid.NewGuid(), 64, 128)
+        };
+        var capacityPage = await capacityReader.ReadPersonalCapacityAsync(actor, actor, default);
+        Check(await capacityReader.ReadPersonalCapacityAsync(actor, Guid.NewGuid(), default) is null &&
+            capacityPage is { ConfiguredOutputOverlay: { OriginalOutputTokens: 64, ConfiguredOutputTokens: 128 } } &&
+            capacityPage.Accounts.Single(row => row.Scope == "Global" && row.Resource == "OutputTokens") is
+                { Capacity: 64, ConfirmedConsumed: 0, AssumedCeilingExposure: 64, Reserved: 0, EffectiveCommitted: 64,
+                    UnknownActualUsageCount: 1 },
+            "Owner capacity distinguishes confirmed usage, conservative exposure, effective commitment and the overlay");
         var historical = afterRevocation.Jobs.Single(entry => entry.Work.Id == child.Id);
         Check((historical with { Work = historical.Work with { Resources = stopped.Work.Resources } }) == stopped &&
             historical.Work.Resources.SequenceEqual(stopped.Work.Resources),
@@ -1103,6 +1128,10 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             $"Exact authenticated receipt replay does not reread the sender: {replayedByOperator.Status}/{verifiedJournal.Reads}");
         Check((await store.ReadEngineeringRunAsync(freshChild.Id, default)) is { HasExactReceipt: true } observed &&
             observed.LastTerminalReference == $"execution:{nextDispatch:N}", "Receipt recovery preserves exact engineering output authority");
+        Check((await capacityReader.ReadPersonalCapacityAsync(actor, actor, default))!.Accounts
+            .Single(row => row.Scope == "Global" && row.Resource == "OutputTokens") is
+                { ConfirmedConsumed: 31, AssumedCeilingExposure: 0, EffectiveCommitted: 31, UnknownActualUsageCount: 0 },
+            "The read-only capacity view switches from an assumed ceiling to exact reported consumption");
         Console.WriteLine("PASS scoped operator recovery from the authenticated subscription journal");
         Console.WriteLine("PASS durable maintenance epoch excludes fresh effects and retains unresolved operations and accounting");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");

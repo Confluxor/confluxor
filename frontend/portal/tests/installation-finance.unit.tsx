@@ -55,6 +55,22 @@ it('never fetches financial accounts for a configuration grant', async () => {
   const {calls}=fixture(async () => reply({},503),false);
   await screen.findByRole('alert'); expect(calls.some(path => path.includes('finance'))).toBe(false);
 });
+it('reads personal capacity only on request and displays reported and assumed amounts separately', async () => {
+  const personal='/api/v1/platform/finance/personal-capacity';
+  const {calls}=fixture(async url => url.pathname===personal ? reply({version:1,hasMore:false,accounts:[
+    {scope:'Global',provider:null,resource:'OutputTokens',capacity:32768,confirmedConsumed:1000,assumedCeilingExposure:2048,
+      effectiveCommitted:3048,reserved:50622,unknownActualUsageCount:3,credential:'private fixture'},
+  ],configuredOutputOverlay:{provider:'fixture',originalOutputTokens:32768,configuredOutputTokens:230891,maximumResponseTokens:45056}}) : reply(page));
+  const read=await screen.findByRole('button',{name:'Read personal Build capacity'});
+  expect(calls).not.toContain(personal);
+  fireEvent.click(read);
+  await screen.findByRole('table',{name:'Personal Build capacity accounts'});
+  expect(screen.getByRole('columnheader',{name:'Attempts with unknown usage'})).toBeTruthy();
+  for (const amount of ['1000','2048','3048','50622','3','230891','45056'])
+    expect(screen.getByRole('cell',{name:amount})).toBeTruthy();
+  expect(screen.queryByText('private fixture')).toBeNull();
+  expect(calls).toContain(personal);
+});
 it.each([401,403,404])('hides the financial projection on a scoped %i', async status => {
   const {calls}=fixture(async () => reply({},status));
   await waitFor(() => expect(calls.some(path=>path.includes('finance'))).toBe(true));

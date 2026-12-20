@@ -20,10 +20,12 @@ internal static class SubscriptionAdministrationChecks
     {
         if (OperatingSystem.IsWindows() || !OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException();
-        var deployment = Guid.NewGuid();
         var admin = Guid.NewGuid();
+        var deployment = admin;
+        var anotherOperator = Guid.NewGuid();
         const string model = "gpt-6.2-sol";
         const string path = "/api/v1/platform/provider-configuration/input-limits";
+        const string capacityPath = "/api/v1/platform/finance/personal-capacity";
         var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "diagnostics", "v02", $"subscription-admin-{Guid.NewGuid():N}"),
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var prior = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE");
@@ -33,8 +35,9 @@ internal static class SubscriptionAdministrationChecks
             var grantBytes = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 version = 1, deployment,
-                grants = new[] { "installation.providers.read", "installation.engineering.read", "installation.providers.configure" }
-                    .Select(operation => new { principal = admin, operation })
+                grants = new[] { "installation.providers.read", "installation.engineering.read", "installation.providers.configure",
+                    "installation.finance.read" }.Select(operation => new { principal = admin, operation })
+                    .Append(new { principal = anotherOperator, operation = "installation.finance.read" })
             });
             File.WriteAllBytes(grants, grantBytes);
             InstallationGrantActivation.Activate(grants, deployment, InstallationGrantActivation.First,
@@ -49,12 +52,12 @@ internal static class SubscriptionAdministrationChecks
             await using var registry = new ProviderRegistry();
             gateway.Register(registry, null, new FileEngineeringCandidateStore(directory.FullName));
             var capabilities = registry.ListEnabled().Single().Capabilities;
-            var issuer = new FixtureIssuer(admin);
+            var issuer = new FixtureIssuer(admin, anotherOperator);
             var identity = new ManagementIdentity(new(issuer, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical,
                 CryptoRequirement.Classical), TimeProvider.System), [issuer], "management");
             var settings = ManagementOperationalConfiguration.Read(key => key == "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID"
                 ? deployment.ToString("D") : null);
-            var store = new FixtureStore();
+            var store = new FixtureStore(deployment, admin);
             var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
             builder.Services.AddRouting();
             builder.WebHost.UseKestrel(options => { options.Limits.MaxRequestBodySize = 0; options.Listen(IPAddress.Loopback, 0); });
@@ -91,10 +94,54 @@ internal static class SubscriptionAdministrationChecks
             var changed = await Send(body: Update(first, 0, 4));
             check(changed.Status == HttpStatusCode.OK && changed.Body.GetProperty("revision").GetInt64() == 1 &&
                 changed.Body.GetProperty("routes")[0].GetProperty("source").GetString() == "route", "authorized limit is auditable as route configuration");
+            check((await Send(body: Update(Guid.NewGuid(), 1, 2000, 65537))).Status == HttpStatusCode.UnprocessableEntity &&
+                store.Changes.Count == 1, "valid request shape with an unsupported route ceiling returns 422 without a write");
+            check((await Send(body: Update(Guid.NewGuid(), 0, 3))).Status == HttpStatusCode.Conflict &&
+                store.Changes.Count == 1, "a stale expected revision returns conflict without a write");
             check((await Send(body: Update(Guid.NewGuid(), 1, 2))).Status == HttpStatusCode.OK &&
                 (await Send(body: Update(first, 0, 4))).Body.GetProperty("routes")[0].GetProperty("maximumWords").GetInt32() == 4 &&
                 (await Send()).Body.GetProperty("routes")[0].GetProperty("maximumWords").GetInt32() == 2,
                 "exact replay returns historical revision and latest read still uses current revision");
+            var latest = await Send();
+            check(latest.Body.GetProperty("routes")[0].GetProperty("storedOverride").GetProperty("maximumWords").GetInt32() == 2,
+                "stored override is disclosed separately from the effective input limit");
+
+            async Task<(HttpStatusCode Status, JsonElement Body)> Capacity(string? bearer, string query = "", bool body = false)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, capacityPath + query);
+                if (bearer is not null) request.Headers.Authorization = new("Bearer", bearer);
+                if (body) request.Content = new StringContent("{}");
+                using var response = await http.SendAsync(request);
+                var bytes = await response.Content.ReadAsByteArrayAsync();
+                return (response.StatusCode, bytes.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(bytes));
+            }
+            check((await Capacity(null)).Status == HttpStatusCode.Unauthorized &&
+                (await Capacity("viewer")).Status == HttpStatusCode.Unauthorized,
+                "capacity read requires a verified finance identity and scope");
+            check((await Capacity("other")).Status == HttpStatusCode.Forbidden,
+                "a finance grant cannot disclose another installation owner's personal capacity");
+            check((await Capacity("admin", "?limit=1")).Status == HttpStatusCode.BadRequest &&
+                (await Capacity("admin", body: true)).Status == HttpStatusCode.BadRequest,
+                "the personal capacity endpoint refuses query parameters and request bodies");
+            store.Audit.Clear();
+            check((await Capacity("admin")).Status == HttpStatusCode.Forbidden &&
+                store.Audit is [{ Outcome: GovernanceOutcome.Denied }],
+                "missing personal workspace records a capacity denial without recording an allow decision");
+            store.Capacity = new(1, [new("Global", null, "OutputTokens", 32768, 1000, 50622, null, null)
+                { AssumedCeilingExposure = 2048, UnknownActualUsageCount = 3 }], false)
+                { ConfiguredOutputOverlay = new(gateway.Route.ProviderId, 32768, 230891, 45056) };
+            var funding = await Capacity("admin");
+            var account = funding.Body.GetProperty("accounts")[0];
+            var overlay = funding.Body.GetProperty("configuredOutputOverlay");
+            check(funding.Status == HttpStatusCode.OK && account.GetProperty("capacity").GetInt32() == 32768 &&
+                account.GetProperty("consumed").GetInt32() == 1000 && account.GetProperty("reserved").GetInt32() == 50622 &&
+                account.GetProperty("confirmedConsumed").GetInt32() == 1000 &&
+                account.GetProperty("assumedCeilingExposure").GetInt32() == 2048 &&
+                account.GetProperty("effectiveCommitted").GetInt32() == 3048 &&
+                account.GetProperty("unknownActualUsageCount").GetInt32() == 3 &&
+                overlay.GetProperty("configuredOutputTokens").GetInt32() == 230891 &&
+                overlay.GetProperty("maximumResponseTokens").GetInt32() == 45056,
+                "authorized capacity preserves declared limits, settled usage, reservations and the separate overlay");
 
             int calls = 0;
             var adapter = new GatewayInferenceProvider(gateway, capabilities, () => new Handler(async (message, token) =>
@@ -135,24 +182,36 @@ internal static class SubscriptionAdministrationChecks
         }
     }
 
-    private sealed class FixtureIssuer(Guid id) : IApiIdentityLinks, IApiIssuerAdapter
+    private sealed class FixtureIssuer(Guid id, Guid anotherOperator) : IApiIdentityLinks, IApiIssuerAdapter
     {
         public string Issuer => "subscription-input-fixture";
-        public ApiIdentityLink? FindVerified(string issuer, string subject) => issuer == Issuer && subject == "operator"
-            ? new(id, ApiIdentityKind.User) : null;
+        public ApiIdentityLink? FindVerified(string issuer, string subject) => issuer == Issuer ? subject switch
+        {
+            "operator" => new(id, ApiIdentityKind.User),
+            "other" => new(anotherOperator, ApiIdentityKind.User),
+            _ => null
+        } : null;
         public VerifiedApiToken? VerifyAccessToken(string token)
         {
             var now = DateTimeOffset.UtcNow.AddSeconds(-1);
-            if (token is not ("viewer" or "admin")) return null;
-            return new(Issuer, "operator", "management", token == "admin"
-                ? ["platform:providers:read", "platform:engineering:read", "platform:providers:configure"]
-                : ["platform:providers:read"], now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical);
+            if (token is not ("viewer" or "admin" or "other")) return null;
+            return new(Issuer, token == "other" ? "other" : "operator", "management", token switch
+            {
+                "admin" => ["platform:providers:read", "platform:engineering:read", "platform:providers:configure", "platform:finance:read"],
+                "other" => ["platform:finance:read"],
+                _ => ["platform:providers:read"]
+            }, now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical);
         }
     }
 
-    private sealed class FixtureStore : ISubscriptionInputLimitConfiguration, IGovernanceDecisionJournal
+    private sealed class FixtureStore(Guid installation, Guid owner) : ISubscriptionInputLimitConfiguration, IGovernanceDecisionJournal,
+        IPersonalCapacityReader
     {
         public List<SubscriptionInputLimitChange> Changes { get; } = [];
+        public List<GovernanceAttribution> Audit { get; } = [];
+        public PersonalCapacityPage? Capacity { get; set; }
+        public Task<PersonalCapacityPage?> ReadPersonalCapacityAsync(Guid deployment, Guid actor, CancellationToken token) =>
+            Task.FromResult(deployment == installation && actor == owner ? Capacity : null);
         public Task<SubscriptionInputLimitState> ReadSubscriptionInputLimitsAsync(Guid deployment, CancellationToken token,
             long? throughRevision = null)
         {
@@ -176,8 +235,11 @@ internal static class SubscriptionAdministrationChecks
             return Task.FromResult(200);
         }
 
-        public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision, SecurityDecision classification, CancellationToken token) =>
-            Task.CompletedTask;
+        public Task RecordGovernanceDecisionAsync(GovernanceAttribution decision, SecurityDecision classification, CancellationToken token)
+        {
+            Audit.Add(decision);
+            return Task.CompletedTask;
+        }
     }
 }
 

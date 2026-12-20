@@ -94,6 +94,15 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
         return 73; // Author debit is intentionally withheld until the next process.
     throw new InvalidOperationException($"Fixture failed at author interruption''',
 ).replace(
+    '    await backlog.InitializeAsync(ct);',
+    '''    await backlog.InitializeAsync(ct);
+    if (Environment.GetEnvironmentVariable("FIXTURE_REVIEW_RECOVERY") == "1")
+    {
+        var promotion = await store.TransactAsync(tx => tx.ChangeMembership(workspaceId, admin, actor,
+            tx.FindMembership(workspaceId, actor)!.Revision, MembershipChange.ChangeRole, WorkspaceRole.Administrator), ct);
+        Require(promotion == SchedulingStatus.Applied, "enrol the synthetic requester as a recovery administrator before admission");
+    }''',
+).replace(
     'IEngineeringOutputStore outputs = action == "execute"',
     'IEngineeringOutputStore outputs = action is "execute" or "author"',
 ).replace(
@@ -106,8 +115,40 @@ typeof(StockEngineeringCatalog).GetField("qualifiedSourceFixture",
 }
 if (action == "resume")''',
 ).replace(
+    'if (action == "resume")',
+    '''if (action == "recover-stage")
+{
+    var intent = acquisition.Intent;
+    var parent = await store.ReadEngineeringRunAsync(intent.Run, ct);
+    var checkpoint = parent.Current ?? throw new InvalidOperationException("read exact recovery parent");
+    var role = (await store.ReadBuildStageClockAsync(intent, ct))?.Stage switch
+    {
+        BuildStage.Review => "review",
+        BuildStage.AuthorRevision => "author-revision",
+        BuildStage.ReviewRevision => "review-revision",
+        _ => throw new InvalidOperationException("find interrupted stage"),
+    };
+    var original = await store.ReadPriorStageAsync($"v02-stage:{intent.Run:N}:{checkpoint.Id:N}:{role}:", ct)
+        ?? throw new InvalidOperationException("read original attempt");
+    var predecessor = await store.ReadEngineeringRunAsync(original.Job, ct);
+    Require(predecessor.Job is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false },
+        "retain the original uncertain attempt");
+    var pending = predecessor.Job!;
+    var successor = Guid.NewGuid();
+    var approval = new BuildStageRecovery(Guid.NewGuid(), actor, original.Job, pending.DispatchId!.Value,
+        pending.Version, successor, 2, DateTimeOffset.UtcNow.AddSeconds(30));
+    var (registered, _) = await workflow.ContinueAsync(workspaceId, intent.Task, actor, intent.Run, ct, Current, approval);
+    Require(registered is { Status: SchedulingStatus.Applied, Job.State: ScheduledState.Queued } &&
+        registered.Job.Work.Id == successor, $"register exact stage successor ({registered.Status}/{registered.Reason})");
+    return 77;
+}
+if (action == "resume")''',
+).replace(
     '    if (completed is { Status: SchedulingStatus.Denied, Job.State: ScheduledState.Completed })',
-    '''    if (intent.Policy.BuildPolicy is not null && completed.Status == SchedulingStatus.Deferred)
+    '''    if (intent.Policy.BuildPolicy is not null &&
+        (completed.Reason == SchedulingReason.UncertainDispatch || completed.Job?.State == ScheduledState.ReconciliationRequired))
+        return 78;
+    if (intent.Policy.BuildPolicy is not null && completed.Status == SchedulingStatus.Deferred)
     {
         var stage = await store.ReadBuildStageClockAsync(intent, ct);
         Console.WriteLine($"Durable checkpoint {stage?.State}/{stage?.Stage} ({completed.Reason})");
@@ -140,7 +181,7 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
     def test_metered_monetary(self):
         self.run_build("MeteredMonetary", "fixture-metered", 4 * AMOUNT)
 
-    def run_build(self, funding, provider, maximum, durable=False):
+    def run_build(self, funding, provider, maximum, durable=False, interrupt_stage=None):
         runtime = self.runtime
         driver = runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
         def invoke(action, env=None):
@@ -157,6 +198,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         container = str(peer["repositoryId"])
         calls = []
         failures = []
+        self.interrupt_stage = interrupt_stage
+        self.interrupted_dispatch = None
         endpoint, der, publish_debit = self.funded_recipient(funding, provider, calls, failures)
         env, qualification, expiry = self.funded_qualification(funding, provider, endpoint, der)
         catalog = self.local / "qualified-catalog.json"
@@ -184,7 +227,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=130,
                          heartbeatSeconds=2, maximumAttempts=2)
             policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=120, maximumInputBytes=229376,
-                maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096, maximumFinalOutputBytes=8192,
+                maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=8192 if interrupt_stage is not None else 4096,
+                maximumFinalOutputBytes=8192,
                 maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0, maximumRevisionRounds=1,
                 stages=[stage] * 9)
         profiles = dict(version=1, policies=[policy])
@@ -204,6 +248,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             WORK_SOURCE_FIXTURE_FILE=str(fixture_file), WORK_SOURCE_FIXTURE_SHA256=fixture_pin,
             WORK_SOURCES=json.dumps([source])).items()})
         env.update(FIXTURE_FUNDING=funding, FIXTURE_PROJECT=project, FIXTURE_POLICY=policy["id"], FIXTURE_OPERATION=str(uuid.uuid4()))
+        if interrupt_stage is not None:
+            env["FIXTURE_REVIEW_RECOVERY"] = "1"
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
         for key in ("PATH", "PGHOST", "PGPORT", "PGUSER", "PGDATABASE"):
             env[key] = runtime.env[key]
@@ -232,6 +278,15 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 time.sleep(0.2)
             self.fail("The disposable PostgreSQL fixture did not reopen after its controlled restart")
 
+        def uncertain_capacity():
+            dispatch = str(uuid.UUID(self.interrupted_dispatch))
+            result = runtime.sql("orchestrix_test", "SELECT j.state,j.terminal_confirmed,a.resource_kind,"
+                "r.reserved_amount,r.held_amount,r.actual_amount,r.settlement_basis FROM orchestration.scheduled_jobs j "
+                "JOIN accounting.resource_reservations r USING(job_id) "
+                "JOIN accounting.capacity_accounts a USING(account_id) "
+                f"WHERE j.dispatch_id='{dispatch}' ORDER BY a.resource_kind, r.account_id")
+            return [row.split("|") for row in result.stdout.strip().splitlines()]
+
         if durable:
             run("execute", 76)
             self.assertEqual([], calls, "Admission does not dispatch the author")
@@ -249,9 +304,18 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             for expected_calls, next_stage in enumerate(
                 ("Reviewing/Review", "Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"), 1
             ):
-                restart_database()
+                if interrupt_stage == expected_calls - 1:
+                    run("resume", 78)
+                    self.assertEqual(expected_calls, len(calls))
+                    original_capacity = uncertain_capacity()
+                    run("resume", 78)
+                    self.assertEqual(expected_calls, len(calls), "Without exact approval the interrupted stage never replays")
+                    run("recover-stage", 77)
+                    self.assertEqual(expected_calls, len(calls), "Registering the successor does not send")
+                else:
+                    restart_database()
                 self.assertEqual(f"Durable checkpoint {next_stage} (None)", run("resume", 75))
-                self.assertEqual(expected_calls, len(calls))
+                self.assertEqual(expected_calls + int(self.interrupted_dispatch is not None), len(calls))
             restart_database()
         packet = run("resume", 0)
         export = json.loads(packet)
@@ -263,9 +327,10 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
         stages = {stage["Role"]: stage for stage in export["Stages"]}
         roles = ["author", "review", "author-revision", "review-revision"]
         self.assertEqual(set(roles) | {"verify"}, set(stages))
-        self.assertEqual([stages[role]["Dispatch"] for role in roles], calls)
-        self.assertEqual(len(roles), len(set(calls)))
-        self.assertEqual(calls[-2:], [export["AuthorDispatch"], export["ReviewDispatch"]])
+        accepted = [dispatch for dispatch in calls if dispatch != self.interrupted_dispatch]
+        self.assertEqual([stages[role]["Dispatch"] for role in roles], accepted)
+        self.assertEqual(len(roles) + int(interrupt_stage is not None), len(set(calls)))
+        self.assertEqual(accepted[-2:], [export["AuthorDispatch"], export["ReviewDispatch"]])
         for role in roles:
             stage = stages[role]
             self.assertTrue(stage["Settlement"] and stage["TerminalConfirmed"])
@@ -279,7 +344,14 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             else:
                 self.assertFalse(money)
         self.assertEqual(export["ExportDigest"], json.loads(run("export", 0))["ExportDigest"])
-        self.assertEqual(len(roles), len(calls))
+        self.assertEqual(len(roles) + int(interrupt_stage is not None), len(calls))
+        if interrupt_stage is not None:
+            self.assertEqual(calls[interrupt_stage], self.interrupted_dispatch)
+            self.assertEqual(original_capacity, uncertain_capacity(), "The successor leaves the original ledger unchanged")
+            self.assertIn(["4", "f", "5", "1024", "0", "", "2"], original_capacity,
+                          "Unknown subscription usage still commits its full output-token ceiling")
+            self.assertIn(["4", "f", "9", "1", "0", "0", ""], original_capacity,
+                          "An uncertain attempt releases occupancy independently of consumption")
         print(f"{funding}: GitHub import admitted, four distinct author/review calls settled, "
               "protected Docker check passed, exact export survived restart.", flush=True)
 
@@ -380,6 +452,9 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
             def do_POST(self):
                 try:
                     response = self.reply()
+                    if response is None:
+                        self.send_error(502)
+                        return
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(response)))
@@ -406,12 +481,18 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                                  (permit["inputTokens"], permit["outputTokens"], permit["reservedUsd"]))
                 case.assertNotIn(dispatch, calls)
                 for previous in calls:
+                    if previous == getattr(case, "interrupted_dispatch", None):
+                        continue
                     settled = runtime.sql("orchestrix_test", "SELECT count(*) FROM accounting.settlement_events "
                         "WHERE terminal_confirmed AND evidence_reference='execution:" + uuid.UUID(previous).hex + "'")
                     case.assertEqual("1", settled.stdout.strip())
-                number = len(calls)
+                number = len(calls) - int(getattr(case, "interrupted_dispatch", None) is not None)
                 prompt = json.loads(permit["prompt"])
                 case.assertEqual(("author-v3", "review-v3", "author-v3", "review-v3")[number], prompt["stage"])
+                if getattr(case, "interrupt_stage", None) == number and case.interrupted_dispatch is None:
+                    case.interrupted_dispatch = dispatch
+                    calls.append(dispatch)
+                    return None
                 text = local.document(local.BEFORE.replace("lower <", "lower <="))
                 result = dict(version=3, policy=prompt["policy"])
                 if number in (0, 2):
@@ -460,6 +541,30 @@ class DurableFundedImportedBuild(FundedImportedBuild):
 
     def test_durable_subscription_restarts_each_stage(self):
         self.run_build("Subscription", "fixture-subscription", 0, durable=True)
+
+
+class DurableReviewerRecovery(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_uncertain_reviewer_accepts_an_exact_successor_only(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, interrupt_stage=1)
+
+
+class DurableAuthorRevisionRecovery(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_uncertain_revision_accepts_an_exact_successor_only(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, interrupt_stage=2)
+
+
+class DurableReviewRevisionRecovery(FundedImportedBuild):
+    test_subscription = None
+    test_metered_monetary = None
+
+    def test_uncertain_revision_review_accepts_an_exact_successor_only(self):
+        self.run_build("Subscription", "fixture-subscription", 0, durable=True, interrupt_stage=3)
 
 
 if __name__ == "__main__":
