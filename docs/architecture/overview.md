@@ -763,7 +763,10 @@ maintenance checks.
 
 Migration 1054 adds an immutable adoption link from a typed successor to a
 legacy predecessor's completed author and uncertain reviewer. The authorized
-adoption action checks the same sealed source digest and original stage
+adoption action verifies each sealed source artifact by its own SHA-256 and
+compares their execution-relevant content. The capture run ID and timestamp
+may differ; file bytes, Git identity, source instruction, policy and repository
+must match. It also checks the original stage
 receipts, records the author artifact hash and moves only the successor to
 Review. Core re-evaluates the original proposal against the successor policy
 after validating its strict structure and source preimages. The original

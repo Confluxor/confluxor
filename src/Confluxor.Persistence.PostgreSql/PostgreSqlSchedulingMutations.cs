@@ -159,7 +159,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             binding.Source.Digest != adoption.SourceDigest ||
             await ReadAuthorityJobAsync(db, adoption.PredecessorRun, token) is not { } oldParent ||
             await ReadCheckpointEventAsync(db, adoption.PredecessorRun, false, token) is not { } oldCheckpoint ||
-            oldCheckpoint.Inputs.EngineeringIntent?.Source.Digest != adoption.SourceDigest)
+            oldCheckpoint.Inputs.EngineeringIntent?.Source.SourcePolicy != binding.Source.SourcePolicy ||
+            oldCheckpoint.Inputs.EngineeringIntent?.Source.Repository != binding.Source.Repository)
             return false;
         var author = await ReadEngineeringRunAsync(db, adoption.AuthorJob, token);
         var review = await ReadEngineeringRunAsync(db, adoption.ReviewJob, token);

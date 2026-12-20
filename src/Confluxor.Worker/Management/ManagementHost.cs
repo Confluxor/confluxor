@@ -398,6 +398,7 @@ public static class ManagementHost
                 if (!await sources.EngineeringSourceBaselinesAvailableAsync(probe.Token))
                     throw new InvalidOperationException("Local source capture requires the append-only baseline schema.");
                 localSource = new(sourcePolicies, localSourceArtifacts, minimumFreeBytes);
+                workflow?.ConfigureSourceEquivalence(localSource);
             }
             startupStage = "engineering-build-policy";
             var localBuildFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE");

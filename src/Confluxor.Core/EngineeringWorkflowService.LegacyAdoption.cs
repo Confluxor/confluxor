@@ -6,11 +6,17 @@ namespace Confluxor.Core.Workflows;
 
 public sealed partial class EngineeringWorkflowService
 {
+    private IEngineeringSourceEquivalence? sourceEquivalence;
+
+    public void ConfigureSourceEquivalence(IEngineeringSourceEquivalence verifier) =>
+        sourceEquivalence = sourceEquivalence is null ? verifier :
+            throw new InvalidOperationException("Source equivalence is already configured.");
+
     /// <summary>Adopt a completed legacy author without dispatching either stage.</summary>
     public async Task<bool> AdoptLegacyBuildAuthorAsync(Guid workspace, Guid task, Guid principal,
         Guid successorRun, Func<bool> currentIdentity, CancellationToken token)
     {
-        if (storage is not ILegacyBuildAuthorAdoptionStore adoptionStore ||
+        if (storage is not ILegacyBuildAuthorAdoptionStore adoptionStore || sourceEquivalence is null ||
             plans is not IQualifiedImportedBuildStages qualified || outputs is null ||
             !currentIdentity() ||
             await scheduler.ReadCheckpointAsync(successorRun, 0, token) is not
@@ -28,10 +34,11 @@ public sealed partial class EngineeringWorkflowService
             oldCheckpoint.Inputs.EngineeringIntent is not { } oldBinding ||
             oldBinding.Intent is not { Imported: true, Mode: WorkflowMode.Build, Policy.BuildPolicy: null } oldIntent ||
             oldIntent.Run != predecessor || oldIntent.Workspace != workspace || oldIntent.Task != task ||
-            oldIntent.Principal != principal || oldBinding.Source.Digest != binding.Source.Digest ||
+            oldIntent.Principal != principal ||
             oldBinding.Source.Repository != binding.Source.Repository ||
             oldBinding.Source.SourcePolicy != binding.Source.SourcePolicy ||
-            oldIntent.TaskContentRevision is not null && oldIntent.TaskContentRevision != intent.TaskContentRevision)
+            oldIntent.TaskContentRevision is not null && oldIntent.TaskContentRevision != intent.TaskContentRevision ||
+            !await sourceEquivalence.SameContentAsync(oldBinding.Source, binding.Source, token))
             return false;
 
         var authorPrefix = $"v02-stage:{predecessor:N}:{oldCheckpoint.Id:N}:author:";
@@ -58,6 +65,7 @@ public sealed partial class EngineeringWorkflowService
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response)));
         var adoption = new LegacyBuildAuthorAdoption(successorRun, predecessor, authorRef.Job, authorDispatch,
             reviewRef.Job, reviewDispatch, binding.Source.Digest, digest);
-        return await adoptionStore.AdoptLegacyBuildAuthorAsync(binding, checkpoint.Id, adoption, currentIdentity, token);
+        return await adoptionStore.AdoptLegacyBuildAuthorAsync(binding, checkpoint.Id, adoption,
+            oldBinding.Source.Digest, currentIdentity, token);
     }
 }

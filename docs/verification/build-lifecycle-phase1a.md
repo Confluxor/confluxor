@@ -14,7 +14,7 @@ focused pre-activation evidence; the revised Host is not installed yet.
 A superseding typed run with a legacy predecessor waits before author dispatch.
 The administrator-only `POST /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}/adopt-legacy-author`
 action verifies the predecessor's exact completed author receipt, retained
-response, uncertain reviewer identity, source digest and unresolved consumption
+response, uncertain reviewer identity, both immutable source artifacts and unresolved consumption
 exposure (a held amount or assumed ceiling). It
 records one immutable link and advances only the successor to Review. Replay
 requires the same evidence. The Worker rereads and hashes the original
@@ -25,6 +25,17 @@ authority and capacity; the predecessor's unknown use remains reserved.
 The database stage-authority check revalidates the original completed author
 and uncertain review at registration and dispatch. A late confirmed original
 review prevents another reviewer effect.
+
+The pilot exposed a cross-run hash defect: source artifacts include the run ID
+and capture time, so a typed successor cannot have the predecessor's complete
+artifact SHA-256. Adoption now validates each artifact independently and
+compares all serialized source content after excluding only those two
+capture-local fields. The database checks both distinct artifact hashes in the
+same adoption transaction. A focused source-capture regression rejects changed
+file bytes, and the legacy and portable PostgreSQL adoption regressions pass
+with distinct hashes while preserving the original unknown-usage holds.
+The affected checks are `dotnet tests/Confluxor.Workflows.Tests/bin/Debug/net10.0/Confluxor.Workflows.Tests.dll --source-equivalence`
+and `python3 -I -B tests/independent/persistence/test_t05_postgresql.py T05LegacyBuildAdoptionAcceptance`.
 
 Migrations 54 and 1054 add the link without changing historical migration
 hashes or existing rows. The portable SQL boundary and both native migration

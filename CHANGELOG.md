@@ -1,5 +1,10 @@
 # Changelog
 
+- Correct legacy Build adoption for separately sealed predecessor and
+  successor source artifacts. Each SHA-256 remains verified; only run ID and
+  capture time are excluded from semantic source comparison. The original
+  uncertain review and reservations remain unchanged.
+
 - Allow disabled-sender mixed-history rebinding to retain an expired personal
   qualification that deferred before any claim, dispatch, reservation or
   settlement. The inert record stays durable; active or uncertain work still

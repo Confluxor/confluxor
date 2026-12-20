@@ -385,7 +385,8 @@ public sealed partial class EngineeringWorkflowService
                 var oldParent = predecessorCheckpoint.Job;
                 var adoptedResponse = author.Job?.DispatchId == adopted.AuthorDispatch &&
                     oldParent is not null && predecessorCheckpoint.Current is { } oldCheckpoint &&
-                    oldBinding?.Source.Digest == adopted.SourceDigest &&
+                    oldBinding?.Source.Repository == intent?.Source.Repository &&
+                    oldBinding?.Source.SourcePolicy == intent?.Source.SourcePolicy &&
                     adopted.SourceDigest == intent?.Source.Digest &&
                     author.HasExactReceipt && !author.HasConflictingReceipt &&
                     author.ConfirmsGeneratedStage(oldParent, oldCheckpoint, "author", adopted.AuthorDispatch) &&

@@ -101,11 +101,19 @@ public sealed record BuildStageOutput(BuildStageAttempt Attempt, Guid Job, Guid 
 public sealed record LegacyBuildAuthorAdoption(Guid SuccessorRun, Guid PredecessorRun, Guid AuthorJob,
     Guid AuthorDispatch, Guid ReviewJob, Guid ReviewDispatch, string SourceDigest, string OutputDigest);
 
+/// <summary>Verifies two immutable source artifacts and compares their execution-relevant content.</summary>
+public interface IEngineeringSourceEquivalence
+{
+    Task<bool> SameContentAsync(EngineeringSourceBaseline predecessor, EngineeringSourceBaseline successor,
+        CancellationToken token);
+}
+
 public interface ILegacyBuildAuthorAdoptionStore
 {
     Task<LegacyBuildAuthorAdoption?> ReadLegacyBuildAuthorAdoptionAsync(Guid successorRun, CancellationToken token);
     Task<bool> AdoptLegacyBuildAuthorAsync(EngineeringIntentExecution successor, Guid checkpoint,
-        LegacyBuildAuthorAdoption adoption, Func<bool> currentIdentity, CancellationToken token);
+        LegacyBuildAuthorAdoption adoption, string predecessorSourceDigest,
+        Func<bool> currentIdentity, CancellationToken token);
 }
 
 public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,

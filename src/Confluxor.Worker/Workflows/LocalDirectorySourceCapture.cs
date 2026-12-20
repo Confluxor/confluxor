@@ -6,7 +6,7 @@ using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Workflows;
 
-internal sealed partial class LocalDirectorySourceCapture
+internal sealed partial class LocalDirectorySourceCapture : IEngineeringSourceEquivalence
 {
     private const int MaxFiles = 128;
     private const int MaxFileBytes = 1024 * 1024;
@@ -125,6 +125,28 @@ internal sealed partial class LocalDirectorySourceCapture
             return value;
         }
         catch (JsonException) { return null; }
+    }
+
+    public async Task<bool> SameContentAsync(EngineeringSourceBaseline predecessor,
+        EngineeringSourceBaseline successor, CancellationToken token)
+    {
+        if (predecessor.Run == successor.Run || predecessor.Workspace != successor.Workspace ||
+            predecessor.Repository != successor.Repository || predecessor.SourcePolicy != successor.SourcePolicy)
+            return false;
+        var oldSource = await ReadAsync(predecessor, token);
+        var newSource = await ReadAsync(successor, token);
+        if (oldSource is null || newSource is null) return false;
+        // Each read authenticates the whole immutable artifact. Only these two capture-local
+        // metadata fields may differ; file bytes, Git identity and source instruction stay pinned.
+        var canonicalOld = JsonSerializer.SerializeToUtf8Bytes(oldSource with
+        {
+            Run = Guid.Empty, CapturedAt = DateTimeOffset.UnixEpoch
+        }, SourceWire.Default.Snapshot);
+        var canonicalNew = JsonSerializer.SerializeToUtf8Bytes(newSource with
+        {
+            Run = Guid.Empty, CapturedAt = DateTimeOffset.UnixEpoch
+        }, SourceWire.Default.Snapshot);
+        return canonicalOld.AsSpan().SequenceEqual(canonicalNew);
     }
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]

@@ -189,6 +189,8 @@ tracks durable stage and accounting coverage.
 links a new typed successor to a verified completed author while retaining the
 old run, uncertain review and financial holds. The explicit action prepares
 independent review; it does not send a provider request.
+It verifies both sealed source artifacts independently and compares their
+content across the predecessor and successor run identities.
 The [mixed-history rebind rule](docs/verification/build-lifecycle-phase1a.md#legacy-author-adoption)
 also preserves an explicitly listed uncertain reviewer during credential rotation.
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)

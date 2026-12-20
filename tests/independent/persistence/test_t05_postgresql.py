@@ -1333,7 +1333,9 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             ProfileRevision = newProfile.Revision, Supersedes = intact.Run };
         var successor = (await store.CreateEngineeringRunIntentAsync(workspace, actor, successorCommand,
             ResolveIntact, () => true, default)).Intent ?? throw new Exception("Typed successor intent");
-        var successorSource = sourceSeal with { Run = successor.Run };
+        // Run and capture time are part of the immutable artifact hash even when
+        // authenticated source content is identical.
+        var successorSource = sourceSeal with { Run = successor.Run, Digest = new string('a', 64) };
         Check(await store.SealEngineeringSourceAsync(successor, successorSource, (_, requested) => ResolveIntact(requested),
             () => true, default) == successorSource, "Successor seals the exact historical source");
         var successorBinding = executionBinding with { Intent = successor, Source = successorSource };
@@ -1353,18 +1355,23 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             successorCheckpoint.Inputs.EngineeringIntent?.Intent.Run == successor.Run,
             "Successor keeps the imported task and authority scope");
         var adoption = new LegacyBuildAuthorAdoption(successor.Run, intact.Run, child.Id, dispatch, historicReview.Id,
-            historicReviewDispatch, sourceSeal.Digest, new string('d', 64));
+            historicReviewDispatch, successorSource.Digest, new string('d', 64));
         var adoptionStore = (ILegacyBuildAuthorAdoptionStore)store;
         Check(!await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
-            adoption with { SourceDigest = new string('e', 64) }, () => true, default),
-            "A changed sealed source cannot import the author");
-        Check(await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
-            adoption, () => true, default) &&
-            await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
-                adoption, () => true, default) &&
+            adoption with { SourceDigest = new string('e', 64) }, sourceSeal.Digest, () => true, default) &&
             !await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
-                adoption with { OutputDigest = new string('c', 64) }, () => true, default),
+                adoption, new string('e', 64), () => true, default),
+            "Changed predecessor or successor source identities cannot import the author");
+        Check(await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+            adoption, sourceSeal.Digest, () => true, default) &&
+            await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+                adoption, sourceSeal.Digest, () => true, default) &&
+            !await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+                adoption with { OutputDigest = new string('c', 64) }, sourceSeal.Digest, () => true, default),
             "Exact adoption is durable, idempotent and rejects a conflicting artifact");
+        Check(!await adoptionStore.AdoptLegacyBuildAuthorAsync(successorBinding, successorCheckpoint.Id,
+            adoption, new string('e', 64), () => true, default),
+            "Adoption replay must still verify the predecessor's separate artifact hash");
         var reopenedAdoption = new PostgreSqlOrchestrationPersistence(source);
         var afterAdoption = await reopenedAdoption.ReadAsync();
         var originalAfter = (await reopenedAdoption.ReadEngineeringRunAsync(historicReview.Id, default)).Job;

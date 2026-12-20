@@ -115,7 +115,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             predecessorCheckpoint = await ReadCheckpointEventAsync(db, adoption.PredecessorRun, false, token);
             author = await ReadEngineeringRunAsync(db, adoption.AuthorJob, token);
             if (adoption.SuccessorRun != intent.Run || intent.Supersedes != adoption.PredecessorRun ||
-                predecessorCheckpoint?.Inputs.EngineeringIntent?.Source.Digest != binding.Source.Digest ||
+                predecessorCheckpoint?.Inputs.EngineeringIntent?.Source.SourcePolicy != binding.Source.SourcePolicy ||
+                predecessorCheckpoint?.Inputs.EngineeringIntent?.Source.Repository != binding.Source.Repository ||
                 adoption.SourceDigest != binding.Source.Digest ||
                 predecessorCheckpoint?.Inputs.EngineeringIntent?.Intent.Task != intent.Task)
                 return false;

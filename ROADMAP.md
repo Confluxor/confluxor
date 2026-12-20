@@ -1,8 +1,10 @@
 # Confluxor roadmap
 
 The isolated Issue #50 pilot has a verified cold backup and forward migrations
-1052–1054. Its post-author sender rebind needs the focused mixed-history reviewer
-guard correction before installed qualification and review-only continuation.
+1052–1054. Installed Host–Worker–Sender qualification passed. Confluxor created
+one duplicate-fenced review-only successor and sealed its source without author
+inference. A distinct-run source-hash defect blocked adoption; the focused
+correction is verified offline and awaits an exact pilot runtime upgrade.
 Independent review, engine verification, commit creation and draft publication
 remain the delivery sequence; public release gates remain separate.
 

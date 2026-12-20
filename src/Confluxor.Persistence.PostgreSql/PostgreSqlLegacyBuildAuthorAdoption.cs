@@ -21,7 +21,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
         }, token);
 
     public Task<bool> AdoptLegacyBuildAuthorAsync(EngineeringIntentExecution successor, Guid checkpoint,
-        LegacyBuildAuthorAdoption adoption, Func<bool> currentIdentity, CancellationToken token)
+        LegacyBuildAuthorAdoption adoption, string predecessorSourceDigest,
+        Func<bool> currentIdentity, CancellationToken token)
     {
         var intent = successor.Intent;
         if (intent is not { Imported: true, Mode: WorkflowMode.Build, Supersedes: { } predecessor,
@@ -29,7 +30,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             predecessor != adoption.PredecessorRun || adoption.SuccessorRun != intent.Run ||
             adoption.AuthorJob == adoption.ReviewJob || adoption.AuthorDispatch == adoption.ReviewDispatch ||
             adoption.SourceDigest != successor.Source.Digest ||
-            !ValidDigest(adoption.SourceDigest) || !ValidDigest(adoption.OutputDigest) ||
+            !ValidDigest(adoption.SourceDigest) || !ValidDigest(predecessorSourceDigest) ||
+            !ValidDigest(adoption.OutputDigest) ||
             !currentIdentity()) return Task.FromResult(false);
 
         return UseAsync(async (connection, committing, ct) =>
@@ -40,14 +42,19 @@ public sealed partial class PostgreSqlOrchestrationPersistence
             if (await CheckBuildRuntimeFenceAsync(db, requireLive: false, ct) != BuildReasonCode.None ||
                 !currentIdentity() || await IsRunSupersededAsync(db, intent.Run, ct)) return false;
             if (await ReadLegacyBuildAuthorAdoptionAsync(db, intent.Run, ct) is { } existing)
-                return existing == adoption;
+                return existing == adoption && await db.ScalarAsync("""
+                    SELECT EXISTS (SELECT FROM orchestration.engineering_source_baselines
+                        WHERE run_id=$1 AND artifact_digest=$2)
+                    """, ct, Uuid(predecessor), Text(predecessorSourceDigest)) is true;
             if (
                 await ReadBuildStageClockAsync(db, intent, policy.Digest(), ct) is not
                     { State: BuildRunState.SourceSealed, Stage: BuildStage.Author, Revoked: false } clock ||
                 clock.ObservedAt >= clock.AdmittedAt.AddSeconds(policy.RunSeconds))
                 return false;
 
-            // Source and task-head equality are checked inside the same transaction as the transition.
+            // Both separately sealed source identities and the task head are checked
+            // inside the same transaction. Semantic equality was checked by the
+            // source-artifact verifier before this transaction.
             if (await db.ScalarAsync("""
                 SELECT EXISTS (
                     SELECT FROM orchestration.engineering_run_supersessions s
@@ -66,10 +73,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                       AND old_run.state IN (11,14) AND old_run.policy_digest IS NULL
                       AND (old_run.state=14 OR old_run.blocked_reason=1)
                       AND os.workspace_id=ns.workspace_id AND os.repository_id=ns.repository_id
-                      AND os.source_policy=ns.source_policy AND os.artifact_digest=ns.artifact_digest
-                      AND os.artifact_digest=$3
+                      AND os.source_policy=ns.source_policy
+                      AND os.artifact_digest=$3 AND ns.artifact_digest=$4
                 )
-                """, ct, Uuid(predecessor), Uuid(intent.Run), Text(adoption.SourceDigest)) is not true ||
+                """, ct, Uuid(predecessor), Uuid(intent.Run), Text(predecessorSourceDigest),
+                    Text(adoption.SourceDigest)) is not true ||
                 await db.ScalarAsync("""
                     SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs
                         WHERE work_reference >= $1 AND work_reference < $2 AND state IN (0,1,2,3))
