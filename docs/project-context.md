@@ -1,5 +1,14 @@
 # Confluxor project context
 
+Issue #50 installed pilot evidence: the sealed source and completed author
+match independent copies; migration 1051 advanced through 1054 with all prior
+job, reservation and intent fields preserved. The renewed enrollment is active.
+The pilot is stopped and its sender remains disabled because the old Host
+mixed-history rebind rejects the original uncertain reviewer after author
+settlement. The focused guard correction passed read-only on the installed
+history but has not been activated. No new inference occurred.
+
+
 The owner approved the reduced V1 Build lifecycle, with the independent review
 controlling the final scope. Repository-only engineering keeps existing live
 interruptions and accounting immutable. See the [Phase 0 contract](verification/build-lifecycle-phase0.md)

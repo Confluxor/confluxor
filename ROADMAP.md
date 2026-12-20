@@ -1,5 +1,12 @@
 # Confluxor roadmap
 
+The isolated Issue #50 pilot has a verified cold backup and forward migrations
+1052–1054. Its post-author sender rebind needs the focused mixed-history reviewer
+guard correction before installed qualification and review-only continuation.
+Independent review, engine verification, commit creation and draft publication
+remain the delivery sequence; public release gates remain separate.
+
+
 The reduced V1 Build lifecycle uses migrations 52 and 1052 for durable state,
 53 and 1053 for restricted sender authority, and 54 and 1054 for bounded
 legacy-author adoption. Durable stage execution, provider authority,

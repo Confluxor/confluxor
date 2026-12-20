@@ -1,5 +1,12 @@
 # Architecture overview
 
+Disabled subscription-sender rotation checks the complete retained mixed
+history before changing its qualification. An explicitly listed uncertain
+reviewer requires a terminally settled same-run author; the original reviewer
+hold and unknown use remain separate from the new typed successor. Unlisted
+active siblings still block rotation.
+
+
 Source, recovery material and accepted engineering evidence use a [persistent custody boundary](../operating-rules.md#durable-engineering-custody) independent of execution scratch and deployment state.
 
 A local owner activation and database fence authorize initial personal-workspace provisioning. Lifecycle changes use the existing scheduler lock, operation receipts and per-operation installation grants. An enrolled engineering generation selects a preapproved stock catalog at restart. A managed ceiling can tighten an existing global USD capacity account while retaining reported spending and reservations. [Funding controls](../deployment/managed-global-funding.md) · [Credential and transport choices](../deployment/v06-approved-mechanisms.md)

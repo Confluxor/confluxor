@@ -236,7 +236,20 @@ internal static class MacLocalPostgreSql
                              OR root.event_kind={{(int)ClarificationEventKind.Superseded}}
                                 AND jsonb_typeof(root.payload#>'{Inputs,EngineeringIntent,AuthorRecovery}')='object'
                                 AND root.payload#>>'{Inputs,EngineeringIntent,AuthorRecovery,PermitSha256}' COLLATE "C" ~ '^[0-9a-f]{64}$')
-                        AND j.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:author:[a-fA-F0-9]{64}$'
+                        AND j.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:(author|review):[a-fA-F0-9]{64}$'
+                        AND (split_part(j.work_reference, ':', 4) = 'author' OR EXISTS (
+                            SELECT FROM orchestration.scheduled_jobs completed_author
+                            JOIN accounting.settlement_events settled
+                              ON settled.job_id = completed_author.job_id AND settled.terminal_confirmed
+                            WHERE completed_author.provider_id = j.provider_id
+                              AND completed_author.task_key = j.task_key
+                              AND completed_author.work_version = j.work_version
+                              AND completed_author.terminal_confirmed
+                              AND completed_author.work_reference LIKE
+                                  'v02-stage:' || replace(p.job_id::text, '-', '') || ':' ||
+                                  split_part(j.work_reference, ':', 3) || ':author:%'
+                              AND NOT EXISTS (SELECT FROM accounting.resource_reservations retained
+                                  WHERE retained.job_id = completed_author.job_id AND retained.held_amount <> 0)))
                         AND j.provider_id=p.provider_id AND j.task_key=p.task_key AND j.work_version=p.work_version
                         AND j.governed AND j.funding=1 AND j.state={{(int)ScheduledState.ReconciliationRequired}}
                         AND j.reason={{(int)SchedulingReason.UncertainDispatch}} AND j.claims=1
@@ -279,6 +292,11 @@ internal static class MacLocalPostgreSql
                 SELECT FROM orchestration.scheduled_jobs j JOIN verified v ON
                     starts_with(j.work_reference, 'v02-stage:' || replace(v.parent::text, '-', '') || ':')
                 WHERE NOT EXISTS (SELECT FROM verified child WHERE child.child=j.job_id)
+                    AND NOT (j.state={{(int)ScheduledState.Completed}} AND j.terminal_confirmed
+                        AND EXISTS (SELECT FROM accounting.settlement_events s
+                        WHERE s.job_id=j.job_id AND s.terminal_confirmed)
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
+                            WHERE r.job_id=j.job_id AND r.held_amount<>0))
             ) THEN
                 RAISE EXCEPTION 'Subscription sender history does not match the preserved mixed quarantines';
             END IF;

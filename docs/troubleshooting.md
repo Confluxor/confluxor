@@ -1,5 +1,12 @@
 # Troubleshooting
 
+If a disabled personal sender rebind refuses after a completed Build author
+and uncertain review, inspect the pinned mixed-history manifest. The retained
+review must be listed by its original operation, dispatch, qualification and
+real reconciliation evidence, with its terminally settled author still present.
+Preserve all review holds. A failed Host rebind leaves sender authority closed.
+
+
 For a legacy Build superseded by a typed run, `LegacyStateUnclassified` on
 the successor means author adoption is pending. Inspect the predecessor's
 sealed source, completed author receipt, retained output and uncertain review

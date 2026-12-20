@@ -1,5 +1,11 @@
 # Changelog
 
+- Accept an explicitly listed uncertain legacy reviewer during a disabled
+  subscription-sender rebind only when its same-run author has terminal
+  settlement and no retained hold. Other active sibling attempts still refuse
+  the rebind. This closes the isolated pilot's post-author credential rotation
+  boundary without clearing unknown review usage.
+
 - Add forward migrations 54 and 1054 and an explicit legacy Build author
   adoption receipt. A typed successor can enter independent review using the
   verified original author artifact and sealed source. The original run,

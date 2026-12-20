@@ -2,6 +2,15 @@
 
 ## Legacy author adoption
 
+The isolated pilot reached a retained-history rebind boundary after its author
+settled and review became uncertain. The Host's mixed-history guard now admits
+an explicitly listed reviewer only with a terminally settled same-run author;
+it still requires the original review dispatch, reservation digest, unknown
+usage hold and absence of an unlisted active sibling. The old eight-entry
+manifest fails against the installed history. A proposed nine-entry manifest
+passed the corrected guard as read-only SQL on the stopped pilot. This is
+focused pre-activation evidence; the revised Host is not installed yet.
+
 A superseding typed run with a legacy predecessor waits before author dispatch.
 The administrator-only `POST /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}/adopt-legacy-author`
 action verifies the predecessor's exact completed author receipt, retained

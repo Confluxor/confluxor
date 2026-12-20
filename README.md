@@ -189,5 +189,7 @@ tracks durable stage and accounting coverage.
 links a new typed successor to a verified completed author while retaining the
 old run, uncertain review and financial holds. The explicit action prepares
 independent review; it does not send a provider request.
+The [mixed-history rebind rule](docs/verification/build-lifecycle-phase1a.md#legacy-author-adoption)
+also preserves an explicitly listed uncertain reviewer during credential rotation.
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)
 describes local verification and how the exact reviewed commit reaches draft approval.
