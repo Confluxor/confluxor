@@ -95,6 +95,7 @@ public sealed record AcceptedTaskProjection(string CurrentTaskRevision, string P
 public sealed record EngineeringRunIntentResult(SchedulingStatus Status, EngineeringRunIntent? Intent = null)
 {
     public SchedulingReason Reason { get; init; }
+    public BuildReasonCode? BuildReason { get; init; }
 }
 
 public interface IEngineeringRunIntentStore : IWorkspaceResponseDelivery

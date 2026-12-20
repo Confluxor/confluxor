@@ -256,6 +256,9 @@ public interface IEngineeringIntentScheduling
     Task<bool> IsUnclassifiedLegacyBuildAsync(EngineeringRunIntent intent, CancellationToken token) =>
         Task.FromResult(false);
 
+    Task<BuildReasonCode?> ReadImportedBuildSourceRefusalAsync(EngineeringRunIntent intent, CancellationToken token) =>
+        Task.FromResult<BuildReasonCode?>(null);
+
     Task<SchedulingResult?> ReadEngineeringAdmissionAsync(EngineeringRunIntent intent, CancellationToken token) =>
         Task.FromResult<SchedulingResult?>(null);
 

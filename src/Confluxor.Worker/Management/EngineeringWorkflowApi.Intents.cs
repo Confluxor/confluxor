@@ -69,6 +69,8 @@ internal static partial class EngineeringWorkflowApi
             if (!Current()) return Results.NotFound();
             if (result.Reason == SchedulingReason.TaskExecutionConflict)
                 return Results.Conflict(new { reason = nameof(SchedulingReason.TaskExecutionConflict) });
+            if (result.BuildReason is { } buildReason)
+                return Results.Conflict(new { reason = buildReason.ToString() });
             if (result.Intent is not { } intent)
                 return result.Status == SchedulingStatus.Conflict ? Results.Conflict() : Results.NotFound();
 

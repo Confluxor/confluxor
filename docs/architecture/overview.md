@@ -743,10 +743,16 @@ See [Personal imported Build budgets](../deployment/dedicated-provider-sender.md
 
 The Build lifecycle policy and transition contracts separate workflow progress
 from provider attempts and local verification. Migration 1052 adds the durable
-records in the existing orchestration and accounting schemas. The legacy
-execution path remains the active path until the new state machine and
-authority gates are integrated and qualified. The [Phase 0 contract](../verification/build-lifecycle-phase0.md)
+records in the existing orchestration and accounting schemas. The private
+candidate exercises the policy-bound path offline. The installed pilot
+awaits cumulative lifecycle qualification. The [Phase 0 contract](../verification/build-lifecycle-phase0.md)
 records the schema and historical accounting invariants.
+
+Intake and new inference handoffs require current source evidence. An
+authorized requester receives `AuthorityRenewalPending` for an expired
+observation and `SourceChanged` when the pinned issue content has moved.
+Committed invocations still use their admitted authority, which genuine
+membership, source or credential withdrawal can revoke.
 
 For a policy-bound Build, the engine records the input digest and attempt
 number on the existing scheduler job. It binds an accepted output digest to

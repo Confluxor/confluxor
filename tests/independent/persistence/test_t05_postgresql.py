@@ -583,6 +583,30 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     Check(readback?.Intent == imported && readback.Instruction is { Valid: true, Text: "Fixture instruction" } pinned &&
         pinned.ContentRevision == imported.TaskContentRevision,
         "The same content-bound intent and instruction remain authorized after re-projection");
+    if (sourceAuthority)
+    {
+        var beforeDenial = await store.ReadAsync();
+        var staleRequest = importedCommand with { Operation = Guid.NewGuid() };
+        await SetFixtureSourceFreshness(DateTimeOffset.UtcNow.AddMinutes(-1), enabled: true);
+        Check(await store.CreateEngineeringRunIntentAsync(workspace, actor, staleRequest, ResolveImported, () => true, default) is
+                { Status: SchedulingStatus.Deferred, Intent: null, BuildReason: BuildReasonCode.AuthorityRenewalPending } &&
+            await store.CreateEngineeringRunIntentAsync(workspace, Guid.NewGuid(), staleRequest, ResolveImported, () => true, default) is
+                { Status: SchedulingStatus.Denied, Intent: null, BuildReason: null },
+            "Only the authorized owner receives a structured expiry refusal before admission");
+        await SetFixtureSourceFreshness(DateTimeOffset.UtcNow.AddMinutes(5), enabled: true);
+        Check(await store.CreateEngineeringRunIntentAsync(workspace, actor,
+                staleRequest with { ExpectedTaskRevision = new string('a', 64) }, ResolveImported, () => true, default) is
+                { Status: SchedulingStatus.Conflict, Intent: null, BuildReason: BuildReasonCode.SourceChanged },
+            "A changed expected content revision receives a distinct refusal");
+        using var savedRefusal = new NpgsqlCommand("""
+            SELECT count(*) FROM orchestration.engineering_run_intents WHERE operation_id=$1
+            """, connection);
+        savedRefusal.Parameters.AddWithValue(staleRequest.Operation);
+        var afterDenial = await store.ReadAsync();
+        Check((long?)await savedRefusal.ExecuteScalarAsync() == 0 &&
+            afterDenial.Jobs.SequenceEqual(beforeDenial.Jobs) && afterDenial.Reservations.SequenceEqual(beforeDenial.Reservations),
+            "Source intake refusals leave no durable intent, job or hold");
+    }
 
     var stagePolicy = execution with
     {
@@ -930,7 +954,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             "Maintenance refuses to acquire custody while the original provider dispatch is active");
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: true);
         Check(await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true) &&
-            !await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System),
+            !await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System) &&
+            await store.ReadImportedBuildSourceRefusalAsync(intact, default) == BuildReasonCode.AuthorityRenewalPending,
             "Expired source projection preserves invocation but denies fresh handoff under the same scheduler identity");
         var staleGraph = await store.ReadPresentationRowsAsync(workspace, intact.Task, actor, intact.Run,
             EngineeringPresentationKind.Graph, default);
@@ -941,7 +966,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
                 EngineeringPresentationKind.Graph, default) is null,
             "The authenticated durable graph remains readable after source expiry and preserves the exact in-flight attempt");
         await SetFixtureSourceFreshness(stamp.AddMinutes(-1), enabled: false);
-        Check(!await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true),
+        Check(!await scheduler.MayInvokeTeamDispatchAsync(leased.Lease!, dispatch, TimeProvider.System, committedDispatch: true) &&
+            await store.ReadImportedBuildSourceRefusalAsync(intact, default) is null,
             "Withdrawing the configured source revokes the original in-flight authorization");
         Check(await store.ReadPresentationRowsAsync(workspace, intact.Task, actor, intact.Run,
             EngineeringPresentationKind.Graph, default) is { Attempts: [{ State: "Dispatching" }] },
@@ -1132,6 +1158,37 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             .Single(row => row.Scope == "Global" && row.Resource == "OutputTokens") is
                 { ConfirmedConsumed: 31, AssumedCeilingExposure: 0, EffectiveCommitted: 31, UnknownActualUsageCount: 0 },
             "The read-only capacity view switches from an assumed ceiling to exact reported consumption");
+        var ledgerBeforeChange = await store.ReadAsync();
+        await store.TransactAsync(tx =>
+        {
+            var cursor = tx.ReadWorkSource(workSource, actor) ?? throw new Exception("Fixture source cursor missing");
+            var changed = issue with { Title = "Changed after the original seal", Revision = "fixture-next-revision",
+                UpdatedAt = DateTimeOffset.UtcNow, ContentRevision = new string('a', 64) };
+            Check(tx.ApplyWorkSourcePage(workSource, actor, cursor.Version, new([changed]), DateTimeOffset.UtcNow, null) ==
+                SchedulingStatus.Applied, "Observe changed content under the same authorized source and issue");
+            return true;
+        });
+        var ledgerAfterChange = await store.ReadAsync();
+        using var originalSeal = new NpgsqlCommand("""
+            SELECT count(*) FROM orchestration.engineering_source_baselines
+            WHERE workspace_id=$1 AND run_id=$2 AND repository_id=$3 AND source_policy=$4 AND artifact_digest=$5
+            """, connection);
+        originalSeal.Parameters.AddWithValue(sourceSeal.Workspace);
+        originalSeal.Parameters.AddWithValue(sourceSeal.Run);
+        originalSeal.Parameters.AddWithValue(sourceSeal.Repository);
+        originalSeal.Parameters.AddWithValue(sourceSeal.SourcePolicy);
+        originalSeal.Parameters.AddWithValue(sourceSeal.Digest);
+        Check(await store.ReadImportedBuildSourceRefusalAsync(intact, default) == BuildReasonCode.SourceChanged,
+            "Changed source content exposes a structured refusal");
+        var beforeSettlements = ledgerBeforeChange.Settlements.OrderBy(s => s.Evidence.Id);
+        var afterSettlements = ledgerAfterChange.Settlements.OrderBy(s => s.Evidence.Id);
+        Check((long?)await originalSeal.ExecuteScalarAsync() == 1 &&
+            ledgerAfterChange.Reservations.SequenceEqual(ledgerBeforeChange.Reservations) &&
+            ledgerBeforeChange.Settlements.Length == ledgerAfterChange.Settlements.Length &&
+            beforeSettlements.Zip(afterSettlements).All(pair =>
+                pair.First with { Evidence = pair.First.Evidence with { Observations = pair.Second.Evidence.Observations } } ==
+                    pair.Second && pair.First.Evidence.Observations.SequenceEqual(pair.Second.Evidence.Observations)),
+            "Changed source content preserves the original seal and accounting");
         Console.WriteLine("PASS scoped operator recovery from the authenticated subscription journal");
         Console.WriteLine("PASS durable maintenance epoch excludes fresh effects and retains unresolved operations and accounting");
         Console.WriteLine("PASS source expiry, strict launch, genuine source and credential revocation, and preserved uncertain dispatch");

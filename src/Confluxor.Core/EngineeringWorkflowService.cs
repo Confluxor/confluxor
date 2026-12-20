@@ -131,9 +131,13 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             {
                 if (durableImportedBuild && !localVerification && hasCurrentIdentity?.Invoke() != false &&
                     storage is IBuildStageOutputStore clocked &&
-                    await clocked.ReadBuildStageClockAsync(intent.Intent, token) is { Revoked: false } &&
-                    await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token))
-                    return await Refuse(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, BuildReasonCode.AuthorityRenewalPending);
+                    await clocked.ReadBuildStageClockAsync(intent.Intent, token) is { Revoked: false })
+                {
+                    if (await intents.IsAdmittedBuildCurrentAsync(intent.Intent, intent.Source, token))
+                        return await Refuse(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, BuildReasonCode.AuthorityRenewalPending);
+                    if (await intents.ReadImportedBuildSourceRefusalAsync(intent.Intent, token) == BuildReasonCode.SourceChanged)
+                        return await Refuse(SchedulingStatus.Conflict, SchedulingReason.PolicyDenied, BuildReasonCode.SourceChanged);
+                }
                 return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
             }
         }

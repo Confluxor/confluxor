@@ -22,6 +22,23 @@ public sealed partial class SchedulingTransaction
                 committedDispatch: true)
             : null;
 
+    // A diagnostic never grants dispatch authority. Only current owners or delegates
+    // of visible source content can distinguish staleness from a changed revision.
+    public static BuildReasonCode? DiagnoseImportedBuildSource(Guid workspace, Guid task, Guid requester,
+        WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now,
+        string expectedRevision, string? pinnedContent)
+    {
+        if (ResolveBacklogAuthority(workspace, task, requester, source, members, now,
+                intent: null, committedDispatch: true) is not { } authority) return null;
+        var currentContent = source.Tasks[0].Issue.ContentRevision;
+        var matches = pinnedContent is not null ? pinnedContent == currentContent :
+            expectedRevision == authority.Scope.Revision || expectedRevision == currentContent;
+        if (!matches) return BuildReasonCode.SourceChanged;
+        var checkpoint = source.Checkpoint;
+        return checkpoint.Cursor is not null || checkpoint.FreshUntil is not { } until || until <= now
+            ? BuildReasonCode.AuthorityRenewalPending : null;
+    }
+
     private static StepInputAuthority? ResolveBacklogAuthority(Guid workspace, Guid taskId, Guid requester,
         WorkSourceState source, ImmutableArray<WorkspaceMembership> members, DateTimeOffset now,
         EngineeringRunIntent? intent, bool committedDispatch)
