@@ -1,5 +1,9 @@
 # Changelog
 
+- Admit a sealed legacy Build successor under a closed dispatch gate for
+  effect-free author adoption. Provider revocation and admission closure remain
+  effective; independent review still requires separate dispatch authority.
+
 - Correct legacy Build adoption for separately sealed predecessor and
   successor source artifacts. Each SHA-256 remains verified; only run ID and
   capture time are excluded from semantic source comparison. The original

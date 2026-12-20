@@ -44,7 +44,9 @@ public abstract record SchedulingMutation
         {
             if (Capacity is { Valid: false } || Work.WorkReference == PersonalProviderQualification.WorkReference)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
-            if (Controls is not null && (!Controls.AdmissionEnabled || !Controls.MayDispatch(Work.ProviderId)))
+            if (Controls is not null && (!Controls.AdmissionEnabled ||
+                (!(intent is { } pending && Controls.MayAdmitPendingAdoption(pending.Intent, Work.ProviderId)) &&
+                    !Controls.MayDispatch(Work.ProviderId))))
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
             if (HasCurrentIdentity?.Invoke() == false)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);

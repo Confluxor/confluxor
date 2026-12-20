@@ -17,6 +17,7 @@ internal static class BuildLifecycleChecks
         var policy = new BuildExecutionPolicy(1, 3600, 3600, 229376, 45056, 180224,
             76800, 1024 * 1024, 0, 0, 1, [.. Enumerable.Repeat(limits, Enum.GetValues<BuildStage>().Length)]);
         Require(policy.Validate().IsEmpty, "supported policy");
+        CheckClosedDispatchAdoptionAdmission(policy);
         var equivalent = policy with { Stages = [.. policy.Stages] };
         Require(policy == equivalent && policy.GetHashCode() == equivalent.GetHashCode() &&
             policy.Digest() == equivalent.Digest(), "stable policy identity across durable copies");
@@ -101,6 +102,29 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    private static void CheckClosedDispatchAdoptionAdmission(BuildExecutionPolicy execution)
+    {
+        var digest = new string('a', 64);
+        var profile = new EngineeringProfilePolicy(new(Guid.NewGuid(), digest), Guid.NewGuid(),
+            "remote-git", digest, digest, null) { BuildPolicy = execution };
+        var intent = new EngineeringRunIntent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), 1, Guid.NewGuid(), digest, true, Guid.NewGuid(), WorkflowMode.Build,
+            profile, digest) { Supersedes = Guid.NewGuid() };
+        var controls = new EngineeringOperationalControls();
+        controls.StopDispatch();
+        Require(!controls.MayDispatch("fixture") && controls.MayAdmitPendingAdoption(intent, "fixture"),
+            "a sealed successor can be admitted while all dispatch remains closed");
+        Require(!controls.MayAdmitPendingAdoption(intent with { Supersedes = null }, "fixture") &&
+            !controls.MayAdmitPendingAdoption(intent with { Imported = false }, "fixture") &&
+            !controls.MayAdmitPendingAdoption(intent with { Policy = profile with { BuildPolicy = null } }, "fixture") &&
+            !controls.MayAdmitPendingAdoption(intent with { Policy = profile with { SourceKind = "local-directory" } }, "fixture"),
+            "only a sealed imported remote Build successor qualifies");
+        controls.DisableProvider("fixture");
+        Require(!controls.MayAdmitPendingAdoption(intent, "fixture"), "provider revocation still denies admission");
+        controls.StopAdmission();
+        Require(!controls.MayAdmitPendingAdoption(intent, "another"), "the admission stop remains effective");
     }
 
     private static void CheckAdmittedInputSeal(DateTimeOffset now)

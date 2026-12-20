@@ -12,6 +12,11 @@ passed the corrected guard as read-only SQL on the stopped pilot. This is
 focused pre-activation evidence; the revised Host is not installed yet.
 
 A superseding typed run with a legacy predecessor waits before author dispatch.
+Admission of a sealed imported successor with a predecessor and accepted Build
+policy is permitted while dispatch is closed, so the verified author can be
+adopted before any continuation. Admission still requires current identity,
+source, qualification, capacity, and an enabled provider; a provider revocation
+or admission stop denies it. Only the later review continuation may dispatch.
 The administrator-only `POST /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}/adopt-legacy-author`
 action verifies the predecessor's exact completed author receipt, retained
 response, uncertain reviewer identity, both immutable source artifacts and unresolved consumption

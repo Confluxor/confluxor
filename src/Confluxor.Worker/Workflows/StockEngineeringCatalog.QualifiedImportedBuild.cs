@@ -91,7 +91,8 @@ public sealed partial class StockEngineeringCatalog
             intent is not { Imported: true, Policy.SourceKind: "remote-git" } ||
             !WorkspaceProviderPolicy.ValidRevision(intent.RequestDigest) || !ExactIntentSource(intent, source) ||
             !EngineeringStageGraph.Roles(false).Contains(role, StringComparer.Ordinal) || child == Guid.Empty ||
-            !ImportedPolicyMatches(policy, renewal is not null) || author is null || gateway is null || !Controls.MayDispatch(provider) ||
+            !ImportedPolicyMatches(policy, renewal is not null) || author is null || gateway is null ||
+            (!Controls.MayAdmitPendingAdoption(intent, provider) && !Controls.MayDispatch(provider)) ||
             gateways?.RegistrationCurrent(provider, now, hasDirectPolicy: true) != true)
             return null;
 

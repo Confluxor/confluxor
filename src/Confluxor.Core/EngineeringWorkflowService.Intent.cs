@@ -182,7 +182,9 @@ public sealed partial class EngineeringWorkflowService
             AuthorRecovery = authorized.AuthorRecovery,
             StableRouteVersion = authorized.StableRouteVersion
         };
-        bool Current() => hasCurrentIdentity() && Controls.AdmissionEnabled && Controls.MayDispatch(plan.Work.ProviderId) &&
+        bool Current() => hasCurrentIdentity() && Controls.AdmissionEnabled &&
+            (Controls.MayAdmitPendingAdoption(intent, plan.Work.ProviderId) ||
+             Controls.MayDispatch(plan.Work.ProviderId)) &&
             scoped.IsIntentCurrent(binding);
 
         if (binding.AuthorRecovery is not null && !await scoped.CheckIntentSourceAuthorityAsync(binding, token))

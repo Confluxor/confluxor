@@ -17,6 +17,10 @@ public sealed class EngineeringOperationalControls
     public bool DispatchEnabled => (Volatile.Read(ref stopped) & Dispatch) == 0;
     public bool PublicationEnabled => (Volatile.Read(ref stopped) & Publication) == 0;
     public bool MayDispatch(string provider) => DispatchEnabled && !ProviderDisabled(provider);
+    public bool MayAdmitPendingAdoption(EngineeringRunIntent intent, string provider) =>
+        AdmissionEnabled && !ProviderDisabled(provider) &&
+        intent is { Imported: true, Mode: WorkflowMode.Build, Supersedes: not null,
+            Policy: { BuildPolicy: not null, SourceKind: "remote-git" } };
     internal bool MayVerifyBuild(string provider, bool independentLocalVerification) =>
         DispatchEnabled && (independentLocalVerification || !ProviderDisabled(provider));
     public bool ProviderDisabled(string provider) => disabledProviders.ContainsKey(provider);
