@@ -406,6 +406,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Confluxor.Core;
 using Confluxor.Core.Context;
+using Confluxor.Core.Persistence;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
 using Confluxor.Persistence.PostgreSql;
@@ -826,6 +827,18 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check(earlierRegistration.Status == SchedulingStatus.Applied,
             $"Independent metered fixture admission: {earlierRegistration.Status}/{earlierRegistration.Reason}");
         var (oldLease, _) = await CommitSyntheticMetered(earlier, "author", 2);
+        var competing = earlier with { Id = Guid.NewGuid(), TaskId = Guid.NewGuid().ToString("D"),
+            WorkReference = "independent-concurrency-fixture", Funding = ExecutionFunding.Local,
+            Resources = [new(outputTokens, 1), new(concurrency, 1)] };
+        Check(await store.RegisterTaskAsync(new TaskMetadata(competing.TaskId, null, stamp), default) ==
+            PersistenceWriteResult.Applied &&
+            (await store.TransactAsync(tx => tx.Enqueue(competing))).Status == SchedulingStatus.Applied,
+            "A distinct task can queue with enough output budget while an earlier dispatch uses the only concurrency slot");
+        Check(await budgetLedger.AcquireAsync(competing.Id, "fixture-competing-concurrency", Guid.NewGuid(), TimeSpan.FromSeconds(30)) is
+            { Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted,
+              RefusedResource.Kind: ResourceKind.ConcurrentExecutions, Job: { DispatchId: null, Lease: null } } &&
+            (await store.ReadAsync()).Reservations.All(row => row.JobId != competing.Id),
+            "Concurrent acquisition is limited separately from output and money, without creating a lease, reservation or send");
         Check((await budgetLedger.SettleAsync(oldLease, new(Guid.NewGuid(), earlier.Id, false, [], "metered-unknown-fixture"))).Job is
             { State: ScheduledState.ReconciliationRequired }, "An independent metered attempt keeps its original reservations");
         using (var date = new NpgsqlCommand("""
