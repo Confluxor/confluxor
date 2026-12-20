@@ -30,7 +30,8 @@ foreach (var receipt in new[]{false,true})
     var shape = receipt ? parsed.RootElement.GetProperty("status").GetString()=="AlreadyApplied" &&
         parsed.RootElement.GetProperty("state").GetString()=="Completed" :
         parsed.RootElement[0].GetProperty("dispatch").GetGuid()==dispatch &&
-        parsed.RootElement[0].GetProperty("job").GetGuid()==job && parsed.RootElement[0].GetProperty("version").GetInt64()==7;
+        parsed.RootElement[0].GetProperty("job").GetGuid()==job && parsed.RootElement[0].GetProperty("version").GetInt64()==7 &&
+        ExactHeldCapacity(parsed.RootElement[0]);
     Check(status==200 && shape && store.Sealed!.SequenceEqual(data),label+" exact source-generated UTF-8 projection");
     var original=store.Writes;
     store.Checkpoint = () => principal.Current=false;
@@ -55,12 +56,24 @@ try
     var root=$"/api/v1/workspaces/{workspace:D}/reconciliation";
     using var page=await http.GetAsync(root+"?limit=5");
     using var reply=await http.PostAsync(root+$"/{job:D}/receipts/{dispatch:D}?version=7",null);
+    using var pageBody = JsonDocument.Parse(await page.Content.ReadAsStringAsync());
     Check(page.IsSuccessStatusCode && page.Headers.CacheControl?.NoStore==true &&
-        (await page.Content.ReadAsStringAsync()).Contains(dispatch.ToString("D")),"Kestrel case page survives identity recheck after headers start");
+        pageBody.RootElement[0].GetProperty("dispatch").GetGuid() == dispatch &&
+        ExactHeldCapacity(pageBody.RootElement[0]),"Kestrel case page survives identity recheck after headers start");
     Check(reply.IsSuccessStatusCode && reply.Headers.CacheControl?.NoStore==true &&
         (await reply.Content.ReadAsStringAsync()).Contains("AlreadyApplied"),"Kestrel terminal receipt survives identity recheck after headers start");
 }
 finally {await app.StopAsync();}
+
+static bool ExactHeldCapacity(JsonElement row)
+{
+    var capacity = row.GetProperty("heldCapacity");
+    return row.GetProperty("leaseExpiresAtUtc").GetDateTimeOffset() == Store.LeaseExpiresAt &&
+        capacity.GetProperty("globalOutputTokens").GetDecimal() == 1200 &&
+        capacity.GetProperty("providerOutputTokens").GetDecimal() == 1200 &&
+        capacity.GetProperty("globalConcurrency").GetDecimal() == 1 &&
+        capacity.GetProperty("providerConcurrency").GetDecimal() == 1;
+}
 
 async Task<(int Status,byte[] Data)> Request(bool receipt,Guid scope)
 {
@@ -91,6 +104,7 @@ sealed class Principal(Guid actor) : IApiIdentityLinks,IApiIssuerAdapter
 }
 sealed class Store(Guid workspace,Guid actor,Guid job,Guid dispatch) : IAtomicSchedulingStorage,IReconciliationDecisionStore,IWorkspaceResponseDelivery
 {
+    internal static readonly DateTimeOffset LeaseExpiresAt = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
     public int Writes,Mutations;
     public Action? Checkpoint;
     public bool Stale;
@@ -101,7 +115,8 @@ sealed class Store(Guid workspace,Guid actor,Guid job,Guid dispatch) : IAtomicSc
     {
         ReconciliationDecisionResult result;
         if(d.Actor!=actor || d.Workspace!=workspace || !current()) result=new(new(SchedulingStatus.NotFound));
-        else if(d.Phase==ReconciliationPhase.CaseDisclosure) result=new(new(SchedulingStatus.Applied),1,[new(job,dispatch,7,"Interrupted")]);
+        else if(d.Phase==ReconciliationPhase.CaseDisclosure) result=new(new(SchedulingStatus.Applied),1,
+            [new(job,dispatch,7,"Interrupted") { LeaseExpiresAtUtc = LeaseExpiresAt, HeldCapacity = new(1200, 1200, 1, 1) }]);
         else if(d.Job!=job || d.Dispatch!=dispatch || d.Version!=7) result=new(new(SchedulingStatus.Conflict));
         else if(d.Phase==ReconciliationPhase.Settlement){Mutations++;throw new Exception("Unexpected settlement");}
         else result=new(new(SchedulingStatus.AlreadyApplied,ScheduledState.Completed),1);
