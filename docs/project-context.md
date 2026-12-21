@@ -1,5 +1,16 @@
 # Confluxor project context
 
+The admitted Issue #50 successor reached an expired personal subscription
+grant and undispatched review deadline after its author artifact was adopted.
+The private candidate now carries an append-only, administrator-authorized
+review renewal: it binds the original admitted grant revision, preserves the
+run and source seal, refreshes only compatible review authority and resets the
+review and run deadline origin. Migration 55/1055 adds the checkpoint kind
+without changing prior migration bytes. Disposable PostgreSQL verification
+passed on both lineages with historical reservations unchanged. The personal
+grant rotation and deadline recovery passed the joined installed Host journey
+through a synthetic native draft. No new runtime has been activated.
+
 The installed synthetic Host regression now exercises the joined Issue #50
 continuation: typed successor registration, closed-dispatch admission and
 verified author adoption, distinct review, Docker verification, commit and

@@ -27,6 +27,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private bool allowLocalSources = true;
     private bool allowRemoteSources;
     private bool qualifiedSourceFixture;
+    private bool isolatedPersonalSourceFixture;
     internal bool AllowsLoopbackSourceFixture => IsOfflineRehearsal || qualifiedSourceFixture;
 
     internal void EnableQualifiedSourceFixture()
@@ -35,6 +36,15 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             settings.NativeRoutes is { Length: > 0 })
             throw new InvalidOperationException("Qualified source fixtures require only zero-dollar loopback recipients.");
         qualifiedSourceFixture = true;
+    }
+
+    internal void EnableIsolatedPersonalSourceFixture()
+    {
+        if (settings.Profile != QualifiedProfile || gateways?.HasOnlyPersonalLoopbackTransports != true ||
+            settings.NativeRoutes is { Length: > 0 })
+            throw new InvalidOperationException("The isolated personal source fixture requires one selected loopback catalogue.");
+        qualifiedSourceFixture = true;
+        isolatedPersonalSourceFixture = true;
     }
     private ImmutableDictionary<string, LocalExecution> local = ImmutableDictionary<string, LocalExecution>.Empty;
 
@@ -308,7 +318,9 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 ImportedOrOriginalGrantRevision(configured, admission.Intent, admission.Source, gateway) &&
             gateway.Route == admission.Route &&
             (admission.StableRouteVersion is { } stable
-                ? admission.Intent.Policy.BuildPolicy is not null && StableBuildRouteSelected(configured.Configuration, gateway) &&
+                ? admission.Intent.Policy.BuildPolicy is not null &&
+                    (StableBuildRouteSelected(configured.Configuration, gateway) ||
+                        RenewalFor(configured, admission.Intent, admission.Source)?.AdmittedGrantRevision == admission.GrantRevision) &&
                     gateway.StableBuildRoute == stable
                 : !StableBuildRouteSelected(configured.Configuration, gateway) && gateway.EvidenceDigest == admission.RouteVersion) &&
             configured.Configuration.MaximumUsd == admission.MaximumAllowanceUsd;

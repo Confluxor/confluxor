@@ -1,5 +1,11 @@
 # Confluxor roadmap
 
+The admitted Issue #50 review-only successor is retained. A narrow review
+renewal transition is implemented and has passed disposable PostgreSQL checks
+on both migration lineages, including an expired undispatched review stage and
+unchanged historical reservations. The joined installed personal grant rotation
+and synthetic draft journey passed offline. Pilot activation remains separate.
+
 The complete installed synthetic Host journey has now passed from typed
 successor registration and dispatch-closed author adoption through independent
 review, Docker verification, candidate commit and native draft publication.

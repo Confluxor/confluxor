@@ -11,7 +11,8 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
     Guid Project, Guid Profile, long ProfileRevision, Guid Task, string TaskRevision, string RequestDigest,
     string ExecutionPolicy, string SourceDigest, string Qualification, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt,
     AcceptedIntentExecutionRenewal.CredentialContinuity? Continuity = null,
-    string? CurrentTaskRevision = null, string? ProviderIssueRevision = null, string? InstructionSha256 = null, Confluxor.Core.Scheduling.AcceptedAuthorRecovery? AuthorRecovery = null)
+    string? CurrentTaskRevision = null, string? ProviderIssueRevision = null, string? InstructionSha256 = null, Confluxor.Core.Scheduling.AcceptedAuthorRecovery? AuthorRecovery = null,
+    string? AdmittedGrantRevision = null)
 {
     internal sealed record CredentialContinuity(string PreviousCatalogueFile, string PreviousCredentialSha256)
     {
@@ -30,6 +31,7 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         TaskRevision is { Length: > 0 and <= 256 } && !TaskRevision.Any(char.IsControl) &&
         EngineeringGenerationInventory.Digest(RequestDigest) && EngineeringGenerationInventory.Digest(ExecutionPolicy) &&
         EngineeringGenerationInventory.Digest(SourceDigest) && QualifiedGateway.ValidDigest(Qualification) &&
+        (AdmittedGrantRevision is null || EngineeringGenerationInventory.Digest(AdmittedGrantRevision)) &&
         (Continuity is null || Continuity.Valid) &&
         (AuthorRecovery is null || AuthorRecovery.Valid &&
             (Continuity is null ? AuthorRecovery.PreviousQualification is null :
@@ -44,7 +46,7 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
 
     internal bool MatchesIntent(EngineeringRunIntent intent) =>
         intent is { Imported: true, Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } &&
-        intent.Policy.ImportedTask == new EngineeringImportedTaskPin(Task, TaskRevision) &&
+        intent.MatchesProfileTask() &&
         intent.Workspace == Workspace && intent.Principal == Principal && intent.Operation == Operation && intent.Run == Run &&
         intent.Project == Project && intent.Profile == Profile && intent.ProfileRevision == ProfileRevision &&
         intent.Task == Task && intent.TaskRevision == TaskRevision && intent.RequestDigest == RequestDigest &&

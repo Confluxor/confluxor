@@ -93,7 +93,7 @@ public sealed partial class SchedulingTransaction
         if (!output && account.Resource != MeteredUsd && account.Resource != MemberAllowanceUsd) return 0;
         TryGeneratedStage(claimant?.WorkReference ?? "", out var claimantParent, out _, out var claimantRole);
         decimal committed = 0;
-        foreach (var registration in clarifications.Where(entry => entry.Kind == ClarificationEventKind.Registered || IsAuthorRecoveryCheckpoint(entry))
+        foreach (var registration in clarifications.Where(IsBuildAuthorityCheckpoint)
                      .GroupBy(entry => entry.JobId).Select(group => group.Last()))
         {
             if (registration.Inputs.StageGraph is not { QualifiedIntentGrant: not null } graph ||

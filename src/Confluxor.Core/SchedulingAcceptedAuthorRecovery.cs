@@ -125,4 +125,8 @@ public sealed partial class SchedulingTransaction
 
     private static bool IsAuthorRecoveryCheckpoint(ClarificationEvent entry) =>
         entry.Kind == ClarificationEventKind.Superseded && entry.Inputs.EngineeringIntent?.AuthorRecovery is not null;
+
+    private static bool IsBuildAuthorityCheckpoint(ClarificationEvent entry) =>
+        entry.Kind is ClarificationEventKind.Registered or ClarificationEventKind.AuthorityRenewed ||
+        IsAuthorRecoveryCheckpoint(entry);
 }

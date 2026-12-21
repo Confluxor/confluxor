@@ -34,6 +34,14 @@ Require(!renewal.Current(renewal.ExpiresAt, renewal.ExpiresAt), "Expired window"
 Require(!renewal.Current(starts, renewal.ExpiresAt.AddTicks(-1)), "Short provider authority");
 Require(!(renewal with { ExpiresAt = renewal.ExpiresAt.AddTicks(1) }).Valid, "Unbounded window");
 Require(!(renewal with { StartsAt = starts.ToOffset(TimeSpan.FromHours(1)) }).Valid, "UTC required");
+var admittedRevision = new string('f', 64);
+Require((renewal with { AdmittedGrantRevision = admittedRevision }).Valid &&
+    (renewal with { AdmittedGrantRevision = admittedRevision }).Matches(intent, source),
+    "Admitted grant continuity remains bound to the sealed intent and source");
+Require(!(renewal with { AdmittedGrantRevision = "invalid" }).Valid,
+    "Reject an invalid admitted grant revision");
+Require(renewal.Matches(intent with { Policy = policy with { ImportedTask = null } }, source),
+    "An unpinned imported profile remains bound to the exact run and task identity");
 
 foreach (var drift in new[] {
     intent with { Workspace = Guid.NewGuid() }, intent with { Principal = Guid.NewGuid() },
@@ -43,8 +51,7 @@ foreach (var drift in new[] {
     intent with { TaskRevision = "11:0" }, intent with { RequestDigest = sourceDigest },
     intent with { Imported = false }, intent with { Mode = WorkflowMode.Analyze },
     intent with { Policy = policy with { SourceKind = "local-directory" } },
-    intent with { Policy = policy with { ExecutionPolicy = sourceDigest } },
-    intent with { Policy = policy with { ImportedTask = null } }
+    intent with { Policy = policy with { ExecutionPolicy = sourceDigest } }
 })
     Require(!renewal.Matches(drift, source), "Changed intake authority");
 

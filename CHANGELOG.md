@@ -1,5 +1,12 @@
 # Changelog
 
+- Add a bounded admitted-review authority renewal checkpoint for an imported
+  Build whose author is already adopted. A compatible personal subscription
+  grant can refresh the same run's review launch and run deadlines without
+  clearing historical holds or creating a review child. Forward migrations
+  55/1055 add the checkpoint kind. The installed four-process personal
+  rotation and synthetic draft journey passed offline before pilot packaging.
+
 - Verify the installed legacy Build journey through Host APIs, a retained
   uncertain reviewer, a distinct successor review, Docker verification,
   candidate commit and native draft. Correct adoption of pre-lifecycle runs

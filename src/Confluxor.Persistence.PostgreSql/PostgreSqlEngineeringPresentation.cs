@@ -181,7 +181,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
     {
         var policy = intent.Policy.BuildPolicy;
         using var command = db.Command("""
-            SELECT r.state,r.stage,r.stage_ordinal,r.version,r.blocked_reason,r.updated_at,i.created_at,clock_timestamp(),j.reason_code
+            SELECT r.state,r.stage,r.stage_ordinal,r.version,r.blocked_reason,r.updated_at,
+                COALESCE((SELECT (c.payload->>'RecordedAt')::timestamptz
+                    FROM orchestration.clarification_events c WHERE c.job_id=r.run_id AND c.event_kind=8
+                    ORDER BY c.job_version DESC LIMIT 1),i.created_at),clock_timestamp(),j.reason_code
             FROM orchestration.engineering_runs r JOIN orchestration.engineering_run_intents i USING(run_id)
             JOIN orchestration.scheduled_jobs j ON j.job_id=r.run_id
             WHERE r.run_id=$1 AND r.policy_digest IS NOT DISTINCT FROM $2

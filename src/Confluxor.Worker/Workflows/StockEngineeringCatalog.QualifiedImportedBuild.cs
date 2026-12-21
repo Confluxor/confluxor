@@ -66,7 +66,8 @@ public sealed partial class StockEngineeringCatalog
         EngineeringSourceBaseline source, QualifiedGateway gateway)
     {
         var original = QualifiedGrantRevision(execution, intent, source, gateway);
-        return RenewalFor(execution, intent, source)?.Bind(original) ?? original;
+        return RenewalFor(execution, intent, source) is { } renewal
+            ? renewal.AdmittedGrantRevision ?? renewal.Bind(original) : original;
     }
 
     private bool ImportedAuthorityCurrent(LocalExecution execution, EngineeringIntentExecution admission, bool alreadyInvoking)
@@ -99,8 +100,9 @@ public sealed partial class StockEngineeringCatalog
         if (renewal is not null && (!renewal.Current(now, gateway.ExpiresAt) ||
             renewal.AuthorRecovery is { } recovery && !gateway.ConfirmsConsumedAuthorPermit(recovery)))
             return null;
-        var stable = StableBuildRouteSelected(policy, gateway) ? gateway.StableBuildRoute : null;
-        if (stable is not null && (intent.Policy.BuildPolicy is null || renewal is not null)) return null;
+        var stable = StableBuildRouteSelected(policy, gateway) || renewal?.AdmittedGrantRevision is not null
+            ? gateway.StableBuildRoute : null;
+        if (stable is not null && (intent.Policy.BuildPolicy is null || renewal is { AdmittedGrantRevision: null })) return null;
         var grant = new EngineeringRunGrant(child, intent.Principal, intent.Task, intent.TaskRevision,
             nameof(WorkflowMode.Build), gateway.Route.ProviderId, gateway.Route.Model, gateway.Funding.ToString(),
             gateway.Recipient, gateway.EvidenceDigest, gateway.MaximumUsd, renewal?.ExpiresAt ?? policy.GrantExpiresAt!.Value) { Role = role };
@@ -112,6 +114,8 @@ public sealed partial class StockEngineeringCatalog
         EngineeringRunIntent intent, EngineeringSourceBaseline source, StepInputAuthority authority,
         (GeneratedBuildPolicy Policy, DateTimeOffset CapturedAt) build, CancellationToken token)
     {
+        // An admitted-grant renewal is for an existing run only. It cannot mint a new admission.
+        if (execution.Renewal?.AdmittedGrantRevision is not null) return null;
         var now = clock.GetUtcNow();
         if (IssueQualifiedImportedStage(execution, intent, source, intent.Run, "author", now) is not { } grant ||
             await ReadIntentInstructionAsync(execution, intent, source, token) is not { } instruction ||
@@ -181,7 +185,7 @@ public sealed partial class StockEngineeringCatalog
     }
 
     public async Task<BuildReasonCode> CheckImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role,
-        CancellationToken token)
+        CancellationToken token, bool closedReviewRenewal = false)
     {
         if (SelectLocal(binding.Intent) is not { } execution || !MatchesRecordedIntentGrant(execution, binding))
             return BuildReasonCode.AuthorityRevoked;
@@ -189,7 +193,9 @@ public sealed partial class StockEngineeringCatalog
         var recipient = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var service = gateways?.FindService(recipient);
-        if (service is null || !Controls.MayDispatch(recipient) || binding.Intent.Policy.BuildPolicy is not null &&
+        if (service is null || !(closedReviewRenewal && role == "review" &&
+            Controls.MayAdmitPendingAdoption(binding.Intent, recipient) || Controls.MayDispatch(recipient)) ||
+            binding.Intent.Policy.BuildPolicy is not null &&
             (OperatingSystem.IsWindows() || !await execution.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture,
                 token, useCallerDeadline: true)))
             return BuildReasonCode.AuthorityRevoked;
@@ -205,6 +211,35 @@ public sealed partial class StockEngineeringCatalog
     public bool MatchesAdmittedBuild(EngineeringIntentExecution binding) =>
         SelectLocal(binding.Intent, historicalActivity: true) is { Configuration.ReviewImportedBuild: true } selected &&
         MatchesRecordedIntentGrant(selected, binding);
+
+    public async Task<AdmittedReviewRenewal?> PrepareAdmittedReviewRenewalAsync(EngineeringIntentExecution binding,
+        EngineeringStageGraph admitted, CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows() || binding.Intent is not { Policy.BuildPolicy: not null } ||
+            SelectLocal(binding.Intent, historicalActivity: true) is not { Configuration.ReviewImportedBuild: true } selected ||
+            RenewalFor(selected, binding.Intent, binding.Source) is not { AdmittedGrantRevision: { } previous } renewal ||
+            previous != binding.GrantRevision || admitted.QualifiedIntentGrant != previous ||
+            admitted.Find("review") is not { } review ||
+            !ExactIntentSource(binding.Intent, binding.Source) ||
+            !await selected.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture, token, useCallerDeadline: true) ||
+            IssueQualifiedImportedStage(selected, binding.Intent, binding.Source, binding.Intent.Run,
+                "review", clock.GetUtcNow()) is not { } issued || issued.Revision != previous ||
+            issued.Gateway.Grant.ExpiresAt != renewal.ExpiresAt ||
+            issued.Gateway.Service.Route.ProviderId != review.Provider ||
+            issued.Gateway.Service.Route.Model != review.Model ||
+            issued.Gateway.Service.Funding != review.Funding ||
+            issued.Gateway.Service.OutputTokens != review.MaximumOutputTokens ||
+            issued.Gateway.Service.MaximumUsd != review.MaximumUsd ||
+            review.Qualification is not null && issued.Gateway.Service.EvidenceDigest != review.Qualification &&
+                renewal.Continuity is null ||
+            review.Recipient is not null && issued.Gateway.Service.Recipient != review.Recipient)
+            return null;
+        return new(binding with
+        {
+            RouteVersion = issued.Gateway.Service.EvidenceDigest,
+            StableRouteVersion = binding.StableRouteVersion
+        }, admitted with { QualifiedGrantExpiresAt = renewal.ExpiresAt });
+    }
 
     public bool MatchesSealedLocalBuild(EngineeringIntentExecution binding, EngineeringStageGraph graph) =>
         graph.AdmittedInputs is null ? MatchesAdmittedBuild(binding) :

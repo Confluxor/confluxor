@@ -66,7 +66,12 @@ public static class ManagementHost
             else identity ??= identityPath is null ? null : ManagementIdentity.LoadDeployed(identityPath, recoveryRevocations);
             LocalPersonalIdentity? personalIdentity = null;
             var localIdentityDirectory = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY");
-            if (localIdentityDirectory is { } localIdentity)
+            // The disposable loopback database can exercise the installed personal
+            // catalogue with its existing synthetic OIDC issuer. This selection is
+            // unavailable to production and never substitutes for a native owner.
+            var personalCatalogueRehearsal = Environment.GetEnvironmentVariable(
+                "CONFLUXOR_MANAGEMENT_TEST_PERSONAL_CATALOGUE") == "enabled";
+            if (localIdentityDirectory is { } localIdentity && !personalCatalogueRehearsal)
             {
                 if (!OperatingSystem.IsMacOS() || identity is not null || epoch is not null ||
                     operationConfiguration.Deployment is not { } principal || workflowComposition is not null ||
@@ -85,6 +90,10 @@ public static class ManagementHost
             var databaseProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_CLARIFICATION_DB");
             var rehearsalTls = databaseProfile == "portable-test-tls";
             var rehearsalDatabase = rehearsalTls || databaseProfile == "portable-test-loopback";
+            if (personalCatalogueRehearsal && (!OperatingSystem.IsMacOS() ||
+                databaseProfile != "portable-test-loopback" || identity is null || epoch is not null ||
+                localIdentityDirectory is null || operationConfiguration.Deployment is null))
+                throw new InvalidOperationException("Personal catalogue rehearsal requires the isolated loopback test database and pinned identity.");
             if (personalIdentity is not null && rehearsalDatabase && !rehearsalTls)
                 throw new InvalidOperationException("Native personal identity requires verified PostgreSQL TLS.");
             var databaseEnabled = databaseProfile switch
@@ -203,10 +212,11 @@ public static class ManagementHost
             var localProviderEpochPath = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVIDER_EPOCH_FILE");
             var localProviderEpochPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVIDER_EPOCH_SHA256");
             if ((localProviderEpochPath is null) != (localProviderEpochPin is null) ||
-                localProviderEpochPath is not null && (!managedPersonal || epoch is not null))
+                localProviderEpochPath is not null && (!(managedPersonal || personalCatalogueRehearsal) || epoch is not null))
                 throw new InvalidOperationException("The personal receiver credential epoch requires the exact managed profile and pin.");
             var personalCatalogue = Confluxor.Worker.Inference.PersonalCatalogueSelection.ReadLaunch(
-                Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal : null);
+                Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal :
+                    personalCatalogueRehearsal ? operationConfiguration.Deployment : null);
             Func<PersonalOutputAdmission?>? currentOutputPolicy = null;
             var quarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_FILE");
             var quarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_SHA256");
@@ -227,8 +237,9 @@ public static class ManagementHost
                 (additionalQuarantineFile is null) != (additionalQuarantinePin is null) ||
                 additionalQuarantineFile is not null && quarantineFile is null ||
                 (quarantineFile is null) != (quarantinePin is null) ||
-                quarantineFile is not null && (!OperatingSystem.IsMacOS() || !managedPersonal || personalCatalogue is null ||
-                    personalIdentity is not { AccountBacked: true } || scheduling is not PostgreSqlOrchestrationPersistence))
+                quarantineFile is not null && (!OperatingSystem.IsMacOS() ||
+                    !(managedPersonal && personalIdentity is { AccountBacked: true } || personalCatalogueRehearsal) ||
+                    personalCatalogue is null || scheduling is not PostgreSqlOrchestrationPersistence))
                 throw new InvalidOperationException("Qualification quarantine requires a selected personal catalogue installation.");
             var providerEpoch = localProviderEpochPath is null ? epoch :
                 CredentialEpochFence.LoadProviderOnly(localProviderEpochPath, localProviderEpochPin!, personalCatalogue);
@@ -263,18 +274,24 @@ public static class ManagementHost
                         scheduling!, (IEngineeringGenerationStore)scheduling!, rehearsalDatabase,
                         Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),providerCredentials,
                         providerEpoch is null ? null : providerEpoch.Current,deadline.Token,rehearsalPublisher != null,
-                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal,
+                        gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest,
+                        personalInstallation: managedPersonal || personalCatalogueRehearsal,
                         personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit,
                         retainExpiredGatewayMetadata: retainExpiredGatewayMetadata);
                 }
                 catalog = generations?.Running ?? StockEngineeringCatalog.LoadForInstallation(engineeringFile, scheduling!, TimeProvider.System,
                     Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"),
                     credentialEpoch: providerEpoch is null ? null : providerEpoch.Current, expectedRevision: nativeEngineering?.CatalogDigest,
-                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal,
+                    gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest,
+                    personalInstallation: managedPersonal || personalCatalogueRehearsal,
                     personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit,
                     retainExpiredGatewayMetadata: retainExpiredGatewayMetadata);
-                if (rehearsalDatabase && catalog.HasQualifiedGateway && catalog.AllowsSyntheticPublisher)
+                if (rehearsalDatabase && personalCatalogueRehearsal)
+                    catalog.EnableIsolatedPersonalSourceFixture();
+                else if (rehearsalDatabase && catalog.HasQualifiedGateway && catalog.AllowsSyntheticPublisher)
+                {
                     catalog.EnableQualifiedSourceFixture();
+                }
                 if (managedPersonal && providerCredentials is null &&
                     (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");
@@ -282,29 +299,30 @@ public static class ManagementHost
                     throw new InvalidOperationException("The catalog must use its intended database environment.");
                 if (quarantineFile is not null)
                 {
-                    var plan = PersonalQualificationQuarantineSelection.Read(quarantineFile, quarantinePin!, personalIdentity!.Principal);
+                    var quarantineOwner = managedPersonal ? personalIdentity!.Principal : operationConfiguration.Deployment!.Value;
+                    var plan = PersonalQualificationQuarantineSelection.Read(quarantineFile, quarantinePin!, quarantineOwner);
                     if (plan.Workspace != catalog.Workspace ||
                         catalog.CredentialRoute(plan.Provider) is not { InstallationCatalogueQualification: true, UsesPersonalSubscription: true })
                         throw new InvalidOperationException("Qualification quarantine does not match the installed subscription route.");
                     var additionalPlan = additionalQuarantineFile is null ? null : PersonalQualificationQuarantineSelection.Read(
-                        additionalQuarantineFile, additionalQuarantinePin!, personalIdentity.Principal, additional: true);
+                        additionalQuarantineFile, additionalQuarantinePin!, quarantineOwner, additional: true);
                     if (additionalPlan is not null && (additionalPlan.Workspace != plan.Workspace || additionalPlan.Provider != plan.Provider ||
                         additionalPlan.Operation == plan.Operation || additionalPlan.Dispatch == plan.Dispatch))
                         throw new InvalidOperationException("The additional quarantine must bind a distinct operation on the same installed route.");
                     var thirdPlan = thirdQuarantineFile is null ? null : PersonalQualificationQuarantineSelection.Read(
-                        thirdQuarantineFile, thirdQuarantinePin!, personalIdentity.Principal, third: true);
+                        thirdQuarantineFile, thirdQuarantinePin!, quarantineOwner, third: true);
                     if (thirdPlan is not null && (thirdPlan.Workspace != plan.Workspace || thirdPlan.Provider != plan.Provider ||
                         thirdPlan.Operation == plan.Operation || thirdPlan.Dispatch == plan.Dispatch ||
                         thirdPlan.Operation == additionalPlan?.Operation || thirdPlan.Dispatch == additionalPlan?.Dispatch))
                         throw new InvalidOperationException("The third quarantine must bind a distinct operation on the same installed route.");
                     var fourthPlan = fourthQuarantineFile is null ? null : PersonalQualificationQuarantineSelection.Read(
-                        fourthQuarantineFile, fourthQuarantinePin!, personalIdentity.Principal, fourth: true);
+                        fourthQuarantineFile, fourthQuarantinePin!, quarantineOwner, fourth: true);
                     if (fourthPlan is not null && (fourthPlan.Workspace != plan.Workspace || fourthPlan.Provider != plan.Provider ||
                         new[] { plan, additionalPlan, thirdPlan }.Any(earlier =>
                             earlier?.Operation == fourthPlan.Operation || earlier?.Dispatch == fourthPlan.Dispatch)))
                         throw new InvalidOperationException("The fourth quarantine must bind a distinct operation on the same installed route.");
                     var fifthPlan = fifthQuarantineFile is null ? null : PersonalQualificationQuarantineSelection.Read(
-                        fifthQuarantineFile, fifthQuarantinePin!, personalIdentity.Principal, fifth: true);
+                        fifthQuarantineFile, fifthQuarantinePin!, quarantineOwner, fifth: true);
                     if (fifthPlan is not null && (fifthPlan.Workspace != plan.Workspace || fifthPlan.Provider != plan.Provider ||
                         new[] { plan, additionalPlan, thirdPlan, fourthPlan }.Any(earlier =>
                             earlier?.Operation == fifthPlan.Operation || earlier?.Dispatch == fifthPlan.Dispatch)))
@@ -328,7 +346,8 @@ public static class ManagementHost
                             policy.Provider != plan.Provider)
                             throw new InvalidOperationException("The personal output policy does not match the selected qualification.");
                         currentOutputPolicy = () =>
-                            personalIdentity.Current() && EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin,
+                            (personalCatalogueRehearsal || personalIdentity!.Current()) &&
+                            EngineeringGenerations.FileMatches(outputPolicyFile, outputPolicyPin,
                                 PersonalOutputAdmission.MaximumDocumentBytes) ? policy : null;
                         personalScheduling.ReadPersonalOutputPolicy = currentOutputPolicy;
                     }
@@ -428,7 +447,7 @@ public static class ManagementHost
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
                     engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
-                    personalProfileDirectory: nativeEngineering is null ? null : localIdentityDirectory);
+                    personalProfileDirectory: nativeEngineering is null && !personalCatalogueRehearsal ? null : localIdentityDirectory);
             }
             var provisioningFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_FILE");
             var provisioningPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_SHA256");

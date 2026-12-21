@@ -83,6 +83,14 @@ public interface IBuildRunFaultStore
     Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token);
 }
 
+/// <summary>Atomically renews an admitted, undispatched review without changing its run or accepted author.</summary>
+public interface IAdmittedBuildReviewRenewalStore
+{
+    Task<bool> RenewAdmittedReviewAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding, Guid checkpoint,
+        EngineeringStageGraph graph, string policyDigest, Guid operatorId, Guid operation,
+        Func<bool> currentIdentity, CancellationToken token);
+}
+
 public interface IBuildRunRevocationStore
 {
     Task<Scheduling.SchedulingResult> RevokeBuildRunAsync(Guid workspace, Guid task, Guid run, Guid actor, Guid operation,

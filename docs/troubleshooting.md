@@ -1,5 +1,17 @@
 # Troubleshooting
 
+## Admitted imported Build review window
+
+If an adopted author is at Review but its personal grant or undispatched
+review deadline has expired, keep dispatch closed. Verify the sealed source,
+original admitted grant revision, current qualified route, capacity and
+revocation status. A compatible renewal may be submitted through the
+administrator `renew-admitted-review` endpoint with a new operation UUID;
+it preserves the run and reservations. A conflict response means no renewal
+was committed. Do not replay author inference or clear an uncertain review
+hold. The installed personal rotation journey passed offline; pilot activation
+still requires exact candidate approval.
+
 If a disabled personal sender rebind refuses after a completed Build author
 and uncertain review, inspect the pinned mixed-history manifest. The retained
 review must be listed by its original operation, dispatch, qualification and

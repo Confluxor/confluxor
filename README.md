@@ -26,6 +26,9 @@ execution and funding choices remain configurable behind replaceable adapters.
 Personal pre-submit profiles remain visible when the pilot switches to a task-bound Build. Only a profile with an execution policy can start a Build.
 
 Personal imported Builds use separate coordination and provider deadlines.
+The private candidate adds an admitted review renewal for a completed author
+when a compatible personal grant replaces an expired one. The installed
+personal rotation journey passed offline; pilot activation remains separate.
 See [dedicated sender operation](docs/deployment/dedicated-provider-sender.md#committed-subscription-handoff).
 
 The source repository is private and the product has not been publicly

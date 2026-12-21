@@ -250,7 +250,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         string digest, CancellationToken token)
     {
         using var command = db.Command("""
-            SELECT r.state,r.stage,i.created_at,r.updated_at,clock_timestamp(),
+            SELECT r.state,r.stage,COALESCE((SELECT (c.payload->>'RecordedAt')::timestamptz
+                FROM orchestration.clarification_events c WHERE c.job_id=r.run_id AND c.event_kind=8
+                ORDER BY c.job_version DESC LIMIT 1),i.created_at),r.updated_at,clock_timestamp(),
                 EXISTS (SELECT FROM orchestration.engineering_revocations e WHERE e.revoked_at<=clock_timestamp() AND (
                     (e.scope_kind=1 AND e.scope_id='installation') OR
                     (e.scope_kind=4 AND e.scope_id=i.project_id::text) OR

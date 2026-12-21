@@ -56,7 +56,7 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
     public const string SubscriptionProfile = "subscription-first";
     public bool IsOfflineRehearsal => settings.Profile == RehearsalProvider;
     internal bool IsDeterministicRehearsal => IsOfflineRehearsal && settings.NativeRoutes is not { Length: > 0 };
-    internal bool AllowsSyntheticPublisher => IsOfflineRehearsal ||
+    internal bool AllowsSyntheticPublisher => IsOfflineRehearsal || isolatedPersonalSourceFixture ||
         (gateways is { HasOnlyLoopbackTransports: true } && settings.NativeRoutes is not { Length: > 0 } &&
             settings.WindowsExecutableBuild is null);
     public string ProviderId => settings.Profile switch

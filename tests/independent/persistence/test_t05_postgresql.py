@@ -452,7 +452,7 @@ if (action == "apply")
         { Host = "127.0.0.1", Port = port, Database = identity.Test.Database, Username = identity.Test.Migrator };
     await using var migrationSource = new PostgreSqlConnectionSource(options, password);
     var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
-    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 54)
+    var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 55)
         .Select(id => (long)id).ToArray();
     var applied = await runner.RunAsync(migrationSource, new(MigrationAction.Apply, AllowMigration: true));
     Check(applied.Error == MigrationError.None && applied.Committed.Select(row => row.Id).SequenceEqual(expected), "Migration application: " + applied.Error + "; failed=" + applied.FailedMigrationId);
@@ -1326,6 +1326,11 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         }
         var beforeAdoption = await store.ReadAsync();
         var retainedReview = (await store.ReadEngineeringRunAsync(historicReview.Id, default)).Job!;
+        // Only the new typed successor gets a short review window. The predecessor
+        // and its uncertain dispatch keep their original immutable policy.
+        stagePolicy = stagePolicy with { Stages = stagePolicy.Stages.SetItem(
+            (int)BuildStage.Review - 1, new(1, 1, 2, 1, 2)) };
+        intactPolicy = intactPolicy with { BuildPolicy = stagePolicy };
         var newProfile = (await store.SaveEngineeringCodeProfileAsync(workspace, project.Id, actor, null,
             Guid.NewGuid(), 0, "Adoption successor fixture", binding, false, () => true, default)).Profile
             ?? throw new Exception("Independent successor profile fixture");
@@ -1395,6 +1400,51 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
                 { Observations = pair.Second.Evidence.Observations } } == pair.Second &&
             pair.First.Evidence.Observations.SequenceEqual(pair.Second.Evidence.Observations)),
             "Original settlement evidence is unchanged");
+        // Exercise the real database clock with an expired, undispatched stage.
+        await Task.Delay(2400);
+        var elapsedReviewClock = await reopenedAdoption.ReadBuildStageClockAsync(successor, default);
+        Check(elapsedReviewClock is { State: BuildRunState.Reviewing, Stage: BuildStage.Review } &&
+            elapsedReviewClock.Value.Deadlines(stagePolicy, BuildStage.Review) is null,
+            "Admitted review has no dispatchable deadline before recovery");
+        Check(await reopenedAdoption.RecordBuildRunFaultAsync(successor,
+                BuildReasonCode.ExecutionDeadlineExceeded, default) &&
+            await reopenedAdoption.ReadBuildStageClockAsync(successor, default) is
+                { State: BuildRunState.Blocked, Stage: BuildStage.Review },
+            "The expired review is blocked without creating a child attempt");
+        var renewalStore = (IAdmittedBuildReviewRenewalStore)reopenedAdoption;
+        var renewedGraph = verifierGraph! with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(8) };
+        var renewedBinding = successorBinding with { RouteVersion = new string('c', 64) };
+        Check(!await renewalStore.RenewAdmittedReviewAsync(successorBinding,
+                renewedBinding with { GrantRevision = new string('f', 64) }, successorCheckpoint.Id,
+                renewedGraph, new string('e', 64), actor, Guid.NewGuid(), () => true, default) &&
+            !await renewalStore.RenewAdmittedReviewAsync(successorBinding, renewedBinding,
+                successorCheckpoint.Id, renewedGraph with { Grants = [] }, new string('e', 64),
+                actor, Guid.NewGuid(), () => true, default),
+            "Renewal cannot change the admitted grant identity or stage scope");
+        Check(!await renewalStore.RenewAdmittedReviewAsync(successorBinding, renewedBinding, successorCheckpoint.Id,
+                renewedGraph, new string('e', 64), actor, Guid.NewGuid(), () => false, default),
+            "Withdrawn operator identity cannot renew the review");
+        var renewalOperation = Guid.NewGuid();
+        Check(await renewalStore.RenewAdmittedReviewAsync(successorBinding, renewedBinding, successorCheckpoint.Id,
+                renewedGraph, new string('e', 64), actor, renewalOperation, () => true, default),
+            "Exact admitted review renewal advances its durable parent checkpoint");
+        successorCheckpoint = (await reopenedAdoption.ReadEngineeringRunAsync(successor.Run, default)).Current!;
+        var renewedReviewClock = await reopenedAdoption.ReadBuildStageClockAsync(successor, default);
+        Check(successorCheckpoint.Kind == ClarificationEventKind.AuthorityRenewed &&
+            successorCheckpoint.Inputs.EngineeringIntent == renewedBinding &&
+            successorCheckpoint.Inputs.StageGraph is { } recordedRenewal &&
+            recordedRenewal.QualifiedIntentGrant == renewedGraph.QualifiedIntentGrant &&
+            recordedRenewal.QualifiedGrantExpiresAt == renewedGraph.QualifiedGrantExpiresAt &&
+            recordedRenewal.Grants.SequenceEqual(renewedGraph.Grants) &&
+            renewedReviewClock is { State: BuildRunState.Reviewing, Stage: BuildStage.Review } &&
+            renewedReviewClock.Value.Deadlines(stagePolicy, BuildStage.Review) is not null &&
+            await renewalStore.RenewAdmittedReviewAsync(successorBinding, renewedBinding, successorCheckpoint.Id,
+                renewedGraph, new string('e', 64), actor, renewalOperation, () => true, default) &&
+            !await renewalStore.RenewAdmittedReviewAsync(successorBinding, renewedBinding, successorCheckpoint.Id,
+                renewedGraph, new string('e', 64), actor, Guid.NewGuid(), () => true, default),
+            "Recovery is durable and cannot reuse the same grant window");
+        Check(beforeAdoption.Reservations.SequenceEqual((await reopenedAdoption.ReadAsync()).Reservations),
+            "Deadline recovery changes no historical reservations");
         var nextReview = historicReview with { Id = Guid.NewGuid(),
             WorkReference = $"v02-stage:{successor.Run:N}:{successorCheckpoint.Id:N}:review:{promptDigest}" };
         var nextReviewDefinition = definition with { Step = "review",
@@ -1402,6 +1452,10 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         var reviewRegistration = await reopenedAdoption.ApplyAsync(Register(nextReview, nextReviewDefinition), default);
         Check(reviewRegistration.Status == SchedulingStatus.Applied,
             $"Imported author unlocks only independent successor review: {reviewRegistration.Status}/{reviewRegistration.Reason}/{reviewRegistration.BuildReason}");
+        Check(!await renewalStore.RenewAdmittedReviewAsync(renewedBinding, renewedBinding,
+                successorCheckpoint.Id, renewedGraph with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10) },
+                new string('e', 64), actor, Guid.NewGuid(), () => true, default),
+            "An existing successor review child fences another review-window reset");
         Check((await new DurableScheduling(reopenedAdoption).AcquireAsync(nextReview.Id, "fixture-successor-review",
             Guid.NewGuid(), TimeSpan.FromMinutes(2))) is { Status: SchedulingStatus.Applied,
                 Job: { State: ScheduledState.Leased } },

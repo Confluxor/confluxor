@@ -45,6 +45,11 @@ separation. Installed verification remains open.
 Catalogue-qualified personal Build stages have a finite coordination
 window for source checks, scheduling fences and inference. The signed
 sender permit separately bounds provider execution.
+For an already admitted, adopted Build with no successor review child, a
+compatible grant can append an administrator-authorized review renewal
+checkpoint. The transition keeps the run and source seal, resets the review
+and run deadline origin, and leaves historical uncertain exposure reserved.
+It does not renew dispatch after a child exists or override revocation.
 
 An accepted personal Build can retain an unresolved author job alongside
 an explicitly authorized successor checkpoint. The same run and source

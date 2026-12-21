@@ -43,7 +43,7 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
             Evidence.IsDefault ? [] : Evidence, now);
 }
 
-public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cancelled, Registered, Superseded, Dispatched }
+public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cancelled, Registered, Superseded, Dispatched, AuthorityRenewed }
 
 /// <summary>Append-only question history. Opened and FollowUp records are notification outbox entries.</summary>
 public sealed record ClarificationEvent(Guid Id, Guid JobId, long Version, ClarificationEventKind Kind,

@@ -1,5 +1,21 @@
 # V1 Build lifecycle Phase 1A verification
 
+## Admitted review renewal verification
+
+Forward migrations 55/1055 extend the existing clarification checkpoint
+constraint. A disposable PostgreSQL regression on both lineages passed for
+an adopted author, expired undispatched review, blocked deadline, compatible
+renewal, unchanged historical reservations, idempotent replay and refusal
+after a successor review child exists. The installed four-process personal
+credential rotation, deadline recovery and native synthetic draft journey
+passed offline as two installed tests in 315.761 seconds (exit 0, zero
+failures or skips). The targeted native PostgreSQL case passed on both
+migration lineages (exit 0). The accepted intent and credential continuity
+executable passed (exit 0). A direct invocation of the optional PGlite schema
+script lacked its required PGlite path; native PostgreSQL covered both actual
+migration lineages, and the portable migration inventory and script syntax
+passed separate checks. The pilot has not received this runtime.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

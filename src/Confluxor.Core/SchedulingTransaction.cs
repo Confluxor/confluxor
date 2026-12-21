@@ -605,7 +605,7 @@ public sealed partial class SchedulingTransaction
 
     private bool Active(CapacityDefinition d) => (d.StartsAt is null || d.StartsAt <= now) && (d.EndsAt is null || now < d.EndsAt);
     private ScheduledStepInputs? RegisteredInputs(ScheduledJob job) => clarifications.LastOrDefault(
-        e => e.JobId == job.Work.Id && (e.Kind == ClarificationEventKind.Registered || IsAuthorRecoveryCheckpoint(e)))?.Inputs;
+        e => e.JobId == job.Work.Id && IsBuildAuthorityCheckpoint(e))?.Inputs;
 
     private Guid? RegisteredWorkspace(ScheduledJob job) => RegisteredWorkspace(RegisteredInputs(job));
 

@@ -30,3 +30,16 @@ explicit administrator action and has no provider callback. The original
 proposal is evaluated against the successor's pinned policy without changing
 its stored bytes. The successor may then dispatch only independent review.
 The previous review and all unknown usage remain available for reconciliation.
+
+## Admitted review authority renewal
+
+An adopted imported Build can append an `AuthorityRenewed` checkpoint after
+its original personal subscription grant expires, provided a fresh qualified
+grant is compatible with the sealed source, policy, route, model, funding,
+output ceiling and original admitted grant revision. The same run retains its
+adopted author and historical accounting. Renewal is permitted only before a
+successor review child exists; it resets the review stage and run deadline
+origin without changing completed stages. Current source authority, explicit
+revocation, administrator identity and provider launch capacity are rechecked.
+The old checkpoint remains available for audit. The joined installed personal
+rotation acceptance passed offline. Pilot activation remains separately gated.

@@ -46,6 +46,38 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     private readonly DurableScheduling scheduler = new(storage);
     private const string Worker = "engineering-workflow";
 
+    public async Task<bool> RenewAdmittedReviewAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Guid operation, Func<bool> hasCurrentIdentity, CancellationToken token)
+    {
+        if (operation == Guid.Empty || !hasCurrentIdentity() ||
+            plans is not IQualifiedImportedBuildStages qualified || storage is not IAdmittedBuildReviewRenewalStore renewals)
+            return false;
+        var checkpoint = (await scheduler.ReadCheckpointAsync(run, 0, token)).Current;
+        var parent = (await scheduler.ReadEngineeringRunAsync(run, token)).Job;
+        if (checkpoint?.Inputs is not { EngineeringIntent: { } binding, StageGraph: { } graph } inputs ||
+            parent is not { State: ScheduledState.Queued } ||
+            binding.Intent is not { Imported: true, Policy.BuildPolicy: not null } intent ||
+            (intent.Workspace, intent.Task, intent.Principal, intent.Run) != (workspace, task, principal, run)) return false;
+        if (!qualified.MatchesSealedLocalBuild(binding, graph)) return false;
+        if (storage is not IEngineeringIntentScheduling source ||
+            !await source.IsAdmittedBuildCurrentAsync(intent, binding.Source, token)) return false;
+        if (await qualified.ReadAdmittedBuildInputsAsync(binding, graph, token) is not { } policy) return false;
+        if (await qualified.ReadAdmittedBuildPlanAsync(binding, parent, checkpoint, policy, token) is not { } plan)
+            return false;
+        if (await qualified.PrepareAdmittedReviewRenewalAsync(binding, graph, token) is not { } renewed)
+            return false;
+        if (graph.QualifiedIntentGrant != renewed.Graph.QualifiedIntentGrant ||
+            !graph.Grants.SequenceEqual(renewed.Graph.Grants) ||
+            renewed.Graph.QualifiedGrantExpiresAt <= graph.QualifiedGrantExpiresAt) return false;
+        if (await qualified.CheckImportedBuildStageWindowAsync(renewed.Binding, "review", token,
+                closedReviewRenewal: true) != BuildReasonCode.None) return false;
+        if (!hasCurrentIdentity()) return false;
+        var digest = (plan with { Step = plan.Step with { StageGraph = renewed.Graph } }).ComputePolicyDigest();
+        var saved = await renewals.RenewAdmittedReviewAsync(binding, renewed.Binding, checkpoint.Id, renewed.Graph, digest,
+            principal, operation, hasCurrentIdentity, token);
+        return saved;
+    }
+
     public Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
         WorkflowMode mode, CancellationToken token) =>
         SubmitAsync(workspace, task, principal, run, mode, () => true, token);

@@ -59,6 +59,22 @@ internal static partial class EngineeringWorkflowApi
             return !Current() ? Results.Unauthorized() : adopted ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();
         });
 
+        app.MapPost(route + "/renew-admitted-review", async (HttpContext context, Guid workspace, Guid task,
+            Guid run, Guid operation) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (Actor(context) is not { } actor) return Results.Unauthorized();
+            bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
+                "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
+            if (!Current()) return Results.Unauthorized();
+            if (HasBody(context) || context.Request.Query.Count != 1 || operation == Guid.Empty)
+                return Results.BadRequest();
+            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
+            var renewed = await workflows.RenewAdmittedReviewAsync(workspace, task, actor.PrincipalId, run,
+                operation, Current, effect.Token);
+            return !Current() ? Results.Unauthorized() : renewed ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();
+        });
+
         app.MapPost(route + "/continue/recovery", async (HttpContext context, Guid workspace, Guid task, Guid run,
             Guid approval, Guid predecessor, Guid dispatch, long version, Guid successor, int attempt, DateTimeOffset expiresAt) =>
         {

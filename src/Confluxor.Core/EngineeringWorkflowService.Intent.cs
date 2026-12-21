@@ -30,6 +30,8 @@ public sealed record EngineeringIntentPlan(EngineeringSubmissionPlan Plan, strin
     public string? StableRouteVersion { get; init; }
 }
 
+public sealed record AdmittedReviewRenewal(EngineeringIntentExecution Binding, EngineeringStageGraph Graph);
+
 /// <summary>
 /// Trusted server composition for a profile-bound run. Read only from the verified source artifact,
 /// and check the current profile, artifact and grant without starting any effect.
@@ -75,6 +77,8 @@ public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
 /// <summary>Resolves individual child authority for a qualified imported Build.</summary>
 public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
 {
+    Task<AdmittedReviewRenewal?> PrepareAdmittedReviewRenewalAsync(EngineeringIntentExecution binding,
+        EngineeringStageGraph admitted, CancellationToken token) => Task.FromResult<AdmittedReviewRenewal?>(null);
     bool MatchesAdmittedBuild(EngineeringIntentExecution binding) => IsIntentCurrent(binding);
 
     bool MatchesSealedLocalBuild(EngineeringIntentExecution binding, EngineeringStageGraph graph) => MatchesAdmittedBuild(binding);
@@ -86,7 +90,8 @@ public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
         ScheduledJob parent, ClarificationEvent checkpoint, GeneratedBuildPolicy policy, CancellationToken token) =>
         Task.FromResult<EngineeringSubmissionPlan?>(null);
 
-    Task<BuildReasonCode> CheckImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token) =>
+    Task<BuildReasonCode> CheckImportedBuildStageWindowAsync(EngineeringIntentExecution binding, string role, CancellationToken token,
+        bool closedReviewRenewal = false) =>
         Task.FromResult(BuildReasonCode.None);
 
     Task<EngineeringSubmissionPlan?> PrepareImportedStageAsync(EngineeringIntentExecution binding,
