@@ -16,6 +16,10 @@ internal static partial class EngineeringWorkflowApi
     {
         if (result is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.MissingCapacity })
             context.Response.Headers["X-Confluxor-Engineering"] = "capacity-required";
+        if (result.AdmissionRefusalCode is { } refusal)
+            return Results.Json(new EngineeringResponse<string>(result.Status.ToString(),
+                refusal, ReplyState(result), null),
+                EngineeringOutputJson.Default.StatusResponse, statusCode: ReplyCode(result, hasOutput: false));
         return Reply(result);
     }
 

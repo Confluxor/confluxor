@@ -127,7 +127,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     internal bool AcceptsResponse(string? response) => ResponseFits(response, MaximumResponseBytes);
 
     /// <summary>Re-evaluate a retained author proposal under a successor run without changing its stored bytes.</summary>
-    public string? RebindVerifiedAuthorResponse(string response)
+    public string? RebindVerifiedAuthorResponse(string response, string? predecessorRevision = null)
     {
         if (!Valid || !AcceptsResponse(response)) return null;
         try
@@ -140,9 +140,14 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                 !prior.All(char.IsAsciiHexDigit) ||
                 (ProposalVersion == 1 ? !Exact(root, "policy", "edits") :
                     !Exact(root, "version", "baseRevision", "policy", "edits"))) return null;
+            if (ProposalVersion != 1 &&
+                (root.GetProperty("baseRevision").GetString() is not { Length: 64 } priorRevision ||
+                 !priorRevision.All(char.IsAsciiHexDigit) ||
+                 predecessorRevision is not null && priorRevision != predecessorRevision)) return null;
             var rebound = JsonNode.Parse(response) as JsonObject;
             if (rebound is null) return null;
             rebound["policy"] = Digest();
+            if (ProposalVersion != 1) rebound["baseRevision"] = Baseline.BaseRevisions.Single().Value;
             var normalized = rebound.ToJsonString();
             return Apply(normalized) is not null ? normalized : null;
         }

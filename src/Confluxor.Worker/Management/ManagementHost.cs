@@ -273,6 +273,8 @@ public static class ManagementHost
                     gatewayTrustKeyDigest: nativeEngineering?.GatewayTrustKeyDigest, personalInstallation: managedPersonal,
                     personalCatalogue: personalCatalogue, personalPreSubmit: personalPreSubmit,
                     retainExpiredGatewayMetadata: retainExpiredGatewayMetadata);
+                if (rehearsalDatabase && catalog.HasQualifiedGateway && catalog.AllowsSyntheticPublisher)
+                    catalog.EnableQualifiedSourceFixture();
                 if (managedPersonal && providerCredentials is null &&
                     (generations?.Catalogs.Values ?? [catalog]).Any(entry => entry.HasQualifiedGateway))
                     throw new InvalidOperationException("Personal qualified inference requires mounted receiver credentials with no ambient fallback.");
@@ -482,7 +484,7 @@ public static class ManagementHost
             if (fixtureFile is not null || fixturePin is not null)
             {
                 if (OperatingSystem.IsWindows() || fixtureFile is null || fixturePin is null || sourceProfile is null ||
-                    !rehearsalDatabase || catalog?.IsOfflineRehearsal != true)
+                    !rehearsalDatabase || catalog?.AllowsLoopbackSourceFixture != true)
                     throw new InvalidOperationException("GitHub work-source fixture requires pinned disposable offline rehearsal.");
                 sourceFixture = new(fixtureFile, fixturePin);
             }
@@ -856,7 +858,7 @@ public static class ManagementHost
                             if (workflow is not null && localSource is not null && projectStore is IEngineeringRunSourceStore sources)
                                 EngineeringWorkflowApi.MapLocalSource(app, sources, profilePolicies, localSource, workflow.Controls, identity, Transport,
                                     allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
-                                    allowLoopbackFixture: catalog?.IsOfflineRehearsal == true, allowDirectLocal: localEngineering);
+                                    allowLoopbackFixture: catalog?.AllowsLoopbackSourceFixture == true, allowDirectLocal: localEngineering);
                             if (localBuildFile is not null && workflow is not null && localSource is not null && catalog is not null &&
                                 projectStore is IEngineeringRunSourceStore localBuildStore)
                             {

@@ -135,6 +135,15 @@ public sealed partial class EngineeringWorkflowService
         if (authority?.Scope.Revision != intent.TaskRevision)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
 
+        // A legacy successor cannot use the dispatch-closed adoption path without
+        // the typed policy that carries its durable stage and run deadlines.
+        if (intent is { Imported: true, Mode: WorkflowMode.Build, Supersedes: not null,
+            Policy.BuildPolicy: null } && !Controls.DispatchEnabled)
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable)
+            {
+                AdmissionRefusalCode = "PendingAdoptionRequiresTypedBuildPolicy"
+            };
+
         using var span = EngineTrace.Start(EngineOperation.Admission, intent.Run, intent.Workspace, intent.Task);
         var authorized = await scoped.PrepareIntentAsync(intent, source, authority, token);
         if (authorized?.Plan is not { } plan || !WorkspaceProviderPolicy.ValidRevision(authorized.GrantRevision) ||

@@ -63,15 +63,16 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                     JOIN orchestration.engineering_run_intents next ON next.run_id=s.successor_run
                     JOIN orchestration.engineering_source_baselines os ON os.run_id=old.run_id
                     JOIN orchestration.engineering_source_baselines ns ON ns.run_id=next.run_id
-                    JOIN orchestration.engineering_runs old_run ON old_run.run_id=old.run_id
+                    LEFT JOIN orchestration.engineering_runs old_run ON old_run.run_id=old.run_id
                     WHERE s.predecessor_run=$1 AND s.successor_run=$2 AND h.run_id=$2
                       AND old.workspace_id=next.workspace_id AND old.principal_id=next.principal_id
                       AND old.project_id=next.project_id AND old.task_id=next.task_id
                       AND old.repository_id=next.repository_id AND old.mode=1 AND next.mode=1
                       AND old.prompt IS NULL AND next.prompt IS NULL
                       AND (old.task_content_revision IS NULL OR old.task_content_revision=next.task_content_revision)
-                      AND old_run.state IN (11,14) AND old_run.policy_digest IS NULL
-                      AND (old_run.state=14 OR old_run.blocked_reason=1)
+                      AND (old_run.run_id IS NULL OR
+                           (old_run.state IN (11,14) AND old_run.policy_digest IS NULL
+                            AND (old_run.state=14 OR old_run.blocked_reason=1)))
                       AND os.workspace_id=ns.workspace_id AND os.repository_id=ns.repository_id
                       AND os.source_policy=ns.source_policy
                       AND os.artifact_digest=$3 AND ns.artifact_digest=$4
@@ -101,9 +102,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence
                 review.HasExactReceipt || review.HasConflictingReceipt ||
                 !ReviewIdentityMatches(review, oldParent, oldCheckpoint, adoption.ReviewJob) ||
                 await db.ScalarAsync("""
-                    SELECT EXISTS (SELECT FROM accounting.resource_reservations
-                        WHERE job_id=$1 AND reservation_class=2 AND actual_amount IS NULL
-                          AND (held_amount>0 OR settlement_basis=2 AND reserved_amount>0))
+                    SELECT EXISTS (SELECT FROM accounting.resource_reservations r
+                        JOIN accounting.capacity_accounts a USING(account_id)
+                        WHERE r.job_id=$1 AND r.actual_amount IS NULL
+                          AND (r.reservation_class=2 OR
+                               (r.reservation_class IS NULL AND a.resource_kind NOT IN (9,10)))
+                          AND (r.held_amount>0 OR r.settlement_basis=2 AND r.reserved_amount>0))
                     """, ct, Uuid(adoption.ReviewJob)) is not true || !currentIdentity())
                 return false;
 

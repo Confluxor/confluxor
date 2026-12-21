@@ -130,6 +130,9 @@ public sealed record SchedulingResult(SchedulingStatus Status, SchedulingReason 
     public Workflows.BuildReasonCode? BuildReason { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
+    public string? AdmissionRefusalCode { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
     public ResourceKey? RefusedResource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public CapacityScope? RefusalScope { get; init; }

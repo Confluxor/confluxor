@@ -1,5 +1,13 @@
 # Changelog
 
+- Verify the installed legacy Build journey through Host APIs, a retained
+  uncertain reviewer, a distinct successor review, Docker verification,
+  candidate commit and native draft. Correct adoption of pre-lifecycle runs
+  and their unclassified historical consumption holds. Rebind a verified
+  author response to the successor's separately sealed source revision.
+  Qualified loopback source and draft fixtures now run through the installed
+  test Host under the disposable database guard.
+
 - Allow a typed legacy Build successor to carry a source-sealed issue instruction
   absent from its predecessor artifact only when its content revision matches
   the pinned successor intent. Both complete source artifacts remain hash verified;

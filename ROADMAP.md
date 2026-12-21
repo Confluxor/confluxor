@@ -1,5 +1,15 @@
 # Confluxor roadmap
 
+The complete installed synthetic Host journey has now passed from typed
+successor registration and dispatch-closed author adoption through independent
+review, Docker verification, candidate commit and native draft publication.
+The original uncertain review and output-token holds remained intact. Exact
+pilot packaging, approval and live continuation remain pending; this offline
+result is not live pilot acceptance. F1 late original-review settlement remains
+deferred until the public-release correction, with the pilot operational rule
+prohibiting reconciliation of that review before successor review settles.
+
+
 The isolated Issue #50 pilot has a verified cold backup and forward migrations
 1052–1054. Installed Host–Worker–Sender qualification passed. Confluxor created
 one duplicate-fenced review-only successor and sealed its source without author

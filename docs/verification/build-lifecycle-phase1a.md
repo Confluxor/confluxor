@@ -2,6 +2,28 @@
 
 ## Legacy author adoption
 
+The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`
+passes with a disposable PostgreSQL database, pinned loopback GitHub fixture,
+synthetic qualified recipient and Docker verifier. It creates a real legacy
+author and uncertain reviewer, retains the review's unknown output-token holds,
+registers a typed successor through Host with dispatch closed, seals its source,
+admits it and adopts the original author through the administrator API. After
+restart, Host dispatches one distinct independent review, verifies the accepted
+artifact in Docker, creates the reviewed commit and publishes one native draft
+against the disposable GitHub fixture. The final readback confirms the original
+review remains uncertain and its held output tokens remain unknown. This is
+offline installed-product evidence, not pilot or public-release evidence.
+Adoption accepts a predecessor with no `engineering_runs` row because legacy
+runs predate that table; if such a row exists, its terminal-state restriction
+still applies. Historical reservations with NULL `reservation_class` qualify
+only when they represent held consumption with unknown actual usage. A verified
+author response is rebound only after its predecessor source revision matches
+the original sealed artifact; the successor uses its separately verified source
+revision. F1 late original-review settlement remains deferred to the public
+release gate; the pilot must not reconcile that review before the successor
+review settles.
+
+
 The isolated pilot reached a retained-history rebind boundary after its author
 settled and review became uncertain. The Host's mixed-history guard now admits
 an explicitly listed reviewer only with a terminally settled same-run author;

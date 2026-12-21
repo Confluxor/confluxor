@@ -394,7 +394,7 @@ public sealed partial class EngineeringWorkflowService
                     ? await ReadPersistedOutputAsync(author, adopted.AuthorDispatch, ct) : null;
                 if (adoptedResponse is not null &&
                     Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(adoptedResponse))) == adopted.OutputDigest &&
-                    policy.RebindVerifiedAuthorResponse(adoptedResponse) is { } rebound)
+                    policy.RebindVerifiedAuthorResponse(adoptedResponse, oldBinding!.Source.Digest) is { } rebound)
                     return (new(SchedulingStatus.AlreadyApplied, Job: author.Job), adopted.AuthorDispatch, rebound);
                 if (storage is IBuildRunFaultStore adoptionFaults)
                     await adoptionFaults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);

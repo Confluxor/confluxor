@@ -25,7 +25,7 @@ if (args[0] == "initial")
     await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 53).Select(id => (long)id))) throw new Exception("Migration failed");
+    if (result.Error != MigrationError.None || !result.Committed.Select(row => row.Id).SequenceEqual(Enumerable.Range(1001, 54).Select(id => (long)id))) throw new Exception("Migration failed");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);
@@ -119,6 +119,8 @@ else if (args[0] == "routes")
 {
     var revision = await store.TransactAsync(tx =>
     {
+        Applied(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null,
+            new(ResourceKind.LocalComputeSlots), 4)).Status);
         foreach (string provider in new[] { "fixture-subscription", "fixture-metered", "fixture-local" })
         foreach (var kind in new[] { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens, ResourceKind.LocalComputeSlots })
             Applied(tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, provider, new(kind),

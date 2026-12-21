@@ -1,5 +1,17 @@
 # Confluxor project context
 
+The installed synthetic Host regression now exercises the joined Issue #50
+continuation: typed successor registration, closed-dispatch admission and
+verified author adoption, distinct review, Docker verification, commit and
+native draft. The original review stays uncertain with unknown usage and
+output-token holds. See [Phase 1A](verification/build-lifecycle-phase1a.md#legacy-author-adoption).
+This is offline evidence; the stopped pilot has not received the new runtime.
+The prior catalogue read is spent. Exact runtime approval and a fresh scoped
+catalogue read remain necessary before pilot activation. B1 and B2 are not
+current pilot blockers. The F1 correction remains a public-release obligation;
+no original-review reconciliation is permitted before successor review settles.
+
+
 Issue #50 installed pilot evidence: the sealed source and completed author
 match independent copies; migration 1051 advanced through 1054 with all prior
 job, reservation and intent fields preserved. The renewed enrollment is active.

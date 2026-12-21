@@ -61,7 +61,8 @@ public sealed partial class EngineeringWorkflowService
 
         var response = await ReadPersistedOutputAsync(author, authorDispatch, token);
         var policy = await qualified.ReadAdmittedBuildInputsAsync(binding, graph, token);
-        if (response is null || policy is null || policy.RebindVerifiedAuthorResponse(response) is null ||
+        if (response is null || policy is null ||
+            policy.RebindVerifiedAuthorResponse(response, oldBinding.Source.Digest) is null ||
             !currentIdentity()) return false;
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response)));
         var adoption = new LegacyBuildAuthorAdoption(successorRun, predecessor, authorRef.Job, authorDispatch,
