@@ -108,7 +108,9 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 var status = NativeInferenceRoute.Map(response.StatusCode);
-                if (response.Content.Headers.ContentType?.MediaType == "application/json")
+                string? providerCode = null;
+                if (response is not LocalSendRefusal &&
+                    response.Content.Headers.ContentType?.MediaType == "application/json")
                 {
                     try
                     {
@@ -117,18 +119,24 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                             new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
                         if (errorBody.RootElement.TryGetProperty("error", out var detail) && detail.ValueKind == JsonValueKind.Object &&
                             detail.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String)
+                        {
+                            providerCode = SanitizedProviderCode(code.GetString());
                             status = code.GetString() switch {
                                 "context_length_exceeded" => ExecutionStatus.ContextOverflow,
                                 "model_not_found" => ExecutionStatus.UnsupportedModel,
                                 "insufficient_quota" or "organization_spend_limit_exceeded" or "project_spend_limit_exceeded"
                                     or "api_key_spend_limit_exceeded" => ExecutionStatus.FundingUnavailable,
                                 _ => status };
+                        }
                     }
                     catch (Exception parseFailure) when (parseFailure is JsonException or HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
                     { /* Keep the sanitized HTTP classification. */ }
                 }
                 if (subscription && dispatch is { } identity)
-                    Console.Error.WriteLine($"Subscription response rejected: dispatch={identity} http={(int)response.StatusCode}");
+                    Console.Error.WriteLine(response is LocalSendRefusal local
+                        ? FormattableString.Invariant($"Subscription send refused locally before transmission: dispatch={identity} reason={local.Reason}")
+                        : FormattableString.Invariant(
+                            $"Subscription response rejected: dispatch={identity} http={(int)response.StatusCode}{(providerCode is null ? "" : " code=" + providerCode)}"));
                 return Result(status);
             }
             var untyped = false;
@@ -314,6 +322,11 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         }
         return JsonDocument.Parse(final ?? throw new RejectedStream("stream-missing-completion"), options);
     }
+
+    // A provider error code is a short public identifier. Anything else is withheld from the log.
+    private static string? SanitizedProviderCode(string? code) =>
+        code is { Length: > 0 and <= 64 } && code.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '.' or '-')
+            ? code : null;
 
     private static TokenUsage Usage(JsonElement usage)
     {

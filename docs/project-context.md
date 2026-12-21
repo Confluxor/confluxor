@@ -1,5 +1,20 @@
 # Confluxor project context
 
+The fourth Issue #50 pilot activation committed the successor review, but the
+native sender refused it locally: the run was admitted on the exact route and
+the review dispatch carried a stale stable route. The private candidate
+corrects the stamping and labels local refusals. A sender-attested non-send no
+longer counts as an attempt or blocks renewal, and one approved recovery
+retries the same review under the renewed checkpoint. A replay on a disposable
+copy of the post-activation pilot database passed with the pilot's own
+scheduling plans. The installed native-sender journey covers the full path;
+see [Phase 1A](verification/build-lifecycle-phase1a.md#attested-non-send-recovery).
+That journey also found two general defects, both corrected. An administrator
+reconciliation returned 409 after it had already settled. A continuation whose
+client had left recorded a permanent integrity fault on the adopted author.
+The original uncertain review stays frozen. The pilot is stopped, and
+activation, the extra review request and publication each need approval.
+
 Claude owns Issue #50 delivery from 21 December 2026, at 61794d87 on
 `codex/issue-50-budget-local`. Exact Host methods replayed on a byte-identical
 clone of the stopped pilot database reproduce the aa0839d7 rebind refusal and

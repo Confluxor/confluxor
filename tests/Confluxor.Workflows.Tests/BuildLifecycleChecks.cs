@@ -33,6 +33,7 @@ internal static class BuildLifecycleChecks
         {
             CheckConfiguredPolicy(policy);
             CheckSenderOutcomeCustody();
+            CheckUnclaimedSubscriptionFence();
             CheckHistoricalOutputManifest();
         }
         var now = DateTimeOffset.UnixEpoch.AddYears(1);
@@ -325,6 +326,91 @@ internal static class BuildLifecycleChecks
             Require(false, "a conflicting sender result cannot replace the exact terminal receipt");
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    // A personal Build permit that no send ever claimed is fenced once, exactly, and then attested as not sent.
+    // Exclusive creation of the job claim is the linearization point that every send also passes.
+    [UnsupportedOSPlatform("windows")]
+    private static void CheckUnclaimedSubscriptionFence()
+    {
+        var directory = Path.Combine(Environment.CurrentDirectory, "diagnostics", "v02", $"build-fence-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            using var root = PosixPrivateStorage.OpenDirectory(directory);
+            var route = new NativeInferenceRoute("fixture", NativeInferenceRoute.ChatGpt, "fixture-model", "registered-oauth",
+                4096, 1024, 30) { SubscriptionInputLimits = new(1024, 4096) };
+            var budgeted = route with { PersonalBuildBudget = new(32768, 8192, 262144, 60, 60) };
+            var digest = new string('a', 64);
+            var config = new DedicatedProviderSender.Configuration(1, 1, 2, budgeted, digest, 1024, null, "fixture",
+                null, null, PermitLedgerDirectory: directory, PermitLedgerIdentity: PosixPrivateStorage.Identity(root),
+                RequireCommittedHandoff: true) { PersonalInstallation = new(Guid.NewGuid(), "fixture") };
+            ProviderDispatchBinding Binding() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
+                route.Id, route.Model, ExecutionFunding.Subscription, digest, null, digest, digest)
+                { PersonalProviderManagedSubscription = true };
+            var unclaimed = Binding();
+            var fence = ExclusiveProviderDispatch.UnclaimedFenceDigest(unclaimed);
+            Require(fence == ExclusiveProviderDispatch.UnclaimedFenceDigest(unclaimed) &&
+                fence != ExclusiveProviderDispatch.UnclaimedFenceDigest(unclaimed with { LeaseEpoch = 2 }),
+                "the reconciliation fence identity is exact to its binding");
+            var proof = ExclusiveProviderDispatch.FenceUnclaimedSubscription(config, unclaimed, fence, fence, 8192);
+            Require(proof is { NotSent: true, Status: ExecutionStatus.PolicyUnavailable, Text: null, Usage: null } &&
+                proof.Dispatch == unclaimed.Dispatch && ExclusiveProviderDispatch.ReadSubscriptionOutcome(config, unclaimed, 8192) == proof,
+                "an unclaimed personal Build permit is fenced and attested as not sent");
+            Require(ExclusiveProviderDispatch.FenceUnclaimedSubscription(config, unclaimed, fence, fence, 8192) is null &&
+                ExclusiveProviderDispatch.ReadSubscriptionOutcome(config, unclaimed, 8192) == proof,
+                "a second fence leaves the first attestation authoritative");
+            var send = new ExclusiveProviderDispatch(directory, TimeProvider.System);
+            var sent = false;
+            try
+            {
+                _ = send.SendAsync(unclaimed.Job, DateTimeOffset.UtcNow.AddSeconds(30), "late synthetic send"u8.ToArray(),
+                    () => true, _ => { sent = true; return Task.FromResult(true); }, default);
+                Require(false, "a fenced permit cannot be sent");
+            }
+            catch (InvalidOperationException) { Require(!sent, "the fence prevents transmission"); }
+
+            var claimed = Binding();
+            Require(send.SendAsync(claimed.Job, DateTimeOffset.UtcNow.AddSeconds(30), "synthetic provider request"u8.ToArray(),
+                () => true, _ => Task.FromResult(true), default).IsCompletedSuccessfully &&
+                ExclusiveProviderDispatch.FenceUnclaimedSubscription(config, claimed,
+                    ExclusiveProviderDispatch.UnclaimedFenceDigest(claimed),
+                    ExclusiveProviderDispatch.UnclaimedFenceDigest(claimed), 8192) is null &&
+                ExclusiveProviderDispatch.ReadSubscriptionOutcome(config, claimed, 8192) is null,
+                "a claimed send is never attested as not sent; it stays uncertain until its own journal decides");
+            var unbudgeted = config with { Route = route };
+            try
+            {
+                ExclusiveProviderDispatch.FenceUnclaimedSubscription(unbudgeted, Binding(), fence, fence, 8192);
+                Require(false, "a route without a personal Build budget cannot fence");
+            }
+            catch (InvalidDataException) { }
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+
+        var predecessor = new ScheduledJob(new ScheduledWork(Guid.NewGuid(), "fixture", "task", null, "stage", "revision",
+            ExecutionFunding.Subscription, [], DateTimeOffset.UnixEpoch), ScheduledState.Completed, DateTimeOffset.UnixEpoch,
+            null, 1, 3, DispatchId: Guid.NewGuid(), TerminalConfirmed: true);
+        var successor = Guid.NewGuid();
+        var recovery = new BuildStageRecovery(Guid.NewGuid(), Guid.NewGuid(), predecessor.Work.Id, predecessor.DispatchId!.Value,
+            predecessor.Version, successor, 2, DateTimeOffset.UtcNow.AddMinutes(5));
+        Require(recovery.Matches(predecessor, successor, 1, 1, DateTimeOffset.UtcNow, senderConfirmedNotSent: true) &&
+            !recovery.Matches(predecessor, successor, 1, 1, DateTimeOffset.UtcNow) &&
+            !(recovery with { Attempt = 3 }).Matches(predecessor, successor, 2, 1, DateTimeOffset.UtcNow, senderConfirmedNotSent: true),
+            "only an attested unsent predecessor frees its own attempt; sent attempts never exceed the stage cap");
+        Require((recovery with { Attempt = 3 }).Matches(predecessor, successor, 2, 1, DateTimeOffset.UtcNow,
+                senderConfirmedNotSent: true, unsentAttempts: 2) &&
+            !(recovery with { Attempt = 3 }).Matches(predecessor, successor, 2, 1, DateTimeOffset.UtcNow,
+                senderConfirmedNotSent: true, unsentAttempts: 1) &&
+            !recovery.Matches(predecessor, successor, 1, 1, DateTimeOffset.UtcNow, senderConfirmedNotSent: true, unsentAttempts: 0) &&
+            !recovery.Matches(predecessor, successor, 1, 1, DateTimeOffset.UtcNow, senderConfirmedNotSent: true, unsentAttempts: 2),
+            "every attested unsent attempt in the chain is excluded from the cap, and only those");
+        var uncertain = predecessor with { State = ScheduledState.ReconciliationRequired, TerminalConfirmed = false };
+        Require(!recovery.Matches(uncertain, successor, 1, 1, DateTimeOffset.UtcNow),
+            "an uncertain predecessor still consumes its attempt");
+        Require((recovery with { Attempt = 3 }).Matches(uncertain, successor, 2, 2, DateTimeOffset.UtcNow, unsentAttempts: 1) &&
+            !(recovery with { Attempt = 3 }).Matches(uncertain, successor, 2, 2, DateTimeOffset.UtcNow),
+            "an earlier unsent attempt frees its slot for an uncertain predecessor's successor");
     }
 
     private static void CheckVerificationSlot(BuildExecutionPolicy execution, DateTimeOffset now)

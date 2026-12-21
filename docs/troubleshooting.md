@@ -945,3 +945,72 @@ reservation and unknown usage are preserved for reconciliation. For unattended
 operation, prefer the Host engineering pump, which dispatches an eligible
 renewed stage without a client request. Observe progress with `run graph` and
 `candidate show`.
+
+## A subscription review was refused locally and never sent
+
+**Symptom.** A personal subscription review stays `ReconciliationRequired`
+with unknown usage. The permit ledger has no claim for its dispatch.
+Provider logs show a 403 that never reached the provider. Renewal of the
+admitted review returns 409, and a retry would exceed the stage attempt limit.
+
+**Cause.** The native sender refused the permit before sending it. Before
+the correction, the Worker stamped the installed stable route on a dispatch
+whose run had been admitted on the exact route, and the sender's binding
+check refused it. The local refusal was then reported like an upstream
+rejection.
+
+**Resolution.** Current runtimes stamp a stable route only when the admitted
+run carries one. The Worker logs a local refusal as `Subscription send refused
+locally before transmission`. The sender logs `Personal subscription send
+refused before transmission` with a stage (`permit`, `launch` or `database`)
+and a reason code such as `dispatch-binding`. The PostgreSQL authority
+function also logs `reason=<code>`. Upstream rejections are still logged as
+provider responses. To recover a stranded
+review:
+
+1. Reconcile its receipt with `recovery resolve JOB DISPATCH VERSION` from a
+   workspace administrator session.
+   The sender fences the unclaimed permit and attests it as not sent. The stage
+   settles at zero usage and releases its holds.
+2. Renew the admitted review with an operator execution renewal. A refused
+   renewal returns 409. The Worker logs `Admitted review renewal refused:
+   run=<run> reason=<code>`. `checkpoint` means a review stage is still
+   uncertain, the run is blocked for a reason other than an execution or run
+   deadline, or another renewal won. `execution-renewal` means the inventory
+   renewal does not match the admitted grant, route or continuity.
+   `review-window:<reason>` means the review launch window is closed.
+3. Submit one approved recovery with `attempt=2` under the renewed checkpoint.
+   A refused recovery is logged as `Build stage recovery refused: run=<run>
+   status=<status> reason=<reason> build=<reason>`. Recovery requires the
+   approving operator to be an active workspace administrator.
+
+After the recovered review settles, the engineering pump may begin Docker
+verification by itself. A later `run continue` can then answer 422
+`unavailable` while verification holds the run. Check `run graph` for the
+`Verifying` lifecycle state instead of retrying.
+
+The attested non-send does not count against the attempt limit. A dispatch
+the sender may have claimed stays uncertain, and the lookup returns nothing
+to settle. The journal reads a dispatch without a stable route only under its
+dispatch-time qualification, so reconcile such a dispatch before rotating the
+credential epoch.
+
+## A Build run blocked with ArtifactIntegrityError after a client timeout
+
+**Symptom.** A successor Build run that adopted a completed author becomes
+`Blocked` with `ArtifactIntegrityError` (reason 14) shortly after a `run
+continue` whose client gave up or disconnected. Renewal then returns 409
+`checkpoint`, and recovery cannot proceed.
+
+**Cause.** A continuation keeps running after its client leaves, and it
+re-checks the caller's identity, which also binds the request's TLS
+connection. Before the correction, the adopted-author and accepted-output
+paths treated a lapsed identity as an unreadable artifact and recorded a
+permanent integrity fault.
+
+**Resolution.** Current runtimes return the continuation as unavailable
+without recording a fault. Only evidence or output that fails verification is
+an integrity fault. Older runtimes could block the run permanently. Inspect
+the run's `engineering_runs` state and its governance events before deploying
+a corrected runtime.
+

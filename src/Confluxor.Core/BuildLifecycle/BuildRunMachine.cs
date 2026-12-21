@@ -35,14 +35,20 @@ public enum BuildSettlementBasis : short { Reported = 1, AssumedCeiling, Reconci
 public sealed record BuildStageRecovery(Guid Approval, Guid Operator, Guid PredecessorJob, Guid PredecessorDispatch,
     long PredecessorVersion, Guid SuccessorJob, int Attempt, DateTimeOffset ExpiresAt)
 {
+    // unsentAttempts counts the earlier attempts of this step, the predecessor included, that the sender
+    // attested as never sent. They made no provider attempt, so the configured cap applies to the others.
     public bool Matches(Scheduling.ScheduledJob predecessor, Guid successor, int lastAttempt, int maximumAttempts,
-        DateTimeOffset now, bool senderConfirmedNotSent = false) => Approval != Guid.Empty && Operator != Guid.Empty &&
+        DateTimeOffset now, bool senderConfirmedNotSent = false, int? unsentAttempts = null) =>
+        (unsentAttempts ?? (senderConfirmedNotSent ? 1 : 0)) is var unsent &&
+        unsent >= (senderConfirmedNotSent ? 1 : 0) && unsent < Attempt &&
+        Approval != Guid.Empty && Operator != Guid.Empty &&
         PredecessorJob == predecessor.Work.Id && PredecessorDispatch != Guid.Empty &&
         PredecessorDispatch == predecessor.DispatchId && predecessor.Version == PredecessorVersion &&
         (predecessor is { State: Scheduling.ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
             senderConfirmedNotSent && predecessor is { State: Scheduling.ScheduledState.Completed, TerminalConfirmed: true }) &&
         SuccessorJob == successor && SuccessorJob != Guid.Empty && SuccessorJob != PredecessorJob &&
-        lastAttempt > 0 && Attempt > lastAttempt && Attempt - lastAttempt == 1 && Attempt <= maximumAttempts &&
+        lastAttempt > 0 && Attempt > lastAttempt && Attempt - lastAttempt == 1 &&
+        Attempt - unsent <= maximumAttempts &&
         ExpiresAt.Offset == TimeSpan.Zero && ExpiresAt > now;
 }
 

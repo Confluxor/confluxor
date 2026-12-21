@@ -136,7 +136,10 @@ public sealed partial class SchedulingTransaction
                     provider ??= new(imported.Workspace, imported.Principal, lease.JobId, dispatchId, lease.Epoch,
                     qualified.Route.ProviderId, qualified.Route.Model, leased.Work.Funding, qualified.RouteVersion,
                     null, imported.TaskRevision, "");
-                if (!QualifiedStageDispatchMatches(leased, dispatchId, qualified, graph, provider))
+                // Commit only the stable route the parent admitted. The sender authority applies the
+                // same equality, so a mismatch is refused here instead of at the dedicated sender.
+                if (!QualifiedStageDispatchMatches(leased, dispatchId, qualified, graph, provider) ||
+                    provider is not null && provider.StableBuildRoute != qualified.StableRouteVersion)
                     return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             }
         }

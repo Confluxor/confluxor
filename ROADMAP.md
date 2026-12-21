@@ -14,6 +14,14 @@ guard refusal for the inert successor parent. The narrow guard correction has
 passed a read-only pilot check; exact replacement packaging and activation
 approval remain pending. No successor review inference has begun.
 
+The fourth Issue #50 pilot activation exposed a locally refused, never-sent
+successor review. The private candidate settles a sender-attested non-send at
+zero use without spending an attempt, renews the admitted review and admits
+one approved recovery under the renewed checkpoint. The installed
+native-sender journey and a disposable pilot-replica replay passed offline.
+Packaging, pilot activation, the extra review request and publication remain
+separately approved steps.
+
 The admitted Issue #50 review-only successor is retained. A narrow review
 renewal transition is implemented and has passed disposable PostgreSQL checks
 on both migration lineages, including an expired undispatched review stage and

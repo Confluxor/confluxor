@@ -71,10 +71,26 @@ internal sealed class DedicatedSubscriptionAuthority(
             !DedicatedSubscriptionHandoff.MatchesOutcomeEpoch(binding, gateway) || binding.FundingAuthority is not null ||
             !QualifiedGateway.ValidDigest(binding.ReservationDigest)) return null;
         var configuration = ReadSenderConfiguration(root, qualification);
-        return configuration is not null && ExclusiveProviderDispatch.ReadSubscriptionOutcome(configuration, binding,
-            PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes) is { } receipt
-            ? new(binding, receipt) : null;
+        if (configuration is null) return null;
+        var limit = PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes;
+        if (ExclusiveProviderDispatch.ReadSubscriptionOutcome(configuration, binding, limit) is { } receipt)
+            return new(binding, receipt);
+        // Host reconciles only an uncertain dispatch. A personal Build permit that no send ever claimed
+        // is fenced here, so it is provably not sent and can never be sent later.
+        if (gateway.PersonalBuildBudget is null || !binding.PersonalProviderManagedSubscription) return null;
+        var fence = ExclusiveProviderDispatch.UnclaimedFenceDigest(binding);
+        if (ExclusiveProviderDispatch.FenceUnclaimedSubscription(configuration, binding, fence, fence, limit) is not { } fenced)
+            return null;
+        Console.Error.WriteLine(FormattableString.Invariant(
+            $"Personal subscription reconciliation fenced an unclaimed permit as not sent: dispatch={binding.Dispatch}"));
+        return new(binding, fenced);
     }
+
+    /// <summary>Records a scope-only reason for a database authority refusal in the sender log.</summary>
+    internal static void ReportDatabaseRefusal(Guid dispatch, string reason) => Report(dispatch, "database", reason);
+
+    private static void Report(Guid dispatch, string stage, string reason) => Console.Error.WriteLine(FormattableString.Invariant(
+        $"Personal subscription send refused before transmission: dispatch={dispatch} stage={stage} reason={reason}"));
 
     private DedicatedProviderSender.Configuration? ReadSenderConfiguration(SafeFileHandle root,
         QualifiedGateway.DedicatedSubscriptionQualification qualification)
@@ -92,24 +108,28 @@ internal sealed class DedicatedSubscriptionAuthority(
     {
         if (gateway.Evidence.DedicatedSubscription is not { } qualification || deployment == Guid.Empty ||
             gateway.Evidence.SubscriptionInputLimits is not { } baseline || !gateway.ModelQualificationCurrent)
-            return null;
+            return Refuse(Guid.Empty, "gateway-qualification");
         byte[] body = new byte[DedicatedSubscriptionHandoff.PermitLimit(gateway) + 1];
         int count = await input.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, token);
         if (count == body.Length)
-            return null;
+            return Refuse(Guid.Empty, "permit-size");
         var exactBody = body.AsSpan(0, count).ToArray();
         var intent = JsonSerializer.Deserialize<DedicatedProviderSender.Permit>(exactBody, QualifiedGateway.Json);
         if (intent is not { Version: 1, Operation: "exclusive-provider-send-v1", Scope: { } scope, DispatchBinding: { } binding } ||
-            scope.Workspace == Guid.Empty || scope.Dispatch == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty ||
-            !DedicatedSubscriptionHandoff.MatchesBinding(binding, scope, gateway) ||
-            !Qualified(scope, intent) || intent.WorkspaceSubscriptionInputLimits is not { } proposed ||
+            scope.Workspace == Guid.Empty || scope.Dispatch == Guid.Empty || scope.Member == Guid.Empty || scope.WorkId == Guid.Empty)
+            return Refuse(Guid.Empty, "permit-shape");
+        if (!DedicatedSubscriptionHandoff.MatchesBinding(binding, scope, gateway))
+            return Refuse(scope.Dispatch, "dispatch-binding");
+        if (!Qualified(scope, intent))
+            return Refuse(scope.Dispatch, "permit-qualification");
+        if (intent.WorkspaceSubscriptionInputLimits is not { } proposed ||
             !(gateway.PersonalBuildBudget is null ? proposed.Valid : proposed.ValidPersonalWire))
-            return null;
+            return Refuse(scope.Dispatch, "input-limits");
 
         var payload = ProviderPreventiveLimits.LocalSubscriptionPayload(gateway.Route.Model, intent.Prompt,
             baseline.Tighten(proposed), out var words, personalBuild: gateway.PersonalBuildBudget is not null);
         if (payload is null || DedicatedProviderSender.Digest(payload) != intent.RequestSha256)
-            return null;
+            return Refuse(scope.Dispatch, "request-digest");
 
         var check = new SubscriptionInputDispatchCheck(gateway.Route.ProviderId, baseline, words, payload.Length, deployment)
         { PersonalBuild = gateway.PersonalBuildBudget is not null, CommittedDispatch = binding, PromptSha256 = DedicatedProviderSender.PromptDigest(intent.Prompt) };
@@ -117,7 +137,7 @@ internal sealed class DedicatedSubscriptionAuthority(
         using var root = PosixPrivateStorage.OpenDirectory(directory);
         PosixPrivateStorage.RequireExclusiveAcl(root);
         var configuration = ReadSenderConfiguration(root, qualification);
-        if (configuration is null) return null;
+        if (configuration is null) return Refuse(scope.Dispatch, "sender-configuration");
 
         var key = DedicatedProviderSender.Read(root, "permit-authority.pkcs8", 4096);
         byte[] signature;
@@ -127,7 +147,7 @@ internal sealed class DedicatedSubscriptionAuthority(
             signer.ImportPkcs8PrivateKey(key, out var consumed);
             if (consumed != key.Length || signer.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
                 DedicatedProviderSender.Digest(signer.ExportSubjectPublicKeyInfo()) != qualification.AuthorityKeySha256)
-                return null;
+                return Refuse(scope.Dispatch, "permit-authority-key");
             signature = signer.SignData(exactBody, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
@@ -160,10 +180,30 @@ internal sealed class DedicatedSubscriptionAuthority(
             notSent = proof;
         }
 
+        void RecordRefusal(string reason)
+        {
+            Report(scope.Dispatch, "launch", reason);
+            if (!binding.PersonalProviderManagedSubscription || gateway.PersonalBuildBudget is null || notSent is not null) return;
+            try
+            {
+                if (ExclusiveProviderDispatch.FenceUnclaimedSubscription(configuration, binding, intent.RequestSha256,
+                        permitDigest, journalLimit) is { } proof)
+                    notSent = proof;
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or
+                InvalidOperationException)
+            {
+                // The dispatch stays uncertain. Host reconciliation retries the same fence.
+                Report(scope.Dispatch, "launch", "not-sent-fence-unavailable");
+            }
+        }
+
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
         {
             var pending = await handoff.BeginAsync(binding, scope.Task, check, intent.Deadline, Begin, ct);
-            return pending is null ? new HttpResponseMessage(HttpStatusCode.Forbidden) : await pending;
+            var response = pending is null ? new LocalSendRefusal("database-authority") : await pending;
+            if (response is LocalSendRefusal refusal) RecordRefusal(refusal.Reason);
+            return response;
 
             Task<HttpResponseMessage> Begin(CancellationToken launchToken)
             {
@@ -175,7 +215,7 @@ internal sealed class DedicatedSubscriptionAuthority(
                     launchToken.ThrowIfCancellationRequested();
                     operation.Token.ThrowIfCancellationRequested();
                     var started = Qualified(scope, intent) ? start(operation.Token)
-                        : Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                        : Task.FromResult<HttpResponseMessage>(new LocalSendRefusal("launch-qualification"));
                     return AwaitOperationAsync(started, operation);
                 }
                 catch
@@ -191,6 +231,12 @@ internal sealed class DedicatedSubscriptionAuthority(
                     return await pending;
             }
         }
+    }
+
+    private static DedicatedSubscriptionHandoff.Receipt? Refuse(Guid dispatch, string reason)
+    {
+        Report(dispatch, "permit", reason);
+        return null;
     }
 
     private bool Qualified(ScheduledProviderScope scope, DedicatedProviderSender.Permit intent)
@@ -214,4 +260,11 @@ internal sealed class DedicatedSubscriptionAuthority(
         "hybrid-required" => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint),
         _ => throw new InvalidOperationException("Unsupported dedicated transport policy.")
     };
+}
+
+/// <summary>An in-process refusal before any transport starts. It never reaches the network and,
+/// unlike a provider response, carries the local refusal reason.</summary>
+internal sealed class LocalSendRefusal(string reason) : HttpResponseMessage(HttpStatusCode.Forbidden)
+{
+    internal string Reason { get; } = reason;
 }

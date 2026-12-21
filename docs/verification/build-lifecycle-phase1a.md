@@ -1,5 +1,110 @@
 # V1 Build lifecycle Phase 1A verification
 
+## Attested non-send recovery
+
+The fourth pilot activation committed the successor review, but the native
+sender refused its permit before sending it: the Worker had stamped the
+installed stable route on a run admitted without one. The refusal looked like
+a provider 403. The review stayed `ReconciliationRequired` with its holds,
+blocking renewal, and a retry would have exceeded the one-attempt policy.
+
+**Pilot replica replay.** A copy of the stopped pilot database taken after
+activation 4 ran with the pilot Worker's five pinned quarantine plans and its
+output admission policy (copied read-only and checked against their pins).
+The replay applied migration 1056. It then confirmed the review was uncertain,
+and its binding carried the stale route and met every condition the sender
+journal checks. Renewal was refused. Operator reconciliation with an attested
+non-send settled each review reservation at zero use, while the frozen
+original review's holds stayed unchanged. Renewal created a new checkpoint
+and reopened the review window. A third attempt was refused. One approved
+retry registered under the renewed checkpoint, and a duplicate was refused.
+After a fresh work-source sync, the retry acquired capacity at the pilot
+ceilings, with the original exposure still held. All 19 steps passed
+(exit 0). The replay used a stub outcome authority and did not exercise the
+native sender, so sender behaviour is covered by the installed journey.
+The replica is disposable, and the pilot was not changed.
+
+Two more replica checks covered concurrency. When the Build stage runner
+settled the attested non-send first, whether before the operator request
+or during its lookup, the operator request was treated as an idempotent
+replay. The installed journey found that the HTTP route still answered 409
+after a committed provider-outcome settlement. Its response check accepted
+only recorded-receipt resolutions. The corrected check mirrors the scheduler's
+replay rule. On the settled replica it accepts the successor review at its
+reconciled version and rejects a wrong version and the unsettled original
+review.
+
+**Installed native journey.** `PersonalNativeUnsentReviewInstalledJourney`
+runs the installed Host, Worker and the real restricted native sender against
+a synthetic provider. Like the pilot, it admits the successor on the exact
+route, and the run owner is the workspace's sole administrator. The sender
+never claims the first successor review, so it stays uncertain with its
+holds. Renewal is refused with `checkpoint`. The owner reconciles the receipt,
+the sender fences the permit, and the review settles as `build-not-sent` at
+zero use. A replay returns the same answer. Recovery is refused before
+renewal. After renewal, one approved recovery (attempt 2) is dispatched
+through the native sender and settles under `execution:`. The pump then runs
+Docker verification, and the journey reaches a shown candidate and a
+synthetic draft. No further run is created, and the native journal looks up
+only the unclaimed review.
+
+The installed runs exposed three more problems:
+- The disclosure check above was a product defect.
+- In about one run in three, the run became blocked with
+  `ArtifactIntegrityError` before renewal. The cause was the `run continue`
+  that dispatched the dropped review: it outlived its client, and its
+  identity check, which binds the TLS connection, lapsed. The adopted-author
+  path read that as an unreadable artifact. Timestamped fault traces and a
+  per-predicate log confirmed every integrity condition held except
+  identity. A lapsed caller now leaves the continuation unavailable without
+  recording a fault. The same applies to the accepted-output path.
+- The fixture's first `run continue` after recovery raced the pump's Docker
+  verification. That was a test-flow error; the recovery request is the
+  review dispatch.
+- The typed in-flight scenarios showed that the first stamping correction
+  read the route from the stage's own inputs, which never carry the run's
+  binding. Stable-route runs were then denied at the commit point. The stamp
+  now comes from the parent run's current checkpoint, the one the commit
+  point checks. Exact-route runs, including the pilot's, are unaffected.
+
+After the corrections, the complete native journey passed five consecutive
+runs (exit 0, about 225 seconds each). Every installed journey now also
+asserts that the run never records an integrity fault. Runs are offline: no
+live provider, GitHub effect or pilot mutation.
+
+**Regression on the final tree.** All of these were offline and passed:
+- the full solution build: exit 0, 15 projects, 0 errors, 2 NU1510 package
+  notices;
+- all five installed-journey classes: 5 tests, 928 s;
+- the in-flight scenarios, run by class: 10 tests, including the typed
+  stable-route, S7, composite and oversized cases;
+- the full Workflows suite (exit 0) and its Build lifecycle checks;
+- t05 (11 tests) and both V06 PostgreSQL receipt suites;
+- reconciliation disclosure (11 checks), its PGlite SQL check (21, ten of
+  them new for the provider replay rule) and correlation (4);
+- recovery receipts (7);
+- all 13 V09.1/V1 sender and outcome registrations (196 assertions);
+- the pilot-replica replay (18 steps, `failures=0`).
+
+The native outcome registration had pinned 53 portable migrations, which was
+already stale at the 55-migration baseline. It now pins exactly 56.
+
+Some suites depend on the host environment:
+- On macOS, the Workflows suite must run from a directory outside
+  `~/Documents`, because Docker containment refuses consent-gated paths.
+- Private-storage suites need `TMPDIR` resolved past the `/var` symlink.
+- The additive runner needs a custody root that contains the repository,
+  and `NO_COLOR` under Python 3.14.
+
+**Pilot facts checked read-only.** The pilot ledger holds a claim for the
+original review, so a lookup can never fence it as not sent; its binding is
+also bound to an older epoch. The successor review has no claim. Its stable
+route hashes the installation, sender authority epoch, route and grant
+binding, not the credential, so it survives a token refresh but not sender
+re-enrolment. The stage runner also reads the outcome of an uncertain stage
+when it revisits the run. Once the corrected runtime starts, that review may
+therefore be fenced and settled before any operator request.
+
 ## Long-running review continuation
 
 A pilot-faithful reconciliation of the 61794d87 candidate found that offline

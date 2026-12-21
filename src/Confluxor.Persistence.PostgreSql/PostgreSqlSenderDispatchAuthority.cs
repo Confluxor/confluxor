@@ -28,6 +28,9 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
     private readonly X509Certificate2 root;
     private readonly Guid authorityEpoch;
 
+    /// <summary>Receives a scope-only reason for each refused launch: dispatch and a fixed code, never evidence.</summary>
+    public Action<Guid, string>? Refused { get; init; }
+
     public PostgreSqlSenderDispatchAuthority(PostgreSqlSenderAuthorityOptions options, string password)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -85,7 +88,7 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             check.PersonalBuild && !binding.PersonalProviderManagedSubscription ||
             check.PromptSha256 is not { Length: 64 } || !check.PromptSha256.All(char.IsAsciiHexDigit) ||
             !check.AllowedBy(check.Baseline) || string.IsNullOrWhiteSpace(task))
-            return null;
+            return Refuse("binding-shape");
 
         using var launch = CancellationTokenSource.CreateLinkedTokenSource(token);
         launch.CancelAfter(TimeSpan.FromSeconds(2));
@@ -120,12 +123,12 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             await using (var reader = await command.ExecuteReaderAsync(launch.Token))
             {
                 if (!await reader.ReadAsync(launch.Token))
-                    return null;
+                    return Refuse("database-authority");
                 databaseNow = reader.GetFieldValue<DateTimeOffset>(0);
                 var json = reader.GetString(1);
                 wire = json.Length <= 262144 ? JsonSerializer.Deserialize(json, SenderAuthorityJsonContext.Default.SenderAuthorityEvidence) : null;
                 if (await reader.ReadAsync(launch.Token))
-                    return null;
+                    return Refuse("database-authority-ambiguous");
             }
 
             var latestPossible = databaseNow + Stopwatch.GetElapsedTime(sampledAt);
@@ -135,23 +138,30 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
             {
                 if (!binding.PersonalProviderManagedSubscription ||
                     sealedBudget is not { ExecutionSeconds: > 0 and <= Confluxor.Core.PersonalBuildTechnicalBounds.TransportSeconds })
-                    return null;
+                    return Refuse("sealed-budget");
                 executionSeconds = sealedBudget.ExecutionSeconds;
             }
-            if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(executionSeconds) ||
-                wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding ||
-                wire.VerifiedAuthorRecovery != evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery ||
-                evidence.Latest.Inputs.ContextReceipt?.PromptSha256 != check.PromptSha256 ||
-                evidence.Job is not { Lease: { } lease } || evidence.Job.Work.Id != binding.Job ||
-                evidence.Job.Work.TaskId != task || lease.Epoch != binding.LeaseEpoch ||
-                !SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, binding.Dispatch, latestPossible) ||
-                !ImportedAuthorityCurrent(evidence.Registered.Inputs.EngineeringIntent?.Intent, evidence, latestPossible) ||
-                !ImportedAuthorityCurrent(evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent, evidence, latestPossible))
-                return null;
+            if (deadline <= latestPossible || deadline - databaseNow > TimeSpan.FromSeconds(executionSeconds))
+                return Refuse("deadline");
+            if (wire?.Authority is not { } evidence || evidence.Latest.ProviderDispatch != binding)
+                return Refuse("dispatch-binding");
+            if (wire.VerifiedAuthorRecovery != evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.AuthorRecovery)
+                return Refuse("author-recovery");
+            if (evidence.Latest.Inputs.ContextReceipt?.PromptSha256 != check.PromptSha256)
+                return Refuse("prompt-digest");
+            if (evidence.Job is not { Lease: { } lease } || evidence.Job.Work.Id != binding.Job ||
+                evidence.Job.Work.TaskId != task || lease.Epoch != binding.LeaseEpoch)
+                return Refuse("job-lease");
+            if (!SchedulingTransaction.MayBeginProviderHandoff(evidence, lease, binding.Dispatch, latestPossible))
+                return Refuse("provider-handoff");
+            if (!ImportedAuthorityCurrent(evidence.Registered.Inputs.EngineeringIntent?.Intent, evidence, latestPossible))
+                return Refuse("registered-source-authority");
+            if (!ImportedAuthorityCurrent(evidence.ParentCheckpoint?.Inputs.EngineeringIntent?.Intent, evidence, latestPossible))
+                return Refuse("parent-source-authority");
             var limits = wire.DeploymentCeiling is { } ceiling ? check.Baseline.Tighten(ceiling) : check.Baseline;
             if (!check.AllowsHandoff(evidence.ProviderPolicy?.EffectiveSubscriptionInputLimits(check.Provider, limits) ?? limits,
                     evidence.Latest.Inputs.ContextReceipt))
-                return null;
+                return Refuse("input-limits");
 
             launch.Token.ThrowIfCancellationRequested();
             var pending = begin(launch.Token);
@@ -161,6 +171,12 @@ public sealed class PostgreSqlSenderDispatchAuthority : ISenderDispatchAuthority
         catch (Exception error) when (error is NpgsqlException or TimeoutException or JsonException)
         {
             throw new PostgreSqlPersistenceException("sender-dispatch-authority", error, commitMayHaveSucceeded: false);
+        }
+
+        Task<T>? Refuse(string reason)
+        {
+            Refused?.Invoke(binding.Dispatch, reason);
+            return null;
         }
     }
 

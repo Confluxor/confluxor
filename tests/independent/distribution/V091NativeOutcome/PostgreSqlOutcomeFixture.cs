@@ -27,8 +27,9 @@ sealed class PostgreSqlOutcomeFixture(Func<PostgreSqlConnectionPurpose, PostgreS
         await using var migration = Connect(PostgreSqlConnectionPurpose.TestMigration);
         var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
             .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-        if (result.Error != MigrationError.None || result.Committed.Length != 53)
-            throw new InvalidOperationException("A fresh disposable database and the exact 53 portable migrations are required.");
+        // The exact portable inventory: 1054-1055 (Build lifecycle) and 1056 (sender refusal reasons) followed 1053.
+        if (result.Error != MigrationError.None || result.Committed.Length != 56)
+            throw new InvalidOperationException("A fresh disposable database and the exact 56 portable migrations are required.");
         return new(Connect);
     }
 

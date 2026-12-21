@@ -156,9 +156,9 @@ public sealed partial class SchedulingTransaction
             if (bound.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not { } policy ||
                 !Guid.TryParseExact(bound.Inputs.Authority.Scope.Workspace, "D", out var workspace) ||
                 !IsWorkspaceAdministrator(workspace, recovery.Operator) || predecessor is null || previous is null ||
-                predecessor.Work.WorkReference != work.WorkReference || previous.StepKey != attempt.StepKey ||
+                !RecoverableStageReference(predecessor, work.WorkReference) || previous.StepKey != attempt.StepKey ||
                 !recovery.Matches(predecessor, work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now,
-                    SenderConfirmedNotSent(predecessor)) ||
+                    SenderConfirmedNotSent(predecessor), UnsentStepAttempts(roleJobs, attempt.StepKey, work.Id)) ||
                 roleJobs.Where(job => job.Work.Id != work.Id).Any(job =>
                     RegisteredInputs(job)?.BuildAttempt is not { } registered || registered.StepKey != attempt.StepKey ||
                     registered.Number >= attempt.Number || job.State != ScheduledState.ReconciliationRequired &&
@@ -196,12 +196,34 @@ public sealed partial class SchedulingTransaction
         if (RegisteredInputs(child)?.BuildAttempt is not { Recovery: { } recovery } attempt ||
             !jobs.TryGetValue(recovery.PredecessorJob, out var predecessor) ||
             RegisteredInputs(predecessor)?.BuildAttempt is not { } previous || previous.StepKey != attempt.StepKey ||
-            GeneratedStageIntent(child.Work.WorkReference)?.Intent is not { Policy.BuildPolicy: { } policy } intent)
+            GeneratedStageIntent(child.Work.WorkReference)?.Intent is not { Policy.BuildPolicy: { } policy } intent ||
+            !TryGeneratedStage(child.Work.WorkReference, out var parentId, out _, out var role))
             return false;
+        var parentPrefix = $"v02-stage:{parentId:N}:";
+        var roleJobs = jobs.Values.Where(job => job.Work.WorkReference.StartsWith(parentPrefix, StringComparison.Ordinal) &&
+            TryGeneratedStage(job.Work.WorkReference, out _, out _, out var earlierRole) && earlierRole == role);
         return IsWorkspaceAdministrator(intent.Workspace, recovery.Operator) &&
             recovery.Matches(predecessor, child.Work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now,
-                SenderConfirmedNotSent(predecessor));
+                SenderConfirmedNotSent(predecessor), UnsentStepAttempts(roleJobs, attempt.StepKey, child.Work.Id));
     }
+
+    // Earlier attempts of one step that the sender attested as never sent made no provider effect.
+    private int UnsentStepAttempts(IEnumerable<ScheduledJob> roleJobs, string stepKey, Guid excluding) =>
+        roleJobs.Count(job => job.Work.Id != excluding && RegisteredInputs(job)?.BuildAttempt?.StepKey == stepKey &&
+            SenderConfirmedNotSent(job));
+
+    // A recovery replaces exactly its predecessor stage. An admitted review renewal gives the run a new
+    // checkpoint, so a predecessor the sender attested as never sent may be retried under the current
+    // checkpoint for the same run, role and inputs. Its own checkpoint must be an earlier one of this run.
+    private bool RecoverableStageReference(ScheduledJob predecessor, string reference) =>
+        predecessor.Work.WorkReference == reference ||
+        SenderConfirmedNotSent(predecessor) &&
+        TryGeneratedStage(predecessor.Work.WorkReference, out var earlierParent, out var earlierCheckpoint, out var earlierRole) &&
+        TryGeneratedStage(reference, out var parent, out var checkpoint, out var role) &&
+        earlierParent == parent && earlierRole == role && earlierCheckpoint != checkpoint &&
+        predecessor.Work.WorkReference[^64..] == reference[^64..] &&
+        clarifications.Any(item => item.JobId == parent && item.Id == earlierCheckpoint) &&
+        clarifications.LastOrDefault(item => item.JobId == parent)?.Id == checkpoint;
 
     private bool SenderConfirmedNotSent(ScheduledJob job) => job is
         { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } &&

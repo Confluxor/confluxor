@@ -86,7 +86,10 @@ internal static class DedicatedSubscriptionNativeHost
                 }
                 else
                 {
-                    await using var authority = new PostgreSqlSenderDispatchAuthority(state.DatabaseOptions, StrictUtf8.GetString(secret));
+                    await using var authority = new PostgreSqlSenderDispatchAuthority(state.DatabaseOptions, StrictUtf8.GetString(secret))
+                    {
+                        Refused = DedicatedSubscriptionAuthority.ReportDatabaseRefusal
+                    };
                     CryptographicOperations.ZeroMemory(secret);
                     await using var listener = Build(state, authority, subscriptionTransport, pinnedPersonalTransport: subscriptionTransport is not null);
                     await RunListenerAsync(state, listener);

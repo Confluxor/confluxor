@@ -66,10 +66,20 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildR
                     Small((short)BuildReasonCode.ExecutionDeadlineExceeded),
                     Small((short)BuildReasonCode.RunDeadlineExceeded)) is not true)
                 return false;
+            // Only a stage attempt that the sender attested as never sent may precede a renewal. It made no
+            // provider effect and holds nothing, and an approved recovery retries it under the renewed checkpoint.
+            // Stricter than EngineeringRunEvidence.SenderConfirmedNotSent: every terminal settlement of the
+            // attempt must be its exact non-send disposition, so any receipt or other outcome keeps it blocking.
             if (await db.ScalarAsync("""
-                    SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs
-                        WHERE work_reference >= $1 AND work_reference < $2)
-                    """, ct, Text($"v02-stage:{intent.Run:N}:"), Text($"v02-stage:{intent.Run:N};")) is true)
+                    SELECT EXISTS (SELECT FROM orchestration.scheduled_jobs j
+                        WHERE j.work_reference >= $1 AND j.work_reference < $2 AND NOT (
+                            j.state=$3 AND j.terminal_confirmed AND j.dispatch_id IS NOT NULL AND
+                            EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id AND s.terminal_confirmed
+                                AND s.evidence_reference='build-not-sent:' || replace(j.dispatch_id::text,'-','')) AND
+                            NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id AND s.terminal_confirmed
+                                AND s.evidence_reference<>'build-not-sent:' || replace(j.dispatch_id::text,'-',''))))
+                    """, ct, Text($"v02-stage:{intent.Run:N}:"), Text($"v02-stage:{intent.Run:N};"),
+                    Small((short)ScheduledState.Completed)) is true)
                 return false;
             if (await db.ScalarAsync("""
                     SELECT EXISTS (SELECT FROM orchestration.legacy_build_author_adoptions

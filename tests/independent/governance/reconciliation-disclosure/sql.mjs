@@ -42,8 +42,14 @@ try {
   await db.query('UPDATE orchestration.scheduled_jobs SET state=$2 WHERE job_id=$1',[guid(4),closed]);
   assert.deepEqual(await page(),[guid(3),guid(5)]);
   console.log('PASS case removal shifts page even when another former row survives');
-  const dispatch=guid(104),reference='resolution:'+dispatch.replaceAll('-','')+':7:';
-  const params=[guid(4),dispatch,closed,reference,registered,[workspace]];
+  // The receipt statement also reads columns the case page does not need.
+  await db.exec(`ALTER TABLE orchestration.scheduled_jobs ADD COLUMN terminal_confirmed boolean NOT NULL DEFAULT false,
+      ADD COLUMN funding smallint NOT NULL DEFAULT 0;
+    ALTER TABLE orchestration.clarification_events ADD COLUMN job_version bigint`);
+  const dispatch=guid(104),hex=dispatch.replaceAll('-',''),reference='resolution:'+hex+':7:';
+  const [completed,metered,prepaid,subscription,dispatched]=[closed,3,2,1,7];
+  const params=[guid(4),dispatch,closed,reference,registered,[workspace],completed,7,metered,prepaid,
+    'execution:'+hex,'late-provider:'+hex+':','build-output-limit:'+hex,'build-not-sent:'+hex,subscription,dispatched];
   const receipt=async(changes={})=>(await db.query(receiptSql,params.map((v,i)=>changes[i]??v))).rows[0].exists;
   assert.equal(await receipt(),false);
   console.log('PASS unrecorded receipt cannot release a terminal response');
@@ -57,4 +63,29 @@ try {
   await db.query('UPDATE accounting.settlement_events SET terminal_confirmed=false WHERE event_id=$1',[dispatch]);
   assert.equal(await receipt(),false);
   console.log('PASS uncertain settlement cannot authorize receipt disclosure');
+  // CheckResolution's provider replay rule: an authenticated provider outcome completed the case that
+  // this version identified. Only a personal subscription dispatch may settle as an attested non-send.
+  await db.query('DELETE FROM accounting.settlement_events');
+  await db.query('UPDATE orchestration.scheduled_jobs SET terminal_confirmed=true,version=8 WHERE job_id=$1',[guid(4)]);
+  await db.query('INSERT INTO accounting.settlement_events VALUES($1,$2,true,$3)',[guid(900),guid(4),'build-not-sent:'+hex]);
+  assert.equal(await receipt(),false);
+  console.log('PASS attested non-send requires a personal subscription dispatch binding');
+  await db.query('INSERT INTO orchestration.clarification_events VALUES($1,$2,$3,$4)',[guid(4),dispatched,
+    JSON.stringify({PersonalProviderManagedSubscription:true,ProviderDispatch:{Funding:subscription}}),8]);
+  assert.equal(await receipt(),true);
+  console.log('PASS provider-attested non-send of the identified version permits the terminal receipt');
+  for (const [label,change] of [['later version',{7:8}],['foreign workspace',{5:[other]}],
+      ['different dispatch',{1:guid(105)}],['different state',{2:release}]]){
+    assert.equal(await receipt(change),false);console.log('PASS provider resolution withheld for '+label);
+  }
+  await db.query('UPDATE orchestration.scheduled_jobs SET terminal_confirmed=false WHERE job_id=$1',[guid(4)]);
+  assert.equal(await receipt(),false);
+  console.log('PASS unconfirmed job cannot authorize a provider resolution');
+  await db.query('UPDATE orchestration.scheduled_jobs SET terminal_confirmed=true,funding=$2 WHERE job_id=$1',[guid(4),metered]);
+  await db.query('INSERT INTO orchestration.clarification_events VALUES($1,$2,$3,$4)',[guid(4),dispatched,JSON.stringify({}),9]);
+  assert.equal(await receipt(),false);
+  console.log('PASS metered dispatch cannot use an attested non-send');
+  await db.query('INSERT INTO accounting.settlement_events VALUES($1,$2,true,$3)',[guid(901),guid(4),'execution:'+hex]);
+  assert.equal(await receipt(),true);
+  console.log('PASS metered provider outcome permits the terminal receipt');
 } finally {await db.close();}

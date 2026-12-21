@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Data;
 using Npgsql;
 using NpgsqlTypes;
+using Confluxor.Core;
 using Confluxor.Core.Scheduling;
 
 namespace Confluxor.Persistence.PostgreSql;
@@ -73,18 +74,33 @@ public sealed partial class PostgreSqlOrchestrationPersistence
     private static async Task<bool> MatchesReconciliationReceiptAsync(Session db, WorkspaceProjection.ReconciliationReceipt r,
         CancellationToken ct)
     {
-        // Check the same exact dispatch, version prefix and immutable registration as CheckResolution.
+        // Check the same exact dispatch, version and immutable registration as CheckResolution.
         // A later replay by a different current administrator may see the same terminal outcome.
+        // Either the recorded receipt resolved this version, or an authenticated provider outcome
+        // completed the case that this version identified (CheckResolution's provider replay rule).
         var reference = FormattableString.Invariant($"resolution:{r.Dispatch:N}:{r.Version}:");
         return await db.ScalarAsync("""
             SELECT EXISTS(SELECT FROM orchestration.scheduled_jobs j
-                JOIN accounting.settlement_events s ON s.job_id=j.job_id AND s.event_id=j.dispatch_id
                 WHERE j.job_id=$1 AND j.dispatch_id=$2 AND j.governed AND j.state=$3
-                  AND s.terminal_confirmed AND starts_with(s.evidence_reference,$4)
                   AND EXISTS (SELECT FROM orchestration.clarification_events c WHERE c.job_id=j.job_id
                      AND c.event_kind=$5 AND c.payload #>> '{Inputs,MembershipRevision}' IS NOT NULL
-                     AND lower(btrim(c.payload #>> '{Inputs,Authority,Scope,Workspace}'))=ANY($6)))
+                     AND lower(btrim(c.payload #>> '{Inputs,Authority,Scope,Workspace}'))=ANY($6))
+                  AND (EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id
+                          AND s.event_id=j.dispatch_id AND s.terminal_confirmed AND starts_with(s.evidence_reference,$4))
+                    OR j.state=$7 AND j.terminal_confirmed AND j.version=$8+1 AND
+                       (j.funding IN ($9,$10) OR personal.required) AND EXISTS (
+                          SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id AND s.terminal_confirmed
+                             AND (s.evidence_reference=$11 OR starts_with(s.evidence_reference,$12) OR
+                                  personal.required AND s.evidence_reference IN ($13,$14)))))
+                FROM (SELECT coalesce((SELECT d.payload ->> 'PersonalProviderManagedSubscription' = 'true'
+                          AND (d.payload #>> '{ProviderDispatch,Funding}')::smallint = $15
+                        FROM orchestration.clarification_events d WHERE d.job_id=$1 AND d.event_kind=$16
+                        ORDER BY d.job_version DESC LIMIT 1), false) AS required) personal
             """,ct,Uuid(r.Job),Uuid(r.Dispatch),Small((short)r.State),Text(reference),Small((short)ClarificationEventKind.Registered),
-            Param(NpgsqlDbType.Array|NpgsqlDbType.Text,ScopeForms(r.Workspace))) is true;
+            Param(NpgsqlDbType.Array|NpgsqlDbType.Text,ScopeForms(r.Workspace)),Small((short)ScheduledState.Completed),
+            Big(r.Version),Small((short)ExecutionFunding.MeteredMonetary),Small((short)ExecutionFunding.PrepaidMonetaryCredit),
+            Text(FormattableString.Invariant($"execution:{r.Dispatch:N}")),Text(FormattableString.Invariant($"late-provider:{r.Dispatch:N}:")),
+            Text(FormattableString.Invariant($"build-output-limit:{r.Dispatch:N}")),Text(FormattableString.Invariant($"build-not-sent:{r.Dispatch:N}")),
+            Small((short)ExecutionFunding.Subscription),Small((short)ClarificationEventKind.Dispatched)) is true;
     }
 }

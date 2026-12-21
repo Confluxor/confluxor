@@ -1,5 +1,24 @@
 # Changelog
 
+- Recover a Build stage dispatch that the native sender never sent, without
+  spending an attempt or creating another run. The Worker no longer stamps an
+  installed stable route on a dispatch whose run was admitted on the exact
+  route. Local pre-transmission refusals are logged with structured reason
+  codes and kept separate from provider rejections; forward migrations 56/1056
+  add database refusal reasons. When an operator reconciles an unclaimed
+  permit, the sender fences it and attests it as not sent. Confluxor settles
+  the stage at zero usage, renews the admitted review and admits one approved
+  recovery under the renewed checkpoint. The stage attempt limit counts only
+  dispatches that may have been sent; uncertain dispatches keep their
+  reconciliation requirement and holds. An administrator receipt resolution
+  that settles from an authenticated provider outcome now returns its
+  result. Before, the response check accepted only recorded-receipt
+  resolutions and returned 409 after a committed settlement. Renewal and
+  recovery refusals are logged with structured reasons. A continuation whose
+  caller's identity lapses mid-request, for example after a client deadline,
+  no longer records an `ArtifactIntegrityError` fault for an adopted or
+  accepted stage output. Before, that fault permanently blocked the run.
+
 - Keep a committed Build stage continuation running when its client disconnects.
   The `/continue` and `/continue/recovery` routes now stop a dispatched provider
   effect only on Host drain, as the engineering pump already did; `run continue`

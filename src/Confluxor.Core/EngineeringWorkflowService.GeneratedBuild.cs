@@ -396,6 +396,9 @@ public sealed partial class EngineeringWorkflowService
                     Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(adoptedResponse))) == adopted.OutputDigest &&
                     policy.RebindVerifiedAuthorResponse(adoptedResponse, oldBinding!.Source.Digest) is { } rebound)
                     return (new(SchedulingStatus.AlreadyApplied, Job: author.Job), adopted.AuthorDispatch, rebound);
+                // A caller whose identity lapsed during a long continuation proves nothing about the adopted
+                // artifact. Only evidence or an output that fails verification is an integrity fault.
+                if (hasCurrentIdentity?.Invoke() == false) return (Unavailable(), default, null);
                 if (storage is IBuildRunFaultStore adoptionFaults)
                     await adoptionFaults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);
                 return (Unavailable(), default, null);
@@ -414,6 +417,7 @@ public sealed partial class EngineeringWorkflowService
                     Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(priorResponse))) == acceptedOutput.Digest &&
                     policy.AcceptsResponse(priorResponse))
                     return (new(SchedulingStatus.AlreadyApplied, Job: priorEvidence.Job), acceptedOutput.Dispatch, priorResponse);
+                if (hasCurrentIdentity?.Invoke() == false) return (Unavailable(), default, null);
                 if (storage is IBuildRunFaultStore faults)
                     await faults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, ct);
                 return (Unavailable(), default, null);
@@ -460,11 +464,35 @@ public sealed partial class EngineeringWorkflowService
                 {
                     if (stageRecovery is null || intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
                         !stageRecovery.Matches(pending, stageRecovery.SuccessorJob, recorded.Number,
-                            lifecycle.Stage(recorded.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent))
+                            lifecycle.Stage(recorded.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent,
+                            await CountUnsentAttemptsAsync(recorded, senderConfirmedNotSent, ct)))
                         return (new(SchedulingStatus.Deferred, senderConfirmedNotSent ? SchedulingReason.PolicyDeferred : pending.Reason,
                             parent), default, null);
                     priorRecovery = stageRecovery;
                     registeringSuccessor = true;
+                }
+            }
+            // After an admitted review renewal the current checkpoint has no stage yet. An approved recovery
+            // may retry the stage that the sender attested as never sent under an earlier checkpoint of this run.
+            string? unsentInputs = null;
+            if (stageOutputs is not null && prior is null && stageRecovery is not null &&
+                intent?.Intent.Policy.BuildPolicy is { } renewedLifecycle)
+            {
+                var unsent = await scheduler.ReadEngineeringRunAsync(stageRecovery.PredecessorJob, ct);
+                if (unsent.Job is { DispatchId: { } unsentDispatch } earlierStage && unsent.SenderConfirmedNotSent(unsentDispatch) &&
+                    SchedulingTransaction.TryGeneratedStage(earlierStage.Work.WorkReference, out var unsentRun,
+                        out var unsentCheckpoint, out var unsentRole) &&
+                    unsentRun == work.Id && unsentRole == role && unsentCheckpoint != checkpoint.Id &&
+                    unsent.Current?.Inputs.BuildAttempt is { } unsentAttempt &&
+                    unsentAttempt.MatchesReference(work.Id, role, earlierStage.Work.WorkReference[^64..]) &&
+                    stageRecovery.Matches(earlierStage, stageRecovery.SuccessorJob, unsentAttempt.Number,
+                        renewedLifecycle.Stage(unsentAttempt.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent: true,
+                        await CountUnsentAttemptsAsync(unsentAttempt, true, ct)) &&
+                    hasCurrentIdentity?.Invoke() != false)
+                {
+                    priorRecovery = stageRecovery;
+                    registeringSuccessor = true;
+                    unsentInputs = earlierStage.Work.WorkReference[^64..];
                 }
             }
             if (stageRecovery is not null && !registeringSuccessor)
@@ -521,6 +549,8 @@ public sealed partial class EngineeringWorkflowService
             if (requiresBoundRequest && sourceRequest is null) return (Unavailable(), default, null);
             var reference = refPrefix + Sha(Encoding.UTF8.GetBytes(sourceRequest?.Execution.Prompt ?? payload.ToJsonString()));
             if (prior is not null && prior.Reference != reference) return (Unavailable(), default, null);
+            // The retried stage must review exactly the inputs that were never sent.
+            if (unsentInputs is not null && reference[^64..] != unsentInputs) return (Unavailable(), default, null);
             var child = original.Work with { WorkReference = reference };
             var source = tree.BaseRevisions.Single();
             var requirement = new StepInputRequirement("base-revision", "Pinned base revision", TimeSpan.FromDays(1),
@@ -699,6 +729,22 @@ public sealed partial class EngineeringWorkflowService
     }
 
     private static string Sha(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
+    // Walks the approved recovery chain of one step and counts the attempts that the sender attested as
+    // never sent, the latest included when it was. The scheduler applies the same rule authoritatively.
+    private async Task<int> CountUnsentAttemptsAsync(BuildStageAttempt latest, bool latestUnsent, CancellationToken ct)
+    {
+        var unsent = latestUnsent ? 1 : 0;
+        var link = latest.Recovery;
+        for (var remaining = latest.Number; link is not null && remaining > 1; remaining--)
+        {
+            var earlier = await scheduler.ReadEngineeringRunAsync(link.PredecessorJob, ct);
+            if (earlier.Current?.Inputs.BuildAttempt is not { } attempt || attempt.StepKey != latest.StepKey) break;
+            if (earlier.Job?.DispatchId is { } dispatch && earlier.SenderConfirmedNotSent(dispatch)) unsent++;
+            link = attempt.Recovery;
+        }
+        return unsent;
+    }
 
     private static bool ReviewAccepts(string response, string policy, string diff)
     {

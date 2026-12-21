@@ -180,6 +180,13 @@ public sealed class ScheduledExecution(
             return await RefusePreparationAsync(SchedulingReason.PolicyDenied, CoordinationReason.ExecutionPolicy, inputs)
                 .ConfigureAwait(false);
 
+        // A generated Build stage carries no intent binding of its own. Its parent's current checkpoint, the
+        // one the commit point checks, says whether the run was admitted on the stable Build route.
+        string? admittedStableRoute = null;
+        if (inputs?.BuildAttempt is not null &&
+            SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var stageParent, out _, out _))
+            admittedStableRoute = (await scheduling.ReadCheckpointAsync(stageParent, 0, cancellationToken).ConfigureAwait(false))
+                .Current?.Inputs.EngineeringIntent?.StableRouteVersion;
         var proposedBinding = bindingQualification is not null && inputs is not null &&
             Guid.TryParseExact(inputs.Authority.Scope.Workspace, "D", out var bindingWorkspace)
             ? new ProviderDispatchBinding(bindingWorkspace, inputs.Authority.Requester, jobId, dispatchId,
@@ -188,7 +195,11 @@ public sealed class ScheduledExecution(
                 {
                     PersonalProviderManagedSubscription = providerRegistration?.PersonalProviderManagedSubscription == true,
                     CredentialGeneration = inputs.BuildAttempt is null ? null : providerRegistration?.CredentialGeneration,
-                    StableBuildRoute = inputs.BuildAttempt is null ? null : providerRegistration?.StableBuildRoute
+                    // Only an intent admitted on the stable Build route carries that route. An exact-route
+                    // intent stays bound to its qualification epoch, and the sender authority requires the
+                    // binding to equal the parent's StableRouteVersion, including when both are absent.
+                    StableBuildRoute = inputs.BuildAttempt is null || admittedStableRoute is null
+                        ? null : providerRegistration?.StableBuildRoute
                 }
             : null;
         var dispatch = inputs is null

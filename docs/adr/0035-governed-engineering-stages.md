@@ -43,3 +43,35 @@ origin without changing completed stages. Current source authority, explicit
 revocation, administrator identity and provider launch capacity are rechecked.
 The old checkpoint remains available for audit. The joined installed personal
 rotation acceptance passed offline. Pilot activation remains separately gated.
+
+## Attested non-send stage attempts
+
+A committed Build stage dispatch whose permit the dedicated sender never
+claimed is not an inference attempt. When an operator reconciles such a
+dispatch, the sender fences the unclaimed permit in its own journal and
+reports it as not sent through the existing authenticated outcome lookup.
+Confluxor then settles the stage with zero usage under
+`build-not-sent:<dispatch>`. An HTTP status alone never establishes non-send:
+local pre-dispatch refusals carry a structured reason code, and an upstream
+rejection remains a provider outcome.
+
+The stage attempt limit counts only attempts that may have reached the
+provider. Each recovery records its predecessor, and the scheduler and
+workflow service both count the sender-attested non-sends in that chain.
+An uncertain predecessor still consumes its attempt and keeps its
+reservations until reconciled. The configured maximum, the one-recovery-per-
+predecessor rule and the approval identity are unchanged.
+
+An attested non-send no longer blocks an admitted-review renewal. When the
+renewal moves the run to a later checkpoint, one approved recovery may retry
+the same review inputs there. The predecessor must be an attested non-send
+from an earlier clarification of the same run, and the new checkpoint must be
+the latest. The run, completed author, ledger and audit history are kept, and
+no successor run is created.
+
+A fault that blocks the run must describe the run, not its caller. A
+continuation outlives its client. If the caller's identity lapses before an
+adopted or accepted stage output is read, the continuation is reported as
+unavailable. It does not record `ArtifactIntegrityError`. That fault is
+recorded only when evidence or a read output fails verification.
+

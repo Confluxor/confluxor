@@ -51,6 +51,18 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
     provider = qualified.PROVIDER
     model = qualified.MODEL
     funding = "local"
+    # The pilot shape: the restricted native sender authorizes the successor review, and the
+    # successor policy allows one attempt per stage.
+    native_sender = False
+    stage_attempts = 2
+
+    def sql(self, query):
+        rows = self.runtime.sql("orchestrix_test", query).stdout.strip()
+        return [row.split("|") for row in rows.splitlines()] if rows else []
+
+    def prepare_operator(self):
+        # The base fixture keeps the run owner and the workspace administrator distinct.
+        pass
 
     def qualification(self, endpoint, der):
         env, evidence, expiry = super().qualification(endpoint, der)
@@ -101,6 +113,20 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
                     raw = self.rfile.read(size)
                     if case.personal_mode and self.headers.get_content_type() == (
                             "application/vnd.confluxor.subscription-outcome+json"):
+                        getattr(case, "outcome_requests", []).append(json.loads(raw).get("dispatch"))
+                        # Before the operator reconciles, the sender has not fenced anything, as in the pilot.
+                        # The original uncertain review never reaches the native journal (F1 freeze).
+                        if case.native_sender and case.native_lookups_enabled and json.loads(raw)["dispatch"] not in [
+                                row["dispatch"] for row in calls[:2]]:
+                            outcome = case.native_outcome(raw)
+                            case.native_lookups.append((json.loads(raw)["dispatch"], outcome is not None))
+                            if outcome is not None:
+                                self.send_response(200)
+                                self.send_header("Content-Type", "application/json")
+                                self.send_header("Content-Length", str(len(outcome)))
+                                self.end_headers()
+                                self.wfile.write(outcome)
+                                return
                         self.send_response(404)
                         self.send_header("Content-Length", "0")
                         self.end_headers()
@@ -127,6 +153,21 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
                             return
                         # The original Worker has stopped. A late response must not
                         # become a fabricated settlement in the successor.
+                        return
+                    if case.native_sender and stage == "review-v3":
+                        if sum(row["stage"] == "review-v3" for row in calls) == 2:
+                            # As in the pilot: the Host committed the dispatch, nothing was claimed or sent.
+                            calls[-1]["dropped"] = True
+                            self.close_connection = True
+                            return
+                        review = dict(version=3, policy=prompt["policy"], diff=prompt["diff"],
+                                      disposition="accept", findings=[])
+                        receipt = case.native_send(raw, review)
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(receipt)))
+                        self.end_headers()
+                        self.wfile.write(receipt)
                         return
                     if stage == "review-v3" and case.review_delay_seconds:
                         time.sleep(case.review_delay_seconds)
@@ -279,6 +320,7 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
         self.assertIn(status, (200, 201, 204))
         self.assertEqual({"more": False, "unavailable": False},
             self.cli("source", "sync", connection, container, subject="admin"))
+        self.prepare_operator()
         task, = [item for item in self.cli("task", "list")
                  if (item.get("source") or {}).get("connection") == connection]
         old_profile = self.cli("project", "save-profile", project, "new", "0", "Legacy author",
@@ -313,13 +355,13 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
 
         # Register a typed policy without changing the predecessor or its holds.
         stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30,
-                     scheduleToCloseSeconds=130, heartbeatSeconds=2, maximumAttempts=2)
+                     scheduleToCloseSeconds=130, heartbeatSeconds=2, maximumAttempts=self.stage_attempts)
         stages = [dict(stage) for _ in range(9)]
         stages[5] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
         stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
         if self.personal_mode:
             stages[2] = dict(scheduleToStartSeconds=5, startToCloseSeconds=20,
-                             scheduleToCloseSeconds=30, heartbeatSeconds=2, maximumAttempts=2)
+                             scheduleToCloseSeconds=30, heartbeatSeconds=2, maximumAttempts=self.stage_attempts)
         typed_policy = dict(old_policy, id=str(uuid.uuid4()), buildPolicy=dict(
             version=1, runSeconds=1800, approvalSeconds=600,
             maximumInputBytes=65536, maximumOutputTokensPerAttempt=4096,
@@ -375,7 +417,12 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
         if self.engineering_poll_ms is not None:
             self.config[prefix + "POLL_MS"] = self.engineering_poll_ms
         runtime.start_worker(engineering_env=self.config)
-        if self.review_via_pump:
+        if self.native_sender:
+            # The approved recovery request dispatches the review that the first continue dispatches below;
+            # once it settles, the installed pump may already have begun Docker verification.
+            continuation_status = self.recover_unsent_successor_review(task, successor, route, calls)
+            continuation_state = "recovery"
+        elif self.review_via_pump:
             # The installed engineering pump dispatches the renewed review without a client request.
             continuation_status, continuation_state = 202, "pump"
         else:
@@ -413,7 +460,15 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
             status, data, _ = self.result("candidate", "show", task["id"], successor["run"])
             return data if status == 200 else None
         self.wait(reviewed, "successor review and Docker verification", seconds=90)
-        self.assertEqual(["author-v3", "review-v3", "review-v3"], [row["stage"] for row in calls])
+        # A caller whose identity lapsed during a continuation must never be recorded as an artifact
+        # integrity fault: it blocks the run permanently, and no renewal or recovery can clear it.
+        self.assertEqual([["0"]], self.sql(
+            "SELECT count(*) FROM observability.operational_events WHERE governance->>'rule'='2' "
+            "AND governance->>'outcome'='2' AND governance->>'after'='14' "
+            f"AND '{uuid.UUID(successor['run'])}' IN (run_id::text, job_id::text)"),
+            "No continuation refusal is recorded as an artifact integrity fault")
+        self.assertEqual(["author-v3", "review-v3", "review-v3"] + (["review-v3"] if self.native_sender else []),
+                         [row["stage"] for row in calls])
         self.assertNotEqual(original_dispatches[1], calls[2]["dispatch"])
         self.assertFalse(failures)
         manifest = self.draft(successor, "owner")
@@ -484,6 +539,7 @@ class PersonalLegacyReviewInstalledJourney(LegacyReviewInstalledJourney):
             HERE / "test_personal_build_inflight_authority.py")
         personal = importlib.util.module_from_spec(personal_spec)
         personal_spec.loader.exec_module(personal)
+        cls.personal_fixture = personal
         source = cls.Runtime.root / "personal-helper-source"
         source.mkdir(mode=0o700)
         (source / "PersonalHelper.csproj").write_text(qualified.DRIVER_PROJECT.replace(
@@ -662,6 +718,244 @@ if (action == "probe")
 
 
 
+class PersonalNativeUnsentReviewInstalledJourney(PersonalLegacyReviewInstalledJourney):
+    """The Issue #50 pilot shape, end to end, against the real native sender.
+
+    The successor is admitted on the exact personal route with one attempt per stage. Its first
+    review is committed by the Host but never claimed by the sender, as in the pilot. The operator
+    reconciles it through the sender journal, which fences and attests it as not sent; the run is
+    renewed, and one approved recovery reviews through the restricted native sender and settles.
+    """
+    native_sender = True
+    stage_attempts = 1
+    runtime_log_directory = "v02/v08-personal-native-unsent-review-installed-journey"
+
+    def setUp(self):
+        super().setUp()
+        self.native_lookups_enabled = False
+        self.native_lookups = []
+        self.outcome_requests = []
+        self.native_env = None
+
+    def retain_worker_log(self, name):
+        retained = Path(os.environ["CONFLUXOR_QUALIFIED_FIXTURE_CUSTODY"]) / f"{name}-{uuid.uuid4().hex}.log"
+        with retained.open("xb") as output:
+            output.write((self.runtime.root / "worker.log").read_bytes())
+        retained.chmod(0o600)
+        print("Retained diagnostic:", retained, flush=True)
+
+    def prepare_operator(self):
+        # As on the personal pilot, the run owner is the workspace's sole administrator, who approves
+        # reconciliation and recovery. Promote the owner before any run binds its membership revision.
+        runtime = self.runtime
+        latest = ("SELECT revision,member_role FROM orchestration.workspace_membership_events "
+                  f"WHERE workspace_id='{runtime.workspace}' AND principal_id='{runtime.owner}' "
+                  "ORDER BY revision DESC LIMIT 1")
+        (revision, _), = self.sql(latest)
+        status, _ = runtime.api("PUT", f"/api/v1/workspaces/{runtime.workspace}/members/{runtime.owner}/role"
+                                f"?revision={revision}&role=Administrator", subject="admin")
+        self.assertIn(status, (200, 204))
+        self.assertEqual("1", self.sql(latest)[0][1])
+
+    def renewal_refusals(self):
+        log = (self.runtime.root / "worker.log").read_text(errors="replace")
+        return [line.split("reason=", 1)[1] for line in log.splitlines() if "Admitted review renewal refused" in line]
+
+    def native_helper(self, action, extra, accepted=(0,)):
+        runtime = self.runtime
+        result = runtime.command("dotnet", str(runtime.root / "personal-helper/Confluxor.Workflows.Tests.dll"),
+            action, str(runtime.port), runtime.workspace, runtime.owner, runtime.admin,
+            data=runtime.password + "\n", env={**runtime.env, "HOME": str(runtime.root),
+                **self.personal_helper_env, **getattr(self, "config", {}), **(self.native_env or {}), **extra},
+            expected=None)
+        self.assertIn(result.returncode, accepted, result.stdout[:1100] + " … " + result.stdout[-500:])
+        line = next((line for line in reversed(result.stdout.splitlines()) if line.startswith("{")), None)
+        return result.returncode, line.encode() if line is not None else None, result.stdout
+
+    def native_outcome(self, raw):
+        query = self.local / f"{uuid.uuid4().hex}.fixture-outcome-query"
+        self.personal_fixture.InflightScenario.publish(query, raw)
+        code, line, _ = self.native_helper("query-fixture-outcome", {"FIXTURE_OUTCOME_BINDING": str(query)}, (0, 74))
+        return line if code == 0 else None
+
+    def native_send(self, raw, review):
+        upstream = dict(type="response.completed", response=dict(id="offline-native-review", object="response",
+            model=self.model, status="completed", usage=dict(input_tokens=500, output_tokens=160,
+                input_tokens_details=dict(cached_tokens=0), total_tokens=660),
+            output=[dict(type="message", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=json.dumps(review))])]))
+        suffix = uuid.UUID(json.loads(raw)["scope"]["dispatch"]).hex
+        frame, sse = self.local / f"{suffix}.fixture-permit", self.local / f"{suffix}.fixture-sse"
+        publish = self.personal_fixture.InflightScenario.publish
+        publish(frame, raw)
+        publish(sse, ("data: " + json.dumps(upstream) + "\n\n").encode())
+        _, line, output = self.native_helper("signed-fixture", {"FIXTURE_PERMIT": str(frame),
+            "FIXTURE_SSE": str(sse), "FIXTURE_DELAY_MS": "0"})
+        self.native_sender_output = [row for row in output.splitlines() if "Subscription" in row]
+        return line
+
+    def review_jobs(self, run):
+        return self.sql("SELECT job_id,dispatch_id,version,state,terminal_confirmed,work_reference "
+                        "FROM orchestration.scheduled_jobs "
+                        f"WHERE work_reference LIKE 'v02-stage:{uuid.UUID(run).hex}:%:review:%' ORDER BY enqueued_at")
+
+    def claim(self, job):
+        return Path(self.personal_selection["receiverDirectory"]).parents[3] / "l" / f"{uuid.UUID(job).hex}.inference-permit"
+
+    def renewal_inventory(self, name):
+        now = datetime.now(timezone.utc)
+        renewal = dict(self.personal_renewal, qualification=self.personal_rotated_epoch, startsAt=now.isoformat(),
+            expiresAt=(now + timedelta(minutes=8)).isoformat(), admittedGrantRevision=self.personal_admitted_grant,
+            continuity=self.personal_continuity)
+        inventory = self.local / name
+        pin = journey._local_policy(inventory, dict(version=1,
+            policies=[dict(file=str(self.local / "build.json"),
+                           sha256=self.personal_renewal["executionPolicy"], workspace=self.runtime.workspace)],
+            executionRenewal=renewal))
+        self.config["CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE"] = str(inventory)
+        self.config["CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256"] = pin
+
+    def recover_expired_personal_review(self, successor, route, original_catalog):
+        super().recover_expired_personal_review(successor, route, original_catalog)
+        # Keep the exact admitted grant and continuity for the operator's later renewal.
+        self.personal_admitted_grant = self.sql("SELECT payload->'Inputs'->'StageGraph'->>'QualifiedIntentGrant' "
+            "FROM orchestration.clarification_events "
+            f"WHERE job_id='{uuid.UUID(successor['run'])}' AND event_kind=5")[0][0]
+        self.personal_continuity = dict(previousCatalogueFile=str(original_catalog),
+                                        previousCredentialSha256=self.previous_credential)
+
+    def recover_unsent_successor_review(self, task, successor, route, calls):
+        runtime, run = self.runtime, successor["run"]
+        parent = self.sql("SELECT coalesce(payload->'Inputs'->'EngineeringIntent'->>'StableRouteVersion','none') "
+                          "FROM orchestration.clarification_events "
+                          f"WHERE job_id='{uuid.UUID(run)}' ORDER BY job_version DESC LIMIT 1")
+        self.assertEqual([["none"]], parent, "The pilot successor is admitted on the exact, not the stable, route")
+
+        # 1. The Host commits the first successor review; the sender never claims it.
+        self.result("run", "continue", task["id"], run)
+        self.wait(lambda: len(calls) == 3 and calls[2].get("dropped") and
+                  [row[3] for row in self.review_jobs(run)] == ["4"], "uncertain unclaimed successor review", seconds=60)
+        (job, dispatch, version, _, terminal, first_reference), = self.review_jobs(run)
+        self.assertEqual("f", terminal)
+        stamped = self.sql("SELECT coalesce(payload->'ProviderDispatch'->>'StableBuildRoute','none') "
+                           "FROM orchestration.clarification_events "
+                           f"WHERE job_id='{uuid.UUID(job)}' AND event_kind=7 ORDER BY job_version DESC LIMIT 1")
+        self.assertEqual([["none"]], stamped, "The dispatch binding carries no stable route its parent lacks")
+        self.assertFalse(self.claim(job).exists(), "As in the pilot, no permit claim exists for the review")
+        exposure = ("SELECT count(*) FROM accounting.resource_reservations "
+                    f"WHERE job_id='{uuid.UUID(job)}' AND reserved_amount>0 AND actual_amount IS NULL")
+        self.assertNotEqual([["0"]], self.sql(exposure), "The uncertain review retains unresolved exposure")
+
+        # 2. The stage window closes. Renewal is refused while the review remains uncertain.
+        admitted_at = "(SELECT max((payload->>'RecordedAt')::timestamptz) FROM orchestration.clarification_events " \
+                      f"WHERE job_id='{uuid.UUID(run)}' AND event_kind=8)"
+        self.wait(lambda: self.sql(f"SELECT clock_timestamp()>{admitted_at}+interval '31 seconds'") == [["t"]],
+                  "expired review stage window", seconds=60)
+        runtime.stop()
+        self.native_env = self.personal_fixture.InflightScenario.native_fixture_authority(
+            self, runtime.owner, self.personal_rotated_epoch)
+        self.renewal_inventory("build-inventory-operator-renewal.json")
+        self.assertEqual(self.personal_rotated_epoch, self.personal_helper("refresh-catalogue")["EpochSha256"])
+        self.config["CONFLUXOR_MANAGEMENT_DISPATCH"] = "enabled"
+        self.config["CONFLUXOR_MANAGEMENT_PUBLICATION"] = "enabled"
+        self.start_personal_worker()
+        renew = route + "/renew-admitted-review?operation="
+        logged = len(self.renewal_refusals())
+        self.assertEqual(409, runtime.api("POST", renew + str(uuid.uuid4()), subject="owner")[0],
+                         "An uncertain review keeps blocking renewal")
+        self.assertEqual(["checkpoint"], self.renewal_refusals()[logged:], "The refusal names its predicate")
+
+        # 3. Workspace administrator reconciliation: the sender fences the unclaimed permit and attests
+        #    it as not sent.
+        receipt = f"/api/v1/workspaces/{runtime.workspace}/reconciliation/{job}/receipts/{dispatch}?version={version}"
+        self.native_lookups_enabled = True
+        status, _ = runtime.api("POST", receipt, subject="owner")
+        if status != 200:
+            self.retain_worker_log("native-unsent-reconciliation")
+            print("Outcome requests:", self.outcome_requests, flush=True)
+            print("Review events:", self.sql(
+                "SELECT event_kind,job_version,(payload ? 'ProviderDispatch'),"
+                "coalesce(payload#>>'{ProviderDispatch,Qualification}','-'),"
+                "coalesce(payload#>>'{ProviderDispatch,StableBuildRoute}','-'),"
+                "coalesce(payload#>>'{ProviderDispatch,LeaseEpoch}','-'),"
+                "coalesce(payload#>>'{ProviderDispatch,PersonalProviderManagedSubscription}','-') "
+                f"FROM orchestration.clarification_events WHERE job_id='{uuid.UUID(job)}' ORDER BY job_version"), flush=True)
+            print("Review job:", self.sql("SELECT state,version,lease_epoch,dispatch_id,reason "
+                                          f"FROM orchestration.scheduled_jobs WHERE job_id='{uuid.UUID(job)}'"), flush=True)
+            print("Catalogue epoch:", self.personal_rotated_epoch, flush=True)
+        self.assertEqual(200, status, f"lookups={self.native_lookups} jobs={self.review_jobs(run)}")
+        self.assertEqual([(dispatch, True)], [row for row in self.native_lookups if row[0] == dispatch][:1])
+        self.assertTrue((self.claim(job) / "subscription-outcome.json").is_file(), "The fence is journaled")
+        self.assertEqual(200, runtime.api("POST", receipt, subject="admin")[0],
+                         "A replay by another administrator discloses the same provider-attested resolution")
+        (_, _, settled_version, state, terminal, _), = self.review_jobs(run)
+        self.assertEqual(("5", "t"), (state, terminal))
+        self.assertEqual([[f"build-not-sent:{uuid.UUID(dispatch).hex}"]], self.sql(
+            "SELECT evidence_reference FROM accounting.settlement_events "
+            f"WHERE job_id='{uuid.UUID(job)}' AND terminal_confirmed"))
+        self.assertEqual([["0"]], self.sql(exposure), "Attested non-send settles every reservation at zero use")
+        self.assertEqual([["0"]], self.sql("SELECT count(*) FROM accounting.resource_reservations "
+                                          f"WHERE job_id='{uuid.UUID(job)}' AND held_amount>0"))
+
+        # 4. Within the expired window, the approved retry is refused until the run is renewed.
+        def recovery(approval, successor_job):
+            expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return runtime.api("POST", route + f"/continue/recovery?approval={approval}&predecessor={job}"
+                f"&dispatch={dispatch}&version={settled_version}&successor={successor_job}&attempt=2"
+                f"&expiresAt={expires}", subject="owner")
+        self.assertNotIn(recovery(uuid.uuid4(), uuid.uuid4())[0], (200, 202))
+        self.assertEqual(3, len(calls))
+        self.assertEqual(1, len(self.review_jobs(run)))
+        logged = len(self.renewal_refusals())
+        status = runtime.api("POST", renew + str(uuid.uuid4()), subject="owner")[0]
+        if status != 200:
+            self.retain_worker_log("native-unsent-renewal")
+            print("Run state:", self.sql("SELECT state,blocked_reason,resume_to,stage,version "
+                                         f"FROM orchestration.engineering_runs WHERE run_id='{uuid.UUID(run)}'"), flush=True)
+            print("Run checkpoints:", self.sql("SELECT event_kind,job_version,"
+                "payload#>>'{Inputs,StageGraph,QualifiedGrantExpiresAt}',payload->>'RecordedAt' "
+                f"FROM orchestration.clarification_events WHERE job_id='{uuid.UUID(run)}' ORDER BY job_version"), flush=True)
+            print("Run job:", self.sql("SELECT state,version FROM orchestration.scheduled_jobs "
+                                       f"WHERE job_id='{uuid.UUID(run)}'"), flush=True)
+            print("Stage jobs:", self.review_jobs(run), flush=True)
+            print("Settlements:", self.sql("SELECT job_id,evidence_reference,terminal_confirmed FROM accounting.settlement_events "
+                f"WHERE job_id IN (SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference LIKE 'v02-stage:{uuid.UUID(run).hex}:%')"),
+                flush=True)
+            print("Revocations:", self.sql("SELECT scope_kind,reason FROM orchestration.engineering_revocations"), flush=True)
+            print("Timeline:", self.sql("SELECT 'run', updated_at::text FROM orchestration.engineering_runs "
+                f"WHERE run_id='{uuid.UUID(run)}' UNION ALL SELECT evidence_reference, recorded_at::text "
+                f"FROM accounting.settlement_events WHERE job_id='{uuid.UUID(job)}' ORDER BY 2"), flush=True)
+            print("Recovery refusals:", [line for line in (runtime.root / "worker.log").read_text(errors="replace")
+                                         .splitlines() if "refused" in line][-8:], flush=True)
+        self.assertEqual(200, status, self.renewal_refusals()[logged:])
+        self.assertEqual([["2"]], self.sql("SELECT count(*) FROM orchestration.clarification_events "
+                                          f"WHERE job_id='{uuid.UUID(run)}' AND event_kind=8"))
+
+        # 5. One approved retry under the renewed checkpoint, through the restricted native sender.
+        retry = str(uuid.uuid4())
+        status, body = recovery(uuid.uuid4(), retry)
+        self.assertIn(status, (200, 202), [line for line in (runtime.root / "worker.log").read_text(errors="replace")
+                                           .splitlines() if "Build stage recovery refused" in line][-3:])
+        self.wait(lambda: len(calls) == 4 and any(row[0] == retry and row[3] == "5" for row in self.review_jobs(run)),
+                  "recovered review through the native sender", seconds=60)
+        recovered = next(row for row in self.review_jobs(run) if row[0] == retry)
+        self.assertNotEqual(first_reference.split(":")[2], recovered[5].split(":")[2], "Renewed checkpoint")
+        self.assertEqual(first_reference.split(":")[-1], recovered[5].split(":")[-1], "Same review inputs")
+        self.assertEqual([["2", job]], self.sql(
+            "SELECT payload#>>'{Inputs,BuildAttempt,Number}',payload#>>'{Inputs,BuildAttempt,Recovery,PredecessorJob}' "
+            f"FROM orchestration.clarification_events WHERE job_id='{uuid.UUID(retry)}' AND event_kind=5"))
+        self.assertTrue((self.claim(retry) / "subscription-outcome.json").is_file(),
+                        "The real sender claimed and journaled the recovered review")
+        self.assertEqual([[f"execution:{uuid.UUID(calls[3]['dispatch']).hex}"]], self.sql(
+            "SELECT evidence_reference FROM accounting.settlement_events "
+            f"WHERE job_id='{uuid.UUID(retry)}' AND terminal_confirmed"))
+        self.assertEqual([["2"]], self.sql("SELECT count(*) FROM orchestration.engineering_run_intents "
+                                          f"WHERE task_id='{uuid.UUID(task['id'])}'"), "No further run")
+        self.assertEqual([dispatch], [row[0] for row in self.native_lookups],
+                         "Only the unclaimed successor review was ever looked up in the native journal")
+        return status
+
+
 class PersonalSlowReviewInstalledJourney(PersonalLegacyReviewInstalledJourney):
     """The successor review answers after the CLI request deadline.
 
@@ -687,4 +981,5 @@ def load_tests(loader, tests, pattern):
     suite.addTests(loader.loadTestsFromTestCase(PersonalLegacyReviewInstalledJourney))
     suite.addTests(loader.loadTestsFromTestCase(PersonalSlowReviewInstalledJourney))
     suite.addTests(loader.loadTestsFromTestCase(PersonalSlowPumpReviewInstalledJourney))
+    suite.addTests(loader.loadTestsFromTestCase(PersonalNativeUnsentReviewInstalledJourney))
     return suite

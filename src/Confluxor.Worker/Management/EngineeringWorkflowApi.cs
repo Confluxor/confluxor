@@ -72,9 +72,11 @@ internal static partial class EngineeringWorkflowApi
             if (HasBody(context) || context.Request.Query.Count != 1 || operation == Guid.Empty)
                 return Results.BadRequest();
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
-            var renewed = await workflows.RenewAdmittedReviewAsync(workspace, task, actor.PrincipalId, run,
+            var refused = await workflows.RenewAdmittedReviewWithReasonAsync(workspace, task, actor.PrincipalId, run,
                 operation, Current, effect.Token);
-            return !Current() ? Results.Unauthorized() : renewed ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();
+            if (refused is not null)
+                Console.Error.WriteLine(FormattableString.Invariant($"Admitted review renewal refused: run={run} reason={refused}"));
+            return !Current() ? Results.Unauthorized() : refused is null ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();
         });
 
         app.MapPost(route + "/continue/recovery", async (HttpContext context, Guid workspace, Guid task, Guid run,
@@ -92,6 +94,9 @@ internal static partial class EngineeringWorkflowApi
             // As for /continue, a committed recovery dispatch is stopped only by host drain.
             var recovery = new BuildStageRecovery(approval, actor.PrincipalId, predecessor, dispatch, version, successor, attempt, expiresAt);
             var (result, _) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effectDrain, Current, recovery);
+            if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
+                Console.Error.WriteLine(FormattableString.Invariant(
+                    $"Build stage recovery refused: run={run} status={result.Status} reason={result.Reason} build={result.BuildReason?.ToString() ?? "none"}"));
             return Current() ? Reply(result) : Results.Unauthorized();
         });
 
