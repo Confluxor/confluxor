@@ -925,3 +925,23 @@ deferred before dispatch, verify the job is expired, unclaimed, undispatched,
 unreserved and unsettled. The retained job remains in the database; only this
 exact inert state is excluded from the history binding check. A qualification
 with any provider effect still requires reconciliation.
+
+## A continued Build review becomes ReconciliationRequired
+
+**Symptom.** `confluxor run continue TASK RUN` returns a client-generated 503
+(or times out) while a personal subscription review is in progress. The review
+stage then reports `ReconciliationRequired`, `terminalConfirmed: false`, and
+its output-token holds keep unknown actual usage.
+
+**Cause.** Before the correction, the `/continue` route linked the provider
+effect to the HTTP request. The CLI applied its ordinary ten-second
+private-loopback header deadline, disconnected, and cancelled a committed
+dispatch that a real reviewer needed minutes to finish.
+
+**Resolution.** Current runtimes stop a committed continuation only on Host
+drain, and the CLI waits with its bounded extended deadline. A disconnecting
+client no longer changes the effect. Do not resubmit a stranded review: its
+reservation and unknown usage are preserved for reconciliation. For unattended
+operation, prefer the Host engineering pump, which dispatches an eligible
+renewed stage without a client request. Observe progress with `run graph` and
+`candidate show`.

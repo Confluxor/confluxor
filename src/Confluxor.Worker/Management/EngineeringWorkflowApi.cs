@@ -34,8 +34,10 @@ internal static partial class EngineeringWorkflowApi
         {
             if (Actor(context) is not { } actor) return Results.Unauthorized();
             if (HasBody(context)) return Results.BadRequest();
-            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
-            var (result, output) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effect.Token,
+            // A continuation may commit a provider dispatch that runs for minutes. A client
+            // deadline or disconnect must not cancel that effect and leave it uncertain; only
+            // host drain stops it, exactly as for the background engineering pump.
+            var (result, output) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effectDrain,
                 () => Actor(context) == actor);
             if (Actor(context) != actor) return Results.Unauthorized();
             if (output == null) return Reply(result);
@@ -87,9 +89,9 @@ internal static partial class EngineeringWorkflowApi
                 approval == Guid.Empty || predecessor == Guid.Empty || dispatch == Guid.Empty || successor == Guid.Empty ||
                 predecessor == successor || version < 1 || attempt < 2 || expiresAt.Offset != TimeSpan.Zero)
                 return Results.BadRequest();
-            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
+            // As for /continue, a committed recovery dispatch is stopped only by host drain.
             var recovery = new BuildStageRecovery(approval, actor.PrincipalId, predecessor, dispatch, version, successor, attempt, expiresAt);
-            var (result, _) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effect.Token, Current, recovery);
+            var (result, _) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effectDrain, Current, recovery);
             return Current() ? Reply(result) : Results.Unauthorized();
         });
 

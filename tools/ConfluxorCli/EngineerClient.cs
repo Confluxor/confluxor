@@ -736,8 +736,11 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             var privateBuild = privateLoopback && origin.IsLoopback && args is ["run", "execute-intent", _];
             var sourceCapture = args is ["run", "capture-source", _, _];
             var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _];
+            // A continuation runs the next stage inline. The server completes a committed
+            // dispatch regardless of this client, but waiting avoids a misleading timeout.
+            var stageContinuation = args is ["assist" or "run", "continue", _, _];
             // Remote source acquisition can run for two minutes before sending response headers.
-            var extended = privateBuild || sourceCapture || publicationCommand;
+            var extended = privateBuild || sourceCapture || publicationCommand || stageContinuation;
             var guardedApply = privateLoopback && origin.IsLoopback && args is ["run", "apply-intent", _, _];
             var maximumResponse = privateLoopback && origin.IsLoopback && args is ["run", "export-intent", _]
                 ? MaximumCandidateExportBytes : MaximumBytes;

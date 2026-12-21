@@ -1,5 +1,13 @@
 # Confluxor roadmap
 
+Pilot-faithful reconciliation of the 61794d87 candidate found a client-abort
+defect: `run continue` could strand a minutes-long review as uncertain. The
+continuation routes now stop a committed effect only on Host drain. Slow
+CLI-driven and pump-driven installed review journeys pass offline. The pilot
+procedure now keeps the admitted credential continuity, refreshes the expired
+enrollment and lets Confluxor's pump dispatch the review. Exact runtime and
+activation approval remain pending; no successor review inference has begun.
+
 The stopped isolated pilot has completed migration 1055 and sealed-author
 adoption. A refreshed same-account credential exposed a disabled-sender rebind
 guard refusal for the inert successor parent. The narrow guard correction has

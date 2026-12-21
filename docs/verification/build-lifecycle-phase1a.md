@@ -1,5 +1,32 @@
 # V1 Build lifecycle Phase 1A verification
 
+## Long-running review continuation
+
+A pilot-faithful reconciliation of the 61794d87 candidate found that offline
+fixtures answered instantly while a real review takes minutes. The prepared
+pilot procedure drove the renewed review with `run continue`. That command used
+the CLI's ordinary ten-second private-loopback header deadline. The `/continue`
+route linked the provider effect to the HTTP request. A slow reviewer therefore
+left a review `ReconciliationRequired` with unknown usage.
+
+`PersonalSlowReviewInstalledJourney` delays the synthetic review by 14 seconds
+and slows the pump so the CLI dispatches it. That delay is longer than the
+header deadline and inside the fixture's 20-second review stage. At 61794d87 it
+failed: the CLI reported HTTP 503 and the review stayed `ReconciliationRequired`
+with `terminalConfirmed: false`. With the correction, the continuation and
+recovery routes stop a committed effect only on Host drain, and
+`run`/`assist continue` use the existing bounded extended deadline. The same
+test passed. `PersonalSlowPumpReviewInstalledJourney` sends no client request.
+The installed engineering pump dispatches the renewed slow review and drives
+Docker verification to a shown candidate and a synthetic native draft. Both
+variants passed together in 416.6 seconds (exit 0). All runs are offline, with
+no live provider or GitHub effect.
+
+The original 88a3b549 review loss was a separate mechanism. The pump
+dispatched that review; the in-flight watcher revoked it 0.64 seconds after
+its work-source projection freshness expired. Commit 20dd1c22 corrected that
+before this candidate.
+
 ## Admitted review renewal verification
 
 Forward migrations 55/1055 extend the existing clarification checkpoint

@@ -573,7 +573,10 @@ returned a client-generated 503 after the ordinary loopback
 ten-second header deadline, before the stock publication service
 could create a branch. The CLI now uses its existing bounded extended
 deadline for publication and reconciliation while keeping one
-request per explicit operation. The AT03-only native continuation
+request per explicit operation. The Issue #50 pilot reconciliation later
+extended the same bounded deadline to `run continue` and `assist continue`;
+the server no longer cancels a committed continuation when its client
+disconnects. The AT03-only native continuation
 passed at `5c1b53fb6d94d301c77836366f73532523ee4ee3`, tree
 `8ffc0e24f0260b897d14a21a949f46e9347399a8`. It sealed the approved
 commit after the acquiring CLI disconnected, ran and independently

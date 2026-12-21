@@ -1,5 +1,13 @@
 # Changelog
 
+- Keep a committed Build stage continuation running when its client disconnects.
+  The `/continue` and `/continue/recovery` routes now stop a dispatched provider
+  effect only on Host drain, as the engineering pump already did; `run continue`
+  and `assist continue` use the existing bounded extended CLI deadline. Before
+  this change the CLI's ten-second private-loopback header deadline aborted an
+  inline review and left it `ReconciliationRequired` with unknown usage. Slow
+  CLI-driven and pump-driven installed review journeys cover the defect.
+
 - Classify an inert, source-sealed legacy Build successor during stopped-pilot
   disabled-sender credential rotation. The original uncertain reviewer must
   remain verified by the mixed-history manifest. A successor review child,

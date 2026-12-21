@@ -1,5 +1,15 @@
 # Confluxor project context
 
+Claude owns Issue #50 delivery from 21 December 2026, at 61794d87 on
+`codex/issue-50-budget-local`. Exact Host methods replayed on a byte-identical
+clone of the stopped pilot database reproduce the aa0839d7 rebind refusal and
+accept 61794d87's rebind and authority enable. The remaining journey exposed a
+continuation client-abort defect, now corrected with slow-review installed
+coverage. It also exposed three procedure defects: renewal continuity, the
+missing credential refresh, and the catalogue-bound launch window. See
+[Phase 1A](verification/build-lifecycle-phase1a.md#long-running-review-continuation).
+The pilot remains stopped and closed; activation needs exact approval.
+
 The admitted Issue #50 successor reached an expired personal subscription
 grant and undispatched review deadline after its author artifact was adopted.
 The private candidate now carries an append-only, administrator-authorized

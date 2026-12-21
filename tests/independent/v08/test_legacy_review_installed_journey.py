@@ -43,6 +43,11 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
     runtime_log_directory = "v02/v08-legacy-review-installed-journey"
     Runtime = AdminOwnerDatabase
     personal_mode = False
+    # A real reviewer answers in minutes, not instantly. Variants below delay the
+    # successor review beyond the CLI request deadline to expose client aborts.
+    review_delay_seconds = 0
+    engineering_poll_ms = None
+    review_via_pump = False
     provider = qualified.PROVIDER
     model = qualified.MODEL
     funding = "local"
@@ -123,6 +128,8 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
                         # The original Worker has stopped. A late response must not
                         # become a fabricated settlement in the successor.
                         return
+                    if stage == "review-v3" and case.review_delay_seconds:
+                        time.sleep(case.review_delay_seconds)
                     response = {"version": 3, "policy": prompt["policy"]}
                     if stage == "author-v3":
                         grant, = prompt["writable"]
@@ -365,14 +372,36 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
         if self.personal_mode:
             self.assertEqual(self.personal_rotated_epoch,
                 self.personal_helper("refresh-catalogue")["EpochSha256"])
+        if self.engineering_poll_ms is not None:
+            self.config[prefix + "POLL_MS"] = self.engineering_poll_ms
         runtime.start_worker(engineering_env=self.config)
-        continuation_status, continuation_body, continuation_state = self.result("run", "continue", task["id"], successor["run"])
-        self.assertIn(continuation_status, (200, 202), continuation_state)
+        if self.review_via_pump:
+            # The installed engineering pump dispatches the renewed review without a client request.
+            continuation_status, continuation_state = 202, "pump"
+        else:
+            continuation_status, continuation_body, continuation_state = self.result(
+                "run", "continue", task["id"], successor["run"])
         def review_settled():
             status, graph = runtime.api("GET", route + "/graph")
             return status == 200 and graph["stages"][1]["state"] == "Completed"
-        self.wait(review_settled, "independent successor review", seconds=60)
-        verification_status, _, verification_state = self.result("run", "continue", task["id"], successor["run"])
+        try:
+            self.wait(review_settled, "independent successor review", seconds=60 + self.review_delay_seconds)
+        except AssertionError:
+            graph_status, graph = runtime.api("GET", route + "/graph")
+            review = graph["stages"][1] if graph_status == 200 else {}
+            if self.review_delay_seconds:
+                import os
+                retained = Path(os.environ["CONFLUXOR_QUALIFIED_FIXTURE_CUSTODY"]) / (
+                    "slow-review-worker-" + uuid.uuid4().hex + ".log")
+                with retained.open("xb") as output:
+                    output.write((runtime.root / "worker.log").read_bytes())
+                retained.chmod(0o600)
+                print("Retained slow review diagnostic:", retained, flush=True)
+            self.fail(f"Successor review did not complete: continue HTTP {continuation_status}, "
+                      f"review state {review.get('state')}, terminal {review.get('terminalConfirmed')}")
+        self.assertIn(continuation_status, (200, 202), continuation_state)
+        verification_status, verification_state = (202, "pump") if self.review_via_pump else \
+            self.result("run", "continue", task["id"], successor["run"])[::2]
         if verification_status not in (200, 202):
             graph_status, graph = runtime.api("GET", route + "/graph")
             self.assertEqual(200, graph_status)
@@ -632,8 +661,30 @@ if (action == "probe")
         self.assertEqual(2, len(self.calls_at_review_deadline))
 
 
+
+class PersonalSlowReviewInstalledJourney(PersonalLegacyReviewInstalledJourney):
+    """The successor review answers after the CLI request deadline.
+
+    The engineering pump is slowed so the CLI continuation dispatches the review.
+    A client deadline must not cancel a committed provider dispatch or leave it
+    uncertain; the review completes exactly once and the journey continues.
+    """
+    # Longer than the CLI's private-loopback header deadline, within the fixture's 20 s review stage.
+    review_delay_seconds = 14
+    engineering_poll_ms = "10000"
+    runtime_log_directory = "v02/v08-personal-slow-review-installed-journey"
+
+
+class PersonalSlowPumpReviewInstalledJourney(PersonalLegacyReviewInstalledJourney):
+    """The installed pump, not a client request, dispatches a slow renewed review exactly once."""
+    review_delay_seconds = 14
+    review_via_pump = True
+    runtime_log_directory = "v02/v08-personal-slow-pump-review-installed-journey"
+
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(LegacyReviewInstalledJourney))
     suite.addTests(loader.loadTestsFromTestCase(PersonalLegacyReviewInstalledJourney))
+    suite.addTests(loader.loadTestsFromTestCase(PersonalSlowReviewInstalledJourney))
+    suite.addTests(loader.loadTestsFromTestCase(PersonalSlowPumpReviewInstalledJourney))
     return suite
