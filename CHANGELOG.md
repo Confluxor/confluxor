@@ -1,5 +1,10 @@
 # Changelog
 
+- Classify an inert, source-sealed legacy Build successor during stopped-pilot
+  disabled-sender credential rotation. The original uncertain reviewer must
+  remain verified by the mixed-history manifest. A successor review child,
+  reservation, settlement or draft intent still refuses this rebind.
+
 - Add a bounded admitted-review authority renewal checkpoint for an imported
   Build whose author is already adopted. A compatible personal subscription
   grant can refresh the same run's review launch and run deadlines without

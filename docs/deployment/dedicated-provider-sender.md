@@ -649,6 +649,12 @@ changes only its qualification. The existing
 `--accepted-author-sha256` path still requires its separate proof and consumed
 permit. Retain the exact cold backup for rollback.
 
+A source-sealed legacy Build successor with a recorded author adoption may
+remain queued during this disabled-sender rebind. Host accepts that parent
+only when its original uncertain review is in the verified mixed-history
+manifest and the successor has no review child, reservations, settlement or
+draft intent. Review dispatch still requires fresh authority and capacity.
+
 ### Read-only subscription capacity and budgets
 
 Use `platform finance personal-capacity` in the CLI or

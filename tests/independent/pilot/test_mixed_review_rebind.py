@@ -16,6 +16,7 @@ parser.add_argument("--profile", type=Path, required=True)
 parser.add_argument("--review-inclusive-policy", type=Path, required=True)
 parser.add_argument("--prior-policy", type=Path)
 parser.add_argument("--require-expired-deferred", action="store_true")
+parser.add_argument("--require-adopted-successor", action="store_true")
 parser.add_argument("--evidence", type=Path, required=True)
 parser.add_argument("--dotnet", type=Path, required=True)
 args = parser.parse_args()
@@ -40,7 +41,28 @@ if args.require_expired_deferred:
                              "-c", "default_transaction_read_only=on", "orchestrix"],
                             input=probe, capture_output=True, text=True, timeout=90)
     assert result.returncode == 0 and re.search(r'inert_deferred = "[1-9][0-9]*"', result.stdout)
-for label, policy in (("prior", original), ("review-inclusive", args.review_inclusive_policy)):
+if args.require_adopted_successor:
+    adopted = """SELECT count(*) AS inert_adopted_successors
+        FROM orchestration.legacy_build_author_adoptions a
+        JOIN orchestration.engineering_runs run ON run.run_id=a.successor_run
+        JOIN orchestration.scheduled_jobs parent ON parent.job_id=a.successor_run
+        JOIN orchestration.engineering_source_baselines source ON source.run_id=a.successor_run
+        WHERE run.state=4 AND run.stage=3 AND source.artifact_digest=a.source_digest
+          AND parent.state=0 AND parent.claims=0 AND parent.dispatch_id IS NULL
+          AND parent.lease_token IS NULL AND NOT parent.terminal_confirmed
+          AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs child WHERE starts_with(
+              child.work_reference,'v02-stage:'||replace(parent.job_id::text,'-','')||':'))
+          AND NOT EXISTS (SELECT FROM accounting.resource_reservations hold WHERE hold.job_id=parent.job_id)
+          AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents draft WHERE draft.job_id=parent.job_id);"""
+    result = subprocess.run([str(pg_bin / "postgres"), "--single", "-D", str(profile / "postgres"),
+                             "-c", "default_transaction_read_only=on", "orchestrix"],
+                            input=" ".join(adopted.splitlines()) + "\n", capture_output=True, text=True, timeout=90)
+    (evidence / "adopted-successor-guard-preflight.stdout").write_text(result.stdout)
+    (evidence / "adopted-successor-guard-preflight.stderr").write_text(result.stderr)
+    assert result.returncode == 0 and re.search(r'inert_adopted_successors = "[1-9][0-9]*"', result.stdout)
+policies = (("review-inclusive", args.review_inclusive_policy),) if args.require_adopted_successor else (
+    ("prior", original), ("review-inclusive", args.review_inclusive_policy))
+for label, policy in policies:
     sql = evidence / (label + "-mixed-review-guard.sql")
     subprocess.run([str(args.dotnet), str(assembly), str(policy), str(sql)],
                    check=True, capture_output=True, text=True, timeout=30)
@@ -54,4 +76,15 @@ for label, policy in (("prior", original), ("review-inclusive", args.review_incl
     refused = "Subscription sender history does not match the preserved mixed quarantines" in result.stderr
     if label == "prior": assert refused
     else: assert "ERROR:" not in result.stderr
-print("PASS: prior manifest refused; review-inclusive guard accepted; pilot unchanged")
+    if args.require_adopted_successor:
+        assert statement.count("a.successor_run=j.job_id") == 1
+        without_adoption = statement.replace("a.successor_run=j.job_id", "a.successor_run=NULL::uuid")
+        denied = subprocess.run([str(pg_bin / "postgres"), "--single", "-D", str(profile / "postgres"),
+                                 "-c", "default_transaction_read_only=on", "orchestrix"],
+                                input=" ".join(without_adoption.splitlines()) + "\n",
+                                capture_output=True, text=True, timeout=90)
+        (evidence / "adoption-absent-mixed-review-guard.stderr").write_text(denied.stderr)
+        assert denied.returncode == 0 and "Subscription sender history does not match the preserved mixed quarantines" in denied.stderr
+print("PASS: review-inclusive guard accepted with inert adopted successor; pilot unchanged" if
+      args.require_adopted_successor else
+      "PASS: prior manifest refused; review-inclusive guard accepted; pilot unchanged")

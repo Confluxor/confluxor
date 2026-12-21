@@ -1,5 +1,11 @@
 # Confluxor roadmap
 
+The stopped isolated pilot has completed migration 1055 and sealed-author
+adoption. A refreshed same-account credential exposed a disabled-sender rebind
+guard refusal for the inert successor parent. The narrow guard correction has
+passed a read-only pilot check; exact replacement packaging and activation
+approval remain pending. No successor review inference has begun.
+
 The admitted Issue #50 review-only successor is retained. A narrow review
 renewal transition is implemented and has passed disposable PostgreSQL checks
 on both migration lineages, including an expired undispatched review stage and

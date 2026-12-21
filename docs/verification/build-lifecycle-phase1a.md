@@ -39,6 +39,13 @@ revision. F1 late original-review settlement remains deferred to the public
 release gate; the pilot must not reconcile that review before the successor
 review settles.
 
+The stopped pilot exposed a later disabled-sender rebind gap: the adopted
+successor parent was queued and inactive but absent from the retained-history
+classification. The focused guard now accepts it only with a sealed source,
+recorded adoption, verified original review and no child or effects. A read-only
+pilot regression accepts that history and refuses it when the adoption link is
+removed. Sender activation and live review remain separately gated.
+
 
 The isolated pilot reached a retained-history rebind boundary after its author
 settled and review became uncertain. The Host's mixed-history guard now admits

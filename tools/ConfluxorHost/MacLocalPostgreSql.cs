@@ -184,6 +184,8 @@ internal static class MacLocalPostgreSql
         var qualificationIds = string.Join(", ", qualifications.Select(plan => $"'{plan.Operation:D}'::uuid"));
         // Keep expired, never-claimed qualification records, while allowing the
         // mixed-history guard to ignore them during disabled-sender rotation.
+        // A sealed adopted successor is also inert until a review child exists.
+        // Its original uncertain review must remain in the verified manifest.
         return $$"""
             IF EXISTS (
                 WITH expected(job, dispatch, qualification) AS (VALUES {{expected}}),
@@ -301,6 +303,33 @@ internal static class MacLocalPostgreSql
                     AND NOT (j.state={{(int)ScheduledState.Completed}} AND j.terminal_confirmed
                         AND EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id AND s.terminal_confirmed)
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id AND r.held_amount<>0))
+                    AND NOT (j.state={{(int)ScheduledState.Queued}} AND j.governed
+                        AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
+                        AND NOT j.terminal_confirmed
+                        AND EXISTS (SELECT FROM orchestration.legacy_build_author_adoptions a
+                            JOIN orchestration.engineering_run_intents i ON i.run_id=a.successor_run
+                            JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
+                            JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
+                            WHERE a.successor_run=j.job_id
+                              AND i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                              AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
+                              AND i.source_kind='remote-git' AND b.artifact_digest=a.source_digest
+                              AND run.stage={{(int)Confluxor.Core.Workflows.BuildStage.Review}}
+                              AND run.policy_digest IS NOT NULL
+                              AND (run.state={{(int)Confluxor.Core.Workflows.BuildRunState.Reviewing}}
+                                   OR run.state={{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}}
+                                      AND run.resume_to={{(int)Confluxor.Core.Workflows.BuildRunState.Reviewing}}
+                                      AND run.blocked_reason IN (
+                                          {{(int)Confluxor.Core.Workflows.BuildReasonCode.ExecutionDeadlineExceeded}},
+                                          {{(int)Confluxor.Core.Workflows.BuildReasonCode.RunDeadlineExceeded}}))
+                              AND EXISTS (SELECT FROM verified v
+                                  WHERE v.child=a.review_job AND v.parent=a.predecessor_run))
+                        AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs child
+                            WHERE starts_with(child.work_reference,
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':'))
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
                 UNION ALL
                 SELECT FROM orchestration.scheduled_jobs j JOIN verified v ON
                     starts_with(j.work_reference, 'v02-stage:' || replace(v.parent::text, '-', '') || ':')

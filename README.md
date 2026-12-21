@@ -196,6 +196,8 @@ It verifies both sealed source artifacts independently and compares their
 content across the predecessor and successor run identities.
 The [mixed-history rebind rule](docs/verification/build-lifecycle-phase1a.md#legacy-author-adoption)
 also preserves an explicitly listed uncertain reviewer during credential rotation.
+It recognizes the inert, source-sealed adopted successor during disabled-sender
+rebind while keeping review dispatch subject to its separate authority gate.
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)
 describes local verification and how the exact reviewed commit reaches draft approval.
 The isolated private pilot retains uncertain historical Build review usage in
