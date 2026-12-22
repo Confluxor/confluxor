@@ -155,6 +155,13 @@ stage of that run is unsettled or holding, or when the run itself holds a
 reservation, settlement or draft intent. Reconcile those first; never edit the
 history.
 
+If the rebind refuses after Confluxor blocked a Build run with
+ExecutionDeadlineExceeded or RunDeadlineExceeded before any stage started,
+cancel the run with `run cancel TASK RUN` while only admission is open. The
+current Host then accepts it during the rebind; Hosts before the blocked-run
+correction did not. A blocked run whose job is still Queued, or one with any
+stage job, claim, reservation, settlement or draft intent, still refuses.
+
 ## Onboarding
 
 | Symptom | Action |

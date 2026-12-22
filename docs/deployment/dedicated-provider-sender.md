@@ -682,6 +682,13 @@ own. Every stage attempt must be Completed, governed, confirmed and terminally
 settled for the same provider with nothing held. Any other stage refuses the
 rebind.
 
+A Build run that the scheduler blocked before its first stage existed is inert
+once its job is cancelled (`run cancel`). Its lifecycle must be Blocked by
+ExecutionDeadlineExceeded or RunDeadlineExceeded. No stage job may exist for it.
+The job and run conditions above apply unchanged: governed, never claimed, and
+no reservation, settlement or draft intent. A blocked run whose job is still
+Queued refuses the rebind; cancel it first.
+
 ### Read-only subscription capacity and budgets
 
 Use `platform finance personal-capacity` in the CLI or

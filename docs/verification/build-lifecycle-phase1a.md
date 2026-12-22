@@ -207,6 +207,40 @@ back each mutation.
 - **Outcome:** 2 accepted, 26 refused, exit 0. The pilot database inventory is
   unchanged.
 
+## Blocked-run sender rebind
+
+**Cause.** The replacement run 5ddfbba7 was sealed at 16:47:05Z. Its author stage
+had to start by 16:52:05Z: the 600 s schedule-to-close window minus a 300 s
+attempt. The launch reached the scheduler at 16:53:58Z, so Confluxor blocked the
+run with ExecutionDeadlineExceeded. No stage job, claim, reservation or dispatch
+existed. The successor needs a sender rotation, and `MixedSubscriptionHistory`
+treated the Blocked run as live history. On a private copy, the existing guard
+regression refused the real history.
+
+**Correction.** The finished-run exemption also covers a lifecycle that is
+Blocked by ExecutionDeadlineExceeded or RunDeadlineExceeded, when the job is
+Cancelled and no stage job exists for the run. Every other clause of that
+exemption is unchanged: governed, never claimed, no dispatch or lease,
+unconfirmed, this owner's remote-git Build with a source baseline and policy
+digest, and no reservation, settlement or draft intent.
+
+**Verification.** `tests/independent/pilot/test_blocked_run_rebind.py` evaluates
+the exact generated guard on a private single-user copy, as the terminal-run
+regression does.
+- **Accepted:** the blocked run with its job Cancelled, for either deadline
+  reason.
+- **Refused:**
+  - the job Queued (the real pre-cancel history) or Rejected;
+  - another block reason, or the lifecycle Revising;
+  - a claim, a confirmation, a stage job, a reservation or a draft intent;
+  - five weakened variants of the new clauses.
+- **Not tested:** a lease or dispatch on a Cancelled job. The schema forbids
+  both (`scheduled_jobs_check1`, `_check5`).
+- **Outcome:** 2 accepted, 14 refused, exit 0. The pilot database inventory is
+  unchanged.
+- **Terminal-run regression before the cancellation:** all 26 refusals hold.
+  Its two accepted cases refuse only because the real blocked run is still Queued.
+
 
 The fourth pilot activation committed the successor review, but the native
 sender refused its permit before sending it: the Worker had stamped the

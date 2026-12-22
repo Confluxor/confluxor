@@ -372,7 +372,18 @@ internal static class MacLocalPostgreSql
                               AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
                               AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
                               AND run.state IN ({{(int)Confluxor.Core.Workflows.BuildRunState.Failed}},
-                                                {{(int)Confluxor.Core.Workflows.BuildRunState.Cancelled}}))
+                                                {{(int)Confluxor.Core.Workflows.BuildRunState.Cancelled}},
+                                                {{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}})
+                              /* A Blocked lifecycle is inert only after its job was cancelled, when the scheduler
+                                 blocked it on a pinned deadline before any stage attempt existed. */
+                              AND (run.state<>{{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}}
+                                   OR j.state={{(int)ScheduledState.Cancelled}}
+                                      AND run.blocked_reason IN (
+                                          {{(int)Confluxor.Core.Workflows.BuildReasonCode.ExecutionDeadlineExceeded}},
+                                          {{(int)Confluxor.Core.Workflows.BuildReasonCode.RunDeadlineExceeded}})
+                                      AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs attempted
+                                          WHERE starts_with(attempted.work_reference,
+                                              'v02-stage:' || replace(j.job_id::text, '-', '') || ':'))))
                         AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
                             WHERE starts_with(stage.work_reference,
                                 'v02-stage:' || replace(j.job_id::text, '-', '') || ':')
