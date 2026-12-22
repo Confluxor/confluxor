@@ -148,9 +148,10 @@ calls `LocalExecutionProvisioning.Read`. The count is now 56, an exact count
 of the full catalogue as before. Results at the candidate:
 - `v09.1-qualified-direct-intent-grant`: 44 passed, exit 0;
 - `v07-guardrail-history-handoff`: 3 passed, exit 0;
-- the three focused suites (`v09-personal-execution-provisioning`,
-  `v09-managed-execution-capacity`, `v09.1-personal-metered-capacity`) need a
-  clean committed candidate; their results follow below.
+- at the clean commit e8857eaf, which has the same code as the candidate:
+  `v09-personal-execution-provisioning` passed 16/16,
+  `v09-managed-execution-capacity` 12/12 and
+  `v09.1-personal-metered-capacity` 7/7, each exit 0.
 
 **Gemini findings C7c-2 and C7c-3.** The pilot database is already at 1056.
 The C7c procedure (`issue50-c7c-activation.py`, private evidence) never repeats
