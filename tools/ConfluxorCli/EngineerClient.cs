@@ -559,6 +559,18 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     method = HttpMethod.Post; path = root + $"/observability/incidents/{rule}/ack?revision={revision}"; break;
                 case ["task", "list"]: path = root + "/backlog"; break;
                 case ["task", "show", var task] when Id(task, out _): path = root + $"/backlog/{task}"; break;
+                // A workspace administrator re-confirms (or clears) a local assignment against the exact backlog revision.
+                // The service rebinds it to the current issue revision; an edited issue otherwise leaves the task without an owner.
+                case ["task", "assign", var assignedTask, var backlogRevision, var assignedOwner, .. var assignedDelegate]
+                    when Id(assignedTask, out _) && BacklogRevision(backlogRevision) && assignedDelegate.Length <= 1 &&
+                         (assignedOwner == "none" ? assignedDelegate.Length == 0 : Id(assignedOwner, out _)) &&
+                         (assignedDelegate is [] || Id(assignedDelegate[0], out _) &&
+                             !string.Equals(assignedDelegate[0], assignedOwner, StringComparison.OrdinalIgnoreCase)):
+                    method = HttpMethod.Put;
+                    path = root + $"/backlog/{assignedTask}/assignment?revision={Uri.EscapeDataString(backlogRevision)}" +
+                        (assignedOwner == "none" ? "" : "&owner=" + assignedOwner) +
+                        (assignedDelegate is [var delegateArg] ? "&delegatePrincipal=" + delegateArg : "");
+                    break;
                 case ["source", "status" or "sync" or "reconcile", var connectionArg, var container]
                     when Id(connectionArg, out var connection) && container is { Length: > 0 and <= 256 } &&
                         !container.Any(char.IsControl) && paging.Count == 0:
@@ -861,6 +873,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
         }
         return payload.ToArray();
     }
+
+    private static bool BacklogRevision(string value) =>
+        value.Split(':') is [var version, var mapping] && ProjectRevision(version, out _) && ProjectRevision(mapping, out _);
 
     private static bool ProjectRevision(string value, out long revision) =>
         long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out revision) && revision is >= 0 and < long.MaxValue;

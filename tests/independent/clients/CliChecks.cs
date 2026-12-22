@@ -19,6 +19,40 @@ Check(await client.SelectWorkspaceAsync(w), "workspace membership validation");
 Check(await client.ExecuteAsync(["task", "list"], true, true) == 0 && handler.Paths.Last() == $"/api/v1/workspaces/{w}/backlog", "task route");
 using (var response = JsonDocument.Parse(output.ToString())) Check(response.RootElement.GetProperty("version").GetInt32() == 1, "stable JSON envelope");
 output.GetStringBuilder().Clear();
+{
+    var owner = Guid.Parse("44444444-4444-4444-8444-444444444444");
+    var deputy = Guid.Parse("55555555-5555-4555-8555-555555555555");
+    HttpMethod? assignMethod = null; var assignBody = false;
+    handler.BeforeResponse = (request, _) => { assignMethod = request.Method; assignBody = request.Content is not null; return Task.CompletedTask; };
+    handler.Reply = _ => (204, "");
+    var assignmentPath = $"/api/v1/workspaces/{w}/backlog/{t}/assignment";
+    Check(await client.ExecuteAsync(["task", "assign", t.ToString(), "21:0", owner.ToString()], true, true) == 0 &&
+        handler.Paths.Last() == assignmentPath && handler.LastQuery == $"?revision=21%3A0&owner={owner}" &&
+        assignMethod == HttpMethod.Put && !assignBody, "task assignment binds the owner to an exact backlog revision without a body");
+    Check(await client.ExecuteAsync(["task", "assign", t.ToString(), "22:3", owner.ToString(), deputy.ToString()], true, true) == 0 &&
+        handler.LastQuery == $"?revision=22%3A3&owner={owner}&delegatePrincipal={deputy}", "task assignment with a delegate");
+    Check(await client.ExecuteAsync(["task", "assign", t.ToString(), "23:3", "none"], true, true) == 0 &&
+        handler.LastQuery == "?revision=23%3A3", "task assignment clear");
+    var assignRequests = handler.Paths.Count;
+    foreach (var invalid in new[] {
+        new[] { "task", "assign", t.ToString(), "21", owner.ToString() },
+        ["task", "assign", t.ToString(), "21:0:1", owner.ToString()],
+        ["task", "assign", t.ToString(), "-1:0", owner.ToString()],
+        ["task", "assign", "not-a-task", "21:0", owner.ToString()],
+        ["task", "assign", t.ToString(), "21:0", "owner"],
+        ["task", "assign", t.ToString(), "21:0", "none", deputy.ToString()],
+        ["task", "assign", t.ToString(), "21:0", owner.ToString(), owner.ToString()],
+        ["task", "assign", t.ToString(), "21:0", owner.ToString(), deputy.ToString(), deputy.ToString()],
+        ["task", "assign", t.ToString(), "21:0"] })
+        Check(await client.ExecuteAsync(invalid, true, true) == 2 && handler.Paths.Count == assignRequests,
+            "invalid task assignment sends nothing: " + string.Join(' ', invalid[3..]));
+    handler.Reply = _ => (409, "{}");
+    Check(await client.ExecuteAsync(["task", "assign", t.ToString(), "21:0", owner.ToString()], true, true) == 4,
+        "stale backlog revision is a conflict");
+    handler.BeforeResponse = null;
+    handler.Reply = _ => (200, "{}");
+    output.GetStringBuilder().Clear();
+}
 var before = handler.Paths.Count;
 Check(await client.ExecuteAsync(["candidate", "approve", t.ToString(), r.ToString()], true, true) == 5 && handler.Paths.Count == before, "machine approval has no request");
 Check(await client.ExecuteAsync(["run", "start", t.ToString(), r.ToString(), "Build", "--poll", "3"], true, true) == 2 && handler.Paths.Count == before, "mutations not retried");

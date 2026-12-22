@@ -205,6 +205,8 @@ It recognizes the inert, source-sealed adopted successor during disabled-sender
 rebind while keeping review dispatch subject to its separate authority gate.
 A terminal, fully settled Build run is also accepted there; any unsettled or
 holding stage, or any reservation, settlement or draft intent of the run, refuses.
+After an issue edit, `task assign` re-confirms its local owner against the current
+backlog revision ([work-source configuration](docs/configuration.md#work-sources-t02-draft)).
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)
 describes local verification and how the exact reviewed commit reaches draft approval.
 The isolated private pilot retains uncertain historical Build review usage in

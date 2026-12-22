@@ -1,5 +1,10 @@
 # Confluxor roadmap
 
+The replacement run's seal then stopped because editing Issue #50 left its local
+assignment bound to the previous issue revision, so the task had no owner. The
+engineer CLI now exposes the existing assignment endpoint as `task assign`, letting
+the operator re-confirm the same owner for the edited text without the portal.
+
 The C7c review ended its run Rejected, and the replacement run's sender rebind
 then refused that terminal history. The Host guard now accepts a terminal
 Build run whose every stage is settled and holds nothing. A pilot regression

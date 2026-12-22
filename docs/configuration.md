@@ -485,7 +485,9 @@ full inventory. PUT to `/mapping` takes `account`, `version` and optionally
 `/backlog/{task}/assignment` under the workspace takes the current `revision`
 with optional `owner` and `delegatePrincipal`. Omitting both clears the
 local assignment. Administrative mutations use query parameters and an
-empty request body.
+empty request body. The engineer CLI sends the same request with
+`task assign TASK REVISION OWNER [DELEGATE]`, or `task assign TASK REVISION none`
+to clear it. `REVISION` is the backlog item's `version:mappingVersion` revision.
 
 [T02 implementation and integration checks](implementation/milestone-t02.md)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+- Add the engineer CLI command `task assign TASK REVISION OWNER [DELEGATE]`
+  (or `none`) for the existing backlog assignment endpoint. A workspace
+  administrator can re-confirm a local assignment after the issue text changes;
+  the service rebinds it to the current issue revision. The request carries the
+  exact backlog revision and no body, and a stale revision is a conflict.
+
 - Accept a terminal, fully settled Build run during stopped-pilot
   disabled-sender rebind. The run's job must be Rejected or Cancelled and its
   lifecycle Failed or Cancelled. It must never have been claimed, and it must

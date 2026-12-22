@@ -452,6 +452,13 @@ backlog. Verify the provider's immutable account ID against the canonical
 member before linking or explicitly assigning the task. For a conflict, clear
 or align the local assignment with current verified source ownership.
 
+A local assignment is bound to the issue revision it confirmed. When the issue
+text changes, the task reports `Conflict` with no owner. The run intent then
+refuses, and an operator procedure reports that the task owner is not a
+principal of the Build profile. After reviewing the new text, the workspace
+administrator re-confirms the same owner against the current backlog revision
+with `task assign TASK REVISION OWNER`. Read the revision with `task show TASK`.
+
 [T02 configuration](configuration.md#work-sources-t02-draft)
 
 ### Draft T03 allowance admission
