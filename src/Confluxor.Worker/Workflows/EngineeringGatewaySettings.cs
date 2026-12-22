@@ -274,7 +274,7 @@ internal sealed class EngineeringGatewayRoutes
     internal QualifiedGateway? FindService(string provider) => services.GetValueOrDefault(provider);
 
     internal bool RetainsProvisioningMetadata(string provider) => FindService(provider) is { } service &&
-        (service.DormantMetadataOnly || allowCatalogueRenewalAtStartup && service.SupportsCatalogueRenewal);
+        (service.DormantMetadataOnly || service.LocalRecoveryOnly || allowCatalogueRenewalAtStartup && service.SupportsCatalogueRenewal);
 
     internal void RequireModelQualifications(Confluxor.Worker.Management.ProviderModelQualifications qualifications)
     {

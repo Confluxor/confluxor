@@ -43,12 +43,16 @@ internal static class DedicatedSubscriptionNativeHost
 
     internal static async Task<int> RunAsync(string directory, bool checkOnly, bool metered = false,
         string? personalSettingsPin = null, string? subscriptionTransportPin = null,
-        AcceptedAuthorRecovery? consumedAuthor = null)
+        AcceptedAuthorRecovery? consumedAuthor = null, bool recoveryCheck = false)
     {
         try
         {
+            if (recoveryCheck && (!checkOnly || metered || consumedAuthor is not null))
+                throw new InvalidDataException("Recovery checks apply only to closed personal subscription startup.");
             using var state = new Selection(directory, TimeProvider.System, metered, personalSettingsPin);
-            var gateway = state.LoadQualification(allowExpiredCatalogue: !checkOnly);
+            // A serving sender may outlive its grant: each send re-reads the qualification strictly.
+            var gateway = state.LoadQualification(allowExpiredCatalogue: !checkOnly || recoveryCheck,
+                localRecovery: !metered && (!checkOnly || recoveryCheck));
             state.RequirePrivateFiles(gateway);
             Func<Uri, string, HttpMessageHandler>? subscriptionTransport = null;
             if (subscriptionTransportPin is not null)
@@ -132,7 +136,8 @@ internal static class DedicatedSubscriptionNativeHost
         builder.WebHost.UseKestrel().PreferHostingUrls(false);
         builder.Services.AddRouting();
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout =
-            state.LoadQualification(allowExpiredCatalogue: true).ProviderDuration + PersonalBuildTechnicalBounds.SenderProcessOverhead);
+            state.LoadQualification(allowExpiredCatalogue: true, localRecovery: state.Configuration.MeteredWorkspace is null).ProviderDuration +
+            PersonalBuildTechnicalBounds.SenderProcessOverhead);
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
@@ -182,7 +187,7 @@ internal static class DedicatedSubscriptionNativeHost
             {
                 var outcomeRead = state.Configuration.MeteredWorkspace is null &&
                     DedicatedSubscriptionHandoff.IsOutcomeRead(context.Request.ContentType);
-                var gateway = state.LoadQualification(allowExpiredCatalogue: outcomeRead);
+                var gateway = state.LoadQualification(allowExpiredCatalogue: outcomeRead, localRecovery: outcomeRead);
                 return await receive(gateway, context);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
@@ -225,7 +230,8 @@ internal static class DedicatedSubscriptionNativeHost
         const int compatibilityConnectionSeconds = 40;
         const int connectionOverheadSeconds = 10;
         var executable = state.VerifyMacIngress();
-        var duration = providerDuration ?? state.LoadQualification(allowExpiredCatalogue: true).ProviderDuration;
+        var duration = providerDuration ?? state.LoadQualification(allowExpiredCatalogue: true,
+            localRecovery: state.Configuration.MeteredWorkspace is null).ProviderDuration;
         if (duration <= TimeSpan.Zero || duration > TimeSpan.FromSeconds(PersonalBuildTechnicalBounds.TransportSeconds))
             throw Refused();
         var connectionSeconds = (int)Math.Ceiling(duration.TotalSeconds) + connectionOverheadSeconds;
@@ -371,13 +377,13 @@ internal static class DedicatedSubscriptionNativeHost
             _ => false
         };
 
-        private QualifiedGateway ReadGateway(bool allowExpiredCatalogue)
+        private QualifiedGateway ReadGateway(bool allowExpiredCatalogue, bool localRecovery)
         {
             if (Configuration.QualificationMode == PersonalSubscriptionQualification.EvidenceKind &&
                 Configuration.PersonalInstallation is { } installation)
             {
                 var verified = PersonalSubscriptionQualification.Read(Directory, settingsDigest, installation, clock,
-                    clock.GetUtcNow(), allowExpiredCatalogue);
+                    clock.GetUtcNow(), allowExpiredCatalogue, localRecovery);
                 return QualifiedGateway.FromPersonalCatalogue(verified, clock, CurrentPersonalEpoch);
 
                 bool CurrentPersonalEpoch()
@@ -399,13 +405,13 @@ internal static class DedicatedSubscriptionNativeHost
                 personalReceiver: Configuration.PersonalInstallation is not null && Configuration.MeteredWorkspace is null);
         }
 
-        internal QualifiedGateway LoadQualification(bool allowExpiredCatalogue = false)
+        internal QualifiedGateway LoadQualification(bool allowExpiredCatalogue = false, bool localRecovery = false)
         {
             lock (gate)
             {
                 if (!CurrentDirectory())
                     throw Refused();
-                var gateway = ReadGateway(allowExpiredCatalogue);
+                var gateway = ReadGateway(allowExpiredCatalogue, localRecovery);
                 var subscription = gateway.Evidence.DedicatedSubscription;
                 var metered = gateway.Evidence.DedicatedMetered;
                 var senderDigest = Configuration.MeteredWorkspace is null ? subscription?.ConfigurationSha256 : metered?.ConfigurationSha256;

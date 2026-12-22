@@ -30,6 +30,8 @@ The private candidate adds an admitted review renewal for a completed author
 when a compatible personal grant replaces an expired one. A review that the
 native sender verifiably never sent settles at zero use, and an approved
 recovery retries it without spending an attempt or creating another run.
+A fully closed Host can reconcile that review after the provider credential
+expired, but cannot send with it.
 The installed journeys passed offline; pilot activation remains separate.
 See [dedicated sender operation](docs/deployment/dedicated-provider-sender.md#committed-subscription-handoff).
 

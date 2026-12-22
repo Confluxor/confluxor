@@ -324,9 +324,33 @@ internal static class MacLocalPostgreSql
                                           {{(int)Confluxor.Core.Workflows.BuildReasonCode.RunDeadlineExceeded}}))
                               AND EXISTS (SELECT FROM verified v
                                   WHERE v.child=a.review_job AND v.parent=a.predecessor_run))
+                        /* A successor stays inert only while each of its stage attempts is an exact,
+                           authenticated non-send: Completed, governed, terminally settled solely as
+                           build-not-sent for its own dispatch and holding nothing. Any other terminal
+                           outcome, or a provisional record that reports usage, blocks. A provisional
+                           record of unknown or zero usage (written before the attestation) does not.
+                           Block comment: operators run this guard with its lines joined. */
                         AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs child
                             WHERE starts_with(child.work_reference,
-                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':'))
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':')
+                              AND NOT (child.provider_id=j.provider_id AND child.governed
+                                  AND child.state={{(int)ScheduledState.Completed}} AND child.terminal_confirmed
+                                  AND child.dispatch_id IS NOT NULL
+                                  AND EXISTS (SELECT FROM accounting.settlement_events s
+                                      WHERE s.job_id=child.job_id AND s.terminal_confirmed
+                                        AND s.evidence_reference='build-not-sent:' || replace(child.dispatch_id::text, '-', ''))
+                                  AND NOT EXISTS (SELECT FROM accounting.settlement_events s
+                                      WHERE s.job_id=child.job_id AND (s.terminal_confirmed
+                                          AND s.evidence_reference IS DISTINCT FROM
+                                              'build-not-sent:' || replace(child.dispatch_id::text, '-', '')
+                                          OR NOT s.terminal_confirmed AND EXISTS (
+                                              SELECT FROM jsonb_array_elements(s.observations) observation
+                                              WHERE observation->>'Amount' IS NOT NULL
+                                                AND (observation#>>'{Resource,Kind}' IS DISTINCT FROM '11'
+                                                     OR observation->>'Amount'<>'0'))))
+                                  AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
+                                      WHERE r.job_id=child.job_id
+                                        AND (r.held_amount<>0 OR r.actual_amount IS DISTINCT FROM 0))))
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))

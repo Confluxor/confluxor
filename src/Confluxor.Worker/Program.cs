@@ -84,18 +84,22 @@ if (args is ["provider-check-consumed-personal-author", var authorReceiver, var 
         personalSettingsPin: authorReceiverPin, consumedAuthor: new(authorJob, authorDispatch, authorPermit));
 
 if (args is [var pinnedSubscriptionOperation, var pinnedReceiver, var pinnedReceiverSettings, "--transport-sha256", var subscriptionTransportPin] &&
-    pinnedSubscriptionOperation is "provider-check-personal-subscription" or "provider-serve-personal-subscription" && OperatingSystem.IsMacOS())
+    pinnedSubscriptionOperation is "provider-check-personal-subscription" or "provider-serve-personal-subscription" or
+        "provider-check-recovery-personal-subscription" && OperatingSystem.IsMacOS())
     return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(pinnedReceiver,
-        checkOnly: pinnedSubscriptionOperation == "provider-check-personal-subscription", personalSettingsPin: pinnedReceiverSettings,
-        subscriptionTransportPin: subscriptionTransportPin);
+        checkOnly: pinnedSubscriptionOperation != "provider-serve-personal-subscription", personalSettingsPin: pinnedReceiverSettings,
+        subscriptionTransportPin: subscriptionTransportPin,
+        recoveryCheck: pinnedSubscriptionOperation == "provider-check-recovery-personal-subscription");
 
 if (args is [var personalSenderOperation, var personalReceiverDirectory, var receiverPin] &&
     personalSenderOperation is "provider-serve-personal-subscription" or "provider-serve-personal-metered" or
-        "provider-check-personal-subscription" or "provider-check-personal-metered" &&
+        "provider-check-personal-subscription" or "provider-check-personal-metered" or
+        "provider-check-recovery-personal-subscription" &&
     OperatingSystem.IsMacOS())
     return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunAsync(personalReceiverDirectory,
         checkOnly: personalSenderOperation.StartsWith("provider-check-", StringComparison.Ordinal),
-        metered: personalSenderOperation.EndsWith("-metered", StringComparison.Ordinal), personalSettingsPin: receiverPin);
+        metered: personalSenderOperation.EndsWith("-metered", StringComparison.Ordinal), personalSettingsPin: receiverPin,
+        recoveryCheck: personalSenderOperation == "provider-check-recovery-personal-subscription");
 
 if (args is ["provider-send", var senderDirectory])
 {

@@ -14,6 +14,16 @@ guard refusal for the inert successor parent. The narrow guard correction has
 passed a read-only pilot check; exact replacement packaging and activation
 approval remain pending. No successor review inference has begun.
 
+The C6 activation stopped before any live step. The pilot's provider
+credential had expired, a closed start refused at the sender check, and the
+rotation's sender rebind refused while the never-sent review remained
+uncertain. The C7 candidate lets a fully closed Host recover locally with an
+expired grant, without allowing inference, and lets the rebind guard accept a
+successor whose only review attempt is an attested, zero-use non-send. These
+changes were verified offline with component checks and an ordered replay on a
+copy of the stopped pilot database. Full joined replica acceptance was not
+performed; see [C7 evidence](docs/verification/build-lifecycle-phase1a.md#c7-expired-credential-recovery-and-rebind).
+
 The fourth Issue #50 pilot activation exposed a locally refused, never-sent
 successor review. The private candidate settles a sender-attested non-send at
 zero use without spending an attempt, renews the admitted review and admits
@@ -598,6 +608,15 @@ reservation until attributable reconciliation.
 The personal pilot can now verify a complete authenticated stream when its
 pinned subscription transport returns no declared media type. Live provider
 qualification still requires independent readback.
+
+Production-mode synthetic provider acceptance is deferred. A disposable replica
+with its own installation identity cannot complete a personal credential and
+catalogue renewal against the loopback provider fixture: `provider-login`
+opens only the fixed authorization origin in a browser, and the management
+Worker renews the catalogue through the default transport. A provider seam for
+designated acceptance replicas was prototyped for Issue #50 and then withdrawn
+from the candidate. Reconsider it as its own work item, with refusal tests,
+before claiming full joined replica acceptance of a personal pilot.
 # Issue #50 isolated pilot delivery checkpoint
 
 The current private candidate addresses the mixed-history reviewer occupancy

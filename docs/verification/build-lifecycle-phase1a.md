@@ -1,5 +1,80 @@
 # V1 Build lifecycle Phase 1A verification
 
+## C7 expired-credential recovery and rebind
+
+The C6 activation stopped before any live step. The pilot's access token had
+expired, so a closed Host start refused at the sender check. The credential
+rotation's sender rebind refused while the never-sent review 3160fc84 was
+still uncertain. C7 removes both blocks without weakening inference
+authorization.
+
+**Expired-credential local recovery (C7a).** Component checks in
+`tests/independent/v08/PersonalCatalogueWorkerChecks` (registration
+`native-personal-catalogue`, now 55 checks) cover the boundary. With the
+grant expired:
+- the ordinary read, the strict native load and catalogue opening refuse;
+- the local-recovery read returns the exact rotated epoch, and an
+  authenticated journal outcome readback succeeds (a wrong token gets 403);
+- the recovery route registers disabled, no route is enabled or proposed,
+  and installed provisioning still matches;
+- an open-dispatch or metered recovery check refuses.
+
+The checks also found and corrected a defect in the first C7a revision: a
+recovery-only route had registered as enabled.
+
+**Rebind guard on the real reconciled data (C7b).** An ordered pass replays
+the continuation on a disposable copy of the verified cold copy of the
+stopped pilot (2026-12-22), with the pilot's own scheduling plans:
+1. Forward migration 1056 and the administrator reconciliation of
+   3160fc84, from the sender's attested non-send.
+2. The Host's generated rebind guard.
+3. Renewal and one approved recovery.
+
+The first C7b guard refused the legitimate reconciled state. Before the
+attestation, 3160fc84 had also recorded a provisional `v02-invalid-output`
+settlement, with unknown output and zero occupancy. The corrected guard
+blocks only on:
+- a terminal settlement with any other reference;
+- a provisional record that reports usage;
+- a retained or non-zero reservation;
+- another provider, an ungoverned or unsettled attempt, a second attempt, or
+  a settled original review.
+
+Thirteen rolled-back data fixtures cover those cases. The registered
+stopped-profile test `test_mixed_review_rebind.py --require-adopted-successor`
+now also refuses four clause-tightening variants on the real history. The
+guard SQL uses block comments, because operators run it with its lines
+joined.
+
+On that replica, reconciliation changes only the review's own rows, plus the
+`eligible_at` and version of the pilot's capacity-deferred qualification job,
+which released capacity wakes. The dispatch pump never acquires a personal
+qualification job (`PostgreSqlEligibleScheduling`), so this opens no
+provider path. The original uncertain review 26c02b78 and its holds, the
+author adoption and all other reservations stay unchanged.
+
+**Restart while awaiting approval (ACT-03).** Approval and publication check
+GitHub currency and database deadlines, not provider currency. A closed
+restart that enables only publication uses the local-recovery check, so an
+expired access token does not block it. The existing installed
+`DurableNativeDraftRecovery` journey verifies that the exact commit and
+manifest survive a restart before approval.
+
+**Not achieved.** No full joined acceptance on a replica of the pilot was
+performed. A copy cannot continue run 063f3c8e, because the run is bound to
+the physical installation identity. A fresh replica cannot complete a
+personal credential and catalogue renewal against a synthetic provider
+without a new seam; that work is deferred in the roadmap. These steps remain
+verified only offline or by component tests:
+- live OAuth refresh and activation;
+- catalogue reads against the live provider;
+- the live native review;
+- GitHub source sync, commit and draft publication against the real
+  repository.
+
+The pilot procedure checks each step's prerequisites read-only and stops at
+the first failed postcondition.
+
 ## Attested non-send recovery
 
 The fourth pilot activation committed the successor review, but the native

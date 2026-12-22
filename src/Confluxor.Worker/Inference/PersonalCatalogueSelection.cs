@@ -65,6 +65,8 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
 
     private readonly SemaphoreSlim renewal = new(1);
     internal Func<Uri, HttpMessageHandler>? CatalogueTransport { get; init; }
+    // Set only for a process started with admission and dispatch closed; they cannot reopen while it runs.
+    internal bool LocalRecoveryOnly { get; init; }
 
     internal QualifiedGateway Open(string pinnedIdentity, TimeProvider clock, Func<bool>? credentialEpoch,
         bool stableBuildRoute = false)
@@ -73,7 +75,7 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
             ? EngineeringGenerationInventory.Digest(pinnedIdentity) : QualifiedGateway.ValidDigest(pinnedIdentity)))
             throw Invalid();
         var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow(),
-            allowExpiredCatalogue: true);
+            allowExpiredCatalogue: true, localRecovery: LocalRecoveryOnly);
         if (stableBuildRoute
             ? verified.Sender.Route.PersonalBuildBudget is null || verified.StableBuildRoute() != pinnedIdentity
             : verified.EpochSha256 != pinnedIdentity) throw Invalid();
@@ -81,7 +83,7 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         // activated credential and receiver epoch on every subsequent use.
         var expectedEpoch = verified.EpochSha256;
         return QualifiedGateway.FromPersonalCatalogue(verified, clock, () => credentialEpoch?.Invoke() != false, Current,
-            verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync);
+            verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync, LocalRecoveryOnly);
 
         async Task<bool> RenewAsync(TimeSpan duration, CancellationToken token)
         {

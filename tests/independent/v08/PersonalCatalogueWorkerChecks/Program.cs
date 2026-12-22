@@ -129,6 +129,11 @@ try
     clock.Now = clock.Now.AddSeconds(61);
     Require(!selected.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true),
         "Worker registration refuses an expired catalogue observation");
+    Refuse(() => PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now,
+            allowExpiredCatalogue: true, localRecovery: true),
+        "a route without a personal Build budget has no local recovery read");
+    Refuse(() => (workerSelection with { LocalRecoveryOnly = true }).Open(epoch, clock, null),
+        "a closed Worker cannot open an unbudgeted route after its catalogue expired");
     await Observe(pin);
     store.Replace(session with { AccessToken = "rotated-fixture-access" });
     Require(!gateway.ModelQualificationCurrent, "Worker effect-time qualification rejects rotated credentials");
@@ -317,6 +322,58 @@ try
         await ReadOutcome(handoffToken, committed with { StableBuildRoute = null }, rotatedReader) is
             IStatusCodeHttpResult { StatusCode: 404 },
         "the renewed receiver can read an original pinned outcome and refuses an unbound predecessor epoch");
+
+    // An expired provider grant (ACT-01) must not prevent authenticated local recovery,
+    // and must keep refusing every path that can admit, route or send inference.
+    var recoveryInstant = clock.Now;
+    clock.Now = session.ExpiresAt.AddSeconds(1);
+    Refuse(() => PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now, allowExpiredCatalogue: true),
+        "an expired provider grant refuses the ordinary expired-catalogue read");
+    Refuse(() => PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now, localRecovery: true),
+        "local recovery cannot relax a read that requires a fresh catalogue");
+    Require(PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now,
+            allowExpiredCatalogue: true, localRecovery: true).EpochSha256 == rotatedEpoch,
+        "authenticated local recovery reads the exact selected epoch after the provider grant expired");
+    using var expiredNative = new DedicatedSubscriptionNativeHost.Selection(receiver, clock, personalSettingsPin: pin);
+    Refuse(() => expiredNative.LoadQualification(), "an expired provider grant cannot authorize a native send");
+    Refuse(() => expiredNative.LoadQualification(allowExpiredCatalogue: true),
+        "an expired provider grant refuses ordinary closed startup without the explicit recovery check");
+    var recoveryGateway = expiredNative.LoadQualification(allowExpiredCatalogue: true, localRecovery: true);
+    Require(!recoveryGateway.ModelQualificationCurrent && recoveryGateway.EvidenceDigest == rotatedEpoch,
+        "the receiver opens the exact epoch for recovery only, never as a current qualification");
+    var recoveryReader = new DedicatedSubscriptionAuthority(receiver, recoveryGateway, installation.Deployment,
+        new UnreachableDispatch()) { PersonalInstallation = installation };
+    Require(await ReadOutcome(handoffToken, committed, recoveryReader) is IValueHttpResult
+        { Value: DedicatedSubscriptionHandoff.Outcome expiredRead } && expiredRead.Receipt == receipt &&
+        await ReadOutcome("wrong-token", committed, recoveryReader) is IStatusCodeHttpResult { StatusCode: 403 },
+        "authenticated outcome readback continues after the provider grant expired and still refuses wrong authority");
+    Refuse(() => workerSelection.Open(rotatedEpoch, clock, null),
+        "a Worker that can admit or dispatch refuses the expired provider grant");
+    var recoveryWorker = (workerSelection with { LocalRecoveryOnly = true }).Open(rotatedEpoch, clock, null);
+    await using var recoveryRegistry = new ProviderRegistry();
+    recoveryWorker.Register(recoveryRegistry, null, personalInstallation: true);
+    Require(recoveryWorker.LocalRecoveryOnly && !recoveryWorker.ModelQualificationCurrent &&
+        !recoveryRegistry.ListRegistered().Single().Enabled && recoveryRegistry.ListEnabled().Count == 0 &&
+        EvidenceRouter.Evaluate(recoveryRegistry, request with { Spending = request.Spending with
+            { PersonalSubscriptionQualification = rotatedEpoch } }).ProposedRoute is null,
+        "a closed recovery Worker registers the expired route disabled and routes no inference");
+    Refuse(() => new EngineeringGatewayRoutes(stableConfiguration, null, clock, personalInstallation: true,
+        personalCatalogue: workerSelection, retainExpiredMetadata: true),
+        "installed Worker startup that can admit or dispatch refuses the expired provider grant");
+    var recoveryRoutes = new EngineeringGatewayRoutes(stableConfiguration, null, clock, personalInstallation: true,
+        personalCatalogue: workerSelection with { LocalRecoveryOnly = true }, retainExpiredMetadata: true);
+    await using var installedRecovery = new ProviderRegistry();
+    recoveryRoutes.Register(installedRecovery);
+    Require(recoveryRoutes.FindService(route.Id)?.EvidenceDigest == rotatedEpoch &&
+        installedRecovery.ListEnabled().Count == 0 && !recoveryRoutes.RegistrationCurrent(route.Id, clock.Now, hasDirectPolicy: true) &&
+        LocalExecutionProvisioning.MatchesProviders(installedRecovery, [new(route.Id, ExecutionFunding.Subscription)],
+            recoveryRoutes.RetainsProvisioningMetadata),
+        "installed closed startup keeps exact funding provisioning while the expired route stays disabled");
+    Require(await DedicatedSubscriptionNativeHost.RunAsync(receiver, checkOnly: false, personalSettingsPin: pin, recoveryCheck: true) == 1 &&
+        await DedicatedSubscriptionNativeHost.RunAsync(receiver, checkOnly: true, metered: true, personalSettingsPin: pin,
+            recoveryCheck: true) == 1,
+        "the recovery check cannot start a serving or metered sender");
+    clock.Now = recoveryInstant;
 
     var verified = PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now);
     var differentAccount = verified with { Evidence = verified.Evidence with { GrantBindingSha256 = new string('D', 64) } };

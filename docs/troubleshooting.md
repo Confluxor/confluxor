@@ -995,6 +995,29 @@ to settle. The journal reads a dispatch without a stable route only under its
 dispatch-time qualification, so reconcile such a dispatch before rotating the
 credential epoch.
 
+## A stopped personal pilot cannot start after its credential expired
+
+**Symptom.** A Host start with admission and dispatch closed stops at the
+subscription sender check (Worker exit 1) after the personal access token has
+expired. A never-sent review therefore cannot be reconciled before the
+credential is rotated. Rotation needs a sender rebind, and the rebind guard
+refuses while the successor's review attempt is still uncertain.
+
+**Cause.** Before the correction, every sender check, outcome read and ingress
+start required a current grant, including those that only read the local
+journal. Rotation and reconciliation each required the other to come first.
+
+**Resolution.** Current runtimes start a fully closed Host with
+`provider-check-recovery-personal-subscription`. That check accepts an
+expired grant only for authenticated local recovery of a route with a personal
+Build budget. The route registers disabled, so the scheduler never proposes
+it and no permit can be issued, but `recovery resolve` can read and fence the
+journal. Reconcile the never-sent attempt first, then rotate the credential
+and rebind the sender. The rebind guard accepts the adopted successor only when
+each stage attempt is settled solely as `build-not-sent` for its own dispatch
+and holds nothing. Opening admission or dispatch selects the ordinary check,
+which still refuses an expired grant.
+
 ## A Build run blocked with ArtifactIntegrityError after a client timeout
 
 **Symptom.** A successor Build run that adopted a completed author becomes

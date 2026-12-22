@@ -1,5 +1,18 @@
 # Confluxor project context
 
+The C6 activation stopped before any live step. The pilot's access token had
+expired, a closed start refused at the sender check, and the rotation's sender
+rebind refused while the never-sent review was uncertain. The C7 candidate
+lets a fully closed Host recover locally with an expired grant, while every
+send path stays strict. The rebind guard now accepts a successor whose only
+review attempt is an exact, zero-use attested non-send. Component checks and an
+ordered replay on a copy of the stopped pilot database passed offline. Full
+joined acceptance on a replica was not performed; production-mode synthetic
+provider support is deferred. One staged procedure, validated read-only
+against the pilot, carries activation; it needs approval and must finish
+before the sender listener certificate expires (2026-12-25 01:49 UTC). See
+[C7 evidence](verification/build-lifecycle-phase1a.md#c7-expired-credential-recovery-and-rebind).
+
 The fourth Issue #50 pilot activation committed the successor review, but the
 native sender refused it locally: the run was admitted on the exact route and
 the review dispatch carried a stale stable route. The private candidate

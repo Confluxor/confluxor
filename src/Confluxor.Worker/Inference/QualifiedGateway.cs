@@ -154,6 +154,9 @@ public sealed class QualifiedGateway
     }
 
     internal bool DormantMetadataOnly { get; private init; }
+    // Registered by a Worker started without admission or dispatch. The route remains
+    // unavailable and refuses inference; it serves authenticated outcome reconciliation only.
+    internal bool LocalRecoveryOnly { get; private init; }
     internal bool SupportsCatalogueRenewal => RenewCatalogue is not null;
     private bool BaseCurrent => !DormantMetadataOnly && CredentialEpoch?.Invoke() != false &&
         (CatalogueRefresh is null || CurrentCatalogue() is not null) &&
@@ -199,7 +202,7 @@ public sealed class QualifiedGateway
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
         TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null,
-        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null)
+        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null, bool localRecoveryOnly = false)
     {
         var proof = local.Evidence;
         var sender = local.Sender;
@@ -220,7 +223,8 @@ public sealed class QualifiedGateway
             PersonalCatalogueRoute = sender.Route, PersonalCatalogueDeployment = proof.Installation.Deployment,
             StableBuildRoute = sender.Route.PersonalBuildBudget is null ? null : local.StableBuildRoute(),
             MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
-            ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery)
+            ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery),
+            LocalRecoveryOnly = localRecoveryOnly && sender.Route.PersonalBuildBudget is not null
         };
     }
 
@@ -393,7 +397,8 @@ public sealed class QualifiedGateway
     {
         var renewable = allowCatalogueRenewalAtStartup && InstallationCatalogueQualification && SupportsCatalogueRenewal;
         var canRetainCatalogue = renewable && CredentialEpoch?.Invoke() != false && Clock.GetUtcNow() < ExpiresAt;
-        if (!BaseCurrent && !DormantMetadataOnly && !canRetainCatalogue || UsesPersonalSubscription && !personalInstallation)
+        if (!BaseCurrent && !DormantMetadataOnly && !canRetainCatalogue && !LocalRecoveryOnly ||
+            UsesPersonalSubscription && !personalInstallation)
             throw Invalid();
         var yes = CapabilitySupport.Supported;
         var no = CapabilitySupport.Unsupported;
@@ -452,7 +457,8 @@ public sealed class QualifiedGateway
             personalProviderManagedSubscription: UsesPersonalSubscription,
             credentialGeneration: !DormantMetadataOnly && (Evidence.DedicatedSubscription is not null || Evidence.DedicatedMetered is not null)
                 ? custody?.SelectedGeneration(Route) : null, stableBuildRoute: StableBuildRoute,
-            availability: renewable ? () => ModelQualificationCurrent : null);
+            // A recovery-only route is available only while its qualification is actually current.
+            availability: renewable || LocalRecoveryOnly ? () => ModelQualificationCurrent : null);
     }
 
     private static bool CanonicalEs256(byte[] encoded, string digest)

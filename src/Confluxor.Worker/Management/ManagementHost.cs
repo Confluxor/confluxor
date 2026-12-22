@@ -216,7 +216,9 @@ public static class ManagementHost
                 throw new InvalidOperationException("The personal receiver credential epoch requires the exact managed profile and pin.");
             var personalCatalogue = Confluxor.Worker.Inference.PersonalCatalogueSelection.ReadLaunch(
                 Environment.GetEnvironmentVariable, managedPersonal ? personalIdentity?.Principal :
-                    personalCatalogueRehearsal ? operationConfiguration.Deployment : null);
+                    personalCatalogueRehearsal ? operationConfiguration.Deployment : null) is { } launched
+                ? launched with { LocalRecoveryOnly = !operationConfiguration.AdmissionEnabled && !operationConfiguration.DispatchEnabled }
+                : null;
             Func<PersonalOutputAdmission?>? currentOutputPolicy = null;
             var quarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_FILE");
             var quarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_SHA256");

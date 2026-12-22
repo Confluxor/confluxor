@@ -89,7 +89,7 @@ def inventory(suite, python):
                 {"checks": r"Pinned CLI export TLS: (5) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet", "openssl"))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
-                {"checks": r"Personal catalogue: (41) passed, 0 failed, 0 skipped\."},
+                {"checks": r"Personal catalogue: (55) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))
     for name, (classes, bodies) in JOURNEYS.items():
         tools = ("dotnet",) if name == STAGE_CONTRACT else ("dotnet", "git", "openssl", "docker")

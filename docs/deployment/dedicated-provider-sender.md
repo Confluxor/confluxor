@@ -191,6 +191,26 @@ the recorded configuration digest and the private grant under service
 custody before resuming permit issuance. Preserve incomplete refresh and
 activation records for reconciliation.
 
+### Local recovery with an expired grant
+
+A personal access token can expire while a dispatch is still uncertain. When
+the engineering selection closes both admission and dispatch, the Host checks
+the sender with:
+
+```sh
+Confluxor.Worker provider-check-recovery-personal-subscription RECEIVER_DIRECTORY ENROLLMENT_PIN [--transport-sha256 SHA256]
+```
+
+Unlike `provider-check-personal-subscription`, it accepts the expired grant of
+an enrolled route with a personal Build budget. Only authenticated local
+recovery can then proceed: journal outcome reads and fencing for
+`recovery resolve`, ingress start and timeout shutdown. The Worker registers
+the route disabled and available only while its qualification is current, so
+routing never proposes it and no permit is issued. A metered workspace, a
+route without a personal Build budget, the ordinary check and any open
+admission or dispatch still require a current grant. Reconcile a never-sent
+attempt this way before rotating the credential and rebinding the sender.
+
 The offline activation command and its interruption recovery are exercised
 with synthetic session data. The deployed reference service identity,
 credential transfer, native egress and scheduler permit issuance still

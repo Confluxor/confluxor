@@ -1,5 +1,27 @@
 # Changelog
 
+- Let a stopped personal installation recover locally after its provider
+  credential expired, without allowing inference. When both admission and
+  dispatch are closed, the Host checks the subscription sender with the new
+  `provider-check-recovery-personal-subscription` Worker operation. That check,
+  journal outcome reads, ingress start and timeout shutdown accept an expired
+  grant only for authenticated local recovery of a route with a personal Build
+  budget. Such a route registers disabled, is never proposed for routing and is
+  available only while its qualification is current. The ordinary sender
+  check, catalogue opening, metered workspaces and every dispatch still refuse
+  an expired grant. Before, a closed start refused at the sender check, so an
+  operator could not reconcile a never-sent review before rotating the
+  credential, and the rotation's sender rebind refused while that review was
+  unreconciled.
+- The Host's mixed-history sender rebind guard now accepts an adopted successor
+  whose stage attempts are each an exact authenticated non-send. Each attempt
+  must be Completed, governed and on the same provider, terminally settled as
+  `build-not-sent` for its own dispatch, without any other terminal settlement
+  or a provisional record that reports usage, and with every reservation
+  released at zero use. A provider receipt, an uncertain attempt, an unsettled
+  sibling or a retained hold still refuses. The guard SQL uses block comments
+  only, because operators run it with its lines joined.
+
 - Recover a Build stage dispatch that the native sender never sent, without
   spending an attempt or creating another run. The Worker no longer stamps an
   installed stable route on a dispatch whose run was admitted on the exact

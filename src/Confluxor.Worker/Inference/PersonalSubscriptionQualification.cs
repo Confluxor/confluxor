@@ -112,8 +112,10 @@ internal static class PersonalSubscriptionQualification
 
     // Both consumers must supply installation identity and settings pin from their approved configuration.
     // The short-lived read may be renewed without changing the selected qualification identity.
+    // Local recovery reads the exact selected epoch after its provider grant lapsed. It authorizes only
+    // authenticated local outcome reads, fences and closed startup; every inference path re-reads strictly.
     internal static Verified Read(string directory, string receiverSettingsPin, PersonalSenderInstallation installation,
-        TimeProvider clock, DateTimeOffset requiredThrough, bool allowExpiredCatalogue = false)
+        TimeProvider clock, DateTimeOffset requiredThrough, bool allowExpiredCatalogue = false, bool localRecovery = false)
     {
         using var root = Open(directory, receiverSettingsPin);
         var selection = ReadSelection(root, directory, receiverSettingsPin);
@@ -122,6 +124,8 @@ internal static class PersonalSubscriptionQualification
             DedicatedProviderSender.Read(root, EvidenceFile, 8192), QualifiedGateway.Json) ?? throw Refused();
         var now = clock.GetUtcNow();
         var requireFresh = !allowExpiredCatalogue || selection.Sender.Route.PersonalBuildBudget is null;
+        // Only personal Build routes, which settle by authenticated outcome, have a local recovery read.
+        localRecovery &= !requireFresh;
         if (selection.Settings.QualificationMode != EvidenceKind || selection.Settings.MinimumVerifiedAt == default ||
             receipt != selection.Bind(receipt.ObservedUtc, receipt.ExpiresUtc) ||
             receipt.ObservedUtc < selection.Settings.MinimumVerifiedAt || receipt.ObservedUtc > now ||
@@ -131,7 +135,7 @@ internal static class PersonalSubscriptionQualification
             throw Refused();
 
         var currentGrant = GrantStore(directory, selection).CurrentCatalogueGrant(clock);
-        if (currentGrant.GrantExpiresUtc <= now || !selection.Matches(currentGrant, receipt.ExpiresUtc)) throw Refused();
+        if (!localRecovery && currentGrant.GrantExpiresUtc <= now || !selection.Matches(currentGrant, receipt.ExpiresUtc)) throw Refused();
         using var selected = Open(directory, receiverSettingsPin);
         if (PosixPrivateStorage.Identity(selected) != PosixPrivateStorage.Identity(root) ||
             ReadSelection(selected, directory, receiverSettingsPin).SenderHash != selection.SenderHash)

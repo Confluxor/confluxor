@@ -445,8 +445,12 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                     await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token)))
             throw new LocalSetupException("An existing local process has not stopped. Run local stop before starting again.");
 
+        // A closed start (no admission or dispatch) reaches only authenticated local recovery and
+        // publication, so an expired provider grant must not block it. Opening inference re-checks strictly.
+        var closedStart = !switchBuild && engineering is not null &&
+            engineering.GetValueOrDefault("ADMISSION") == "disabled" && engineering.GetValueOrDefault("DISPATCH") == "disabled";
         foreach (var sender in personalSenders)
-            if ((await Process(Worker, sender.Arguments("check"), token)).Code != 0)
+            if ((await Process(Worker, sender.Arguments(closedStart && sender.Kind == "subscription" ? "check-recovery" : "check"), token)).Code != 0)
                 throw new LocalSetupException("The selected personal sender configuration is unavailable. Check its installation, qualification and credential bindings.");
 
         await MacLocalPostgreSql.Find(bin, token);
