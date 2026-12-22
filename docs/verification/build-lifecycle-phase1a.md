@@ -167,6 +167,46 @@ level; the full native closed start is first exercised at S4 on the pilot,
 where a refusal is pre-effect and stops the procedure.
 
 ## Attested non-send recovery
+## Terminal-run sender rebind
+
+**Cause.** C7c's review returned `revise`. With no revision round allowed, run
+063f3c8e ended Rejected (lifecycle Failed, ReviewRejected). The replacement run's
+credential rotation then failed at `rebind-disabled-subscription-sender`:
+`MixedSubscriptionHistory` admitted no terminal Build run, so it refused the
+parent. Its two stages were already Completed and settled. At C7c's own rotation
+the same run was still Queued and inert, which is why that rebind passed.
+
+**Correction.** The guard has a fourth exemption, matching Gemini's §16
+invariants. It applies only when all of the following hold:
+- the job is Rejected or Cancelled, governed and never claimed;
+- the run's intent is this owner's remote-git Build with a source baseline;
+- the lifecycle is Failed or Cancelled, with a policy digest;
+- the run has no reservation, settlement or draft intent;
+- every stage is Completed, governed, dispatched, confirmed and terminally
+  settled for the same provider, with nothing held.
+
+The quarantine manifest, the qualification quarantines, the inert-successor
+clause and the rest of the transaction are unchanged.
+
+**Verification.** `tests/independent/pilot/test_terminal_run_rebind.py` copies
+the stopped pilot database into a private evidence directory. It evaluates the
+exact generated guard there in single-user mode, with no listener, and rolls
+back each mutation.
+- **Accepted:** the real history, and the same run marked Cancelled.
+- **Refused:**
+  - a stage that is Queued, Deferred, Leased, Dispatching or
+    ReconciliationRequired;
+  - a stage that is unconfirmed, unsettled, holding, foreign, ungoverned or
+    undispatched;
+  - a run that has a reservation, settlement or draft intent, has been claimed
+    or confirmed, has job state Completed or Queued, or has lifecycle Reviewing
+    or AwaitingApproval;
+  - a settled F1 quarantine (26c02b78);
+  - the exemption removed (the original defect), and each of four exemption
+    clauses tightened.
+- **Outcome:** 2 accepted, 26 refused, exit 0. The pilot database inventory is
+  unchanged.
+
 
 The fourth pilot activation committed the successor review, but the native
 sender refused its permit before sending it: the Worker had stamped the

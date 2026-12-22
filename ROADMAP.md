@@ -1,5 +1,12 @@
 # Confluxor roadmap
 
+The C7c review ended its run Rejected, and the replacement run's sender rebind
+then refused that terminal history. The Host guard now accepts a terminal
+Build run whose every stage is settled and holds nothing. A pilot regression
+on a private database copy accepts the real history and refuses 26 negative
+variants. Packaging, the output-capacity restoration and resumed activation
+still await operator approval. No replacement inference has begun.
+
 Pilot-faithful reconciliation of the 61794d87 candidate found a client-abort
 defect: `run continue` could strand a minutes-long review as uncertain. The
 continuation routes now stop a committed effect only on Host drain. Slow

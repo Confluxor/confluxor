@@ -203,6 +203,8 @@ The [mixed-history rebind rule](docs/verification/build-lifecycle-phase1a.md#leg
 also preserves an explicitly listed uncertain reviewer during credential rotation.
 It recognizes the inert, source-sealed adopted successor during disabled-sender
 rebind while keeping review dispatch subject to its separate authority gate.
+A terminal, fully settled Build run is also accepted there; any unsettled or
+holding stage, or any reservation, settlement or draft intent of the run, refuses.
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)
 describes local verification and how the exact reviewed commit reaches draft approval.
 The isolated private pilot retains uncertain historical Build review usage in

@@ -147,6 +147,14 @@ verify the Host revision and its selected receiver. Older Hosts could reject
 valid lowercase author recovery permit digests. Keep the stored permit and
 qualification evidence intact. [Quarantined installation procedure](deployment/dedicated-provider-sender.md#upgrading-a-quarantined-installation)
 
+If the rebind refuses with "Sender authority was not verified" after a Build run
+ended Rejected or Cancelled, Hosts before the terminal-run correction did not
+recognize finished runs. Keep the sender disabled and the cold backup intact.
+Upgrade the Host, then rerun the rebind. The current Host still refuses when any
+stage of that run is unsettled or holding, or when the run itself holds a
+reservation, settlement or draft intent. Reconcile those first; never edit the
+history.
+
 ## Onboarding
 
 | Symptom | Action |

@@ -1,5 +1,14 @@
 # Changelog
 
+- Accept a terminal, fully settled Build run during stopped-pilot
+  disabled-sender rebind. The run's job must be Rejected or Cancelled and its
+  lifecycle Failed or Cancelled. It must never have been claimed, and it must
+  hold no reservation, settlement or publication intent of its own. Every
+  stage attempt must be Completed, governed, confirmed and terminally settled
+  for the same provider with nothing held. An unsettled, holding, foreign or
+  ungoverned stage still refuses the rebind, as does any change to the
+  retained quarantines.
+
 - Let a stopped personal installation recover locally after its provider
   credential expired, without allowing inference. When both admission and
   dispatch are closed, the Host checks the subscription sender with the new

@@ -675,6 +675,13 @@ only when its original uncertain review is in the verified mixed-history
 manifest and the successor has no review child, reservations, settlement or
 draft intent. Review dispatch still requires fresh authority and capacity.
 
+A Build run that has finished is also inert for this rebind. Its job must be
+Rejected or Cancelled and its lifecycle Failed or Cancelled. It must never have
+been claimed, and it must hold no reservation, settlement or draft intent of its
+own. Every stage attempt must be Completed, governed, confirmed and terminally
+settled for the same provider with nothing held. Any other stage refuses the
+rebind.
+
 ### Read-only subscription capacity and budgets
 
 Use `platform finance personal-capacity` in the CLI or

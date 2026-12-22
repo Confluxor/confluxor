@@ -186,6 +186,8 @@ internal static class MacLocalPostgreSql
         // mixed-history guard to ignore them during disabled-sender rotation.
         // A sealed adopted successor is also inert until a review child exists.
         // Its original uncertain review must remain in the verified manifest.
+        // A terminal Build run whose every stage attempt settled with nothing held is
+        // likewise inert; an unsettled or holding stage still blocks the rebind.
         return $$"""
             IF EXISTS (
                 WITH expected(job, dispatch, qualification) AS (VALUES {{expected}}),
@@ -351,6 +353,36 @@ internal static class MacLocalPostgreSql
                                   AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
                                       WHERE r.job_id=child.job_id
                                         AND (r.held_amount<>0 OR r.actual_amount IS DISTINCT FROM 0))))
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
+                    /* A finished Build run is inert only when its job and its lifecycle are both terminal,
+                       it was never claimed, it holds, settles and publishes nothing itself, and every one
+                       of its stage attempts is Completed, governed, confirmed and terminally settled for
+                       this provider with nothing held. Any unsettled, holding, foreign or ungoverned stage,
+                       or any reservation, settlement or publication intent of the run itself, blocks. */
+                    AND NOT (j.state IN ({{(int)ScheduledState.Cancelled}}, {{(int)ScheduledState.Rejected}})
+                        AND j.governed AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
+                        AND NOT j.terminal_confirmed
+                        AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
+                            JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
+                            JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
+                            WHERE i.run_id=j.job_id
+                              AND i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                              AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
+                              AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
+                              AND run.state IN ({{(int)Confluxor.Core.Workflows.BuildRunState.Failed}},
+                                                {{(int)Confluxor.Core.Workflows.BuildRunState.Cancelled}}))
+                        AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
+                            WHERE starts_with(stage.work_reference,
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':')
+                              AND NOT (stage.provider_id=j.provider_id AND stage.governed
+                                  AND stage.state={{(int)ScheduledState.Completed}} AND stage.terminal_confirmed
+                                  AND stage.dispatch_id IS NOT NULL
+                                  AND EXISTS (SELECT FROM accounting.settlement_events settled
+                                      WHERE settled.job_id=stage.job_id AND settled.terminal_confirmed)
+                                  AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
+                                      WHERE held.job_id=stage.job_id AND held.held_amount<>0)))
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
