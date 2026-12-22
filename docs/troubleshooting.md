@@ -1018,6 +1018,25 @@ each stage attempt is settled solely as `build-not-sent` for its own dispatch
 and holds nothing. Opening admission or dispatch selects the ordinary check,
 which still refuses an expired grant.
 
+## A closed recovery start refuses at personal-execution-provisioning
+
+**Symptom.** With admission and dispatch closed and the provider grant
+expired, the Host start ends with `Confluxor did not pass HTTPS readiness`.
+The management log shows `startup or shutdown failed [configuration]` at stage
+`[personal-execution-provisioning]`.
+
+**Cause.** The installation's provisioning grants an output-token baseline
+below the route's requirement, which only the pinned v2 personal output
+policy (`personal-output.json`) satisfies. Before C7c, startup accepted that
+policy only while the model qualification was current. An expired grant or
+catalogue observation therefore refused provisioning, even for a closed
+recovery start.
+
+**Resolution.** Use a C7c or later runtime. A closed local-recovery process
+keeps the pinned output policy while its credential epoch is current; the
+route stays disabled and refuses inference. Docker must also be running,
+because every Host start reconciles Build verification before readiness.
+
 ## A Build run blocked with ArtifactIntegrityError after a client timeout
 
 **Symptom.** A successor Build run that adopted a completed author becomes

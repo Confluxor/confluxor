@@ -164,6 +164,13 @@ public sealed class QualifiedGateway
     internal bool ReconciliationCurrent => BaseCurrent;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
     internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
+    // The selected provider credential epoch is still the activated one (not fenced or withdrawn).
+    // It says nothing about whether the provider grant or the catalogue observation is current.
+    internal bool CredentialEpochCurrent => !DormantMetadataOnly && CredentialEpoch?.Invoke() != false;
+    // Startup provisioning may keep the owner's pinned personal output policy of this exact epoch
+    // while the qualification is current, or in a closed local-recovery process whose epoch is
+    // current. The latter route stays unavailable and refuses inference (availability above).
+    internal bool RetainsPersonalOutputProvisioning => ModelQualificationCurrent || LocalRecoveryOnly && CredentialEpochCurrent;
     private Func<AcceptedAuthorRecovery, bool>? ConsumedAuthorPermit { get; init; }
 
     internal bool ConfirmsConsumedAuthorPermit(AcceptedAuthorRecovery recovery) =>

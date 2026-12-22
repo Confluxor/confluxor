@@ -21,6 +21,20 @@
   released at zero use. A provider receipt, an uncertain attempt, an unsettled
   sibling or a retained hold still refuses. The guard SQL uses block comments
   only, because operators run it with its lines joined.
+- A fully closed personal Host can now start when its provider grant and
+  catalogue observation have both expired (C7c). Startup provisioning keeps
+  the owner's pinned personal output policy for the current credential epoch
+  only in a closed local-recovery process. Before, the provisioning stage
+  required a current model qualification, so a closed start of the pilot
+  refused at `personal-execution-provisioning`. The route still registers
+  disabled and refuses inference. An open process, or a fenced or withdrawn
+  epoch, still refuses. No migration changed.
+- Five registered PostgreSQL suites expected exactly 53 portable migrations.
+  That count has been stale since migration 1054, so each suite stopped at
+  setup without running a check. They now expect the full catalogue of 56:
+  qualified direct intent grant, personal execution provisioning, managed
+  execution capacity, personal metered capacity and the V07 guardrail
+  handoff.
 
 - Recover a Build stage dispatch that the native sender never sent, without
   spending an attempt or creating another run. The Worker no longer stamps an

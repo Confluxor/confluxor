@@ -27,8 +27,10 @@ public sealed partial class StockEngineeringCatalog
     internal bool HasDirectMeteredRoute => DirectMeteredRoutes.Any();
 
     internal bool MatchesPersonalOutputUpgrade(PersonalOutputAdmission upgrade) =>
+        // Used only by startup provisioning (LocalExecutionProvisioning.Read). A closed recovery start
+        // keeps the pinned baseline of its current epoch; admission and dispatch stay closed.
         gateways?.FindService(upgrade.Provider) is { UsesPersonalSubscription: true, InstallationCatalogueQualification: true,
-            ModelQualificationCurrent: true, PersonalBuildBudget: not null } service &&
+            RetainsPersonalOutputProvisioning: true, PersonalBuildBudget: not null } service &&
         service.OutputTokens == upgrade.MaximumResponseTokens;
 
     internal int DirectOutputTokensRequired(string provider)

@@ -24,6 +24,14 @@ changes were verified offline with component checks and an ordered replay on a
 copy of the stopped pilot database. Full joined replica acceptance was not
 performed; see [C7 evidence](docs/verification/build-lifecycle-phase1a.md#c7-expired-credential-recovery-and-rebind).
 
+The C7 activation completed its backup, runtime staging and migration 1056,
+then stopped before any effect. The closed recovery start refused at
+`personal-execution-provisioning` because the pilot's pinned output policy
+required a current qualification. C7c keeps that policy in a closed
+local-recovery process of the current epoch. Its procedure resumes from the
+C7 checkpoint without repeating the backup or the migration. See
+[C7c evidence](docs/verification/build-lifecycle-phase1a.md#c7c-closed-start-provisioning-and-resume).
+
 The fourth Issue #50 pilot activation exposed a locally refused, never-sent
 successor review. The private candidate settles a sender-attested non-send at
 zero use without spending an attempt, renews the admitted review and admits

@@ -369,10 +369,45 @@ try
         LocalExecutionProvisioning.MatchesProviders(installedRecovery, [new(route.Id, ExecutionFunding.Subscription)],
             recoveryRoutes.RetainsProvisioningMetadata),
         "installed closed startup keeps exact funding provisioning while the expired route stays disabled");
+    // C7c-1: the pilot's provisioning grants an output-token baseline (5120) below the route's need and
+    // depends on its pinned v2 personal output policy. A closed recovery start of the current epoch keeps
+    // that pinned baseline while the grant and catalogue are expired; nothing else may.
+    var installedRecoveryService = recoveryRoutes.FindService(route.Id)!;
+    Require(recoveryWorker.CredentialEpochCurrent && recoveryWorker.RetainsPersonalOutputProvisioning &&
+        installedRecoveryService.LocalRecoveryOnly && installedRecoveryService.RetainsPersonalOutputProvisioning &&
+        !installedRecoveryService.ModelQualificationCurrent,
+        "closed recovery startup of the current epoch keeps the pinned personal output provisioning");
+    var fencedRecovery = (workerSelection with { LocalRecoveryOnly = true }).Open(rotatedEpoch, clock, () => false);
+    Require(fencedRecovery.LocalRecoveryOnly && !fencedRecovery.CredentialEpochCurrent &&
+        !fencedRecovery.RetainsPersonalOutputProvisioning && !fencedRecovery.ModelQualificationCurrent,
+        "a fenced or withdrawn provider epoch cannot keep personal output provisioning, even closed");
+    Require(!new GatewayInferenceProvider(recoveryWorker, recoveryRegistry.ListRegistered().Single().Capabilities)
+            .PermitsIssuerInvocation(recoveryWorker.Endpoint),
+        "the closed recovery route still refuses inference to the provider");
+    var pilotQuarantine = new PersonalQualificationQuarantine(1, installation.Deployment, Guid.NewGuid(), route.Id,
+        Guid.NewGuid(), Guid.NewGuid(), rotatedEpoch, new string('a', 64));
+    var pilotOutput = new PersonalOutputAdmission(2, installation.Deployment, pilotQuarantine.Workspace, route.Id,
+        Guid.NewGuid(), Guid.NewGuid(), OriginalLimit: 5120, OutputLimit: 288781, MaximumResponseTokens: 45056)
+        { Quarantines = [pilotQuarantine] };
+    var pilotRequired = checked(45056 * EngineeringStageGraph.Roles(false).Length);
+    var pilotBaseline = new CapacityDefinition(pilotOutput.GlobalAccount, CapacityScope.Global, null,
+        new ResourceKey(ResourceKind.OutputTokens), 5120);
+    Require(pilotOutput.Valid && pilotBaseline.Limit < pilotRequired &&
+        pilotOutput.AllowsProvisionedBaseline(pilotBaseline, pilotRequired, CapacityScope.Global, null) &&
+        pilotOutput.AllowsProvisionedBaseline(pilotBaseline with { Id = pilotOutput.ProviderAccount,
+            Scope = CapacityScope.Provider, ScopeId = route.Id }, pilotRequired, CapacityScope.Provider, route.Id),
+        "the pilot's 5120 baseline satisfies the route only through its pinned v2 output policy");
     Require(await DedicatedSubscriptionNativeHost.RunAsync(receiver, checkOnly: false, personalSettingsPin: pin, recoveryCheck: true) == 1 &&
         await DedicatedSubscriptionNativeHost.RunAsync(receiver, checkOnly: true, metered: true, personalSettingsPin: pin,
             recoveryCheck: true) == 1,
         "the recovery check cannot start a serving or metered sender");
+    clock.Now = recoveryInstant;
+    var openWorker = workerSelection.Open(rotatedEpoch, clock, null);
+    var openWhileCurrent = !openWorker.LocalRecoveryOnly && openWorker.ModelQualificationCurrent &&
+        openWorker.RetainsPersonalOutputProvisioning;
+    clock.Now = session.ExpiresAt.AddSeconds(1);
+    Require(openWhileCurrent && !openWorker.ModelQualificationCurrent && !openWorker.RetainsPersonalOutputProvisioning,
+        "an open process keeps personal output provisioning only while its qualification is current");
     clock.Now = recoveryInstant;
 
     var verified = PersonalSubscriptionQualification.Read(receiver, pin, installation, clock, clock.Now);

@@ -550,6 +550,10 @@ class PersonalLegacyReviewInstalledJourney(LegacyReviewInstalledJourney):
         driver = driver.replace(profile_anchor,
             "capture, store, store, policies, registry, allowLocal: false, allowRemote: true, "
             "personalProfileDirectory: identityDirectory);")
+        closed_anchor = "personalCatalogue: personalSelection with { CatalogueTransport = "
+        assert driver.count(closed_anchor) == 1
+        driver = driver.replace(closed_anchor, "personalCatalogue: personalSelection with "
+            '{ LocalRecoveryOnly = action == "closed-provisioning", CatalogueTransport = ')
         anchor = "var personalSelection = PersonalCatalogueSelection.ReadLaunch"
         assert driver.count(anchor) == 1
         driver = driver.replace(anchor, '''if (action == "refresh-catalogue")
@@ -571,6 +575,66 @@ if (action == "probe")
     Console.WriteLine(JsonSerializer.Serialize(new { ok = true,
         matchesAdmitted = selected is not null && catalog.MatchesAdmittedBuild(selected),
         invocationCurrent = selected is not null && catalog.IsIntentInvocationCurrent(selected) }));
+    return 0;
+}
+if (action == "closed-provisioning")
+{
+    // C7c-1: the Host's startup provisioning read in a closed local-recovery process after the grant and catalogue
+    // expired. As on the pilot (5120 against 45056 per role), the provisioned output baseline is below the route
+    // requirement and only the pinned v2 personal output policy covers it; a withdrawn credential epoch refuses.
+    var closedProvider = Env("FIXTURE_PROVIDER");
+    var closedService = catalog.CredentialRoute(closedProvider) ?? throw new InvalidOperationException("closed recovery route missing");
+    var closedPinned = JsonSerializer.Deserialize<PersonalOutputAdmission>(Confluxor.Worker.Inference.ChatGptOAuthTransport.ReadPinned(
+            Management("LOCAL_PERSONAL_OUTPUT_FILE"), Management("LOCAL_PERSONAL_OUTPUT_SHA256"), PersonalOutputAdmission.MaximumDocumentBytes),
+        new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? throw new InvalidOperationException("output policy missing");
+    var closedRequired = catalog.DirectOutputTokensRequired(closedProvider);
+    var closedBaseline = Math.Max(1, closedRequired / 8);
+    var closedOutputPolicy = closedPinned with { OriginalLimit = closedBaseline, OutputLimit = closedRequired };
+    CapacityDefinition[] closedCapacity = [
+        new(Guid.NewGuid(), CapacityScope.Global, null, new ResourceKey(ResourceKind.ConcurrentExecutions), catalog.PersonalBuildConcurrency),
+        new(Guid.NewGuid(), CapacityScope.Provider, closedProvider, new ResourceKey(ResourceKind.ConcurrentExecutions), catalog.PersonalBuildConcurrency),
+        new(closedOutputPolicy.GlobalAccount, CapacityScope.Global, null, new ResourceKey(ResourceKind.OutputTokens), closedBaseline),
+        new(closedOutputPolicy.ProviderAccount, CapacityScope.Provider, closedProvider, new ResourceKey(ResourceKind.OutputTokens), closedBaseline),
+        .. catalog.RequiresImportedLocalComputeSlot(closedProvider)
+            ? new[] { new CapacityDefinition(Guid.NewGuid(), CapacityScope.Provider, closedProvider, new ResourceKey(ResourceKind.LocalComputeSlots), 1) }
+            : []];
+    var closedDocument = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, installation = installation.Deployment,
+        operation = Guid.NewGuid(), workspace = catalog.Workspace, memberUsd = 0m,
+        providers = new[] { new PersonalProviderFunding(closedProvider, ExecutionFunding.Subscription) }, capacity = closedCapacity },
+        new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    var closedProvisioningPin = Convert.ToHexStringLower(SHA256.HashData(closedDocument));
+    var closedProvisioningDirectory = Path.Combine(providerCustody, "c7c-provisioning");
+    Directory.CreateDirectory(closedProvisioningDirectory, PrivateDirectory);
+    WritePrivate(closedProvisioningDirectory, closedProvisioningPin + ".json", closedDocument);
+    bool closedAccepts(PersonalOutputAdmission? closedUpgrade)
+    {
+        try
+        {
+            return LocalExecutionProvisioning.Read(Path.Combine(closedProvisioningDirectory, closedProvisioningPin + ".json"), closedProvisioningPin,
+                installation.Deployment, installation.Deployment, catalog, registry, rehearsalTls: false, closedUpgrade).Valid;
+        }
+        catch (InvalidDataException) { return false; }
+    }
+    var closedRecoveryOnly = closedService.LocalRecoveryOnly;
+    var closedQualificationExpired = !closedService.ModelQualificationCurrent;
+    var closedAcceptedWithPolicy = closedAccepts(closedOutputPolicy);
+    var closedRefusedWithoutPolicy = !closedAccepts(null);
+    // Withdraw the epoch (any marker change fences it; the fence latches), then restore the exact marker bytes.
+    var closedMarker = File.ReadAllBytes(credentialMarker);
+    bool closedRefusedFenced;
+    try
+    {
+        File.WriteAllBytes(credentialMarker, [.. closedMarker, (byte)10]);
+        closedRefusedFenced = !closedAccepts(closedOutputPolicy);
+    }
+    finally
+    {
+        File.WriteAllBytes(credentialMarker, closedMarker);
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new { ok = true, closedRecovery = closedRecoveryOnly,
+        qualificationExpired = closedQualificationExpired, required = closedRequired, baseline = closedBaseline,
+        acceptedWithPolicy = closedAcceptedWithPolicy, refusedWithoutPolicy = closedRefusedWithoutPolicy,
+        refusedFenced = closedRefusedFenced }));
     return 0;
 }
 ''')
@@ -826,6 +890,16 @@ class PersonalNativeUnsentReviewInstalledJourney(PersonalLegacyReviewInstalledJo
 
     def recover_unsent_successor_review(self, task, successor, route, calls):
         runtime, run = self.runtime, successor["run"]
+        job, dispatch, version, first_reference, exposure = self.uncertain_successor_review(task, run, calls)
+        runtime.stop()
+        self.native_env = self.personal_fixture.InflightScenario.native_fixture_authority(
+            self, runtime.owner, self.personal_rotated_epoch)
+        return self.reconcile_and_retry_unsent_review(task, run, route, calls, job, dispatch, version,
+                                                      first_reference, exposure)
+
+    def uncertain_successor_review(self, task, run, calls):
+        """As in the pilot: the Host commits the first successor review, the sender never claims it,
+        and the review stage window then closes. Returns the review and its unresolved exposure."""
         parent = self.sql("SELECT coalesce(payload->'Inputs'->'EngineeringIntent'->>'StableRouteVersion','none') "
                           "FROM orchestration.clarification_events "
                           f"WHERE job_id='{uuid.UUID(run)}' ORDER BY job_version DESC LIMIT 1")
@@ -851,9 +925,11 @@ class PersonalNativeUnsentReviewInstalledJourney(PersonalLegacyReviewInstalledJo
                       f"WHERE job_id='{uuid.UUID(run)}' AND event_kind=8)"
         self.wait(lambda: self.sql(f"SELECT clock_timestamp()>{admitted_at}+interval '31 seconds'") == [["t"]],
                   "expired review stage window", seconds=60)
-        runtime.stop()
-        self.native_env = self.personal_fixture.InflightScenario.native_fixture_authority(
-            self, runtime.owner, self.personal_rotated_epoch)
+        return job, dispatch, version, first_reference, exposure
+
+    def reconcile_and_retry_unsent_review(self, task, run, route, calls, job, dispatch, version,
+                                          first_reference, exposure):
+        runtime = self.runtime
         self.renewal_inventory("build-inventory-operator-renewal.json")
         self.assertEqual(self.personal_rotated_epoch, self.personal_helper("refresh-catalogue")["EpochSha256"])
         self.config["CONFLUXOR_MANAGEMENT_DISPATCH"] = "enabled"
@@ -956,6 +1032,119 @@ class PersonalNativeUnsentReviewInstalledJourney(PersonalLegacyReviewInstalledJo
         return status
 
 
+class ClosedRecoveryVerified(Exception):
+    """Raised once the closed, expired-grant reconciliation (the pilot's S4) has been verified."""
+
+
+class PersonalClosedExpiredUnsentReviewInstalledJourney(PersonalNativeUnsentReviewInstalledJourney):
+    """C7c: the pilot's S4 on an installed Host after the provider grant and catalogue expired.
+
+    The successor review is committed and never claimed, then both the provider grant and its
+    catalogue observation expire. A Host that could admit or dispatch refuses to start. A closed Host
+    (admission, dispatch and publication disabled) starts and serves HTTPS readiness. The workspace
+    administrator then reconciles the review through the sender journal, which attests it as not sent,
+    and every inference path stays refused. The journey ends there: credential rotation (S5) is live-only.
+    This loopback rehearsal Host has no native OS identity, so it never enters the native
+    personal-execution-provisioning stage; PersonalCatalogueWorkerChecks covers that decision (C7c-1).
+    """
+    # The rotated grant must outlive the 8-minute renewed execution window (a renewal may not outlive its grant,
+    # and a review needs the full provider duration inside it). Both have expired before the closed start.
+    rotated_grant_seconds = 540
+    runtime_log_directory = "v02/v08-personal-closed-expired-unsent-review-installed-journey"
+
+    def test_joined_installed_review_only_successor(self):
+        with self.assertRaises(ClosedRecoveryVerified):
+            super().test_joined_installed_review_only_successor()
+
+    def qualification(self, endpoint, der):
+        selected = super().qualification(endpoint, der)
+        self.personal_helper_env["FIXTURE_ROTATED_GRANT_SECONDS"] = str(self.rotated_grant_seconds)
+        return selected
+
+    def recover_expired_personal_review(self, successor, route, original_catalog):
+        super().recover_expired_personal_review(successor, route, original_catalog)
+        # The rotation completed inside the call above: this bounds its grant expiry from above.
+        self.rotated_grant_expires_by = datetime.now(timezone.utc) + timedelta(seconds=self.rotated_grant_seconds)
+
+    def recover_unsent_successor_review(self, task, successor, route, calls):
+        runtime, run, prefix = self.runtime, successor["run"], "CONFLUXOR_MANAGEMENT_"
+        job, dispatch, version, _, exposure = self.uncertain_successor_review(task, run, calls)
+        self.assertLess(datetime.now(timezone.utc), self.rotated_grant_expires_by,
+                        "The review was committed while the rotated grant was current")
+        runtime.stop()
+        self.native_env = self.personal_fixture.InflightScenario.native_fixture_authority(
+            self, runtime.owner, self.personal_rotated_epoch)
+        wait = (self.rotated_grant_expires_by - datetime.now(timezone.utc)).total_seconds() + 2
+        if wait > 0:
+            time.sleep(wait)
+        observation = json.loads((Path(self.personal_selection["receiverDirectory"]) /
+                                  "personal-subscription-qualification.json").read_bytes())
+        expires = next(value for key, value in observation.items() if key.lower() == "expiresutc")
+        self.assertLess(datetime.fromisoformat(expires), datetime.now(timezone.utc),
+                        "The catalogue observation has expired with the grant")
+
+        # 0. The Host's exact startup provisioning read, in a closed recovery process of the expired epoch.
+        provisioning = self.personal_helper("closed-provisioning")
+        self.assertTrue(provisioning["closedRecovery"] and provisioning["qualificationExpired"],
+                        "The provisioning read runs closed, with the qualification expired")
+        self.assertLess(provisioning["baseline"], provisioning["required"],
+                        "As on the pilot, the provisioned output baseline is below the route requirement")
+        self.assertTrue(provisioning["acceptedWithPolicy"],
+                        "Closed recovery startup keeps the pinned personal output provisioning of its epoch")
+        self.assertTrue(provisioning["refusedWithoutPolicy"], "Without the pinned output policy the baseline refuses")
+        self.assertTrue(provisioning["refusedFenced"], "A withdrawn credential epoch refuses provisioning")
+
+        # 1. A Host that could admit or dispatch refuses the expired grant before readiness.
+        self.config.update({prefix + "ADMISSION": "enabled", prefix + "DISPATCH": "enabled",
+                            prefix + "PUBLICATION": "disabled"})
+        logged = len((runtime.root / "worker.log").read_bytes())
+        with self.assertRaises(AssertionError):
+            runtime.start_worker(engineering_env=self.config)
+        runtime.stop()
+        self.assertIn(b"Management service startup or shutdown failed",
+                      (runtime.root / "worker.log").read_bytes()[logged:])
+        self.assertEqual(3, len(calls), "The refused open start sent nothing")
+
+        # 2. Closed: the same configuration with admission and dispatch disabled starts and is ready.
+        self.config.update({prefix + "ADMISSION": "disabled", prefix + "DISPATCH": "disabled"})
+        self.start_personal_worker()
+        self.assertEqual(200, runtime.api("GET", "/health/ready", subject=None)[0])
+
+        # 3. Workspace administrator reconciliation: the sender fences the unclaimed permit and
+        #    attests it as not sent, with the grant and catalogue expired.
+        receipt = f"/api/v1/workspaces/{runtime.workspace}/reconciliation/{job}/receipts/{dispatch}?version={version}"
+        self.native_lookups_enabled = True
+        status, _ = runtime.api("POST", receipt, subject="owner")
+        if status != 200:
+            self.retain_worker_log("closed-expired-reconciliation")
+        self.assertEqual(200, status, f"lookups={self.native_lookups} jobs={self.review_jobs(run)}")
+        self.assertEqual([(dispatch, True)], [row for row in self.native_lookups if row[0] == dispatch][:1])
+        self.assertTrue((self.claim(job) / "subscription-outcome.json").is_file(), "The fence is journaled")
+        self.assertEqual(200, runtime.api("POST", receipt, subject="admin")[0],
+                         "A replay by another administrator discloses the same provider-attested resolution")
+        (_, _, settled_version, state, terminal, _), = self.review_jobs(run)
+        self.assertEqual(("5", "t"), (state, terminal))
+        self.assertEqual([[f"build-not-sent:{uuid.UUID(dispatch).hex}"]], self.sql(
+            "SELECT evidence_reference FROM accounting.settlement_events "
+            f"WHERE job_id='{uuid.UUID(job)}' AND terminal_confirmed"))
+        self.assertEqual([["0"]], self.sql(exposure), "Attested non-send settles every reservation at zero use")
+
+        # 4. Inference stays refused while closed and expired: no renewal, no approved retry, no call.
+        self.assertNotEqual(200, runtime.api("POST", route + "/renew-admitted-review?operation=" + str(uuid.uuid4()),
+                                             subject="owner")[0])
+        expires_at = (datetime.now(timezone.utc) + timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        retry = runtime.api("POST", route + f"/continue/recovery?approval={uuid.uuid4()}&predecessor={job}"
+            f"&dispatch={dispatch}&version={settled_version}&successor={uuid.uuid4()}&attempt=2"
+            f"&expiresAt={expires_at}", subject="owner")[0]
+        self.assertNotIn(retry, (200, 202))
+        self.assertEqual(3, len(calls), "No provider call while closed")
+        self.assertEqual(1, len(self.review_jobs(run)), "No new review job")
+        self.assertEqual([dispatch], [row[0] for row in self.native_lookups],
+                         "Only the unclaimed successor review was looked up in the native journal")
+        runtime.stop()
+        raise ClosedRecoveryVerified()
+
+
 class PersonalSlowReviewInstalledJourney(PersonalLegacyReviewInstalledJourney):
     """The successor review answers after the CLI request deadline.
 
@@ -982,4 +1171,5 @@ def load_tests(loader, tests, pattern):
     suite.addTests(loader.loadTestsFromTestCase(PersonalSlowReviewInstalledJourney))
     suite.addTests(loader.loadTestsFromTestCase(PersonalSlowPumpReviewInstalledJourney))
     suite.addTests(loader.loadTestsFromTestCase(PersonalNativeUnsentReviewInstalledJourney))
+    suite.addTests(loader.loadTestsFromTestCase(PersonalClosedExpiredUnsentReviewInstalledJourney))
     return suite

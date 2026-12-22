@@ -75,6 +75,96 @@ verified only offline or by component tests:
 The pilot procedure checks each step's prerequisites read-only and stops at
 the first failed postcondition.
 
+## C7c closed-start provisioning and resume
+
+**Live finding (2026-12-22).** The C7 activation completed S1 (verified
+backup), S2 (runtime bf005619) and S3 (migration 1056, historical fingerprints
+unchanged). Its S4 closed recovery start then exited 2: the management service
+failed `[configuration]` at `[personal-execution-provisioning]`. No
+reconciliation, refresh, catalogue read, dispatch or publication occurred. A
+read-only scratch copy matched the ledger snapshot taken just before the start
+(11 of 11 facts).
+
+**Cause (C7c-1).** C7a lets a closed start register a recovery-only route with
+an expired qualification, so startup now reaches `LocalExecutionProvisioning.Read`.
+The pilot provisioning grants 5120 output tokens (global and provider). The
+route needs more, which only the pinned v2 personal output policy (original
+limit 5120, output limit 288781, maximum response 45056) satisfies.
+`MatchesPersonalOutputUpgrade` accepted that policy only while
+`ModelQualificationCurrent` was true. The offline C7 evidence missed it: the
+replica drove the store directly and the read-only pilot proof ran only the
+Worker recovery check, so neither entered this Host stage.
+
+**Correction.** `QualifiedGateway.RetainsPersonalOutputProvisioning` is true
+while the qualification is current, or in a closed local-recovery process whose
+credential epoch is current. Its only caller is startup provisioning. The route
+availability, routing and every send path are unchanged.
+
+**Component checks** (`native-personal-catalogue`, now 60 checks, exit 0):
+- a closed recovery process of the current epoch keeps the pinned provisioning;
+- a fenced or withdrawn epoch refuses, even when closed;
+- an open process keeps it only while its qualification is current;
+- the closed recovery route still refuses provider invocation;
+- the pilot's 5120 baseline satisfies the route only through its v2 policy.
+
+With bf005619's predicate restored, the run fails exactly the first of these
+checks (exit 134), which reproduces the live refusal.
+
+**Installed Host** (`PersonalClosedExpiredUnsentReviewInstalledJourney` in
+`tests/independent/v08/test_legacy_review_installed_journey.py`).
+It reuses the native unsent-review journey and stops once the review is committed
+but never claimed. It then waits until the rotated grant and the catalogue
+observation have both expired (grant 540 s; the 8-minute execution renewal ends
+first, as a renewal may not outlive its grant).
+1. The Host's startup provisioning read (`LocalExecutionProvisioning.Read`)
+   runs in a closed recovery process with the journey's catalogue, personal
+   Build policy and pinned v2 output policy. The provisioned output baseline is
+   below the route requirement, as on the pilot. It passes only through the
+   pinned policy; without it, or after the credential epoch is withdrawn, it
+   refuses.
+2. A Host with admission and dispatch enabled refuses before readiness and
+   sends nothing.
+3. The closed Host starts and reaches readiness. The owner's authenticated
+   receipts request reconciles the review as an attested non-send at zero use.
+4. Renewal and recovery refuse; no further provider call is made.
+
+Result: 1 test passed, 0 failed, 0 skipped, exit 0 (659 s). No live provider or
+GitHub effect. With bf005619's predicate restored, the same test fails at
+step 1 ("closed recovery startup keeps the pinned personal output provisioning
+of its epoch", exit 1). This is the installed-level reproduction of the live
+S4 refusal.
+The whole registered file then ran at the candidate source: 6 passed, 0
+failed, 0 skipped, exit 0 (1577 s). This includes the refactored
+`PersonalNativeUnsentReviewInstalledJourney`. An earlier full-file run failed
+the new test against a stale build: the reproduction had restored the
+original source with its older timestamp, so MSBuild reused the reverted
+binary. Touching the file and rerunning resolved it.
+
+**Pre-existing regression defect (corrected).** Five registered suites
+asserted exactly 53 committed portable migrations. That has been stale since
+1054 (498d0c8d, 2026-12-20); the catalogue now has 56. Each therefore aborted
+at setup, before any check ran. `v09.1-qualified-direct-intent-grant` also
+calls `LocalExecutionProvisioning.Read`. The count is now 56, an exact count
+of the full catalogue as before. Results at the candidate:
+- `v09.1-qualified-direct-intent-grant`: 44 passed, exit 0;
+- `v07-guardrail-history-handoff`: 3 passed, exit 0;
+- the three focused suites (`v09-personal-execution-provisioning`,
+  `v09-managed-execution-capacity`, `v09.1-personal-metered-capacity`) need a
+  clean committed candidate; their results follow below.
+
+**Gemini findings C7c-2 and C7c-3.** The pilot database is already at 1056.
+The C7c procedure (`issue50-c7c-activation.py`, private evidence) never repeats
+S1 or S3. C0 re-verifies the S1 backup (inventory digest, `pg_checksums`) and
+confirms the ledger still matches the pre-start snapshot. C1 validates
+migrations with the C7c runtime: 1001-1056 applied, nothing pending, and the
+1056 checksum identical to the C7 record. Docker readiness is checked before
+the S4 and S10 Host starts, as well as before S6.
+
+**Limitation.** The rehearsal Host has no native OS identity, so it never
+enters the native provisioning stage. That decision is covered at component
+level; the full native closed start is first exercised at S4 on the pilot,
+where a refusal is pre-effect and stops the procedure.
+
 ## Attested non-send recovery
 
 The fourth pilot activation committed the successor review, but the native

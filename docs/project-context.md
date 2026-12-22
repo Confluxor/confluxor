@@ -13,6 +13,16 @@ against the pilot, carries activation; it needs approval and must finish
 before the sender listener certificate expires (2026-12-25 01:49 UTC). See
 [C7 evidence](verification/build-lifecycle-phase1a.md#c7-expired-credential-recovery-and-rebind).
 
+The C7 activation (2026-12-22) completed S1-S3 on the pilot: a verified backup,
+runtime staging and migration 1056. Its closed recovery start then refused at
+`personal-execution-provisioning` before any effect, and the ledger was
+unchanged. The pilot's provisioning baseline (5120 output tokens) relies on
+its pinned v2 output policy, which required a current qualification. C7c lets
+only a closed local-recovery process of the current credential epoch keep
+that policy. The C7c procedure resumes from the verified C7 checkpoint and
+checks Docker before every Host start. See
+[C7c evidence](verification/build-lifecycle-phase1a.md#c7c-closed-start-provisioning-and-resume).
+
 The fourth Issue #50 pilot activation committed the successor review, but the
 native sender refused it locally: the run was admitted on the exact route and
 the review dispatch carried a stale stable route. The private candidate

@@ -283,7 +283,8 @@ if (action == "rotate-fixture")
     var prior = PersonalSubscriptionQualification.Read(receiverDirectory, personalPin, installation, clock,
         clock.GetUtcNow(), allowExpiredCatalogue: true);
     var session = new ChatGptRegistration.Session(personalRoute.Id, personalRoute.Model, "fixture-host", "fixture-client",
-        "fixture-subject", "rotated-fixture-access", "rotated-fixture-refresh", clock.GetUtcNow().AddMinutes(30),
+        "fixture-subject", "rotated-fixture-access", "rotated-fixture-refresh", clock.GetUtcNow().AddSeconds(double.Parse(
+            Environment.GetEnvironmentVariable("FIXTURE_ROTATED_GRANT_SECONDS") ?? "1800", CultureInfo.InvariantCulture)),
         ["resource.invoke", "chatgpt.tokens.use.direct"]);
     new ChatGptCredentialStore(grantDirectory, personalRoute).Replace(session);
     _ = SenderSubscriptionActivation.Activate(receiverDirectory, grantDirectory,
@@ -296,8 +297,10 @@ if (action == "rotate-fixture")
 }
 if (action == "query-fixture-outcome")
 {
+    // As the native sender reads outcomes (DedicatedSubscriptionNativeHost): an expired grant still
+    // serves authenticated outcome readback for its exact epoch.
     var proof = PersonalSubscriptionQualification.Read(receiverDirectory, personalPin, installation, clock,
-        clock.GetUtcNow(), allowExpiredCatalogue: true);
+        clock.GetUtcNow(), allowExpiredCatalogue: true, localRecovery: true);
     var gateway = QualifiedGateway.FromPersonalCatalogue(proof, clock, () => true);
     var sender = new DedicatedSubscriptionAuthority(receiverDirectory, gateway, installation.Deployment, new NeverDispatch())
         { PersonalInstallation = installation };
