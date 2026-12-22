@@ -5,7 +5,7 @@ Confluxor blocked it (ExecutionDeadlineExceeded) before any stage existed. The
 successor run needs one more sender rotation, and the rebind guard did not yet
 recognize that cancelled, never-staged run as inert. The Host guard now accepts
 exactly that shape. A pilot regression on a private copy accepts it and refuses
-14 variants. No replacement inference has begun.
+17 variants. No replacement inference has begun.
 
 The replacement run's seal then stopped because editing Issue #50 left its local
 assignment bound to the previous issue revision, so the task had no owner. The

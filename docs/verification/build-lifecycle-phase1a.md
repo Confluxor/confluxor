@@ -218,28 +218,36 @@ treated the Blocked run as live history. On a private copy, the existing guard
 regression refused the real history.
 
 **Correction.** The finished-run exemption also covers a lifecycle that is
-Blocked by ExecutionDeadlineExceeded or RunDeadlineExceeded, when the job is
-Cancelled and no stage job exists for the run. Every other clause of that
-exemption is unchanged: governed, never claimed, no dispatch or lease,
-unconfirmed, this owner's remote-git Build with a source baseline and policy
-digest, and no reservation, settlement or draft intent.
+Blocked by ExecutionDeadlineExceeded or RunDeadlineExceeded. It applies when the
+job is Cancelled and terminally confirmed and no stage job exists for the run.
+`run cancel` confirms an undispatched job terminal (`SchedulingTransaction.Cancel`),
+so only that branch accepts a confirmed job; Failed and Cancelled lifecycles
+still require an unconfirmed one. The remaining clauses are unchanged: governed,
+never claimed, no dispatch or lease, this owner's remote-git Build with a
+source baseline and policy digest, and no reservation, settlement or draft
+intent.
 
 **Verification.** `tests/independent/pilot/test_blocked_run_rebind.py` evaluates
 the exact generated guard on a private single-user copy, as the terminal-run
 regression does.
-- **Accepted:** the blocked run with its job Cancelled, for either deadline
-  reason.
+- **Accepted:** the blocked run after exactly the row change `run cancel`
+  makes, for either deadline reason.
 - **Refused:**
-  - the job Queued (the real pre-cancel history) or Rejected;
+  - the job Queued (the real pre-cancel history);
+  - the cancellation unconfirmed;
+  - the job Rejected, confirmed or not;
   - another block reason, or the lifecycle Revising;
-  - a claim, a confirmation, a stage job, a reservation or a draft intent;
-  - five weakened variants of the new clauses.
+  - a confirmed job whose lifecycle is Failed;
+  - a claim, a stage job, a reservation or a draft intent;
+  - six weakened variants of the new clauses.
 - **Not tested:** a lease or dispatch on a Cancelled job. The schema forbids
   both (`scheduled_jobs_check1`, `_check5`).
-- **Outcome:** 2 accepted, 14 refused, exit 0. The pilot database inventory is
+- **Outcome:** 2 accepted, 17 refused, exit 0, both on the stopped pilot and on
+  a private copy with the cancellation applied. The pilot database inventory is
   unchanged.
-- **Terminal-run regression before the cancellation:** all 26 refusals hold.
-  Its two accepted cases refuse only because the real blocked run is still Queued.
+- **Terminal-run regression:** on that cancelled copy, 2 accepted and 26
+  refused, exit 0. On the live pre-cancel history its two accepted cases
+  refuse, because the blocked run's job is still Queued.
 
 
 The fourth pilot activation committed the successor review, but the native

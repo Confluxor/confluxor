@@ -363,7 +363,6 @@ internal static class MacLocalPostgreSql
                        or any reservation, settlement or publication intent of the run itself, blocks. */
                     AND NOT (j.state IN ({{(int)ScheduledState.Cancelled}}, {{(int)ScheduledState.Rejected}})
                         AND j.governed AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
-                        AND NOT j.terminal_confirmed
                         AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
                             JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
                             JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
@@ -374,10 +373,12 @@ internal static class MacLocalPostgreSql
                               AND run.state IN ({{(int)Confluxor.Core.Workflows.BuildRunState.Failed}},
                                                 {{(int)Confluxor.Core.Workflows.BuildRunState.Cancelled}},
                                                 {{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}})
-                              /* A Blocked lifecycle is inert only after its job was cancelled, when the scheduler
-                                 blocked it on a pinned deadline before any stage attempt existed. */
-                              AND (run.state<>{{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}}
-                                   OR j.state={{(int)ScheduledState.Cancelled}}
+                              /* A finished lifecycle's job is unconfirmed. A Blocked lifecycle is inert only after
+                                 `run cancel` confirmed its undispatched job terminal, when the scheduler blocked it on a
+                                 pinned deadline before any stage attempt existed. */
+                              AND (run.state<>{{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}} AND NOT j.terminal_confirmed
+                                   OR run.state={{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}}
+                                      AND j.state={{(int)ScheduledState.Cancelled}} AND j.terminal_confirmed
                                       AND run.blocked_reason IN (
                                           {{(int)Confluxor.Core.Workflows.BuildReasonCode.ExecutionDeadlineExceeded}},
                                           {{(int)Confluxor.Core.Workflows.BuildReasonCode.RunDeadlineExceeded}})

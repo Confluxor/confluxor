@@ -2,11 +2,16 @@
 
 - Accept a cancelled Build run that the scheduler blocked before any stage
   existed during stopped-pilot disabled-sender rebind. The lifecycle must be
-  Blocked by ExecutionDeadlineExceeded or RunDeadlineExceeded, the job
-  Cancelled, governed and never claimed, and no stage job may exist for the run.
-  It must hold no reservation, settlement or draft intent. A Queued blocked
-  run, a Rejected job, any other block reason or lifecycle, a claim, a stage
-  job, a reservation or a draft intent still refuses.
+  Blocked by ExecutionDeadlineExceeded or RunDeadlineExceeded. The job must be
+  Cancelled and terminally confirmed, as `run cancel` leaves an undispatched
+  job, and also governed and never claimed. No stage job may exist for the run,
+  and it must hold no reservation, settlement or draft intent. Each of these
+  still refuses:
+  - a Queued blocked run;
+  - an unconfirmed or Rejected job;
+  - any other block reason or lifecycle;
+  - a claim, stage job, reservation or draft intent;
+  - a confirmed job on a finished lifecycle.
 
 - Add the engineer CLI command `task assign TASK REVISION OWNER [DELEGATE]`
   (or `none`) for the existing backlog assignment endpoint. A workspace

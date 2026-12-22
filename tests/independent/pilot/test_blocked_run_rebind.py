@@ -2,7 +2,9 @@
 
 The scheduler blocks a sealed Build run with ExecutionDeadlineExceeded or RunDeadlineExceeded when its first stage can
 no longer start inside the pinned stage window. If no stage attempt was ever created, the run sent nothing.
-`run cancel` then makes its job Cancelled. The rebind history guard must accept that shape, and only that shape.
+`run cancel` then makes its undispatched job Cancelled and terminally confirmed (SchedulingTransaction.Cancel). The
+rebind history guard must accept that shape, and only that shape. It must still refuse a confirmed job for any
+other lifecycle. The cases hold before and after the real cancellation: each one sets the job's state explicitly.
 
 Run only with an authorized stopped pilot whose history holds such a run, and an owner-private evidence directory.
 Like test_terminal_run_rebind.py:
@@ -24,6 +26,7 @@ import subprocess
 os.umask(0o077)
 REFUSAL = "Subscription sender history does not match the preserved mixed quarantines"
 CANCELLED, REJECTED, QUEUED = 6, 7, 0                     # ScheduledState
+REASON_CANCELLED = 16                                     # SchedulingReason.Cancelled
 BLOCKED, REVISING, FAILED = 11, 5, 12                     # BuildRunState
 EXECUTION_DEADLINE, RUN_DEADLINE, BUDGET_EXHAUSTED = 12, 6, 7   # BuildReasonCode
 parser = argparse.ArgumentParser()
@@ -53,8 +56,9 @@ guard = re.sub(r"\s+", " ", sql.read_text())
 assert not any(word in guard.upper() for word in (" UPDATE ", " INSERT ", " DELETE ", " DROP ", " ALTER "))
 clauses = {
     "lifecycle": f"run.state IN ({FAILED}, 13, {BLOCKED})",
-    "blocked-branch": f"AND (run.state<>{BLOCKED} OR j.state={CANCELLED} AND",
-    "deadline-reasons": f"j.state={CANCELLED} AND run.blocked_reason IN ( {EXECUTION_DEADLINE}, {RUN_DEADLINE})",
+    "unconfirmed-branch": f"AND (run.state<>{BLOCKED} AND NOT j.terminal_confirmed OR",
+    "blocked-branch": f"OR run.state={BLOCKED} AND j.state={CANCELLED} AND j.terminal_confirmed AND",
+    "deadline-reasons": f"j.terminal_confirmed AND run.blocked_reason IN ( {EXECUTION_DEADLINE}, {RUN_DEADLINE})",
     "stage-free": "AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs attempted",
 }
 for name, text in clauses.items():
@@ -110,21 +114,27 @@ try:
 
     jobs, runs = "orchestration.scheduled_jobs", "orchestration.engineering_runs"
     on_job, on_run = f"WHERE job_id='{run}'", f"WHERE run_id='{run}'"
-    cancel = f"UPDATE {jobs} SET state={CANCELLED} {on_job}"
+    # Exactly what `run cancel` persists for a Queued, undispatched job.
+    cancel = (f"UPDATE {jobs} SET state={CANCELLED}, terminal_confirmed=true, lease_expires_at=NULL, "
+              f"reason={REASON_CANCELLED}, version=version+1 {on_job}")
     accepted = {
         "blocked-run-cancelled": [cancel],
         "blocked-run-cancelled-run-deadline": [cancel, f"UPDATE {runs} SET blocked_reason={RUN_DEADLINE} {on_run}"],
     }
     refused = {
-        "blocked-run-queued": [f"UPDATE {jobs} SET state={QUEUED} {on_job}"],
-        "blocked-run-rejected-job": [f"UPDATE {jobs} SET state={REJECTED} {on_job}"],
+        "blocked-run-queued": [f"UPDATE {jobs} SET state={QUEUED}, terminal_confirmed=false {on_job}"],
+        "blocked-run-cancel-unconfirmed": [cancel, f"UPDATE {jobs} SET terminal_confirmed=false {on_job}"],
+        "blocked-run-rejected-job": [cancel, f"UPDATE {jobs} SET state={REJECTED} {on_job}"],
+        "blocked-run-rejected-unconfirmed": [f"UPDATE {jobs} SET state={REJECTED}, terminal_confirmed=false {on_job}"],
         "blocked-run-other-reason": [cancel, f"UPDATE {runs} SET blocked_reason={BUDGET_EXHAUSTED} {on_run}"],
         # engineering_runs_check and _check1: a reason and a resume target exist only while the lifecycle is Blocked.
         "blocked-run-lifecycle-revising": [cancel, f"UPDATE {runs} SET state={REVISING}, blocked_reason=NULL, resume_to=NULL "
                                                    f"{on_run}"],
         "blocked-run-claimed": [cancel, f"UPDATE {jobs} SET claims=1 {on_job}"],
         # A Cancelled job cannot hold a lease or dispatch (scheduled_jobs_check1, _check5), so those shapes need no case.
-        "blocked-run-confirmed": [cancel, f"UPDATE {jobs} SET terminal_confirmed=true {on_job}"],
+        # A confirmed job stays refused for a finished lifecycle: only the Blocked branch accepts confirmation.
+        "confirmed-job-failed-lifecycle": [cancel, f"UPDATE {runs} SET state={FAILED}, blocked_reason=NULL, resume_to=NULL "
+                                                   f"{on_run}"],
         "blocked-run-with-stage": [cancel, f"UPDATE {jobs} SET work_reference='v02-stage:{run.replace('-', '')}:author:0' "
                                            f"WHERE job_id='{stage}'"],
         "blocked-run-reservation": [cancel, f"INSERT INTO accounting.resource_reservations SELECT '{run}', lease_epoch, "
@@ -136,10 +146,14 @@ try:
     # Each clause of the new branch must carry the decision for the cancelled blocked run: weakening one refuses.
     tightened = {
         "blocked-lifecycle-excluded": (clauses["lifecycle"], f"run.state IN ({FAILED}, 13, -{BLOCKED})"),
-        "blocked-branch-absent": (clauses["blocked-branch"], f"AND (run.state<>{BLOCKED} OR false AND j.state={CANCELLED} AND"),
-        "cancelled-job-required": (clauses["blocked-branch"], f"AND (run.state<>{BLOCKED} OR j.state=-{CANCELLED} AND"),
+        "blocked-branch-absent": (clauses["blocked-branch"],
+                                  f"OR false AND run.state={BLOCKED} AND j.state={CANCELLED} AND j.terminal_confirmed AND"),
+        "cancelled-job-required": (clauses["blocked-branch"],
+                                   f"OR run.state={BLOCKED} AND j.state=-{CANCELLED} AND j.terminal_confirmed AND"),
+        "confirmation-required": (clauses["blocked-branch"],
+                                  f"OR run.state={BLOCKED} AND j.state={CANCELLED} AND NOT j.terminal_confirmed AND"),
         "deadline-reasons-excluded": (clauses["deadline-reasons"],
-                                      f"j.state={CANCELLED} AND run.blocked_reason IN ( -{EXECUTION_DEADLINE}, -{RUN_DEADLINE})"),
+                                      f"j.terminal_confirmed AND run.blocked_reason IN ( -{EXECUTION_DEADLINE}, -{RUN_DEADLINE})"),
         "stage-check-inverted": (clauses["stage-free"], "AND EXISTS (SELECT FROM orchestration.scheduled_jobs attempted"),
     }
     outcomes = {label: case(label, steps) for label, steps in accepted.items()}
