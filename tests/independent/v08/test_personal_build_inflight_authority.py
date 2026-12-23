@@ -40,6 +40,19 @@ local, journey, wire = funded.local, funded.journey, funded.wire
 installed = local.installed
 
 PROVIDER = "fixture-subscription"
+# Replacement F (run 8c5a8283): its sealed base, captured files and stored evidence.
+F_SEALED_BASE = "0450674b09278bbf1077ba21bf31858df5c1ee45"
+F_CLI = "tools/ConfluxorCli/"
+F_FILES = tuple(F_CLI + name for name in ("Program.cs", "README.md", "EngineerClient.cs", "FundingAllocation.cs",
+                                          "FundingCeiling.cs", "StopPolicyPlan.cs", "ProviderRegistrationCommand.cs",
+                                          "LocalAccountProfile.cs"))
+F_ABSENT = ("tests/independent/cli-help/test_cli_help.py", F_CLI + "CommandHelp.cs")
+F_WRITABLE = (F_CLI + "Program.cs", F_CLI + "README.md", "tests/independent/cli-help/test_cli_help.py", F_CLI + "CommandHelp.cs")
+F_EXCERPTS = {F_CLI + "Program.cs": dict(byteOffset=266, byteLength=14525), F_CLI + "README.md": dict(byteOffset=0, byteLength=27)}
+F_AUTHOR_SHA256 = "16cb7920abead3b7c3f3ce7831f8b1f9e8a1c630c8c382b0b728430b3c3ec264"
+F_EVIDENCE_SHA256 = "8ff4e3f67c1613054a9eaf9429766493b679ed765caa38736b6838acc49ec08a"
+F_ISSUE_SHA256 = "51465b480d15be0ebcd2e9f9f9baf9a8a81127af5dd3efe4794188867e3b50b3"
+F_ISSUE_TITLE = "Release-Blocker: V1-010 - Make CLI help and command discovery human-readable"
 MODEL = "fixture-model"
 EXPECT = os.environ.get("INFLIGHT_EXPECT", "fixed")
 # ContinueAsync reaches the receiver about 2.7 s after it starts on the reference Mac.
@@ -447,6 +460,12 @@ def _replace_once(text, old, new):
 
 
 CARRIED_REVIEW_ACTIONS = r'''
+if (action == "refresh-catalogue")
+{
+    // The operator's catalogue sync before a renewal: the observation above was taken by this process.
+    Console.WriteLine("Catalogue refreshed");
+    return 0;
+}
 if (action == "describe-carried-intent")
 {
     var described = acquisition.Intent;
@@ -476,7 +495,7 @@ if (action == "renew-carried-review")
 
 
 def personal_catalogue_driver(typed=False, large_native=False, composite=False, oversized=False, long_author=False,
-                              outcome_lookup=False, carry=False):
+                              outcome_lookup=False, carry=False, f_limits=False):
     composition = PERSONAL_COMPOSITION
     fixture_types = FIXTURE_TYPES
     if typed:
@@ -498,15 +517,16 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
             'return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)')
     if large_native:
         # A long author uses the whole technical transport bound (PersonalBuildTechnicalBounds.TransportSeconds).
-        execution, coordination, validity = (900, 960, 1020) if long_author else (300, 360, 420)
+        execution, coordination, validity = (900, 960, 1020) if long_author or carry else (300, 360, 420)
+        request = 262144 if f_limits else 229376      # replacement F's route: PersonalBuildTechnicalBounds.RequestBytes
         composition = _replace_once(composition,
             '"registered-oauth", 32768, 1024, 30) { SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768), '
             'PersonalBuildBudget = new(8192, 8192, 131072, 60, 60) };',
             f'''"registered-oauth", 4096, 45056, {execution})
 {{
-    SubscriptionInputLimits = new(32768, 229376),
+    SubscriptionInputLimits = new(32768, {request}),
     PersonalBuildBudget = new(131072, 120000, 12582912, {coordination}, {validity})
-        {{ Ceilings = new(new(32768, 229376), 45056, {execution}, {coordination}, {validity}, 131072, 120000, 12582912) }}
+        {{ Ceilings = new(new(32768, {request}), 45056, {execution}, {coordination}, {validity}, 131072, 120000, 12582912) }}
 }};''')
     if large_native or composite or oversized:
         composition = _replace_once(composition, 'WritePrivate(receiverDirectory, "authorization.der", authorityKey);',
@@ -558,7 +578,7 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
             'if (action is "resume" or "interrupt-settled-review" or "crash-review")')
     if large_native:
         driver = _replace_once(driver, 'new CancellationTokenSource(TimeSpan.FromMinutes(3))',
-            f'new CancellationTokenSource(TimeSpan.FromMinutes({16 if long_author else 7}))')
+            f'new CancellationTokenSource(TimeSpan.FromMinutes({16 if long_author or carry else 7}))')
     if typed:
         driver = _replace_once(driver,
             '    if (intent.Policy.BuildPolicy is not null) return 76; // Restart once before the first author dispatch.\n', '')
@@ -567,6 +587,12 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
         driver = _replace_once(driver, '\nif (action == "execute")\n{',
             PROJECTION_BUMP + '\nif (action == "execute")\n{')
     if carry:
+        # The pilot refreshes its token (60 min) right before renewing; this session must outlive the original grant too.
+        composition = _replace_once(composition, '"fixture-refresh", DateTimeOffset.UtcNow.AddMinutes(30),',
+            '"fixture-refresh", DateTimeOffset.UtcNow.AddMinutes(90),')
+        # As on an installation, the operator syncs the personal catalogue immediately before renewing.
+        composition = _replace_once(composition, 'if (action == "execute") await ObserveCatalogue(personalPin);',
+            'if (action is "execute" or "refresh-catalogue") await ObserveCatalogue(personalPin);')
         # The personal profile directory enables a pinned accepted-intent execution renewal.
         driver = _replace_once(driver, 'capture, store, store, policies, registry, allowLocal: false, allowRemote: true);',
             'capture, store, store, policies, registry, allowLocal: false, allowRemote: true, '
@@ -589,6 +615,10 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
     driver = _replace_once(driver,
         '\n    var (returned, _) = await workflow.ContinueAsync(workspaceId, task.Id, actor, intent.Run, ct, Current);',
         LAUNCH_AT_OFFSET)
+    if f_limits:
+        # Replacement F's rehearsal verifies with its own sealed check instead of the range fixture's.
+        driver = _replace_once(driver, 'export.Evidence.RequiredChecksPassed(["python-boundaries"])',
+                               'export.Evidence.RequiredChecksPassed(["sealed-help-present"])')
     return driver + fixture_types
 
 
@@ -599,7 +629,8 @@ class InflightRuntime(funded.FundedRuntime):
                                                                      composite=case.composite, oversized=case.oversized,
                                                                      long_author=bool(case.long_author),
                                                                      outcome_lookup=case.refuse_author,
-                                                                     carry=case.carry_author)):
+                                                                     carry=case.carry_author,
+                                                                     f_limits=bool(case.f_author))):
             super().prepare(case)
 
     @classmethod
@@ -652,6 +683,8 @@ class InflightScenario(funded.FundedImportedBuild):
     refuse_author = False
     # Block the never-dispatched review, renew it with operator evidence and carry the completed author.
     carry_author = False
+    # Replacement F's sealed source, Issue #50 text and actual author edits instead of the synthetic document.
+    f_author = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -682,7 +715,7 @@ class InflightScenario(funded.FundedImportedBuild):
                 return subprocess.run([runtime.tools["dotnet"], str(driver), action, str(runtime.port), runtime.workspace,
                                        runtime.owner, runtime.admin], input=runtime.password + "\n", text=True,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
-                                      timeout=1200 if self.long_author else 420, check=False)
+                                      timeout=1200 if self.long_author or self.carry_author else 420, check=False)
             return runtime.command("dotnet", str(driver), action, str(runtime.port), runtime.workspace,
                                    runtime.owner, runtime.admin, data=runtime.password + "\n", env=env, expected=None)
 
@@ -692,12 +725,16 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertEqual(0, project_result.returncode)
         project, = [line for line in project_result.stdout.splitlines() if len(line) == 36]
         peer = self.peer
-        if self.large_native:
+        if self.f_author:
+            self.prepare_f_source()
+        elif self.large_native:
             document = local.document
             with patch.object(local, "document", lambda code: "# " + "fixture " * 14500 + "\n" + document(code)):
                 self.prepare_delivery_source()
         else:
             self.prepare_delivery_source()
+        if self.carry_author and not self.f_author:
+            self.extend_source_credential()
 
         cert, key = self.local / "listener.pem", self.local / "listener.key"
         runtime.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
@@ -757,15 +794,22 @@ class InflightScenario(funded.FundedImportedBuild):
                             checks={"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", checker, local.SOURCE_PATH, "in_range"]},
                             containmentApproved=True, ownershipDirectory=str(ownership), engineId=self.engine_id)
         observed_at = funded.datetime.fromisoformat(selection["observedUtc"])
-        grant_expiry = min(observed_at + funded.timedelta(minutes=3 if self.carry_author else 45 if self.long_author else
+        grant_expiry = min(observed_at + funded.timedelta(minutes=20 if self.carry_author else 45 if self.long_author else
                                                           25 if self.large_native else 15),
                            funded.datetime.fromisoformat(selection["grantExpiresUtc"]))
         build = self.local / "qualified-build.json"
-        build_pin = journey._local_policy(build, dict(version=3, catalog=catalog_pin, recipient=PROVIDER, model=MODEL,
+        sealed_build = dict(version=3, catalog=catalog_pin, recipient=PROVIDER, model=MODEL,
             funding="Subscription", maximumUsd=0, reviewImportedBuild=True, writablePaths=[local.SOURCE_PATH],
             qualifiedEvidence=selection["stable"] if self.typed else selection["epoch"],
             grantExpiresAt=grant_expiry.astimezone(funded.timezone.utc).isoformat(),
-            verification=verification))
+            verification=verification)
+        if self.f_author:
+            # Replacement F's sealed Build policy: its four writable paths and two excerpts. The pilot's container
+            # checks need the CLI build image, so this rehearsal verifies with one check that only reads the source.
+            sealed_build.update(writablePaths=list(F_WRITABLE), writableExcerpts=F_EXCERPTS)
+            verification["checks"] = {"sealed-help-present": ["/usr/bin/python3", "-I", "-B", "-c",
+                "import pathlib, sys; sys.exit(0 if pathlib.Path('tools/ConfluxorCli/CommandHelp.cs').stat().st_size else 1)"]}
+        build_pin = journey._local_policy(build, sealed_build)
         connection, container = str(uuid.uuid4()), str(peer["repositoryId"])
         policy = dict(id=str(uuid.uuid4()), workspace=runtime.workspace, project=project, repository=self.repo,
                       sourceKind="remote-git", sourcePolicy=self.source_policy, executionPolicy=build_pin,
@@ -787,9 +831,13 @@ class InflightScenario(funded.FundedImportedBuild):
                     inference.update(startToCloseSeconds=900, scheduleToCloseSeconds=1020)
                 stages[1:5] = [inference] * 4
                 if self.carry_author:
-                    stages[2] = dict(inference, scheduleToStartSeconds=30)
-                policy["buildPolicy"].update(runSeconds=2400 if self.long_author else 1500,
-                    maximumInputBytes=229376, maximumOutputTokensPerAttempt=45056,
+                    # Replacement F's sealed windows: authors 900/1020 s, reviews 300/600 s. The review must start
+                    # within 30 s, so the scenario can let it lapse undispatched.
+                    author_window = dict(inference, startToCloseSeconds=900, scheduleToCloseSeconds=1020)
+                    review_window = dict(inference, startToCloseSeconds=300, scheduleToCloseSeconds=600)
+                    stages[1:5] = [author_window, dict(review_window, scheduleToStartSeconds=30), author_window, review_window]
+                policy["buildPolicy"].update(runSeconds=2400 if self.long_author or self.carry_author else 1500,
+                    maximumInputBytes=262144 if self.f_author else 229376, maximumOutputTokensPerAttempt=45056,
                     maximumOutputTokensPerRun=180224, maximumFinalOutputBytes=131072, maximumStreamBytes=12582912)
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, dict(version=1, policies=[policy]))
@@ -827,6 +875,17 @@ class InflightScenario(funded.FundedImportedBuild):
         def run(action, expected):
             result = invoke(action, env)
             diagnostic = [line for line in result.stdout.splitlines() if line.startswith("Durable checkpoint ")]
+            if result.returncode != expected:
+                # Bounded, secret-free context: the provider calls seen so far and the driver's last diagnostic lines.
+                calls = [{key: call.get(key) for key in ("ordinal", "promptBytes", "outputBytes", "senderStatus")}
+                         for call in state["calls"]]
+                kept = [line[:300] for line in ((result.stdout or "") + (result.stderr or "")).splitlines()
+                        if not re.search(r"(?i)bearer|authorization|token|credential|password", line)]
+                if os.environ.get("INFLIGHT_TRACE_DIR"):
+                    trace = Path(os.environ["INFLIGHT_TRACE_DIR"]) / f"driver-{action}-{expected}-{result.returncode}.log"
+                    trace.write_text("\n".join(kept[-400:]) + "\n")
+                    trace.chmod(0o600)
+                diagnostic = diagnostic + [f"calls={calls}"] + kept[-20:]
             self.assertEqual(expected, result.returncode, self.stages(result.stdout) + diagnostic + state["failures"])
             if expected == 75:
                 checkpoint, = diagnostic
@@ -945,8 +1004,11 @@ class InflightScenario(funded.FundedImportedBuild):
 
         # The review is never dispatched within its start window: the run blocks at Review.
         time.sleep(31)
-        run("resume", 75)
-        self.assertEqual([["11", "12", "4", "3"]], position(), "ExecutionDeadlineExceeded, resumable to Reviewing")
+        blocked = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                       "resume", str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                       self.runtime.admin, data=self.runtime.password + "\n", env=env, expected=None)
+        self.assertEqual([["11", "12", "4", "3"]], position(),
+                         ["ExecutionDeadlineExceeded, resumable to Reviewing", blocked.returncode] + self.stages(blocked.stdout))
         self.assertEqual(1, len(state["calls"]))
         self.assertEqual([["0"]], self.query("SELECT count(*) FROM orchestration.scheduled_jobs "
                                              f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%:review:%'"))
@@ -957,27 +1019,43 @@ class InflightScenario(funded.FundedImportedBuild):
         renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
                                                    "profileRevision", "task", "taskRevision", "requestDigest", "sourceDigest")}
         renewal.update(executionPolicy=build_pin, qualification=selection["epoch"], startsAt=starts.isoformat(),
-                       expiresAt=min(starts + funded.timedelta(minutes=11),
-                                     funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat(),
                        admittedGrantRevision=described["grantRevision"])
         self.assertEqual(build_pin, described["executionPolicy"])
-        inventory = self.local / "qualified-build-inventory.json"
-        inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
-            dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=renewal))
-        env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin)
         evidence = ("regression-and-docs exit 1: test_parser_contract_and_coverage failed: "
                     "Execution parser mismatch (2) <route> \"restrict\" é")
+        if self.f_author and self.f_evidence() is not None:
+            # The reviewer evidence the pilot recovery sends: the failing parser-contract test, credential-free.
+            evidence = self.f_evidence()
         evidence_file = self.local / "review-evidence.txt"
         self.publish(evidence_file, evidence.encode())
-        env.update(FIXTURE_REVIEW_EVIDENCE=str(evidence_file), FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()))
         before = self.query("SELECT r.job_id, r.account_id, r.reserved_amount, r.held_amount, coalesce(r.actual_amount::text,'') "
                             "FROM accounting.resource_reservations r JOIN orchestration.scheduled_jobs j USING (job_id) "
                             f"WHERE j.work_reference LIKE 'v02-stage:{identity.hex}:%:author:%' ORDER BY 1, 2")
-        result = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
-                                      "renew-carried-review", str(self.runtime.port), self.runtime.workspace,
-                                      self.runtime.owner, self.runtime.admin, data=self.runtime.password + "\n",
-                                      env=env, expected=None)
-        renewed = [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+
+        def renew(minutes, name):
+            inventory = self.local / f"qualified-build-inventory-{name}.json"
+            window = dict(renewal, expiresAt=min(starts + funded.timedelta(minutes=minutes),
+                                                 funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat())
+            inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
+                dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=window))
+            env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin,
+                       FIXTURE_REVIEW_EVIDENCE=str(evidence_file), FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()))
+            # As on the pilot: sync the personal catalogue immediately before renewing.
+            run("refresh-catalogue", 0)
+            result = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                          "renew-carried-review", str(self.runtime.port), self.runtime.workspace,
+                                          self.runtime.owner, self.runtime.admin, data=self.runtime.password + "\n",
+                                          env=env, expected=None)
+            return result, [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+
+        # The former 12-minute limit: valid, but no 900 s stage fits in it, so the renewal is refused and changes nothing.
+        result, renewed = renew(12, "12min")
+        self.assertEqual((86, ["Renewal execution-renewal"]), (result.returncode, renewed), self.stages(result.stdout))
+        self.assertEqual([["11", "12", "4", "3"]], position(), "A refused renewal leaves the run blocked")
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM orchestration.clarification_events "
+                                             f"WHERE job_id='{identity}' AND event_kind=8"))
+        # Enough for a review, a revision and a final review at the route's 900 s bound.
+        result, renewed = renew(50, "50min")
         self.assertEqual((0, ["Renewal accepted"]), (result.returncode, renewed), self.stages(result.stdout))
         self.assertEqual([["4", "", "", "3"]], position(), "The renewal reopens the review")
         self.assertEqual([["1"]], self.query("SELECT count(*) FROM orchestration.clarification_events "
@@ -1004,7 +1082,9 @@ class InflightScenario(funded.FundedImportedBuild):
                                              "JOIN orchestration.scheduled_jobs j USING (job_id) WHERE r.held_amount > 0 AND "
                                              f"(j.job_id='{identity}' OR j.work_reference LIKE 'v02-stage:{identity.hex}:%')"))
         print("A renewed review carried the completed author through revision, final review and verification.", flush=True)
-        trace = dict(scenario="typed-native-carried-author", expect=EXPECT, revision=self.revision(), calls=calls,
+        trace = dict(scenario="typed-native-carried-f-author" if self.f_author else "typed-native-carried-author",
+                     expect=EXPECT, exit=0, revision=self.revision(), calls=calls,
+                     evidenceSha256=hashlib.sha256(evidence.encode()).hexdigest(),
                      jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
@@ -1304,7 +1384,10 @@ class InflightScenario(funded.FundedImportedBuild):
                     else:
                         expected_stage = "review-v3" if case.typed and ordinal else "author-v3"
                     case.assertEqual(expected_stage, prompt["stage"])
-                    if expected_stage == "author-v3":
+                    if expected_stage == "author-v3" and case.f_author:
+                        # Replacement F's sealed policy grants its four writable paths, and only those.
+                        case.assertEqual(sorted(F_WRITABLE), sorted(grant["path"] for grant in prompt["writable"]))
+                    elif expected_stage == "author-v3":
                         grant, = prompt["writable"]
                 except (AssertionError, KeyError, ValueError, OSError) as failure:
                     content_type = self.headers.get_content_type()
@@ -1544,7 +1627,9 @@ class InflightScenario(funded.FundedImportedBuild):
 
     def large_native_receipt(self, state, call, raw, permit, prompt, ordinal):
         authored = ordinal % 2 == 0
-        if authored:
+        if self.f_author:
+            result = self.f_stage_result(prompt, ordinal)
+        elif authored:
             grant, = prompt["writable"]
             code = local.BEFORE.replace("lower <", "lower <=")
             if ordinal == 0:
@@ -1558,6 +1643,9 @@ class InflightScenario(funded.FundedImportedBuild):
             result = dict(version=3, policy=prompt["policy"], diff=prompt["diff"],
                           disposition="revise" if ordinal == 1 else "accept", findings=findings)
         output = json.dumps(result)
+        if self.f_author:
+            # Every request the provider receives fits the route's enforced input limit.
+            self.assertLessEqual(len(permit["prompt"].encode()), 262144, (ordinal, prompt["stage"]))
         call.update(ordinal=ordinal, permitBytes=len(raw), promptBytes=len(permit["prompt"].encode()),
                     outputBytes=len(output.encode()), diff=prompt.get("diff"), outputTokens=32000 if authored else 160,
                     evidence=(prompt.get("operatorEvidence") or {}).get("sha256"),
@@ -1579,6 +1667,87 @@ class InflightScenario(funded.FundedImportedBuild):
             self.long_probe = (permit, state)
             delay = self.long_author * 1000
         return state["signed_sender"](raw, event, delay)
+
+    def prepare_f_source(self):
+        """Replacement F's sealed source: the eight captured files at 0450674b, CommandHelp.cs and the CLI help test
+        absent, and Issue #50's F text."""
+        peer, git = self.peer, self.runtime.git
+        checkout = Path(peer["bareRepository"]).parents[2] / "checkout"
+        for path in F_FILES:
+            target = checkout / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(subprocess.run(["git", "-C", str(installed.ROOT), "show", f"{F_SEALED_BASE}:{path}"],
+                                              capture_output=True, check=True).stdout)
+            git("-C", str(checkout), "add", path)
+        git("-C", str(checkout), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "Add replacement F's sealed source")
+        git("--git-dir", peer["bareRepository"], "fetch", "--quiet", str(checkout), "main:main")
+        peer["commit"] = git("-C", str(checkout), "rev-parse", "HEAD")
+        peer["tree"] = git("-C", str(checkout), "rev-parse", "HEAD^{tree}")
+        self.state(sha=peer["commit"], issueTitle=F_ISSUE_TITLE, issueBody=self.f_inputs()[1])
+        source = dict(version=1, repository=self.repo, repositoryId=peer["repositoryId"],
+                      repositoryName=peer["repository"], principal=self.runtime.owner, scmActorId=42, branch="main",
+                      commit=peer["commit"], files=list(F_FILES), absentPaths=list(F_ABSENT),
+                      gitExecutable=str(Path(self.runtime.tools["git"]).resolve()),
+                      apiCredential=peer["apiCredential"], gitCredential=peer["gitCredential"],
+                      credentialExpiresAt=(funded.datetime.now(funded.timezone.utc) + funded.timedelta(minutes=120)).isoformat(),
+                      gitPublicKeyPin=peer["gitPublicKeyPin"], fixtureApiOrigin=peer["uri"], fixtureGitOrigin=peer["uri"],
+                      fixtureCa=peer["cert"], fixtureCaSha256=peer["pin"])
+        changed = self.local / "policies" / "qualified-source.json"
+        digest = journey._local_policy(changed, source)
+        changed.rename(changed.with_name(digest + ".json"))
+        self.source_policy = digest
+
+    def extend_source_credential(self):
+        """As on the pilot, whose source credential is valid for months, the source authority outlives the run: a
+        renewal re-checks the remote repository and is refused once the source credential has expired."""
+        policies = self.local / "policies"
+        source = json.loads((policies / f"{self.source_policy}.json").read_bytes())
+        source["credentialExpiresAt"] = (funded.datetime.now(funded.timezone.utc) + funded.timedelta(minutes=120)).isoformat()
+        changed = policies / "qualified-source-carried.json"
+        digest = journey._local_policy(changed, source)
+        changed.rename(changed.with_name(digest + ".json"))
+        self.source_policy = digest
+
+    @staticmethod
+    def f_inputs():
+        """Replacement F's stored author response (dispatch afd70ab9) and Issue #50 text, at their pinned digests."""
+        author, issue = (Path(os.environ.get(name, "")) for name in ("INFLIGHT_F_AUTHOR", "INFLIGHT_F_ISSUE"))
+        if not author.is_file() or not issue.is_file():
+            raise unittest.SkipTest("INFLIGHT_F_AUTHOR and INFLIGHT_F_ISSUE name replacement F's stored evidence")
+        if (hashlib.sha256(author.read_bytes()).hexdigest(), hashlib.sha256(issue.read_bytes()).hexdigest()) != \
+                (F_AUTHOR_SHA256, F_ISSUE_SHA256):
+            raise AssertionError("replacement F's stored author response or issue text differs from its pinned digest")
+        return json.loads(author.read_bytes()), issue.read_text(encoding="utf-8")
+
+    @staticmethod
+    def f_evidence():
+        """Optional: the recovery's reviewer evidence (INFLIGHT_F_EVIDENCE) at its pinned digest."""
+        path = Path(os.environ.get("INFLIGHT_F_EVIDENCE", ""))
+        if not path.is_file():
+            return None
+        if hashlib.sha256(path.read_bytes()).hexdigest() != F_EVIDENCE_SHA256:
+            raise AssertionError("the recovery's reviewer evidence differs from its pinned digest")
+        return path.read_bytes().decode("utf-8")
+
+    def f_stage_result(self, prompt, ordinal):
+        grants = {grant["path"]: grant.get("beforeSha256") for grant in prompt.get("writable") or []}
+        stored, _ = self.f_inputs()
+        if ordinal == 0:
+            # F's actual edits, bound to this run's policy and base revision; their before digests are the sealed ones.
+            self.assertEqual({edit["path"]: edit["beforeSha256"] for edit in stored["edits"]}, grants)
+            return dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"], edits=stored["edits"])
+        if ordinal == 2:
+            # The revision answers the finding with one more comment line in the new help file; F's other edits stand.
+            help_file = F_CLI + "CommandHelp.cs"
+            edit, = (edit for edit in stored["edits"] if edit["path"] == help_file)
+            edits = [dict(edit, beforeSha256=grants[help_file], utf8=edit["utf8"] + "// Revised for the review finding.\n")]
+            return dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"], edits=edits)
+        findings = [dict(severity="error", path="tools/ConfluxorCli/CommandHelp.cs",
+                         finding="The parser contract test fails (see the operator evidence).",
+                         requestedChange="Make test_parser_contract_and_coverage pass.")] if ordinal == 1 else []
+        return dict(version=3, policy=prompt["policy"], diff=prompt["diff"],
+                    disposition="revise" if ordinal == 1 else "accept", findings=findings)
 
     @staticmethod
     def publish(path, contents):
@@ -1830,6 +1999,17 @@ class TypedNativeCarriedAuthor(InflightScenario):
 
     def test_renewed_review_carries_the_completed_author(self):
         self.scenario("typed-native-carried-author", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeCarriedFAuthor(TypedNativeCarriedAuthor):
+    """The carried-author recovery on replacement F's own material: its sealed source at 0450674b, Issue #50's F text,
+    its four writable paths and two excerpts, the 262,144-byte route and its actual author edits (dispatch afd70ab9).
+    Every stage request the product composes must fit the limit, and the operator evidence reaches every reviewer."""
+    f_author = True
+
+    def test_renewed_review_carries_the_completed_author(self):
+        self.f_inputs()
+        self.scenario("typed-native-carried-f-author", launch=7, reply_at=0, lead_ms=0)
 
 
 class TypedNativeOversizedAuthor(InflightScenario):

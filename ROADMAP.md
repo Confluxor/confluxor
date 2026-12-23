@@ -1,5 +1,20 @@
 # Confluxor roadmap
 
+Replacement F's run 8c5a8283 completed its author, then blocked at Review
+because the review request was larger than the 262,144 B input limit. Three
+general corrections prepare its in-place recovery:
+
+- compact JSON stage requests;
+- an explicit `InputLimitExceeded` block reason (migration 1058);
+- a review renewal that carries the completed author with bounded operator
+  evidence.
+
+After Gemini verifies the exact candidate, the isolated pilot installs it and
+continues F within its three remaining Build calls and the 448,247 output
+ceiling. Confluxor then completes review, revision, final review, verification
+and candidate creation. Draft publication still requires the owner's exact
+approval.
+
 Replacement D's run 5633945e was sealed and launched, but PostgreSQL refused its
 author before transmission (`reason=execution-window`): migration 1056 still capped
 the sealed sender window at 300 s. Nothing was sent and no inference was used.

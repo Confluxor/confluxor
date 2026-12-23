@@ -1,5 +1,71 @@
 # Changelog
 
+- Serialize generated Build stage requests and the subscription transport
+  envelope with compact JSON (`CompactJson`, C1). The default encoder wrote
+  HTML-sensitive characters and all non-ASCII text as `\uXXXX`, so source nested
+  in a stage request could grow up to sevenfold per byte. The compact writer
+  keeps `< > & ' +` and non-ASCII Basic Multilingual Plane text literal, and
+  still escapes quotation marks, reverse solidi, controls, U+2028, U+2029 and
+  supplementary-plane code points. The parsed values are identical.
+  - The size limits, the credential screen, the stage digest and the
+    transmitted bytes all use the same compact text. ASCII-only requests are
+    byte-identical to the previous encoding.
+  - On replacement F's real author output, the review request falls from
+    267,697 B to 241,214 B, including 1,644 B of operator evidence.
+  - The permit the Worker hands to the dedicated subscription sender now
+    escapes its prompt the same way. The Worker, the sender authority and the
+    sender each bound a personal permit by the route's request limit plus
+    `PermitMetadataBytes` (8,192), which holds only for a compact permit. With
+    the default encoder, F's review fit the 262,144-byte request limit but its
+    permit did not, so the Worker refused it after the dispatch was committed and
+    the job became an uncertain dispatch. The installed rehearsal on F's recorded
+    author found this before any live step. The sender still signs, digests and
+    parses the exact bytes it receives.
+  - Never embed this text in HTML or script.
+- Classify a stage request that exceeds an enforced subscription byte or word
+  limit as `InputLimitExceeded` (reason 23, C2). The run blocks before any send
+  and stays resumable to the same stage. Previously the request was silently
+  unresolvable until the stage window closed, and the run then blocked with a
+  misleading `ExecutionDeadlineExceeded`. Forward migration 1058
+  (`build_input_limit_reason`) widens the `engineering_runs.blocked_reason`
+  check to 1..23. Scheduled-job and revocation reason codes still stop at 22.
+- Let a review-stage renewal carry a completed author forward (C3). When a
+  typed Build run is blocked at Review and its review was never dispatched,
+  `renew-admitted-review` can record the run's single settled author (exact
+  dispatch, receipt, staged output digest, source and original checkpoint) in
+  the renewed checkpoint. The review, revision and final review then reuse that
+  author output instead of sending a new author call.
+  - Registering or dispatching another author under the carried checkpoint is
+    refused.
+  - Capacity is reserved only for the remaining stages. The author keeps its
+    original reservation and settlement, and no other job, reservation or
+    settlement changes.
+  - The renewal accepts an optional `text/plain` UTF-8 body of at most 4,096
+    bytes with bounded operator review evidence. It refuses blank text, NUL,
+    invalid UTF-8 and credential patterns.
+  - The evidence is recorded with its SHA-256 and passed to the reviewer and
+    reviser as evidence to verify, not as instructions. A later renewal can
+    replace it, and an identical replay is idempotent.
+  - The store-level stage authority check now confirms a carried author against
+    its original checkpoint, output row and receipt.
+- Bound a personal execution renewal by the 60-minute personal Build lease
+  maximum instead of a fixed 12 minutes. Every personal stage needs the route's
+  whole execution bound of grant left when it is dispatched. The pilot's
+  900-second route therefore could never dispatch even a review under a
+  12-minute renewal, and a review, revision and final review need about
+  50 minutes. The 12-minute limit dates from 300-second routes, like migration
+  1056's 300-second sender cap. A renewal must still start after the original
+  expiry, end within the active provider grant and bind the exact sealed
+  intent. The `accepted-intent-execution-renewal` boundary now checks that a
+  60-minute window is accepted and one tick more is refused.
+- Add `V093CompactStageRequest` (31 adversarial serialization, envelope,
+  sender-permit, exact boundary and evidence-bound checks) and the T05 PostgreSQL class
+  `T05CarriedBuildAuthorAcceptance` (both lineages). Add the installed in-flight
+  class `TypedNativeCarriedAuthor` at pilot timing, and the optional class
+  `TypedNativeCarriedFAuthor`, which replays a recorded author artifact supplied
+  through private environment inputs and skips without them. The in-process
+  remote SCM fixture can serve a supplied issue body. Migration inventory
+  assertions now expect 58 portable migrations.
 - Raise the restricted PostgreSQL sender authorization window to the 900-second
   technical transport bound with forward migration 1057
   (`sender_execution_window_bound`). Migration 1056's

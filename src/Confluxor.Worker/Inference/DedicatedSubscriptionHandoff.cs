@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Confluxor.Core;
 using Confluxor.Core.Scheduling;
@@ -17,6 +18,17 @@ internal static class DedicatedSubscriptionHandoff
     // Bound for the journal's exact dispatch metadata, in addition to its ordinary wire receipt.
     internal const int OutcomeBindingBytes = 4096;
     internal const string OutcomeMediaType = "application/vnd.confluxor.subscription-outcome+json";
+
+    // A personal permit is bounded by its route's serialized request limit plus PermitMetadataBytes, at the Worker, the
+    // sender authority and the sender. That bound holds only if the permit escapes its prompt as the transmitted
+    // request does. The default encoder writes every HTML-sensitive and non-ASCII character as \uXXXX, so a request
+    // that fits its route could produce a permit beyond the bound and be refused after its dispatch was committed.
+    // The sender signs, digests and parses the exact bytes it receives, so the value it acts on is unchanged.
+    internal static readonly JsonSerializerOptions PermitJson = new(QualifiedGateway.Json)
+        { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    internal static byte[] SerializePermit(DedicatedProviderSender.Permit permit) =>
+        JsonSerializer.SerializeToUtf8Bytes(permit, PermitJson);
 
     internal static bool IsOutcomeRead(string? contentType) =>
         MediaTypeHeaderValue.TryParse(contentType, out var content) && content.MediaType == OutcomeMediaType;
@@ -57,7 +69,7 @@ internal static class DedicatedSubscriptionHandoff
         DedicatedProviderSender.Permit permit, string authorityToken, Func<HttpMessageHandler> transport,
         SubscriptionInputDispatchCheck finalCheck, CancellationToken token)
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
+        var body = SerializePermit(permit);
         ExecutionResult Failure(ExecutionStatus status) => new(status, null, null, null, TimeSpan.Zero, null);
         if (body.Length > PermitLimit(gateway))
             return Failure(ExecutionStatus.PolicyUnavailable);

@@ -635,6 +635,26 @@ technical byte limit and strict decoding. The direct Build route uses the
 compatibility response-byte profile. Larger configured Build budgets apply to
 the imported stage graph.
 
+### Request encoding and the carried-author review renewal
+
+Stage requests and the single-message subscription envelope are serialized with
+compact JSON (`CompactJson`). Every limit check measures the exact bytes that are
+transmitted. The permit handed to this sender escapes its prompt the same way, so
+it stays within the route's request limit plus 8,192 bytes (`PermitBytes`) that
+the Worker, the sender authority and the sender each enforce. A sender reached
+through the hybrid TLS bridge is still limited to a 256 KiB request body, so a
+request within 8 KiB of a 262,144-byte limit cannot cross that leg; the `tls13`
+local sender has no such cap. Requests made only of ASCII text without HTML-sensitive characters
+are byte-identical to earlier releases. A stage request over the effective byte
+or word limit blocks the run with `InputLimitExceeded` before any send.
+
+`POST …/renew-admitted-review` accepts an optional request body of operator
+review evidence: `Content-Type: text/plain` (UTF-8 or no charset), a
+`Content-Length` of 1 to 4,096 bytes and no transfer encoding. The body must be
+strict UTF-8 with no NUL, not blank and free of credential patterns. Any other
+body is refused with 400 and nothing is committed. A deployment that cannot cap
+the request body refuses with 503.
+
 ### Revising stored subscription input limits
 
 The installation provider-configuration input-limits operation uses the current

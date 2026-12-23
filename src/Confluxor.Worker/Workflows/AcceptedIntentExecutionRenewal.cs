@@ -23,6 +23,11 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
         ProviderIssueRevision is not null && InstructionSha256 is not null
         ? new(CurrentTaskRevision, ProviderIssueRevision, InstructionSha256, SourceDigest) : null;
 
+    // A renewal covers at most the remaining stages of one run, so it lasts no longer than the longest personal Build
+    // lease. The former fixed 12 minutes predates 900-second routes: every personal stage needs the route's whole
+    // execution bound of grant left at dispatch, so a 12-minute renewal could never dispatch a 900-second stage.
+    internal static readonly TimeSpan MaximumWindow = TimeSpan.FromSeconds(Confluxor.Core.PersonalBuildTechnicalBounds.MaximumLeaseSeconds);
+
     internal bool Valid =>
         (Projection is { Valid: true } ? CurrentTaskRevision != TaskRevision :
             CurrentTaskRevision is null && ProviderIssueRevision is null && InstructionSha256 is null) &&
@@ -37,7 +42,7 @@ internal sealed record AcceptedIntentExecutionRenewal(Guid Workspace, Guid Princ
             (Continuity is null ? AuthorRecovery.PreviousQualification is null :
                 AuthorRecovery.PreviousQualification is { } previous && previous != Qualification)) &&
         StartsAt.Offset == TimeSpan.Zero && ExpiresAt.Offset == TimeSpan.Zero && StartsAt > DateTimeOffset.UnixEpoch &&
-        ExpiresAt > StartsAt && ExpiresAt - StartsAt <= TimeSpan.FromMinutes(12);
+        ExpiresAt > StartsAt && ExpiresAt - StartsAt <= MaximumWindow;
 
     internal bool Replaces(DateTimeOffset originalExpiry) => StartsAt >= originalExpiry;
 

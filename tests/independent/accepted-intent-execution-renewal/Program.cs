@@ -32,7 +32,13 @@ Require(!renewal.Current(starts.AddTicks(-1), renewal.ExpiresAt), "Future window
 Require(renewal.Current(starts, renewal.ExpiresAt), "Renewed window");
 Require(!renewal.Current(renewal.ExpiresAt, renewal.ExpiresAt), "Expired window");
 Require(!renewal.Current(starts, renewal.ExpiresAt.AddTicks(-1)), "Short provider authority");
-Require(!(renewal with { ExpiresAt = renewal.ExpiresAt.AddTicks(1) }).Valid, "Unbounded window");
+// The bound is the personal Build lease maximum (60 minutes), not the former 12 minutes, which could never cover a
+// 900-second route's stage. One tick beyond it is still refused.
+Require(AcceptedIntentExecutionRenewal.MaximumWindow == TimeSpan.FromHours(1), "Lease-bounded window");
+Require((renewal with { ExpiresAt = starts.AddMinutes(12).AddTicks(1) }).Valid, "A 900-second route needs more than 12 minutes");
+Require((renewal with { ExpiresAt = starts + AcceptedIntentExecutionRenewal.MaximumWindow }).Valid, "Longest renewal window");
+Require(!(renewal with { ExpiresAt = starts + AcceptedIntentExecutionRenewal.MaximumWindow + TimeSpan.FromTicks(1) }).Valid,
+    "Unbounded window");
 Require(!(renewal with { StartsAt = starts.ToOffset(TimeSpan.FromHours(1)) }).Valid, "UTC required");
 var admittedRevision = new string('f', 64);
 Require((renewal with { AdmittedGrantRevision = admittedRevision }).Valid &&

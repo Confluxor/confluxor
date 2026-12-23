@@ -6,7 +6,7 @@ using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Inference;
 
-// Adversarial and exact-boundary coverage for compact stage requests (C1) and for the
+// Adversarial and exact-boundary coverage for compact stage requests and their sender permit (C1) and for the
 // classification that lets a Build block with InputLimitExceeded instead of a deadline (C2).
 const string model = "gpt-6.2-sol";
 var passed = 0;
@@ -183,6 +183,67 @@ Check(carried.Valid && withEvidence.Valid && withEvidence.ReviewEvidenceSha256 =
     withEvidence.WithReviewEvidence(null) == carried, "a carried author record validates its identity and evidence digest");
 var roundTrip = JsonSerializer.Deserialize(JsonSerializer.Serialize(withEvidence), typeof(BuildAuthorCarryover)) as BuildAuthorCarryover;
 Check(roundTrip == withEvidence, "a carried author record round-trips through JSON");
+
+// 7. The permit to the dedicated sender. Every hop bounds it by the route's serialized request limit plus
+//    PermitMetadataBytes, which holds only when the permit escapes its prompt as the transmitted request does.
+//    Metadata is at its largest: 128-character provider and task, every optional member present.
+var permitScope = new ScheduledProviderScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+    new string('t', 128), "2147483647:2147483647");
+var permitBinding = new ProviderDispatchBinding(permitScope.Workspace, permitScope.Member, permitScope.WorkId, permitScope.Dispatch,
+    long.MaxValue, new string('p', 128), model, ExecutionFunding.Subscription, new string('A', 64), new string('f', 64),
+    permitScope.Revision, new string('b', 64))
+    { PersonalProviderManagedSubscription = true, CredentialGeneration = Guid.NewGuid(), StableBuildRoute = new string('S', 64) };
+var issued = new DateTimeOffset(2026, 12, 23, 23, 59, 59, TimeSpan.Zero).AddTicks(9999999);
+DedicatedProviderSender.Permit PermitFor(string prompt) => new(1, "exclusive-provider-send-v1", permitScope, new string('c', 64),
+    "https://localhost:65535/v1/dedicated-subscription", model, prompt, new string('d', 64), int.MaxValue, int.MaxValue,
+    new string('v', 128), 0, issued, issued.AddSeconds(900), permitBinding)
+    { WorkspaceSubscriptionInputLimits = new(int.MaxValue, int.MaxValue), LocalInputUpperBound = int.MaxValue };
+var permitParses = true;
+var permitWithinBound = true;
+var historicalBeyondBound = false;
+var permitPromptSameEscaping = true;
+foreach (var request in stageRequests)
+{
+    var prompt = CompactJson.Serialize(request);
+    var permit = PermitFor(prompt);
+    var compactPermit = DedicatedSubscriptionHandoff.SerializePermit(permit);
+    var wire = OpenAiResponsesProvider.SubscriptionPayload(model, prompt);
+    var parsed = JsonSerializer.Deserialize<DedicatedProviderSender.Permit>(compactPermit, QualifiedGateway.Json);
+    permitParses &= parsed is not null && parsed.Prompt == prompt && parsed with { Prompt = "" } == permit with { Prompt = "" } &&
+        strict.GetString(compactPermit) is not null;
+    permitWithinBound &= compactPermit.Length <= wire.Length + PersonalBuildTechnicalBounds.PermitMetadataBytes;
+    historicalBeyondBound |= JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json).Length >
+        wire.Length + PersonalBuildTechnicalBounds.PermitMetadataBytes;
+    // The prompt is escaped identically in the permit and in the transmitted request.
+    var quotedPrompt = Encoding.UTF8.GetString(wire)["{\"model\":\"gpt-6.2-sol\",\"input\":[{\"role\":\"user\",\"content\":".Length..^"}],\"store\":false,\"stream\":true}".Length];
+    permitPromptSameEscaping &= Encoding.UTF8.GetString(compactPermit).Contains("\"prompt\":" + quotedPrompt + ",", StringComparison.Ordinal);
+}
+Check(permitParses, "the sender parses each compact permit to the identical permit, prompt included");
+Check(permitPromptSameEscaping, "the permit escapes its prompt exactly as the transmitted request does");
+Check(permitWithinBound, "every compact permit stays within its request bytes plus PermitMetadataBytes");
+Check(historicalBeyondBound, "the historical default-escaped permit exceeds that bound for markup-heavy prompts");
+// Exact boundary: the largest markup-heavy request a 262144-byte personal route admits has a permit within its
+// PermitBytes bound, which the historical encoding exceeded several times over.
+var routeLimit = new SubscriptionInputLimits(32768, 262144);
+var boundaryPrompt = new string('<', 262144 - personalOverhead);
+var boundaryPermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(boundaryPrompt));
+Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, boundaryPrompt, routeLimit, personalBuild: true) == SubscriptionPayloadFit.Fits &&
+    boundaryPermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(routeLimit.MaximumSerializedBytes) &&
+    JsonSerializer.SerializeToUtf8Bytes(PermitFor(boundaryPrompt), QualifiedGateway.Json).Length >
+        5 * PersonalBuildTechnicalBounds.PermitBytes(routeLimit.MaximumSerializedBytes),
+    $"a request at the exact 262144-byte limit has a permit within PermitBytes ({boundaryPermit.Length} bytes)");
+// A quote-heavy request at the same limit: two bytes per quote in both forms, still within the bound.
+var quotePrompt = new string('"', (262144 - personalOverhead) / 2);
+var quotePermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(quotePrompt));
+Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, quotePrompt, routeLimit, personalBuild: true) == SubscriptionPayloadFit.Fits &&
+    quotePermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(routeLimit.MaximumSerializedBytes),
+    $"a quote-heavy request at the limit has a permit within PermitBytes ({quotePermit.Length} bytes)");
+// The permit stays strictly escaped where JSON requires it and where the sender's line-oriented logs could be affected.
+var hostile = DedicatedSubscriptionHandoff.SerializePermit(PermitFor("a\u0000b\n\u2028\u2029\"\\😀\ue000"));
+var hostileText = Encoding.UTF8.GetString(hostile);
+Check(!hostileText.Any(c => c < 0x20 || c is '\u2028' or '\u2029' || char.IsSurrogate(c) || c == '\ue000') &&
+    JsonSerializer.Deserialize<DedicatedProviderSender.Permit>(hostile, QualifiedGateway.Json)!.Prompt == "a\u0000b\n\u2028\u2029\"\\😀\ue000",
+    "controls, separators, supplementary and private-use characters stay escaped in the permit");
 
 Console.WriteLine($"Compact stage requests: {passed} passed, 0 failed, 0 skipped.");
 return 0;

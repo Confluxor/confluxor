@@ -160,7 +160,8 @@ def draft_refs():
 def issue(state):
     return {"id": 3107, "number": 7, "repository_url": f"https://api.github.com/repos/{NAME}",
             "title": state.get("issueTitle", "Include the lower endpoint"),
-            "body": json.dumps({"operation": "include-lower-bound", "path": "src/range.py", "function": "in_range"}, separators=(",", ":")),
+            "body": state.get("issueBody") or json.dumps({"operation": "include-lower-bound", "path": "src/range.py",
+                                                          "function": "in_range"}, separators=(",", ":")),
             "state": "open", "created_at": "2026-01-01T11:59:59Z", "updated_at": "2026-01-01T12:00:00Z",
             "assignees": [{"id": 42}], "labels": [{"id": state.get("issueLabel", 5302), "name": "confluxor-run"}]}
 

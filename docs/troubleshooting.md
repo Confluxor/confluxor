@@ -1,5 +1,46 @@
 # Troubleshooting
 
+## A Build run blocked at Review with a review that was never dispatched
+
+Symptom: the lifecycle shows `Blocked` at `Review` (resumable to `Reviewing`),
+the author is `Completed` with an exact receipt and a staged output, and no
+review job exists. Runtimes before migration 1058 reported
+`ExecutionDeadlineExceeded` here even when the cause was a review request larger
+than the subscription input limit.
+
+Cause: the review stage could not be resolved. Current runtimes measure the
+exact compact stage request against the enforced subscription byte and word
+limits. A measured excess blocks the run at once with `InputLimitExceeded`
+(reason 23) before any send. Requests are now serialized with compact JSON, so
+markup and non-ASCII source no longer grow sixfold. Quotation marks, reverse
+solidi and controls still double at each JSON layer.
+
+Remedy: apply forward migration 1058, sync the personal catalogue, then renew
+the review with `POST …/renew-admitted-review` and a new operation UUID inside a
+valid `executionRenewal` window. Size the window for the remaining stages at the
+route's execution bound: about 50 minutes for a review, a revision and a final
+review on a 900-second route, within the active provider grant. A shorter window
+is refused with `execution-renewal` and changes nothing. When the run's only stage job is a settled author
+and no review was dispatched, the renewal carries that author forward. Capacity
+is then reserved only for the remaining stages, and a new author call is
+refused. Optionally, send `Content-Type: text/plain; charset=utf-8` with at most
+4,096 bytes of credential-free review evidence, for example the output of a
+failing configured check. Reviewers receive it as evidence to verify, not as
+instructions. Limitations:
+
+- A run whose request still exceeds the limit after compaction blocks again with
+  `InputLimitExceeded`. Reduce the sealed context or use a larger qualified
+  limit, either with its own approval.
+- The historical review quarantine requires an author under the same checkpoint,
+  so it fails closed for carried runs.
+- Stages registered or permits issued before the upgrade keep their original
+  encoding and are refused rather than re-serialized.
+- A permit that still exceeds its bound is refused by the Worker before any send,
+  but its committed dispatch is recorded as uncertain and needs reconciliation.
+  With compact permits this needs more than 8 KiB of permit metadata.
+- A credential pattern in a stage request is still refused without a durable
+  reason.
+
 ## Personal Build author refused before transmission with `execution-window`
 
 Symptom: the sender log shows `stage=database reason=database-authority`, then

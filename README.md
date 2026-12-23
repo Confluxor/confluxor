@@ -92,6 +92,13 @@ debit remains held. Imported Build progression still requires final settlement.
 Imported Builds can name an explicit predecessor. See the [successor workflow](docs/implementation/milestone-v08.md#imported-build-successors).
 The personal Mac sender rebind validates canonical lowercase author recovery permits.
 
+Personal Build stage requests and sender permits use compact JSON. A request
+over its enforced input limit blocks with `InputLimitExceeded` (forward migration
+1058) before any send. A review renewal can carry a completed author forward,
+with optional bounded reviewer evidence, and lasts up to the 60-minute lease
+maximum. These are verified offline and in installed fixtures; pilot acceptance
+is pending. [Carried-author review renewal](docs/deployment/dedicated-provider-sender.md#request-encoding-and-the-carried-author-review-renewal)
+
 ## Architecture
 
 Confluxor keeps one authority boundary for admission, policy, execution,

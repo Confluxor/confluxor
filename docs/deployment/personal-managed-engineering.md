@@ -596,7 +596,12 @@ bind the renewal with `workspace`, `principal`, `operation`, `run`,
 Use the original request digest, Build policy SHA-256, source seal digest
 and selected sender's catalogue qualification digest. Use UTC `startsAt`
 and `expiresAt` values. The window starts at or after the original expiry,
-lasts at most 12 minutes and ends within the active provider grant.
+lasts at most 60 minutes (the longest personal Build lease) and ends within
+the active provider grant. Each remaining stage needs the route's whole
+execution bound of grant left when it is dispatched. A 900-second route
+therefore needs at least 15 minutes for one stage and about 50 minutes for a
+review, a revision and a final review. The former 12-minute limit predates
+900-second routes.
 
 The Worker accepts this inventory only for the installed personal,
 provider-managed subscription Build with separate author and review

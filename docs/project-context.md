@@ -1,5 +1,35 @@
 # Confluxor project context
 
+Replacement F (run 8c5a8283, 23 December 2026) completed its author (dispatch
+afd70ab9, 28,804 output tokens). Its review request then measured 267,697 B,
+over the 262,144 B input limit. The review was never sent, and the run blocked
+at Review with a misleading `ExecutionDeadlineExceeded`. The owner approved three
+general corrections and an in-place recovery of F, with no cancellation, no new
+run and no larger input limit:
+
+- C1: compact JSON stage requests. On F's real output the review request is
+  241,214 B, the revision 246,340–250,893 B and the final review 241,226 B,
+  including the operator evidence. The sender permit is compact too: with the
+  default encoder, F's review permit exceeded its 270,336-byte bound and the
+  installed F-artifact rehearsal recorded an uncertain review dispatch.
+- C2: `InputLimitExceeded` (reason 23, migration 1058) for a measured excess.
+- C3: a review renewal that carries the completed author and optional bounded
+  operator evidence.
+- Renewal window: the fixed 12-minute cap became the 60-minute lease maximum.
+  Every pilot stage needs 900 s of grant left at dispatch, so the cap made a
+  pilot renewal impossible.
+
+Recovery needs capacity only for the three remaining stages (3 × 45,056 tokens
+against 151,420 free under the 448,247 ceiling). Two limits remain under the
+262,144 B bound, and each would block before any send:
+
+- a final review after a revision more than 22% larger than F's author output
+  (over 121,244 B);
+- a revision after a maximum-length review written mostly in quotation marks or
+  reverse solidi.
+
+Pilot installation follows Gemini's independent GO on the exact candidate.
+
 Replacement D (23 December 2026) sealed run 5633945e with a 900 s author window.
 PostgreSQL then refused the author before transmission: migration 1056 still
 limited the database sender authorization to 300 s. The sender attested the

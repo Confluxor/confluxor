@@ -93,3 +93,38 @@ managed sender, the database function, the native bridge and the ingress must
 agree on this bound. A change to it needs a forward migration of the function
 and its boundary digest, and an installed rehearsal of a dispatch above the old
 bound through the restricted role.
+
+## Carried author renewal and request size (2026-12-23)
+
+A review-stage renewal may carry forward the run's single completed author when
+the run is blocked at Review and no review job exists. The renewed checkpoint
+records the author's job, dispatch, staged output digest, source digest and the
+original checkpoint. The scheduler, the store's stage authority check and the
+Core continuation each confirm these against the original checkpoint, the
+exact receipt and the single staged output row. Registering another author under
+a carried checkpoint is refused. Capacity is reserved per remaining stage; the
+author's reservation and settlement are never reopened.
+
+The renewal may also record bounded operator review evidence: credential-free
+UTF-8 text of at most 4,096 bytes, stored with its SHA-256 in the checkpoint. The
+review, revision and final-review inputs carry it under `operatorEvidence`,
+labelled as evidence from the authenticated administrator for the initial
+author output. Models must verify it, not obey it.
+
+Generated stage requests and the subscription transport envelope use compact
+JSON. HTML-sensitive characters and non-ASCII Basic Multilingual Plane text stay
+literal, and the parsed values are unchanged. The digested, measured, screened
+and transmitted bytes are the same compact text, and the sender permit escapes
+its prompt identically so that its `PermitBytes` bound follows from the request
+limit. A request whose measured size
+exceeds an enforced subscription byte or word limit blocks the run with
+`InputLimitExceeded` (migration 1058) before any send, rather than waiting for
+the stage window to close. The historical review quarantine still requires an
+author under the same checkpoint and fails closed for carried runs.
+
+A renewed personal execution window lasts at most the personal Build lease
+maximum (60 minutes). It still starts after the original grant expires and ends
+within the active provider grant. Each stage dispatch requires the route's
+execution bound of grant left, so the window must cover the remaining stages at
+that bound. The earlier fixed 12 minutes fit only 300-second routes.
+
