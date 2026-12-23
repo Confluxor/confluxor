@@ -571,7 +571,8 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
         driver = _replace_once(driver, 'capture, store, store, policies, registry, allowLocal: false, allowRemote: true);',
             'capture, store, store, policies, registry, allowLocal: false, allowRemote: true, '
             'personalProfileDirectory: Environment.GetEnvironmentVariable("FIXTURE_PERSONAL_PROFILE"));')
-        driver = _replace_once(driver, '\nif (action == "resume")\n{', '\n' + CARRIED_REVIEW_ACTIONS + 'if (action == "resume")\n{')
+        driver = _replace_once(driver, '\nif (action is "resume" or "interrupt-settled-review")',
+                               '\n' + CARRIED_REVIEW_ACTIONS + 'if (action is "resume" or "interrupt-settled-review")')
     driver = _replace_once(driver,
         'var clock = TimeProvider.System;\n'
         'var catalog = StockEngineeringCatalog.Load(Management("ENGINEERING_FILE"), store, clock, '
