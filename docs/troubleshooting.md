@@ -26,7 +26,10 @@ is then reserved only for the remaining stages, and a new author call is
 refused. Optionally, send `Content-Type: text/plain; charset=utf-8` with at most
 4,096 bytes of credential-free review evidence, for example the output of a
 failing configured check. Reviewers receive it as evidence to verify, not as
-instructions. Limitations:
+instructions. A credential refresh before the renewal rebinds the sender while
+the run stays Queued and Blocked; runtimes before this correction refused that
+rebind with `Subscription sender history does not match the preserved mixed
+quarantines`. Limitations:
 
 - A run whose request still exceeds the limit after compaction blocks again with
   `InputLimitExceeded`. Reduce the sealed context or use a larger qualified

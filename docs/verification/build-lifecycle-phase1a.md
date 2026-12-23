@@ -515,6 +515,55 @@ script lacked its required PGlite path; native PostgreSQL covered both actual
 migration lineages, and the portable migration inventory and script syntax
 passed separate checks. The pilot has not received this runtime.
 
+## Resumable blocked-run sender rebind
+
+**Finding.** Replacement F (run `8c5a8283`) is Blocked at Review with
+ExecutionDeadlineExceeded. Its only stage job is a Completed, confirmed and
+terminally settled author, and it holds nothing. Its review was never
+dispatched. The carried-author recovery renews that review, but the credential
+must be refreshed first, and a refresh needs a sender rebind. On a private copy
+of the stopped pilot, `MixedSubscriptionHistory` rejected exactly one row: the
+run's own Queued job. No exemption covered a run that waits, uncancelled, for a
+renewal.
+
+**Correction.** A new exemption accepts that shape and nothing wider:
+- the job is Queued, governed, never claimed, dispatched or leased, and
+  unconfirmed;
+- the run is this owner's remote-git Build with a source baseline and policy
+  digest;
+- the lifecycle is Blocked at Review on ExecutionDeadlineExceeded or
+  RunDeadlineExceeded and resumes to Reviewing;
+- at least one stage attempt exists, and every attempt is an author attempt
+  that is Completed, governed, confirmed and terminally settled for this
+  provider, with nothing held;
+- the run itself has no reservation, settlement or draft intent.
+
+Such a run cannot send under the new qualification: its sealed policy names the
+former one until `renew-admitted-review` proves continuity from it.
+
+**Verification.** `tests/independent/pilot/test_resumable_run_rebind.py`
+evaluates the exact generated guard on a private single-user copy of the
+stopped pilot.
+- **Accepted:** the real history; the RunDeadlineExceeded reason; a second
+  settled author attempt.
+- **Refused:**
+  - the run claimed or ungoverned;
+  - the lifecycle Reviewing, another reason, stage or resume target;
+  - the author unconfirmed, its settlement unconfirmed, holding, in
+    reconciliation, ungoverned or for another provider;
+  - a settled or live review attempt;
+  - no attempt at all;
+  - a run reservation or draft intent;
+  - three weakened variants of the new clauses.
+- **Outcome:** 3 accepted, 20 refused, exit 0, with the pilot database inventory
+  unchanged.
+- **Other guard regressions:** on the corrected guard, all exit 0 on the same
+  history:
+  - `test_unresolved_run_rebind.py`: its current-history case is accepted
+    again, 40 refused;
+  - `test_terminal_run_rebind.py`: 26 refused;
+  - `test_blocked_run_rebind.py`: 17 refused.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

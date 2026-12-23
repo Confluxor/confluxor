@@ -18,6 +18,10 @@ run and no larger input limit:
 - Renewal window: the fixed 12-minute cap became the 60-minute lease maximum.
   Every pilot stage needs 900 s of grant left at dispatch, so the cap made a
   pilot renewal impossible.
+- Rebind guard: a run Blocked at Review after a settled author, waiting for its
+  carried-author renewal, is inert history for a sender rebind. Before this, the
+  guard refused the credential rotation that F's recovery needs, on the real
+  pilot history (validate, 22:59Z on 2026-12-23).
 
 Recovery needs capacity only for the three remaining stages (3 × 45,056 tokens
 against 151,420 free under the 448,247 ceiling). Two limits remain under the

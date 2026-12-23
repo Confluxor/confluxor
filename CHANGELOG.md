@@ -58,6 +58,25 @@
   expiry, end within the active provider grant and bind the exact sealed
   intent. The `accepted-intent-execution-renewal` boundary now checks that a
   60-minute window is accepted and one tick more is refused.
+- Let a subscription sender rebind proceed while a Build run waits, blocked at
+  Review, for its carried-author renewal. A credential refresh needs a sender
+  rebind, but the Host's mixed-history guard (`MixedSubscriptionHistory`)
+  treated such a run's Queued job as live history. It refused the rotation the
+  recovery depends on, and the only alternative was to cancel the run. The guard
+  now also treats as inert a run that meets all of these conditions:
+  - its job is Queued, governed and never claimed, dispatched or leased;
+  - its lifecycle is Blocked at Review on ExecutionDeadlineExceeded or
+    RunDeadlineExceeded and resumes to Reviewing;
+  - it holds, settles and publishes nothing itself;
+  - every one of its stage attempts (at least one) is an author attempt that is
+    Completed, governed, confirmed and terminally settled with nothing held.
+
+  Such a run's sealed policy names its former qualification, so it can send
+  nothing under the new one until `renew-admitted-review` proves continuity. A
+  review or other attempt, a claim, a live, unsettled or holding attempt, a
+  publication intent, and any other lifecycle, stage, reason or resume target
+  still refuse. New explicit pilot regression `test_resumable_run_rebind.py`:
+  3 accepted, 20 refused, including three weakened clauses.
 - Add `V093CompactStageRequest` (31 adversarial serialization, envelope,
   sender-permit, exact boundary and evidence-bound checks) and the T05 PostgreSQL class
   `T05CarriedBuildAuthorAcceptance` (both lineages). Add the installed in-flight

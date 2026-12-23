@@ -190,6 +190,8 @@ internal static class MacLocalPostgreSql
         // Its original uncertain review must remain in the verified manifest.
         // A terminal Build run whose every stage attempt settled with nothing held is
         // likewise inert; an unsettled or holding stage still blocks the rebind.
+        // So is a run blocked on a deadline at Review whose author attempts all settled,
+        // until a carried-author renewal proves continuity and resumes it.
         return $$"""
             IF EXISTS (
                 WITH expected(job, dispatch, qualification) AS (VALUES {{expected}}),
@@ -355,6 +357,48 @@ internal static class MacLocalPostgreSql
                                   AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
                                       WHERE r.job_id=child.job_id
                                         AND (r.held_amount<>0 OR r.actual_amount IS DISTINCT FROM 0))))
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
+                    /* A Build run the scheduler blocked on a pinned deadline at Review, after its author attempts
+                       finished and before any review attempt, is inert until an explicit carried-author renewal
+                       resumes it. Its job is Queued, governed and never claimed, dispatched or leased; its lifecycle
+                       is Blocked at Review and resumes to Reviewing; it holds, settles and publishes nothing itself;
+                       and each stage attempt (there is at least one) is an author attempt that is Completed, governed,
+                       confirmed and terminally settled for this provider with nothing held. Its sealed policy names
+                       its former qualification, so it sends nothing under a new one unless that renewal proves
+                       continuity. A review or other attempt, a claimed, leased, unsettled or holding shape, and any
+                       other lifecycle, stage, reason or resume target still block. */
+                    AND NOT (j.state={{(int)ScheduledState.Queued}} AND j.governed
+                        AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
+                        AND NOT j.terminal_confirmed
+                        AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
+                            JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
+                            JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
+                            WHERE i.run_id=j.job_id
+                              AND i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                              AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
+                              AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
+                              AND run.state={{(int)Confluxor.Core.Workflows.BuildRunState.Blocked}}
+                              AND run.stage={{(int)Confluxor.Core.Workflows.BuildStage.Review}}
+                              AND run.resume_to={{(int)Confluxor.Core.Workflows.BuildRunState.Reviewing}}
+                              AND run.blocked_reason IN (
+                                  {{(int)Confluxor.Core.Workflows.BuildReasonCode.ExecutionDeadlineExceeded}},
+                                  {{(int)Confluxor.Core.Workflows.BuildReasonCode.RunDeadlineExceeded}}))
+                        AND EXISTS (SELECT FROM orchestration.scheduled_jobs authored
+                            WHERE starts_with(authored.work_reference,
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':'))
+                        AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
+                            WHERE starts_with(stage.work_reference,
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':')
+                              AND NOT (split_part(stage.work_reference, ':', 4)='author'
+                                  AND stage.provider_id=j.provider_id AND stage.governed
+                                  AND stage.state={{(int)ScheduledState.Completed}} AND stage.terminal_confirmed
+                                  AND stage.dispatch_id IS NOT NULL
+                                  AND EXISTS (SELECT FROM accounting.settlement_events settled
+                                      WHERE settled.job_id=stage.job_id AND settled.terminal_confirmed)
+                                  AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
+                                      WHERE held.job_id=stage.job_id AND held.held_amount<>0)))
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
