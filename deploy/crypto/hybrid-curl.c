@@ -94,6 +94,11 @@ static int check_cancel(void *state, curl_off_t a, curl_off_t b, curl_off_t c, c
     return transfer->cancel();
 }
 
+/* Whole-transfer bounds. Earlier exports keep the fixed 300 s bound. Version 2 of the revocation transfer
+ * takes the caller's bound, which must be at least 1 s and at most 900 s. */
+#define FIXED_TRANSFER_MS 300000L
+#define MAXIMUM_TRANSFER_SECONDS 900
+
 struct revocation_bundle {
     const unsigned char *pem;
     int length;
@@ -135,7 +140,7 @@ static CURLcode require_revocation(CURL *easy, void *context, void *data)
 /* The managed caller bounds all buffers. The easy handle owns exactly one transfer. */
 static int transfer_request(const char *url, const char *method, char *headers,
     const unsigned char *body, int body_length, const unsigned char *root, int root_length,
-    const unsigned char *pin, const struct revocation_bundle *revocation,
+    const unsigned char *pin, const struct revocation_bundle *revocation, long transfer_ms,
     receive_fn receive, cancel_fn cancel, int *status)
 {
     if (getenv("SSLKEYLOGFILE"))
@@ -187,7 +192,7 @@ static int transfer_request(const char *url, const char *method, char *headers,
     SET(CURLOPT_NETRC, CURL_NETRC_IGNORED);
     SET(CURLOPT_NOSIGNAL, 1L);
     SET(CURLOPT_CONNECTTIMEOUT_MS, 5000L);
-    SET(CURLOPT_TIMEOUT_MS, 300000L);
+    SET(CURLOPT_TIMEOUT_MS, transfer_ms);
     SET(CURLOPT_HTTPHEADER, list);
     if (body_length >= 0) {
         SET(CURLOPT_POSTFIELDS, body_length ? (const char *)body : "");
@@ -224,7 +229,7 @@ EXPORT int ox_curl_transfer(const char *url, const char *method, char *headers,
     const unsigned char *pin, receive_fn receive, cancel_fn cancel, int *status)
 {
     return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
-        NULL, receive, cancel, status);
+        NULL, FIXED_TRANSFER_MS, receive, cancel, status);
 }
 
 EXPORT int ox_curl_transfer_revocation_v1(const char *url, const char *method, char *headers,
@@ -236,7 +241,23 @@ EXPORT int ox_curl_transfer_revocation_v1(const char *url, const char *method, c
         return CURLE_SSL_CRL_BADFILE;
     struct revocation_bundle bundle = { crls, crl_length };
     return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
-        &bundle, receive, cancel, status);
+        &bundle, FIXED_TRANSFER_MS, receive, cancel, status);
+}
+
+/* The version 1 revocation transfer with an explicit whole-transfer bound in seconds. The bound is
+ * required, and a value outside 1..900 s is refused before any connection. */
+EXPORT int ox_curl_transfer_revocation_v2(const char *url, const char *method, char *headers,
+    const unsigned char *body, int body_length, const unsigned char *root, int root_length,
+    const unsigned char *pin, const unsigned char *crls, int crl_length, int transfer_seconds,
+    receive_fn receive, cancel_fn cancel, int *status)
+{
+    if (transfer_seconds < 1 || transfer_seconds > MAXIMUM_TRANSFER_SECONDS)
+        return CURLE_BAD_FUNCTION_ARGUMENT;
+    if (!root || root_length <= 0 || !crls || crl_length <= 0 || crl_length > 8 * 1024 * 1024)
+        return CURLE_SSL_CRL_BADFILE;
+    struct revocation_bundle bundle = { crls, crl_length };
+    return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
+        &bundle, (long)transfer_seconds * 1000L, receive, cancel, status);
 }
 
 /* Separate ABI for a guarded, bodyless connector request. The caller owns

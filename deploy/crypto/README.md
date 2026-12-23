@@ -31,6 +31,38 @@ loading it. Check source signatures and the installed binary, review transitive
 licences, preserve original notices, and capture the platform SBOM/CBOM inputs.
 The solution build does not package native transport binaries.
 
+### Transfer bounds
+
+`ox_curl_transfer` and `ox_curl_transfer_revocation_v1` keep a fixed 300 s
+whole-transfer bound. `ox_curl_transfer_revocation_v2` takes the same inputs as
+version 1 plus an explicit bound in seconds. It refuses a bound outside
+1..900 s with `CURLE_BAD_FUNCTION_ARGUMENT` before any connection. The pinned
+personal subscription transport passes the route's configured timeout. The
+Worker refuses a bound above 300 s when the pinned library lacks version 2,
+and refuses a `hybrid-required` route above 300 s, because that policy uses the
+fixed-bound transfer. Verify with
+`tests/independent/crypto/native-curl/test_timed_revocation_transfer.py` (loopback
+TLS 1.3 X25519MLKEM768, synthetic CA and CRLs) and the managed
+`tests/Confluxor.Workflows.Tests/subscription_timed_transfer_fixture.py`.
+
+### Darwin ARM64 reference build
+
+From a toolchain directory that holds the static curl 8.23.0 and OpenSSL 4.1.1
+installation (`lib/libcurl.a`, `lib/libssl.a`, `lib/libcrypto.a`, `include/`),
+the reference bridge is built with the system compiler:
+
+```sh
+/usr/bin/cc -std=c11 -O2 -Wall -Wextra -Werror -dynamiclib -install_name libconfluxor-oauth.dylib \
+  -I"$TOOLCHAIN/include" deploy/crypto/hybrid-curl.c \
+  "$TOOLCHAIN/lib/libcurl.a" "$TOOLCHAIN/lib/libssl.a" "$TOOLCHAIN/lib/libcrypto.a" \
+  -lz -framework SystemConfiguration -framework CoreFoundation -o bridge.dylib
+```
+
+Applied to the 2026-12-14 source, this command reproduced the installed reference
+bridge byte for byte (SHA-256 `672c738b…91ca2`). Record the SHA-256 of each build and
+check its exports, `otool -L` dependencies and `ox_curl_initialize() == 1` before
+pinning it.
+
 ### Git branch transfer over supervised OpenSSH
 
 A trusted POSIX deployment can supply a per-repository `GitOpenSshProfile`

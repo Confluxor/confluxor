@@ -330,6 +330,32 @@ back each mutation. It applies exactly the row change `run cancel` makes.
   358,047. It was admitted at exactly 358,048, which leaves 180,224 free, the
   four-call demand. All 33 steps passed (exit 0). F1, the qualification job
   (inert) and every unrelated record were unchanged.
+- **Configurable transfer bound (23 December 2026):** offline only, with no provider contact.
+  - The rebuilt bridge (SHA-256 `7b4990c9…88f9`) passes
+    `tests/independent/crypto/native-curl/test_timed_revocation_transfer.py`, 8 cases:
+    - a silent peer ends with code 28 after 2.0 s;
+    - a 3 s response completes within a 6 s bound;
+    - 900 is accepted, and 0, −1 and 901 are refused before any connection;
+    - a revoked leaf is refused;
+    - version 1 still works.
+  - The managed fixture `subscription_timed_transfer_fixture.py` passes 7 checks:
+    - version 2 is selected and applied;
+    - a cancelled transfer reports exactly its 1,000 received bytes;
+    - 901 is refused;
+    - the unchanged reference bridge `672c738b…` refuses 301 and still serves 300.
+  - `test_connection_window.py` passes 7 cases, confirming that the ingress accepts 41–910 s.
+  - Also passing:
+    - the existing OAuth revocation fixture, 10 checks on the rebuilt bridge;
+    - the Build lifecycle checks;
+    - the dedicated provider sender suite, 56 checks, including the real ingress window;
+    - the solution suites: app 231/231 and persistence 94/94;
+    - the default Workflows suite, exit 0.
+  - The persistence count of 94 needed one fix. The embedded migration identity
+    check had listed only migrations 1–52 since 0e5a81bc and was failing as a
+    result; it now covers 1–56.
+  - The default Workflows suite was run from a copy outside `~/Documents`.
+    Inside `~/Documents` it stops at `StockCatalogChecks`, because the macOS
+    file-consent guard refuses Docker paths there. That guard behaves as designed.
 - **Installed journeys on the candidate:** these five pass:
   - `PersonalRevision`;
   - `DurableFundedImportedBuild`;

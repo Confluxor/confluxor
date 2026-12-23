@@ -216,10 +216,10 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
                 return Invalid("output-bytes", usage) with { OutputLimitExceeded = true };
             return Result(ExecutionStatus.Succeeded, text, usage);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
             var status = token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut;
-            ObserveInterruption(status);
+            ObserveInterruption(status, ex);
             return Result(status);
         }
         catch (HttpRequestException ex) when (subscription && route.PersonalBuildBudget is not null &&
@@ -229,7 +229,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
-            ObserveInterruption(ExecutionStatus.UnknownProviderOutcome);
+            ObserveInterruption(ExecutionStatus.UnknownProviderOutcome, ex);
             Confluxor.Core.Observability.EngineTrace.TransportFailed();
             return Result(ExecutionStatus.UnknownProviderOutcome) with
                 { UnavailableAdapter = Confluxor.Core.Observability.GovernanceAdapter.Network };
@@ -238,11 +238,14 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or DecoderFallbackException)
         { return Invalid(phase, observedUsage); }
 
-        void ObserveInterruption(ExecutionStatus status)
+        // Diagnostics carry only a byte count from the native transport, never response content.
+        void ObserveInterruption(ExecutionStatus status, Exception error)
         {
             if (subscription && dispatch is { } identity)
                 Console.Error.WriteLine(FormattableString.Invariant(
-                    $"Subscription response interrupted: dispatch={identity} phase={phase} status={status} elapsedMs={(long)Stopwatch.GetElapsedTime(start).TotalMilliseconds}"));
+                    $"Subscription response interrupted: dispatch={identity} phase={phase} status={status} elapsedMs={(long)Stopwatch.GetElapsedTime(start).TotalMilliseconds}") +
+                    (Confluxor.Worker.Transport.IObservedTransfer.Find(error) is { } received
+                        ? FormattableString.Invariant($" receivedBytes={received}") : ""));
         }
     }
 

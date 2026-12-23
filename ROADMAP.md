@@ -1,5 +1,13 @@
 # Confluxor roadmap
 
+Replacement C's author (run 2b0246b1) was also cut off at 298.5 s. That makes two
+consecutive authors stopped by the fixed transfer bound. The bound is now
+configurable up to 900 s across the managed limits, a version 2 native bridge
+export and the macOS ingress. Configured values are unchanged until an operator
+raises them. Replacement D will raise only the Author stages and the route, with
+a rebuilt bridge and ingress, then rebind and run within the approved four-call
+limit.
+
 Replacement run 751070f6's author call was cut off at the 300 s native transport
 bound. The sender had claimed it but recorded no outcome, so supported
 reconciliation cannot settle it, and Confluxor counts it at its full assumed

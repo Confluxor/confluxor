@@ -9,7 +9,10 @@ internal static class PersonalSubscriptionTransport
 {
     private sealed record Selection(int Version, string LibrarySha256, string RootSha256, string RevocationsSha256);
 
-    internal static Func<Uri, string, HttpMessageHandler> Load(string directory, string pin, Uri endpoint, int maximumResponseBytes)
+    /// <summary>Loads the pinned native transport. Each transfer is bounded natively by transferSeconds, the route's
+    /// configured timeout, so the managed permit deadline still ends a send first.</summary>
+    internal static Func<Uri, string, HttpMessageHandler> Load(string directory, string pin, Uri endpoint, int maximumResponseBytes,
+        int transferSeconds)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
@@ -34,8 +37,10 @@ internal static class PersonalSubscriptionTransport
             selection.RevocationsSha256, 8 * 1024 * 1024);
         var transport = HybridCurlTransport.Load(Path.Combine(root, "bridge.dylib"), selection.LibrarySha256);
         transport.RequireRevocationSupport();
+        // Refuse at load, not at the first send, when the library cannot apply the configured bound.
+        transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds).Dispose();
         return (request, policy) => request == endpoint && policy == "tls13"
-            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes)
+            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds)
             : throw new InvalidOperationException("The request is outside the selected subscription transport.");
     }
 }

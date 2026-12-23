@@ -484,8 +484,11 @@ receiver shutdown allowance follows the installed execution budget.
 
 The macOS TLS ingress keeps the existing 40-second connection limit for the
 compatibility route. A longer qualified provider window gets up to ten
-additional seconds for setup and response handoff, within a 310-second hard
-limit. This connection allowance preserves the signed provider deadline.
+additional seconds for setup and response handoff, within a 910-second hard
+limit (a 900-second provider window plus ten seconds). Before this change the
+hard limit was 310 seconds, so a route above 300 seconds needs a rebuilt ingress
+selected as an ingress-only upgrade (below). This connection allowance preserves
+the signed provider deadline.
 The receiver still requires the exact pinned ingress executable.
 
 For an explicitly approved ingress-only upgrade, keep the enrolled settings
@@ -550,8 +553,17 @@ used without a stored input override.
 
 #### Fixed implementation bounds
 
-- The pinned TLS bridge defines a 256 KiB request buffer and a 300-second
-  transfer deadline. Serialized personal subscription input remains within
+- The pinned TLS bridge defines a 256 KiB request buffer. The personal
+  subscription transfer is bounded by the route's `timeoutSeconds`, at most 900
+  seconds, through the bridge's `ox_curl_transfer_revocation_v2`; earlier
+  exports keep a fixed 300-second deadline. A route above 300 seconds needs a
+  bridge with that export and fails closed at sender startup without it, and
+  `hybrid-required` routes stay at or below 300 seconds. The operator-selected
+  route timeout, the installed `personalBuildBudget` ceilings and each Build
+  stage's `startToCloseSeconds` set the effective bound; 900 seconds is only the
+  technical maximum. Every dispatch still needs that much remaining grant and
+  credential validity, and the credential refresh lead grows with the largest
+  provider stage (`max(120, stage + 10)` seconds). Serialized personal subscription input remains within
   that request buffer. A bounded metadata allowance and exact base64 framing
   determine the separate signed permit and envelope bounds.
 - The staged output store and reader share a 256 KiB per-response allocation

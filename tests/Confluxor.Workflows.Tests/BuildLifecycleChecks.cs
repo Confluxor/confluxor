@@ -21,8 +21,10 @@ internal static class BuildLifecycleChecks
         var equivalent = policy with { Stages = [.. policy.Stages] };
         Require(policy == equivalent && policy.GetHashCode() == equivalent.GetHashCode() &&
             policy.Digest() == equivalent.Digest(), "stable policy identity across durable copies");
-        var oversized = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 301 }) };
+        var oversized = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 901, ScheduleToCloseSeconds = 961 }) };
         Require(oversized.Validate().Contains("Stages.Author.StartToCloseSeconds"), "transport ceiling");
+        var longest = policy with { Stages = policy.Stages.SetItem(1, limits with { StartToCloseSeconds = 900, ScheduleToCloseSeconds = 960 }) };
+        Require(longest.Validate().IsEmpty, "a provider stage may use the whole configured transport ceiling");
         var verifyIndex = (int)BuildStage.Verify - 1;
         var verifyLimit = limits with { StartToCloseSeconds = 600, ScheduleToCloseSeconds = 660 };
         Require((policy with { Stages = policy.Stages.SetItem(verifyIndex, verifyLimit) }).Validate().IsEmpty &&

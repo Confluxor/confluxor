@@ -69,6 +69,11 @@ if (args is ["--chatgpt-oauth-revocation-fixture", var uri, var root, var crls, 
     await ChatGptOAuthTrustChecks.Fixture(uri, root, crls, expected);
     return;
 }
+if (args is ["--subscription-timed-transfer-fixture", var timedUri, var timedRoot, var timedCrls, var timedSeconds, var timedExpected])
+{
+    await SubscriptionTimedTransferChecks.Fixture(timedUri, timedRoot, timedCrls, timedSeconds, timedExpected);
+    return;
+}
 if (args is ["--chatgpt-oauth-reauthorization"])
 {
     await ChatGptOAuthReauthorizationChecks.RunAsync();

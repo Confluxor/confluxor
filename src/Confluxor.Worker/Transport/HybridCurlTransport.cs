@@ -6,6 +6,20 @@ using System.Text;
 
 namespace Confluxor.Worker.Transport;
 
+/// <summary>A failed or interrupted transfer that reports how many response body bytes it had received.</summary>
+internal interface IObservedTransfer
+{
+    long ReceivedBytes { get; }
+
+    /// <summary>The received count from the first observed transfer in an exception chain, if any.</summary>
+    static long? Find(Exception? error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+            if (current is IObservedTransfer observed) return observed.ReceivedBytes;
+        return null;
+    }
+}
+
 /// <summary>Operator-provisioned libcurl/OpenSSL transport. The native transfer checks the live TLS session.</summary>
 internal sealed class HybridCurlTransport
 {
@@ -17,10 +31,16 @@ internal sealed class HybridCurlTransport
 
     private readonly Transfer transfer;
     private readonly RevocationTransfer? revocationTransfer;
+    private readonly TimedRevocationTransfer? timedRevocationTransfer;
     internal HybridCurlSource? Source { get; }
 
-    private HybridCurlTransport(Transfer transfer, HybridCurlSource? source, RevocationTransfer? revocationTransfer) =>
-        (this.transfer, Source, this.revocationTransfer) = (transfer, source, revocationTransfer);
+    private HybridCurlTransport(Transfer transfer, HybridCurlSource? source, RevocationTransfer? revocationTransfer,
+        TimedRevocationTransfer? timedRevocationTransfer) =>
+        (this.transfer, Source, this.revocationTransfer, this.timedRevocationTransfer) =
+            (transfer, source, revocationTransfer, timedRevocationTransfer);
+
+    /// <summary>Whether the pinned library applies a caller-selected whole-transfer bound.</summary>
+    internal bool SupportsTimedRevocation => timedRevocationTransfer is not null;
 
     internal static HybridCurlTransport RequireConfigured() => Configured.Value;
 
@@ -52,7 +72,9 @@ internal sealed class HybridCurlTransport
                 throw new InvalidOperationException("The native HTTPS library has an unsupported backend or version.");
             var revocation = NativeLibrary.TryGetExport(handle, "ox_curl_transfer_revocation_v1", out var symbol)
                 ? Marshal.GetDelegateForFunctionPointer<RevocationTransfer>(symbol) : null;
-            return new(transfer, HybridCurlSource.TryLoad(handle), revocation);
+            var timed = revocation is not null && NativeLibrary.TryGetExport(handle, "ox_curl_transfer_revocation_v2", out var timedSymbol)
+                ? Marshal.GetDelegateForFunctionPointer<TimedRevocationTransfer>(timedSymbol) : null;
+            return new(transfer, HybridCurlSource.TryLoad(handle), revocation, timed);
         }
         catch
         {
@@ -79,11 +101,18 @@ internal sealed class HybridCurlTransport
             throw new InvalidOperationException("The pinned HTTPS library lacks the required revocation profile.");
     }
 
-    internal HttpMessageHandler HandlerWithRevocation(Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls, int maximumResponse)
+    /// <summary>A revocation-checked handler. Without transferSeconds the library's fixed bound applies. A bound above
+    /// that fixed bound requires the version 2 transfer and is refused here, before any connection, when it is absent.</summary>
+    internal HttpMessageHandler HandlerWithRevocation(Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls, int maximumResponse,
+        int? transferSeconds = null)
     {
         RequireRevocationSupport();
         if (crls.Length is <= 0 or > 8 * 1024 * 1024)
             throw new InvalidOperationException("The revocation bundle is absent or exceeds its limit.");
+        if (transferSeconds is < 1 or > Confluxor.Core.PersonalBuildTechnicalBounds.TransportSeconds ||
+            transferSeconds > Confluxor.Core.PersonalBuildTechnicalBounds.FixedNativeTransferSeconds && timedRevocationTransfer is null)
+            throw new InvalidOperationException("The pinned HTTPS library cannot apply the configured transfer bound.");
+        var timed = transferSeconds is { } seconds && timedRevocationTransfer is not null ? seconds : (int?)null;
         using var root = X509CertificateLoader.LoadCertificate(trustAnchorDer);
         byte[] rootPem = Encoding.ASCII.GetBytes(root.ExportCertificatePem());
         return new HandlerImpl(TransferWithRevocation, permits, rootPem, null, maximumResponse);
@@ -91,8 +120,11 @@ internal sealed class HybridCurlTransport
         int TransferWithRevocation(string url, string method, byte[] headers, byte[]? body, int bodyLength,
             byte[]? rootBytes, int rootLength, byte[]? pin, Receive receive, Cancel cancel, out int status)
         {
-            var result = revocationTransfer!(url, method, headers, body, bodyLength, rootBytes, rootLength, pin, crls,
-                crls.Length, receive, cancel, out status);
+            var result = timed is { } bound
+                ? timedRevocationTransfer!(url, method, headers, body, bodyLength, rootBytes, rootLength, pin, crls,
+                    crls.Length, bound, receive, cancel, out status)
+                : revocationTransfer!(url, method, headers, body, bodyLength, rootBytes, rootLength, pin, crls,
+                    crls.Length, receive, cancel, out status);
             // libcurl TLS connect, peer verification and CRL file errors. Keep provider data out of diagnostics.
             if (result is 35 or 60 or 82)
                 throw new HttpRequestException(HttpRequestError.SecureConnectionError, "OAuth TLS verification failed.");
@@ -114,15 +146,29 @@ internal sealed class HybridCurlTransport
         byte[]? root, int rootLength, byte[]? pin, byte[] crls, int crlLength, Receive receive, Cancel cancel, out int status);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int TimedRevocationTransfer([MarshalAs(UnmanagedType.LPUTF8Str)] string url,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string method, byte[] headers, byte[]? body, int bodyLength,
+        byte[]? root, int rootLength, byte[]? pin, byte[] crls, int crlLength, int transferSeconds,
+        Receive receive, Cancel cancel, out int status);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Receive(IntPtr bytes, nuint length, int header);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Cancel();
 
-    internal sealed class HybridTransferException(int nativeCode)
-        : HttpRequestException("Strict HTTPS did not complete an authenticated hybrid transfer.")
+    internal sealed class HybridTransferException(int nativeCode, long receivedBytes = 0)
+        : HttpRequestException("Strict HTTPS did not complete an authenticated hybrid transfer."), IObservedTransfer
     {
         internal int NativeCode { get; } = nativeCode;
+        public long ReceivedBytes { get; } = receivedBytes;
+    }
+
+    /// <summary>A transfer the caller cancelled. It carries only the count of response body bytes already received.</summary>
+    internal sealed class InterruptedTransferException(long receivedBytes, CancellationToken token)
+        : OperationCanceledException("The strict HTTPS transfer was cancelled.", token), IObservedTransfer
+    {
+        public long ReceivedBytes { get; } = receivedBytes;
     }
 
     private sealed class HandlerImpl(Transfer transfer, Func<Uri, bool> permits, byte[]? root, byte[]? pin, int maximumResponse) : HttpMessageHandler
@@ -205,11 +251,12 @@ internal sealed class HybridCurlTransport
                 token.ThrowIfCancellationRequested();
                 var result = transfer(uri.AbsoluteUri, request.Method.Method, headers, body, body?.Length ?? -1,
                     root, root?.Length ?? 0, pin, ReceiveBytes, () => token.IsCancellationRequested ? 1 : 0, out var status);
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested)
+                    throw new InterruptedTransferException(payload.Length, token);
                 if (responseTooLarge)
                     throw new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded, "Strict HTTPS response exceeds its limit.");
                 if (result != 0)
-                    throw new HybridTransferException(result);
+                    throw new HybridTransferException(result, payload.Length);
 
                 var response = new HttpResponseMessage((HttpStatusCode)status)
                 {

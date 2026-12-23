@@ -9,7 +9,8 @@ import Security
 private let chunk = 16 * 1024
 private let maximumConnections = 16
 private let compatibilityConnectionSeconds = 40
-private let maximumConnectionSeconds = 310
+// The managed host supplies the provider duration plus 10 s; the provider duration is at most 900 s.
+private let maximumConnectionSeconds = 910
 private let queue = DispatchQueue(label: "org.confluxor.subscription-ingress")
 
 struct Refused: Error {}

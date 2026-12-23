@@ -1,5 +1,31 @@
 # Changelog
 
+- Make the personal subscription transfer bound configurable up to 900 seconds.
+  It was fixed at 300 seconds in three places: the managed technical bound, the
+  native bridge and the macOS ingress (310 seconds). Two consecutive Issue #50
+  author requests were cut off there at 298.5 seconds.
+  - The bridge adds `ox_curl_transfer_revocation_v2`, which takes an explicit
+    1–900 second bound. Version 1 and the gateway export keep 300 seconds.
+  - The pinned subscription transport passes the route's `timeoutSeconds`. It
+    fails closed when the pinned library lacks version 2 and the bound exceeds
+    300 seconds.
+  - The sender refuses `hybrid-required` routes above 300 seconds.
+  - The ingress accepts connection windows up to 910 seconds.
+  - Interrupted native transfers now log only the count of received body bytes.
+  - Configured values are unchanged, so behaviour stays the same until an
+    operator raises them.
+  - Contract change: the Build lifecycle check now rejects a provider stage of
+    901 seconds instead of 301, and accepts 900.
+  - New coverage:
+    - a ctypes check of the bridge's v2 and v1 exports;
+    - a managed loopback fixture for version selection, fail-closed refusal and
+      byte counts;
+    - an ingress invocation-bound test.
+- Correct the embedded migration identity check: it listed migrations 1–52, but
+  migrations 53–56 were added on 2026-12-20/21 without updating it, so
+  `MigrationTwoEmbedsRelationalAndPrivilegeBoundaries` had failed since
+  0e5a81bc. The exact ordered list and both checksum assertions are unchanged.
+
 - Fix the installed personal and mixed workflow fixtures. They start the funded
   recipient without `run_build`, so the recipient's interruption fields were
   unset and `PersonalRevision` raised AttributeError. That defect dates from

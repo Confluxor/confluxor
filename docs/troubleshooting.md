@@ -1,5 +1,28 @@
 # Troubleshooting
 
+## Personal Build author cut off near 300 seconds
+
+Symptom: the sender log shows `Subscription response interrupted: … phase=transport
+status=Cancelled elapsedMs≈298500` for an Author stage. The stage stays
+`ReviewRequired` with an unresolved request, and its assumed output reservation
+is retained.
+
+Cause: the request reached the configured transfer bound. Before the configurable
+bound, 300 seconds was the fixed maximum in the managed limits, the native bridge
+and the macOS ingress. `Cancelled` means the signed permit deadline ended the send.
+It does not show whether the provider received or completed the request, so
+never treat the request as unsent.
+
+Remedy: raise the route `timeoutSeconds`, the installed `personalBuildBudget`
+ceilings and the Author stages' `startToCloseSeconds` (at most 900 seconds). Then
+install a bridge exporting `ox_curl_transfer_revocation_v2` and an ingress built
+from the current source, as an ingress-only upgrade. Re-pin both, refresh
+catalogue visibility, and rebind the disabled sender. A sender with a longer route
+and an older bridge refuses to start. Keep review stages short. Each dispatch
+needs remaining grant and credential validity of at least its stage bound. Newer
+senders append `receivedBytes=N`, which shows whether any response body had
+arrived.
+
 ## Admitted imported Build review window
 
 If an adopted author is at Review but its personal grant or undispatched

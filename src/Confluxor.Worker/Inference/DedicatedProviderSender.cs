@@ -104,6 +104,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             (route.PersonalBuildBudget is null && route.TimeoutSeconds != PersonalBuildLimits.Compatibility.ExecutionSeconds ||
                 route.PersonalBuildBudget is not null && (personalInstallation is null || !configuration.RequireCommittedHandoff)) || route.OutputSchema is not null || route.RegistrationDirectory is not null ||
             configuration.TransportPolicy is not ("tls13" or "hybrid-required") ||
+            // The unpinned hybrid transfer keeps the native library's fixed bound; a longer route would be cut short.
+            configuration.TransportPolicy == "hybrid-required" &&
+                route.TimeoutSeconds > PersonalBuildTechnicalBounds.FixedNativeTransferSeconds ||
             route.Protocol is not (NativeInferenceRoute.ChatGpt or NativeInferenceRoute.Converse) || !Current())
             return Refused();
 
