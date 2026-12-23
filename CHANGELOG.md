@@ -1,5 +1,10 @@
 # Changelog
 
+- Fix the installed personal and mixed workflow fixtures. They start the funded
+  recipient without `run_build`, so the recipient's interruption fields were
+  unset and `PersonalRevision` raised AttributeError. That defect dates from
+  2a84800b. `FundedImportedBuild` now declares no-interruption defaults, which
+  `run_build` still replaces for each run. No assertion changed.
 - Accept, during stopped-pilot disabled-sender rebind, a cancelled Build run
   that was interrupted at or before a provider stage whose personal
   subscription request is unresolved. This is a general recovery rule, not a

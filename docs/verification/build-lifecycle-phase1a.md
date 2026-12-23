@@ -318,6 +318,29 @@ back each mutation. It applies exactly the row change `run cancel` makes.
   Blocked-run is 3 accepted and 17 refused: `blocked-run-with-stage`, a
   completed and settled stage, moved to accepted under the new run exemption,
   and `blocked-run-with-unsettled-stage` was added as a refusal.
+- **Pre-inference replica rehearsal (23 December 2026):** the product store
+  code ran against a cold copy of the stopped pilot with its five quarantine
+  plans and output policy. Supported reconciliation of the cut-off author
+  answered Conflict and changed nothing. `run cancel` answered Not Found with a
+  stale source or an edited issue, and it applied with a fresh source and the
+  sealed issue text. A repeat answered AlreadyApplied, and the lifecycle stayed
+  Authoring. After cancellation, nothing could lease or retry the cut-off
+  request or the run, including an approved recovery retry. Successor output
+  admission, with the cut-off exposure counted, was refused at 312,992 and
+  358,047. It was admitted at exactly 358,048, which leaves 180,224 free, the
+  four-call demand. All 33 steps passed (exit 0). F1, the qualification job
+  (inert) and every unrelated record were unchanged.
+- **Installed journeys on the candidate:** these five pass:
+  - `PersonalRevision`;
+  - `DurableFundedImportedBuild`;
+  - `DurableNativeDraftRecovery`;
+  - `DurableVerificationFailure` (2 tests);
+  - `PersonalClosedExpiredUnsentReviewInstalledJourney`.
+  `PersonalRevision` had raised AttributeError: the recipient reads the
+  interruption fields, but the personal and mixed workflows start it without
+  `run_build`. That fixture defect dates from 2a84800b. `FundedImportedBuild`
+  now declares no-interruption class defaults, and `run_build` still replaces
+  them for each run. No assertion changed.
 
 
 The fourth pilot activation committed the successor review, but the native

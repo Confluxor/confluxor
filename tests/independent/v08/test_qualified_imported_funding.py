@@ -427,6 +427,13 @@ class FundedRuntime(local.DockerDatabase):
 class FundedImportedBuild(local.QualifiedImportedRuntime):
     Runtime = FundedRuntime
     test_import_revise_review_verify_and_export = None
+    # The recipient reads these. run_build replaces them per run; journeys that start the recipient themselves
+    # (the mixed and personal workflows) interrupt nothing.
+    interrupt_stage = None
+    interrupted_dispatch = None
+    interrupted_dispatches = ()
+    interruption_count = 0
+    rejection = None
 
     def test_subscription(self):
         self.run_build("Subscription", "fixture-subscription", 0)
