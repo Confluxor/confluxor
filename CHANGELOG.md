@@ -1,5 +1,12 @@
 # Changelog
 
+- Extend the unresolved-run rebind regression to histories with several cut-off
+  runs. The subject is the run still live, or the last one, and every other run
+  must already be cancelled. A new negative case per other run checks that
+  making it live again refuses the rebind. On the stopped pilot, with run C live
+  and run B cancelled, the current history is refused and 41 variants are
+  refused. On a replica after cancelling run C, the history is accepted and the
+  terminal and blocked regressions pass.
 - Make the personal subscription transfer bound configurable up to 900 seconds.
   It was fixed at 300 seconds in three places: the managed technical bound, the
   native bridge and the macOS ingress (310 seconds). Two consecutive Issue #50

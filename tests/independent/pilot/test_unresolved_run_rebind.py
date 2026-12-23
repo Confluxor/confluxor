@@ -100,8 +100,16 @@ try:
           AND EXISTS (SELECT FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING (account_id)
               WHERE r.job_id=s.job_id AND a.resource_kind={OUTPUT_TOKENS} AND r.settlement_basis={ASSUMED_CEILING})
         ORDER BY 1;""".split()), "preflight-pair", True).stdout)
-    assert len(found) == 1, "expected exactly one Build run with an unresolved assumed-ceiling request"
-    run, stage = found[0]
+    assert found, "expected a Build run with an unresolved assumed-ceiling request"
+    state_of = {r: re.findall(r'id = "(\d+)"', session(" ".join(f"""SELECT state::text AS id FROM orchestration.scheduled_jobs
+        WHERE job_id='{r}';""".split()), "run-state-" + r[:8], True).stdout)[0] for r, _ in found}
+    live_runs = [pair for pair in found if state_of[pair[0]] == str(QUEUED)]
+    # Several such runs may exist (each cut off, then cancelled). The subject is the one still live, if any;
+    # every other one must already be cancelled, so the current-history verdict depends on the subject alone.
+    assert len(live_runs) <= 1, "more than one live Build run with an unresolved request"
+    run, stage = live_runs[0] if live_runs else found[-1]
+    others = [r for r, _ in found if r != run]
+    assert all(state_of[r] == str(CANCELLED) for r in others), "another unresolved run is not cancelled"
     completed = ids(f"""SELECT s.job_id AS id FROM orchestration.scheduled_jobs s WHERE s.provider_id='{provider}'
         AND s.state={COMPLETED} AND s.terminal_confirmed AND s.work_reference LIKE 'v02-stage:%' ORDER BY 1 LIMIT 1;""",
                     "preflight-completed")
@@ -200,6 +208,9 @@ try:
                                              f"{'0' * 32}:review-v3:{'0' * 64}' WHERE job_id='{completed[0]}'",
                                              f"UPDATE {settlements} SET terminal_confirmed=false "
                                              f"WHERE job_id='{completed[0]}'"],
+        # With several unresolved runs, each one stays covered only while it is itself cancelled and confirmed.
+        **{f"other-run-{other[:8]}-live": cancel + [f"UPDATE {jobs} SET state={QUEUED}, terminal_confirmed=false, reason=0 "
+                                                      f"WHERE job_id='{other}'"] for other in others},
     }
     # Each new clause carries the decision on the real history: removing or tightening one refuses.
     tightened = {
@@ -219,7 +230,8 @@ try:
     expected = {**{k: "accepted" for k in accepted}, **{k: "refused" for k in refused},
                 **{k: "refused" for k in tightened}, "current-history": "refused" if run_live else "accepted"}
     (evidence / "unresolved-run-outcomes.json").write_text(json.dumps(
-        {"run": run, "stage": stage, "runLiveBeforeCancel": run_live, "outcomes": outcomes}, indent=2) + "\n")
+        {"run": run, "stage": stage, "otherCancelledRuns": others, "runLiveBeforeCancel": run_live,
+         "outcomes": outcomes}, indent=2) + "\n")
     wrong = {k: (v, expected[k]) for k, v in outcomes.items() if v != expected[k]}
     assert not wrong, wrong
 finally:
