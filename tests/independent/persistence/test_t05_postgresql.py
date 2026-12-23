@@ -402,6 +402,12 @@ class T05LegacyBuildAdoptionAcceptance(_T05BuildDatabaseFixture, unittest.TestCa
             with self.subTest(lineage=lineage):
                 self.probe(lineage, "build-lifecycle-adoption")
 
+class T05CarriedBuildAuthorAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
+    def test_renewal_carries_completed_author_without_reserving_or_dispatching_it_again(self):
+        for lineage in ('legacy', 'portable'):
+            with self.subTest(lineage=lineage):
+                self.probe(lineage, "build-lifecycle-carryover")
+
 class T05TypedSenderJsonAcceptance(_T05BuildDatabaseFixture, unittest.TestCase):
     def test_typed_binding_projection_keeps_accounting_and_authorization_fields(self):
         for lineage in ('legacy', 'portable'):
@@ -486,11 +492,13 @@ if (action == "typed-sender-json")
     Console.WriteLine($"PASS {args[0]} typed JSONB sender projection preserves funding and authority fields");
     return;
 }
-if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget" or "build-lifecycle-verification" or "build-lifecycle-adoption")
+if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or "build-lifecycle-metered-budget" or "build-lifecycle-verification" or "build-lifecycle-adoption" or "build-lifecycle-carryover")
 {
     var sourceAuthority = action == "build-lifecycle-source-authority";
     var meteredBudget = action == "build-lifecycle-metered-budget";
-    var adoptResult = action == "build-lifecycle-adoption";
+    // A carried author shares the typed subscription author setup of the adoption scenario.
+    var carryResult = action == "build-lifecycle-carryover";
+    var adoptResult = action == "build-lifecycle-adoption" || carryResult;
     var verifyResult = action == "build-lifecycle-verification" || adoptResult;
     var workspace = Guid.NewGuid();
     var actor = Guid.NewGuid();
@@ -1287,6 +1295,11 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check(await store.AcceptBuildStageOutputAsync(executionBinding, checkpoint.Id, output,
             BuildRunEventKind.StageSucceeded, () => true, default),
             "Original completed author advances to independent review");
+        if (carryResult)
+        {
+            await CarriedAuthorScenario();
+            return;
+        }
         var historicReview = child with { Id = Guid.NewGuid(),
             WorkReference = $"v02-stage:{intact.Run:N}:{checkpoint.Id:N}:review:{promptDigest}",
             Resources = [new(outputTokens, 16), new(concurrency, 1)] };
@@ -1465,6 +1478,134 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
                 StringComparison.Ordinal)), "Successor cannot repeat completed author inference");
         Console.WriteLine("PASS typed legacy author adoption and unchanged original accounting");
         return;
+    }
+    async Task CarriedAuthorScenario()
+    {
+        // An exact input-limit fault is durable under the widened lifecycle constraint.
+        var inputLimited = (await store.CreateEngineeringRunIntentAsync(workspace, actor, command with { Operation = Guid.NewGuid() },
+            Resolve, () => true, default)).Intent ?? throw new Exception("Input limit fixture");
+        Check(await store.SealEngineeringSourceAsync(inputLimited, baseline with { Run = inputLimited.Run },
+            (_, requested) => Resolve(requested), () => true, default) is not null, "Input limit fixture source seal");
+        for (var index = 0; index < 2; index++)
+            Check(await store.RecordBuildRunFaultAsync(inputLimited, BuildReasonCode.InputLimitExceeded, default),
+                "An exact input-limit refusal blocks the run idempotently");
+        using (var read = new NpgsqlCommand("""
+            SELECT concat_ws(':',state,stage,blocked_reason,resume_to) FROM orchestration.engineering_runs WHERE run_id=$1
+            """, connection))
+        {
+            read.Parameters.AddWithValue(inputLimited.Run);
+            Check((string?)await read.ExecuteScalarAsync() == $"11:2:{(short)BuildReasonCode.InputLimitExceeded}:2",
+                "InputLimitExceeded is recorded as its own durable reason");
+        }
+
+        var beforeCarry = await store.ReadAsync();
+        Check(await store.RecordBuildRunFaultAsync(intact, BuildReasonCode.ExecutionDeadlineExceeded, default) &&
+            await store.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Blocked, Stage: BuildStage.Review },
+            "The undispatched review blocks without a child attempt");
+        var carryStore = (IAdmittedBuildReviewRenewalStore)store;
+        var carryGraph = verifierGraph! with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(8) };
+        var carryBinding = executionBinding with { RouteVersion = new string('c', 64) };
+        const string evidenceText = "regression-and-docs exit 1: test_parser_contract_and_coverage <mismatch> \"route\"";
+        Task<bool> Renew(EngineeringIntentExecution renewed, EngineeringStageGraph graph, Guid operation,
+            string? evidence = null, Func<bool>? identity = null) =>
+            carryStore.RenewAdmittedReviewAsync(executionBinding, renewed, checkpoint.Id, graph, new string('e', 64), actor,
+                operation, identity ?? (() => true), default, evidence);
+        async Task SetBlockedReason(BuildReasonCode reason)
+        {
+            using var update = new NpgsqlCommand("""
+                UPDATE orchestration.engineering_runs SET blocked_reason=$2 WHERE run_id=$1 AND state=11
+                """, connection);
+            update.Parameters.AddWithValue(intact.Run);
+            update.Parameters.AddWithValue((short)reason);
+            Check(await update.ExecuteNonQueryAsync() == 1, "Disposable blocked-reason fixture");
+        }
+        async Task<short?> ReadBlockedReason()
+        {
+            using var read = new NpgsqlCommand("SELECT blocked_reason FROM orchestration.engineering_runs WHERE run_id=$1", connection);
+            read.Parameters.AddWithValue(intact.Run);
+            return await read.ExecuteScalarAsync() is short value ? value : null;
+        }
+        Check(!await Renew(carryBinding, carryGraph, Guid.NewGuid(), new string('x', 4097)) &&
+            !await Renew(carryBinding, carryGraph, Guid.NewGuid(), "Authorization: Bearer abcdefgh") &&
+            !await Renew(carryBinding, carryGraph, Guid.NewGuid(), "nul\0byte") &&
+            !await Renew(carryBinding, carryGraph, Guid.NewGuid(), " "),
+            "Oversized, credential-bearing, NUL or blank evidence is refused");
+        Check(!await Renew(carryBinding with { GrantRevision = new string('f', 64) }, carryGraph, Guid.NewGuid()) &&
+            !await Renew(carryBinding, carryGraph with { Grants = [] }, Guid.NewGuid()) &&
+            !await Renew(carryBinding, carryGraph, Guid.NewGuid(), identity: () => false),
+            "A carried renewal keeps the grant identity, stage scope and operator identity");
+        await SetBlockedReason(BuildReasonCode.ArtifactIntegrityError);
+        Check(!await Renew(carryBinding, carryGraph, Guid.NewGuid()), "An integrity fault is not an undispatched review");
+        await SetBlockedReason(BuildReasonCode.InputLimitExceeded);
+        Check(await ReadBlockedReason() == (short)BuildReasonCode.InputLimitExceeded, "The input-limit reason is accepted at review");
+        await SetBlockedReason(BuildReasonCode.ExecutionDeadlineExceeded);
+        static string JobState(SchedulingSnapshot snapshot) => string.Join(';', snapshot.Jobs.OrderBy(job => job.Work.Id)
+            .Select(job => $"{job.Work.Id:N}:{job.State}:{job.Version}:{job.DispatchId}"));
+        var afterRefusals = await store.ReadAsync();
+        Check(JobState(afterRefusals) == JobState(beforeCarry) && afterRefusals.Reservations.SequenceEqual(beforeCarry.Reservations),
+            "Refused renewals leave every job and reservation unchanged");
+
+        var carryOperation = Guid.NewGuid();
+        Check(await Renew(carryBinding, carryGraph, carryOperation, evidenceText), "The completed author is carried by the renewal");
+        var renewedCheckpoint = (await store.ReadEngineeringRunAsync(intact.Run, default)).Current!;
+        var carriedAuthor = renewedCheckpoint.Inputs.CarriedBuildAuthor;
+        Check(renewedCheckpoint.Kind == ClarificationEventKind.AuthorityRenewed && carriedAuthor is { Valid: true } &&
+            carriedAuthor.Checkpoint == checkpoint.Id && carriedAuthor.Job == child.Id && carriedAuthor.Dispatch == dispatch &&
+            carriedAuthor.OutputDigest == output.Digest && carriedAuthor.SourceDigest == sourceSeal.Digest &&
+            carriedAuthor.ReviewEvidence == evidenceText &&
+            carriedAuthor.ReviewEvidenceSha256 == BuildAuthorCarryover.Sha256(evidenceText) &&
+            renewedCheckpoint.Inputs.EngineeringIntent == carryBinding &&
+            renewedCheckpoint.Inputs.StageGraph?.QualifiedGrantExpiresAt == carryGraph.QualifiedGrantExpiresAt,
+            "The renewed checkpoint carries the exact author, original checkpoint, output digest and evidence digest");
+        Check(await store.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Reviewing, Stage: BuildStage.Review } carriedClock &&
+            carriedClock.Deadlines(stagePolicy, BuildStage.Review) is not null && await ReadBlockedReason() is null,
+            "The renewal reopens the review window");
+        var afterCarry = await store.ReadAsync();
+        Check(beforeCarry.Reservations.SequenceEqual(afterCarry.Reservations) &&
+            beforeCarry.Settlements.Length == afterCarry.Settlements.Length &&
+            afterCarry.Jobs.Count(job => job.Work.WorkReference.StartsWith($"v02-stage:{intact.Run:N}:", StringComparison.Ordinal)) == 1,
+            "Carrying the author changes no reservation, settlement or stage job");
+        Check(await Renew(carryBinding, carryGraph, carryOperation, evidenceText) && await Renew(carryBinding, carryGraph, carryOperation) &&
+            !await Renew(carryBinding, carryGraph, carryOperation, evidenceText + " changed") &&
+            !await carryStore.RenewAdmittedReviewAsync(carryBinding, carryBinding, renewedCheckpoint.Id, carryGraph,
+                new string('e', 64), actor, Guid.NewGuid(), () => true, default),
+            "The exact renewal replays; it cannot change its evidence or reuse the same grant window");
+        var laterGraph = carryGraph with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(9) };
+        Check(await carryStore.RenewAdmittedReviewAsync(carryBinding, carryBinding, renewedCheckpoint.Id, laterGraph,
+                new string('e', 64), actor, Guid.NewGuid(), () => true, default, "second evidence") &&
+            (await store.ReadEngineeringRunAsync(intact.Run, default)).Current?.Inputs.CarriedBuildAuthor is { } secondCarry &&
+            secondCarry.WithReviewEvidence(null) == carriedAuthor.WithReviewEvidence(null) &&
+            secondCarry.ReviewEvidence == "second evidence",
+            "A later renewal keeps the same carried author and original checkpoint and may replace the evidence");
+        renewedCheckpoint = (await store.ReadEngineeringRunAsync(intact.Run, default)).Current!;
+        Check(await store.ReadEngineeringCheckpointAsync(intact.Run, checkpoint.Id, default) is { } originalCheckpoint &&
+            originalCheckpoint.Id == checkpoint.Id && originalCheckpoint.Inputs.CarriedBuildAuthor is null &&
+            SchedulingTransaction.CarriedAuthorCheckpointMatches(renewedCheckpoint, originalCheckpoint) &&
+            await store.ReadEngineeringCheckpointAsync(intact.Run, Guid.NewGuid(), default) is null,
+            "The original checkpoint is read back exactly and matches the renewed authority");
+        var carriedAuthorRetry = child with { Id = Guid.NewGuid(),
+            WorkReference = $"v02-stage:{intact.Run:N}:{renewedCheckpoint.Id:N}:author:{promptDigest}" };
+        var retry = await store.ApplyAsync(Register(carriedAuthorRetry, definition with
+            { DefinitionRevision = EngineeringStageGraph.QualifiedStageRevision(qualified, carriedAuthorRetry.Id, "author") }), default);
+        Check(retry.Status != SchedulingStatus.Applied, $"The carried author is never registered again: {retry.Status}/{retry.Reason}");
+        var carriedReview = child with { Id = Guid.NewGuid(),
+            WorkReference = $"v02-stage:{intact.Run:N}:{renewedCheckpoint.Id:N}:review:{promptDigest}" };
+        var carriedReviewDefinition = definition with { Step = "review",
+            DefinitionRevision = EngineeringStageGraph.QualifiedStageRevision(qualified, carriedReview.Id, "review") };
+        var reviewRegistration = await store.ApplyAsync(Register(carriedReview, carriedReviewDefinition), default);
+        Check(reviewRegistration.Status == SchedulingStatus.Applied,
+            $"The carried author unlocks the independent review: {reviewRegistration.Status}/{reviewRegistration.Reason}/{reviewRegistration.BuildReason}");
+        Check(!await carryStore.RenewAdmittedReviewAsync(carryBinding, carryBinding, renewedCheckpoint.Id,
+                laterGraph with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10) },
+                new string('e', 64), actor, Guid.NewGuid(), () => true, default),
+            "A registered review fences another renewal");
+        Check((await new DurableScheduling(store).AcquireAsync(carriedReview.Id, "fixture-carried-review", Guid.NewGuid(),
+                TimeSpan.FromMinutes(2))) is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Leased } },
+            "The independent review acquires capacity with the author's settled exposure retained");
+        Check((await store.ReadAsync()).Reservations.Where(row => row.JobId == child.Id)
+                .SequenceEqual(beforeCarry.Reservations.Where(row => row.JobId == child.Id)),
+            "The carried author's historical reservation is unchanged");
+        Console.WriteLine("PASS carried typed author recovery, durable input-limit reason and unchanged accounting");
     }
 
     Check((await scheduler.SettleAsync(leased.Lease!, new(Guid.NewGuid(), child.Id, false, [], "fixture-uncertain"))).Job

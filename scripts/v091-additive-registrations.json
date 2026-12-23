@@ -328,5 +328,13 @@
     "project": "tests/independent/distribution/V091SubscriptionInputLimits/V091SubscriptionInputLimits.csproj",
     "platform": "posix64",
     "terminal": "Subscription input limits: 36 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v09.3-compact-stage-request",
+    "count": 24,
+    "mode": "dotnet",
+    "project": "tests/independent/distribution/V093CompactStageRequest/V093CompactStageRequest.csproj",
+    "platform": "posix64",
+    "terminal": "Compact stage requests: 24 passed, 0 failed, 0 skipped."
   }
 ]

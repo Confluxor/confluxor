@@ -142,12 +142,39 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         if (await ReadAuthorityJobAsync(db, parent, token) is not { } parentJob) return false;
         foreach (var previous in prerequisites)
         {
+            // A renewal-carried author is the only author of its checkpoint: it settled under the original one.
+            if (previous == "author" && current.Inputs.CarriedBuildAuthor is { } carried)
+            {
+                if (!await CarriedAuthorCurrentAsync(db, parentJob, current, carried, token)) return false;
+                continue;
+            }
             if (await ReadGeneratedStageAsync(db, parent, checkpoint, previous, token) is { } child &&
                 child.ConfirmsGeneratedStage(parentJob, current, previous)) continue;
             if (previous != "author" ||
                 !await AdoptedAuthorCurrentAsync(db, parent, current, token)) return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Confirms a renewal-carried author against its original checkpoint: the exact settled dispatch, its
+    /// single accepted output, the unchanged source and the renewed checkpoint's unchanged authority.
+    /// </summary>
+    private static async Task<bool> CarriedAuthorCurrentAsync(Session db, ScheduledJob parentJob,
+        ClarificationEvent current, BuildAuthorCarryover carried, CancellationToken token)
+    {
+        if (!carried.Valid || current.Inputs.EngineeringIntent?.Source.Digest != carried.SourceDigest ||
+            await ReadCheckpointEventByIdAsync(db, parentJob.Work.Id, carried.Checkpoint, token) is not { } original ||
+            !SchedulingTransaction.CarriedAuthorCheckpointMatches(current, original) ||
+            await db.ScalarAsync("""
+                SELECT count(*) FROM orchestration.engineering_stage_outputs
+                WHERE run_id=$1 AND job_id=$2 AND stage=$3 AND ordinal=0 AND artifact_ref=$4 AND output_digest=$5
+                """, token, Uuid(parentJob.Work.Id), Uuid(carried.Job), Small((short)BuildStage.Author),
+                Text(carried.Dispatch.ToString("N")), Text(carried.OutputDigest)) is not 1L)
+            return false;
+        var author = await ReadEngineeringRunAsync(db, carried.Job, token);
+        return author.Job?.DispatchId == carried.Dispatch && author.HasExactReceipt && !author.HasConflictingReceipt &&
+            author.ConfirmsGeneratedStage(parentJob, original, "author", carried.Dispatch);
     }
 
     private static async Task<bool> AdoptedAuthorCurrentAsync(Session db, Guid successor,

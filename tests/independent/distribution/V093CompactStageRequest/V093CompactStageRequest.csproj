@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Shares the internals grant already given to the Workflows test assembly. -->
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
+    <ProjectReference Include="../../../../src/Confluxor.Core/Confluxor.Core.csproj" />
+  </ItemGroup>
+</Project>
