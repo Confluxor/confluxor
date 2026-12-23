@@ -69,11 +69,36 @@ internal static partial class EngineeringWorkflowApi
             bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
                 "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
             if (!Current()) return Results.Unauthorized();
-            if (HasBody(context) || context.Request.Query.Count != 1 || operation == Guid.Empty)
+            if (context.Request.Query.Count != 1 || operation == Guid.Empty)
                 return Results.BadRequest();
+            // An optional text/plain UTF-8 body is bounded evidence for the reviewers of a carried author.
+            string? reviewEvidence = null;
+            if (HasBody(context))
+            {
+                if (context.Request.ContentLength is not (> 0 and <= BuildAuthorCarryover.MaximumReviewEvidenceBytes) ||
+                    context.Request.Headers.ContainsKey("Transfer-Encoding") ||
+                    !System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var media) ||
+                    media.MediaType != "text/plain" || media.CharSet is not null &&
+                        !string.Equals(media.CharSet, "utf-8", StringComparison.OrdinalIgnoreCase))
+                    return Results.BadRequest();
+                if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is not
+                    { IsReadOnly: false } bodyLimit) return Results.StatusCode(503);
+                bodyLimit.MaxRequestBodySize = BuildAuthorCarryover.MaximumReviewEvidenceBytes;
+                var bytes = new byte[(int)context.Request.ContentLength.Value];
+                try
+                {
+                    await context.Request.Body.ReadExactlyAsync(bytes, context.RequestAborted);
+                    reviewEvidence = new System.Text.UTF8Encoding(false, true).GetString(bytes);
+                }
+                catch (Exception error) when (error is EndOfStreamException or System.Text.DecoderFallbackException)
+                {
+                    return Results.BadRequest();
+                }
+                if (!BuildAuthorCarryover.AcceptsReviewEvidence(reviewEvidence)) return Results.BadRequest();
+            }
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
             var refused = await workflows.RenewAdmittedReviewWithReasonAsync(workspace, task, actor.PrincipalId, run,
-                operation, Current, effect.Token);
+                operation, Current, effect.Token, reviewEvidence);
             if (refused is not null)
                 Console.Error.WriteLine(FormattableString.Invariant($"Admitted review renewal refused: run={run} reason={refused}"));
             return !Current() ? Results.Unauthorized() : refused is null ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();

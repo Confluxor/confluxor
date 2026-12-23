@@ -37,10 +37,64 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BuildStageAttempt? BuildAttempt { get; init; }
 
+    // Written only by an admitted review renewal; absent from every other checkpoint.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildAuthorCarryover? CarriedBuildAuthor { get; init; }
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
             Evidence.IsDefault ? [] : Evidence, now);
+}
+
+/// <summary>
+/// A completed author whose independent review was never dispatched, carried by an admitted review renewal.
+/// </summary>
+/// <remarks>
+/// The renewal store writes this only after proving, inside the renewal transaction, that the author is the run's single
+/// terminal-confirmed, exactly received and accepted author attempt, that every other stage attempt was attested as never
+/// sent, and that nothing remains held. The author keeps its original checkpoint, dispatch, receipt, output and accounting;
+/// later stages confirm it against that original checkpoint and never dispatch it again.
+/// <see cref="ReviewEvidence"/> is optional evidence recorded by the authenticated operator for the reviewers, such as the
+/// output of the configured checks run against this author output. It is bounded, credential-scanned and digested.
+/// </remarks>
+public sealed record BuildAuthorCarryover(int Version, Guid Checkpoint, Guid Job, Guid Dispatch, string OutputDigest,
+    string SourceDigest)
+{
+    public const int MaximumReviewEvidenceBytes = 4096;
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewEvidence { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewEvidenceSha256 { get; init; }
+
+    [JsonIgnore]
+    public bool Valid => Version == 1 && Checkpoint != Guid.Empty && Job != Guid.Empty && Dispatch != Guid.Empty &&
+        LowerHex(OutputDigest) && LowerHex(SourceDigest) &&
+        (ReviewEvidence is null ? ReviewEvidenceSha256 is null :
+            AcceptsReviewEvidence(ReviewEvidence) && ReviewEvidenceSha256 == Sha256(ReviewEvidence));
+
+    public BuildAuthorCarryover WithReviewEvidence(string? evidence) => evidence is null
+        ? this with { ReviewEvidence = null, ReviewEvidenceSha256 = null }
+        : this with { ReviewEvidence = evidence, ReviewEvidenceSha256 = Sha256(evidence) };
+
+    /// <summary>Non-empty strict UTF-8 text of at most 4096 bytes, without NUL or credentials.</summary>
+    public static bool AcceptsReviewEvidence(string? evidence)
+    {
+        if (string.IsNullOrWhiteSpace(evidence) || evidence.Contains('\0') || evidence.Length > MaximumReviewEvidenceBytes) return false;
+        try
+        {
+            return StrictUtf8.GetByteCount(evidence) <= MaximumReviewEvidenceBytes && !ContextDisclosure.ContainsCredential(evidence);
+        }
+        catch (System.Text.EncoderFallbackException) { return false; }
+    }
+
+    public static string Sha256(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(StrictUtf8.GetBytes(text)));
+
+    private static bool LowerHex(string? value) => value is { Length: 64 } && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 }
 
 public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cancelled, Registered, Superseded, Dispatched, AuthorityRenewed }

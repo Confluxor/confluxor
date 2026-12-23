@@ -425,7 +425,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
         if (intent is not { Mode: WorkflowMode.Build, Policy.BuildPolicy: { } policy } ||
             reason is not (BuildReasonCode.AuthorityRevoked or BuildReasonCode.RunDeadlineExceeded or BuildReasonCode.ExecutionDeadlineExceeded or
                 BuildReasonCode.ArtifactIntegrityError or BuildReasonCode.CoordinationDeadlineExceeded or
-                BuildReasonCode.AwaitingOperator or BuildReasonCode.BudgetExhausted or BuildReasonCode.BaseAdvanced))
+                BuildReasonCode.AwaitingOperator or BuildReasonCode.BudgetExhausted or BuildReasonCode.BaseAdvanced or
+                BuildReasonCode.InputLimitExceeded))
             return Task.FromResult(false);
         return UseAsync(async (connection, committing, ct) =>
         {

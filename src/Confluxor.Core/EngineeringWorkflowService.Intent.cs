@@ -99,7 +99,18 @@ public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
 
     Task<EngineeringInferencePlan?> ResolveImportedStageAsync(EngineeringIntentExecution binding, ScheduledWork child,
         ScheduledStepInputs inputs, string role, System.Text.Json.Nodes.JsonObject payload, CancellationToken token);
+
+    /// <summary>Resolves the stage, and names a refusal that is durable for these exact inputs.</summary>
+    /// <remarks>Only <see cref="BuildReasonCode.InputLimitExceeded"/> is reported: the complete request exceeds an
+    /// enforced byte or word limit. Every other refusal remains transient and reports <see cref="BuildReasonCode.None"/>.</remarks>
+    async Task<ImportedStageResolution> ResolveImportedStageWithRefusalAsync(EngineeringIntentExecution binding,
+        ScheduledWork child, ScheduledStepInputs inputs, string role, System.Text.Json.Nodes.JsonObject payload,
+        CancellationToken token) =>
+        new(await ResolveImportedStageAsync(binding, child, inputs, role, payload, token));
 }
+
+public readonly record struct ImportedStageResolution(EngineeringInferencePlan? Plan,
+    BuildReasonCode Refusal = BuildReasonCode.None);
 
 public sealed partial class EngineeringWorkflowService
 {

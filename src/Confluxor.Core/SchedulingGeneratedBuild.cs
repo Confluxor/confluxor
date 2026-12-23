@@ -76,6 +76,9 @@ public sealed partial class SchedulingTransaction
 
     private bool GeneratedStageSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role, Guid? dispatch = null)
     {
+        // A renewal-carried author settled under its original checkpoint and is never registered again.
+        if (role == "author" && checkpoint.Inputs.CarriedBuildAuthor is { } carried)
+            return CarriedAuthorSettled(parent, checkpoint, carried, dispatch);
         if (role == "author" && adoptedBuildAuthors.TryGetValue(parent.Work.Id, out var adoption) &&
             adoption.SuccessorRun == parent.Work.Id && adoption.SourceDigest == checkpoint.Inputs.EngineeringIntent?.Source.Digest &&
             checkpoint.Inputs.EngineeringIntent?.Intent.Supersedes == adoption.PredecessorRun &&
@@ -90,6 +93,34 @@ public sealed partial class SchedulingTransaction
         return (evidence with { HeldComputation = VerifiedHeldComputations?.GetValueOrDefault(stage.Work.Id) })
             .ConfirmsGeneratedStage(parent, checkpoint, role, dispatch);
     }
+
+    private bool CarriedAuthorSettled(ScheduledJob parent, ClarificationEvent checkpoint, BuildAuthorCarryover carried,
+        Guid? dispatch)
+    {
+        if (!carried.Valid || dispatch is { } expected && expected != carried.Dispatch ||
+            checkpoint.Inputs.EngineeringIntent?.Source.Digest != carried.SourceDigest ||
+            clarifications.FirstOrDefault(c => c.JobId == parent.Work.Id && c.Id == carried.Checkpoint) is not { } original ||
+            !CarriedAuthorCheckpointMatches(checkpoint, original) ||
+            !jobs.TryGetValue(carried.Job, out var stage) || stage.DispatchId != carried.Dispatch ||
+            !acceptedBuildStageJobs.Contains(carried.Job))
+            return false;
+        var current = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id);
+        var evidence = EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id));
+        return evidence.HasExactReceipt && evidence.ConfirmsGeneratedStage(parent, original, "author", carried.Dispatch);
+    }
+
+    /// <summary>The renewed checkpoint keeps the original intent, source, grant identity, grants and authority.</summary>
+    public static bool CarriedAuthorCheckpointMatches(ClarificationEvent renewed, ClarificationEvent original) =>
+        original.JobId == renewed.JobId && original.Id != renewed.Id && original.Version < renewed.Version &&
+        original.Kind != ClarificationEventKind.Dispatched &&
+        renewed.Inputs.EngineeringIntent is { } binding && original.Inputs.EngineeringIntent is { } admitted &&
+        admitted.Intent == binding.Intent && admitted.Source == binding.Source && admitted.GrantRevision == binding.GrantRevision &&
+        renewed.Inputs.StageGraph is { } graph && original.Inputs.StageGraph is { } originalGraph &&
+        originalGraph.QualifiedIntentGrant == graph.QualifiedIntentGrant && originalGraph.ParallelAuthors == graph.ParallelAuthors &&
+        originalGraph.Grants.SequenceEqual(graph.Grants) &&
+        original.Inputs.Authority.Scope == renewed.Inputs.Authority.Scope &&
+        original.Inputs.Authority.Requester == renewed.Inputs.Authority.Requester &&
+        original.Inputs.CarriedBuildAuthor is null;
 
     private bool GeneratedStagePrerequisitesSettled(ScheduledJob parent, ClarificationEvent checkpoint, string role) =>
         EngineeringStageGraph.RequiredSettlements(role, checkpoint.Inputs.StageGraph?.ParallelAuthors == true)

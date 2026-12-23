@@ -51,10 +51,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         await RenewAdmittedReviewWithReasonAsync(workspace, task, principal, run, operation, hasCurrentIdentity, token) is null;
 
     /// <summary>Renews the admitted review, or returns a scope-only reason code for the refusal.</summary>
+    /// <param name="reviewEvidence">Optional bounded evidence for the reviewers of a carried author.</param>
     public async Task<string?> RenewAdmittedReviewWithReasonAsync(Guid workspace, Guid task, Guid principal, Guid run,
-        Guid operation, Func<bool> hasCurrentIdentity, CancellationToken token)
+        Guid operation, Func<bool> hasCurrentIdentity, CancellationToken token, string? reviewEvidence = null)
     {
         if (operation == Guid.Empty || !hasCurrentIdentity()) return "identity";
+        if (reviewEvidence is not null && !BuildAuthorCarryover.AcceptsReviewEvidence(reviewEvidence)) return "review-evidence";
         if (plans is not IQualifiedImportedBuildStages qualified || storage is not IAdmittedBuildReviewRenewalStore renewals)
             return "unsupported";
         var checkpoint = (await scheduler.ReadCheckpointAsync(run, 0, token)).Current;
@@ -79,7 +81,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (!hasCurrentIdentity()) return "identity";
         var digest = (plan with { Step = plan.Step with { StageGraph = renewed.Graph } }).ComputePolicyDigest();
         return await renewals.RenewAdmittedReviewAsync(binding, renewed.Binding, checkpoint.Id, renewed.Graph, digest,
-            principal, operation, hasCurrentIdentity, token) ? null : "checkpoint";
+            principal, operation, hasCurrentIdentity, token, reviewEvidence) ? null : "checkpoint";
     }
 
     public Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,

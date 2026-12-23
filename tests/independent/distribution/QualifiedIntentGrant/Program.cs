@@ -26,7 +26,7 @@ await using (var migration = Connect(PostgreSqlConnectionPurpose.TestMigration))
 {
     var applied = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    Must(applied.Error == MigrationError.None && applied.Committed.Length == 57, "portable migrations");
+    Must(applied.Error == MigrationError.None && applied.Committed.Length == 58, "portable migrations");
 }
 await using var connection = Connect(PostgreSqlConnectionPurpose.TestRuntime);
 var store = new PostgreSqlOrchestrationPersistence(connection);

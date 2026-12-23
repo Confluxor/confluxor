@@ -43,9 +43,9 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         this.allowUntypedEventStream = allowUntypedEventStream;
     }
 
-    internal static byte[] SubscriptionPayload(string model, string prompt) =>
-        JsonSerializer.SerializeToUtf8Bytes(new { model, input = new[] { new { role = "user", content = prompt } },
-            store = false, stream = true });
+    // The checked, digested and transmitted bytes. Compact escaping keeps the nested stage
+    // request literal instead of re-escaping every quote and HTML-sensitive character.
+    internal static byte[] SubscriptionPayload(string model, string prompt) => CompactJson.SubscriptionRequest(model, prompt);
 
     public async Task<ExecutionResult> ExecuteAsync(ExecutionRequest request, CancellationToken token = default)
     {

@@ -205,6 +205,14 @@ public sealed partial class StockEngineeringCatalog
         }
         catch (DecoderFallbackException) { return null; }
     }
+    // Only a measured excess over an enforced subscription byte or word limit is durable for unchanged inputs.
+    private static bool QualifiedProviderInputExceedsLimit(QualifiedGateway route, string prompt,
+        SubscriptionInputLimits? effectiveInput = null) =>
+        route.Evidence.DedicatedSubscription is not null && route.LocalSubscriptionLimits is { } limits &&
+        ProviderPreventiveLimits.LocalSubscriptionPayloadFit(route.Route.Model, prompt,
+            effectiveInput is null ? limits : limits.Tighten(effectiveInput),
+            personalBuild: route.PersonalBuildBudget is not null) == SubscriptionPayloadFit.ExceedsLimit;
+
     private static bool QualifiedProviderInputFits(QualifiedGateway route, string prompt, DateTimeOffset now,
         SubscriptionInputLimits? effectiveInput = null)
     {

@@ -4,6 +4,8 @@ using Confluxor.Core;
 
 namespace Confluxor.Worker.Inference;
 
+internal enum SubscriptionPayloadFit { Fits, ExceedsLimit, Invalid }
+
 /// <summary>Bounds valid only for independently qualified upstream request contracts.</summary>
 internal static class ProviderPreventiveLimits
 {
@@ -18,11 +20,23 @@ internal static class ProviderPreventiveLimits
     internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, bool personalBuild = false) =>
         LocalSubscriptionPayload(model, input, limits, out _, personalBuild);
 
-    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, out int words, bool personalBuild = false)
+    internal static byte[]? LocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits, out int words, bool personalBuild = false) =>
+        MeasureLocalSubscriptionPayload(model, input, limits, out words, out var payload, personalBuild) == SubscriptionPayloadFit.Fits
+            ? payload : null;
+
+    /// <summary>Distinguishes an exact request that exceeds an enforced limit from one that is not admissible at all.</summary>
+    internal static SubscriptionPayloadFit LocalSubscriptionPayloadFit(string model, string input, SubscriptionInputLimits limits,
+        bool personalBuild = false) => MeasureLocalSubscriptionPayload(model, input, limits, out _, out _, personalBuild);
+
+    private static SubscriptionPayloadFit MeasureLocalSubscriptionPayload(string model, string input, SubscriptionInputLimits limits,
+        out int words, out byte[]? measured, bool personalBuild)
     {
         words = 0;
-        if (!(personalBuild ? limits.ValidPersonalWire : limits.Valid) || string.IsNullOrWhiteSpace(input) || input.Length > limits.MaximumSerializedBytes)
-            return null;
+        measured = null;
+        if (!(personalBuild ? limits.ValidPersonalWire : limits.Valid) || string.IsNullOrWhiteSpace(input))
+            return SubscriptionPayloadFit.Invalid;
+        // Each UTF-16 unit serializes to at least one byte.
+        if (input.Length > limits.MaximumSerializedBytes) return SubscriptionPayloadFit.ExceedsLimit;
         // Count each run of Unicode letters or numbers as one word. Combining marks extend
         // an existing word. All other characters delimit words, regardless of locale.
         var inWord = false;
@@ -30,19 +44,21 @@ internal static class ProviderPreventiveLimits
         while (!remaining.IsEmpty)
         {
             if (Rune.DecodeFromUtf16(remaining, out var rune, out var consumed) != System.Buffers.OperationStatus.Done)
-                return null;
+                return SubscriptionPayloadFit.Invalid;
             remaining = remaining[consumed..];
             var category = Rune.GetUnicodeCategory(rune);
             if (Rune.IsLetterOrDigit(rune) || category is UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber)
             {
-                if (!inWord && ++words > limits.MaximumWords) return null;
+                if (!inWord && ++words > limits.MaximumWords) return SubscriptionPayloadFit.ExceedsLimit;
                 inWord = true;
             }
             else if (category is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark))
                 inWord = false;
         }
         var payload = OpenAiResponsesProvider.SubscriptionPayload(model, input);
-        return payload.Length <= limits.MaximumSerializedBytes ? payload : null;
+        if (payload.Length > limits.MaximumSerializedBytes) return SubscriptionPayloadFit.ExceedsLimit;
+        measured = payload;
+        return SubscriptionPayloadFit.Fits;
     }
 
     internal static int? SubscriptionInput(SubscriptionBound? bound, string? modelRevision, string input, int limit, DateTimeOffset deadline)

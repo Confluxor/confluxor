@@ -345,7 +345,11 @@ public sealed partial class StockEngineeringCatalog
     }
 
     public async Task<EngineeringInferencePlan?> ResolveImportedStageAsync(EngineeringIntentExecution binding, ScheduledWork child,
-        ScheduledStepInputs inputs, string role, JsonObject payload, CancellationToken token)
+        ScheduledStepInputs inputs, string role, JsonObject payload, CancellationToken token) =>
+        (await ResolveImportedStageWithRefusalAsync(binding, child, inputs, role, payload, token)).Plan;
+
+    public async Task<ImportedStageResolution> ResolveImportedStageWithRefusalAsync(EngineeringIntentExecution binding,
+        ScheduledWork child, ScheduledStepInputs inputs, string role, JsonObject payload, CancellationToken token)
     {
         if (await PrepareImportedStageAsync(binding, inputs.Authority, child.Id, role, token) is not { } plan ||
             (child with { Resources = plan.Work.Resources }) != plan.Work ||
@@ -354,25 +358,30 @@ public sealed partial class StockEngineeringCatalog
             await ReadIntentInstructionAsync(execution, binding.Intent, binding.Source, token) is not { } instruction ||
             await PlanLocalAsync(execution, binding.Intent, binding.Source, token,
                 useSealedSource: binding.Intent.Policy.BuildPolicy is not null) is not { } build)
-            return null;
+            return default;
 
         var now = clock.GetUtcNow();
         if (IssueQualifiedImportedStage(execution, binding.Intent, binding.Source, child.Id, role, now) is not { } grant ||
             QualifiedPrompt(grant.Gateway.Service, build.Policy, binding.Source, instruction, now) is not { } bound)
-            return null;
+            return default;
         if (build.Policy.EffectiveSubscriptionInputLimits is not null &&
             (payload["policy"] is not JsonValue identity || !identity.TryGetValue<string>(out var digest) ||
                 digest != build.Policy.Digest()))
-            return null;
+            return default;
         var request = (JsonObject)payload.DeepClone();
         request["baseRevision"] = binding.Source.Digest;
         request["task"] = JsonNode.Parse(bound.Prompt)?["task"]?.DeepClone();
         if (role is "author" or "author-revision")
             request["responseContract"] = build.Policy.WritableExcerpts.IsEmpty ? DirectBuildResponseContract
                 : DirectBuildResponseContract + "\n" + GeneratedBuildPolicy.ExcerptResponseContract;
-        var prompt = request.ToJsonString();
-        if (!bound.Budget.Fits(prompt) || ContextDisclosure.ContainsCredential(prompt) ||
-            !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now, build.Policy.EffectiveSubscriptionInputLimits)) return null;
+        // Every limit below measures these exact compact bytes, which are also the digested and transmitted stage input.
+        var prompt = CompactJson.Serialize(request);
+        if (ContextDisclosure.ContainsCredential(prompt)) return default;
+        if (!bound.Budget.Fits(prompt) ||
+            !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now, build.Policy.EffectiveSubscriptionInputLimits))
+            return new(null, !bound.Budget.Fits(prompt) ||
+                QualifiedProviderInputExceedsLimit(grant.Gateway.Service, prompt, build.Policy.EffectiveSubscriptionInputLimits)
+                ? BuildReasonCode.InputLimitExceeded : BuildReasonCode.None);
         var service = grant.Gateway.Service;
         SubscriptionExecutionBudgetReceipt? budgetReceipt = null;
         if (service.PersonalBuildBudget is { } installedBudget &&
@@ -389,7 +398,7 @@ public sealed partial class StockEngineeringCatalog
                 installedBudget.CatalogueValiditySeconds);
         }
         var resolved = grant.Gateway.Plan(plan, child, prompt, binding.Intent.Workspace, now);
-        return resolved with
+        return new(resolved with
         {
             Routing = resolved.Routing with { ProjectId = child.ProjectId },
             Execution = resolved.Execution with
@@ -408,6 +417,6 @@ public sealed partial class StockEngineeringCatalog
                     }
                 }
             }
-        };
+        });
     }
 }

@@ -26,6 +26,7 @@ public sealed record BuildRunProgress(string State, string Stage, int Ordinal, l
         BuildReasonCode.CustodyMaintenance => "Wait for engineering maintenance to finish before dispatching new work.",
         BuildReasonCode.TaskExecutionConflict => "Open the active run for the same task.",
         BuildReasonCode.ApprovalExpired => "Present the exact candidate for renewed owner approval.",
+        BuildReasonCode.InputLimitExceeded => "Compare the measured stage request with the enforced input limits before renewing the stage.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }

@@ -13,7 +13,7 @@ public enum BuildReasonCode : short
     RunDeadlineExceeded, BudgetExhausted, AuthorityRenewalPending, ResourceBusy, AwaitingOperator,
     UncertainDispatch, ExecutionDeadlineExceeded, CoordinationDeadlineExceeded, ArtifactIntegrityError,
     BaseAdvanced, RequiredChecksFailed, ReviewRejected, InvalidTransition, CustodyMaintenance,
-    TaskExecutionConflict, SourceChanged, ApprovalExpired
+    TaskExecutionConflict, SourceChanged, ApprovalExpired, InputLimitExceeded
 }
 
 public enum BuildRunEventKind
@@ -90,11 +90,14 @@ public interface IBuildRunFaultStore
 }
 
 /// <summary>Atomically renews an admitted, undispatched review without changing its run or accepted author.</summary>
+/// <remarks>The accepted author is either a recorded legacy adoption or the run's own completed author, which the
+/// renewed checkpoint then carries. <paramref name="reviewEvidence"/> is optional, bounded operator evidence for the
+/// reviewers of a carried author; it replaces any earlier evidence, and null keeps it.</remarks>
 public interface IAdmittedBuildReviewRenewalStore
 {
     Task<bool> RenewAdmittedReviewAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding, Guid checkpoint,
         EngineeringStageGraph graph, string policyDigest, Guid operatorId, Guid operation,
-        Func<bool> currentIdentity, CancellationToken token);
+        Func<bool> currentIdentity, CancellationToken token, string? reviewEvidence = null);
 }
 
 public interface IBuildRunRevocationStore

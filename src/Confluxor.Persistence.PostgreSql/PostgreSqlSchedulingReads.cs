@@ -89,6 +89,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingRead
             return context;
         }, token);
 
+    private static async Task<ClarificationEvent?> ReadCheckpointEventByIdAsync(Session db, Guid job, Guid checkpoint,
+        CancellationToken token)
+    {
+        using var command = db.Command("""
+            SELECT event_id, job_version, event_kind, payload::text FROM orchestration.clarification_events
+            WHERE job_id=$1 AND event_id=$2
+            """, Uuid(job), Uuid(checkpoint));
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return null;
+        var value = JsonSerializer.Deserialize(reader.GetString(3), SchedulingTypes.ClarificationEvent);
+        if (value is null || value.JobId != job || value.Id != checkpoint || value.Id != reader.GetGuid(0) ||
+            value.Version != reader.GetInt64(1) || (short)value.Kind != reader.GetInt16(2) || await reader.ReadAsync(token))
+            throw new InvalidOperationException("Inconsistent scheduling checkpoint.");
+        return value;
+    }
+
     private static async Task<ClarificationEvent?> ReadCheckpointEventAsync(Session db, Guid id, bool registered,
         CancellationToken token, bool previous = false)
     {

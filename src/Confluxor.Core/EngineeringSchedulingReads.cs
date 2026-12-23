@@ -41,8 +41,18 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         EngineeringRunEvidence? author, EngineeringRunEvidence? reviewer, EngineeringRunEvidence? coauthor,
         EngineeringRunEvidence? initialAuthor = null, EngineeringRunEvidence? initialReviewer = null,
         OperationalReviewEvidence? revisionRequest = null, LegacyBuildAuthorAdoption? adoption = null,
-        EngineeringRunEvidence? predecessor = null, ClarificationEvent? predecessorCheckpoint = null)
+        EngineeringRunEvidence? predecessor = null, ClarificationEvent? predecessorCheckpoint = null,
+        ClarificationEvent? carriedAuthorCheckpoint = null)
     {
+        // A renewal-carried author is confirmed against the original checkpoint it ran under.
+        var carried = stageCheckpoint.Inputs.CarriedBuildAuthor;
+        if (carried is not null && (adoption is not null || !carried.Valid || carriedAuthorCheckpoint is null ||
+                carriedAuthorCheckpoint.Id != carried.Checkpoint ||
+                !SchedulingTransaction.CarriedAuthorCheckpointMatches(stageCheckpoint, carriedAuthorCheckpoint) ||
+                (candidate.Revised ? initialAuthor : author)?.Job is not { } carriedJob ||
+                carriedJob.Work.Id != carried.Job || carriedJob.DispatchId != carried.Dispatch))
+            return false;
+        var authorCheckpoint = carried is null ? stageCheckpoint : carriedAuthorCheckpoint!;
         if (AcceptedIntegratedCandidate is null || Job is not { } parent ||
             Current is not { Inputs: { StageGraph: { } graph, EngineeringIntent: { } binding } } checkpoint ||
             stageCheckpoint.JobId != parent.Work.Id || stageCheckpoint.Version >= checkpoint.Version ||
@@ -61,7 +71,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
                 author?.Job?.Work.Id == adoption.AuthorJob && predecessor?.Job is { } oldParent &&
                 predecessorCheckpoint is { } oldStage &&
                 author.ConfirmsGeneratedStage(oldParent, oldStage, "author", candidate.AuthorDispatch) ||
-              adoption is null && author?.ConfirmsGeneratedStage(parent, stageCheckpoint,
+              adoption is null && author?.ConfirmsGeneratedStage(parent, candidate.Revised ? stageCheckpoint : authorCheckpoint,
                   candidate.Revised ? "author-revision" : "author", candidate.AuthorDispatch) == true) ||
             reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint,
                 candidate.Revised ? "review-revision" : "review", candidate.ReviewDispatch) != true ||
@@ -74,7 +84,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             return initialAuthor is null && initialReviewer is null && revisionRequest is null;
 
         var intent = binding.Intent;
-        return initialAuthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "author") == true &&
+        return initialAuthor?.ConfirmsGeneratedStage(parent, authorCheckpoint, "author", carried?.Dispatch) == true &&
             revisionRequest is { Valid: true, Disposition: "revise" } &&
             revisionRequest.Workspace == intent.Workspace && revisionRequest.Task == intent.Task &&
             revisionRequest.Run == intent.Run && revisionRequest.Info + revisionRequest.Warnings + revisionRequest.Errors > 0 &&
@@ -166,6 +176,10 @@ public interface IEngineeringSchedulingReads
     Task<bool> HasAcceptedImportedReviewAsync(EngineeringIntentExecution binding, string reference,
         EngineeringCandidate candidate, CancellationToken token) => Task.FromResult(false);
 
+    /// <summary>The exact recorded checkpoint of a job, current or historical.</summary>
+    Task<ClarificationEvent?> ReadEngineeringCheckpointAsync(Guid job, Guid checkpoint, CancellationToken token) =>
+        Task.FromResult<ClarificationEvent?>(null);
+
     async Task<EngineeringOutputAuthority?> ReadAuthorizedOutputEvidenceAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token) =>
         await ReadAuthorizedOutputAsync(workspace, task, requester, run, token) is { } accepted
@@ -193,6 +207,10 @@ public sealed partial class DurableScheduling
             throw new InvalidOperationException("Ambiguous generated stage identity.");
         return new(first.Job.Work.Id, first.Job.Work.WorkReference);
     }
+
+    internal async Task<ClarificationEvent?> ReadEngineeringCheckpointAsync(Guid job, Guid checkpoint, CancellationToken token) =>
+        storage is IEngineeringSchedulingReads reads ? await reads.ReadEngineeringCheckpointAsync(job, checkpoint, token) :
+            (await storage.ReadAsync(token)).Clarifications.FirstOrDefault(entry => entry.JobId == job && entry.Id == checkpoint);
 
     internal async Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token) =>
         storage is IEngineeringSchedulingReads reads ? await reads.ReadEngineeringRunAsync(run, token) :
