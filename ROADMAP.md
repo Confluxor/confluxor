@@ -1,5 +1,16 @@
 # Confluxor roadmap
 
+Replacement run 751070f6's author call was cut off at the 300 s native transport
+bound. The sender had claimed it but recorded no outcome, so supported
+reconciliation cannot settle it, and Confluxor counts it at its full assumed
+ceiling. Replacement C needs one more sender rotation, and the rebind guard
+refused that run. The Host guard now accepts a cancelled, interrupted Build run
+whose only unresolved stage is such a request, and keeps the request uncertain.
+A pilot regression on a private copy accepts 5 shapes and refuses 39 variants,
+including unrelated live and unsettled work. With the cancellation applied, the
+terminal, blocked, mixed-review and new regressions all pass. No replacement C
+inference has begun.
+
 The replacement run's first launch came too late for its author stage window, so
 Confluxor blocked it (ExecutionDeadlineExceeded) before any stage existed. The
 successor run needs one more sender rotation, and the rebind guard did not yet

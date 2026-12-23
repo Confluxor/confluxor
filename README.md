@@ -206,7 +206,9 @@ rebind while keeping review dispatch subject to its separate authority gate.
 A terminal, fully settled Build run is also accepted there; any unsettled or
 holding stage, or any reservation, settlement or draft intent of the run, refuses.
 So is a cancelled run that the scheduler blocked on a pinned deadline before any
-stage existed.
+stage existed, and a cancelled run interrupted at a stage whose personal
+subscription request is unresolved; that request stays uncertain at its full
+assumed ceiling.
 After an issue edit, `task assign` re-confirms its local owner against the current
 backlog revision ([work-source configuration](docs/configuration.md#work-sources-t02-draft)).
 [Build workflow architecture](docs/architecture/overview.md#v1-build-lifecycle-foundation)

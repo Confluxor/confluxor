@@ -7,7 +7,9 @@ using System.Text;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Persistence.PostgreSql.Migrations;
 using Npgsql;
+using Confluxor.Core;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using static Confluxor.Host.MacLocalInstallation;
 
 namespace Confluxor.Host;
@@ -356,6 +358,47 @@ internal static class MacLocalPostgreSql
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
+                    /* A Build run interrupted at or before a provider stage is inert once `run cancel` confirmed its
+                       never-claimed job terminal, it holds, settles and publishes nothing itself, and each stage
+                       attempt (there is at least one) is either Completed, confirmed and terminally settled for this
+                       provider with nothing held, or an unresolved personal subscription request (below). A run
+                       cancelled before any stage attempt keeps the narrower Blocked branch further down.
+                       Cancellation does not settle or attest that request: it stays uncertain, counted at its
+                       full assumed ceiling, and its sender claim still refuses any second send. */
+                    AND NOT ({{CancelledRunJob("j")}}
+                        AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
+                            JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
+                            JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
+                            WHERE i.run_id=j.job_id
+                              AND i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                              AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
+                              AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
+                              AND {{InterruptedLifecycle("run")}})
+                        AND EXISTS (SELECT FROM orchestration.scheduled_jobs staged
+                            WHERE starts_with(staged.work_reference,
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':'))
+                        AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
+                            WHERE starts_with(stage.work_reference,
+                                'v02-stage:' || replace(j.job_id::text, '-', '') || ':')
+                              AND NOT (stage.provider_id=j.provider_id AND stage.governed
+                                  AND stage.state={{(int)ScheduledState.Completed}} AND stage.terminal_confirmed
+                                  AND stage.dispatch_id IS NOT NULL
+                                  AND EXISTS (SELECT FROM accounting.settlement_events settled
+                                      WHERE settled.job_id=stage.job_id AND settled.terminal_confirmed)
+                                  AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
+                                      WHERE held.job_id=stage.job_id AND held.held_amount<>0))
+                              AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))
+                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
+                        AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
+                    /* The unresolved request itself is listed here only while its own run job is a confirmed
+                       cancellation; that run job is checked by the exemption above, so any other stage, holding
+                       or reporting attempt, or reservation of the run still blocks. */
+                    AND NOT ({{UnresolvedSubscriptionStage("j", provider, owner, workspace, policy)}}
+                        AND EXISTS (SELECT FROM orchestration.scheduled_jobs parent
+                            WHERE split_part(j.work_reference, ':', 2)=replace(parent.job_id::text, '-', '')
+                              AND parent.provider_id=j.provider_id AND parent.task_key=j.task_key
+                              AND parent.work_version=j.work_version AND {{CancelledRunJob("parent")}}))
                     /* A finished Build run is inert only when its job and its lifecycle are both terminal,
                        it was never claimed, it holds, settles and publishes nothing itself, and every one
                        of its stage attempts is Completed, governed, confirmed and terminally settled for
@@ -410,6 +453,89 @@ internal static class MacLocalPostgreSql
             ) THEN
                 RAISE EXCEPTION 'Subscription sender history does not match the preserved mixed quarantines';
             END IF;
+            """;
+    }
+
+    /// <summary>A governed Build run job that `run cancel` cancelled and confirmed before any claim.</summary>
+    private static string CancelledRunJob(string job) => $"""
+        ({job}.state={(int)ScheduledState.Cancelled} AND {job}.terminal_confirmed AND {job}.governed AND {job}.claims=0
+            AND {job}.dispatch_id IS NULL AND {job}.lease_token IS NULL
+            AND {job}.work_reference NOT LIKE 'v02-stage:%')
+        """;
+
+    /// <summary>A lifecycle stopped at or before a provider stage, directly or through a non-integrity block.</summary>
+    private static string InterruptedLifecycle(string run)
+    {
+        var provider = string.Join(", ", new[] { BuildRunState.Admitted, BuildRunState.SourceSealed,
+            BuildRunState.Authoring, BuildRunState.Reviewing, BuildRunState.Revising }.Select(state => (int)state));
+        var reasons = string.Join(", ", new[] { BuildReasonCode.AuthorityRevoked, BuildReasonCode.RunDeadlineExceeded,
+            BuildReasonCode.BudgetExhausted, BuildReasonCode.AuthorityRenewalPending, BuildReasonCode.ResourceBusy,
+            BuildReasonCode.AwaitingOperator, BuildReasonCode.UncertainDispatch, BuildReasonCode.ExecutionDeadlineExceeded,
+            BuildReasonCode.CoordinationDeadlineExceeded, BuildReasonCode.BaseAdvanced, BuildReasonCode.TaskExecutionConflict,
+            BuildReasonCode.SourceChanged }.Select(reason => (int)reason));
+        return $"""
+            ({run}.state IN ({provider}) OR {run}.state={(int)BuildRunState.Blocked}
+                AND {run}.resume_to IN ({provider}) AND {run}.blocked_reason IN ({reasons}))
+            """;
+    }
+
+    /// <summary>
+    /// A sent personal subscription request whose outcome is unknown: the sender recorded no outcome, so the
+    /// scheduler kept it uncertain and settled each token reservation at its assumed ceiling. It holds nothing,
+    /// reports no usage, is terminally settled by nothing, and was never adopted by a successor.
+    /// </summary>
+    private static string UnresolvedSubscriptionStage(string stage, string provider, Guid owner, Guid workspace,
+        PersonalOutputAdmission policy)
+    {
+        var tokens = $"{(int)ResourceKind.InputTokens}, {(int)ResourceKind.OutputTokens}, {(int)ResourceKind.TotalTokens}";
+        var occupancy = $"{(int)ResourceKind.ConcurrentExecutions}, {(int)ResourceKind.LocalComputeSlots}";
+        return $$"""
+            ({{stage}}.provider_id='{{provider}}' AND {{stage}}.governed AND {{stage}}.funding={{(int)ExecutionFunding.Subscription}}
+                AND {{stage}}.state={{(int)ScheduledState.ReconciliationRequired}}
+                AND {{stage}}.reason={{(int)SchedulingReason.UncertainDispatch}} AND {{stage}}.claims=1
+                AND NOT {{stage}}.terminal_confirmed AND {{stage}}.dispatch_id IS NOT NULL AND {{stage}}.lease_token IS NOT NULL
+                AND {{stage}}.lease_expires_at <= clock_timestamp()
+                AND {{stage}}.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:[a-z-]+:[a-fA-F0-9]{64}$'
+                AND EXISTS (SELECT FROM orchestration.clarification_events sent
+                    WHERE sent.job_id={{stage}}.job_id AND sent.event_kind={{(int)ClarificationEventKind.Dispatched}}
+                      AND sent.job_version=(SELECT max(latest.job_version) FROM orchestration.clarification_events latest
+                          WHERE latest.job_id={{stage}}.job_id)
+                      AND sent.payload->'PersonalProviderManagedSubscription'='true'::jsonb
+                      AND sent.payload#>>'{ProviderDispatch,FundingAuthority}' IS NULL
+                      AND sent.payload->'ProviderDispatch' @> jsonb_build_object(
+                          'Workspace','{{workspace:D}}','Principal','{{owner:D}}','Job',{{stage}}.job_id,
+                          'Dispatch',{{stage}}.dispatch_id,'LeaseEpoch',{{stage}}.lease_epoch,'Provider',{{stage}}.provider_id,
+                          'WorkRevision',{{stage}}.work_version,'Funding',{{(int)ExecutionFunding.Subscription}})
+                      AND sent.payload#>>'{ProviderDispatch,ReservationDigest}'=(
+                          SELECT upper(encode(sha256(convert_to('orchestrix-provider-reservations-v1' || chr(10) ||
+                              string_agg(replace(a.account_id::text, '-', '') || ':' || a.resource_kind || ':' ||
+                                  coalesce(a.currency, '') || ':' || coalesce(a.quota_window, '') || ':' ||
+                                  trim_scale(r.reserved_amount)::text || chr(10), '' ORDER BY a.account_id), 'UTF8')), 'hex'))
+                          FROM accounting.resource_reservations r JOIN accounting.capacity_accounts a USING (account_id)
+                          WHERE r.job_id={{stage}}.job_id AND r.lease_epoch={{stage}}.lease_epoch))
+                AND (SELECT count(DISTINCT a.scope) FROM accounting.resource_reservations r
+                        JOIN accounting.capacity_accounts a USING (account_id)
+                        WHERE r.job_id={{stage}}.job_id AND r.lease_epoch={{stage}}.lease_epoch
+                          AND a.resource_kind={{(int)ResourceKind.OutputTokens}} AND r.reserved_amount>0
+                          AND r.settlement_basis={{(int)BuildSettlementBasis.AssumedCeiling}}
+                          AND (a.scope={{(int)CapacityScope.Global}} AND a.account_id='{{policy.GlobalAccount:D}}'
+                               OR a.scope={{(int)CapacityScope.Provider}} AND a.account_id='{{policy.ProviderAccount:D}}'
+                                  AND a.scope_id={{stage}}.provider_id))=2
+                AND NOT EXISTS (SELECT FROM accounting.resource_reservations r
+                    JOIN accounting.capacity_accounts a USING (account_id)
+                    WHERE r.job_id={{stage}}.job_id AND NOT (r.lease_epoch={{stage}}.lease_epoch AND r.held_amount=0 AND (
+                        a.resource_kind IN ({{tokens}}) AND r.reserved_amount>0 AND r.actual_amount IS NULL
+                            AND r.settlement_basis={{(int)BuildSettlementBasis.AssumedCeiling}}
+                        OR a.resource_kind IN ({{occupancy}}) AND r.actual_amount=0
+                        OR a.resource_kind NOT IN ({{tokens}}, {{occupancy}}) AND r.reserved_amount=0
+                            AND coalesce(r.actual_amount, 0)=0)))
+                AND NOT EXISTS (SELECT FROM accounting.settlement_events e WHERE e.job_id={{stage}}.job_id
+                    AND (e.terminal_confirmed OR EXISTS (SELECT FROM jsonb_array_elements(e.observations) observation
+                        WHERE observation->>'Amount' IS NOT NULL
+                            AND (observation#>>'{Resource,Kind}' IS DISTINCT FROM '{{(int)ResourceKind.MemberAllowanceUsd}}'
+                                 OR observation->>'Amount'<>'0'))))
+                AND NOT EXISTS (SELECT FROM orchestration.legacy_build_author_adoptions adopted
+                    WHERE {{stage}}.job_id IN (adopted.author_job, adopted.review_job)))
             """;
     }
 

@@ -691,6 +691,25 @@ reservation, settlement or draft intent. A blocked run whose job is still
 Queued refuses the rebind; cancel it first. A confirmed job on any other
 lifecycle still refuses.
 
+A Build run interrupted at or before a provider stage is inert once `run cancel`
+has cancelled and confirmed its never-claimed job. Its lifecycle must be
+Admitted through Revising, or Blocked for a recoverable reason with one of those
+as its resume target. It must have at least one stage attempt. Each attempt
+must be either Completed, confirmed and terminally settled with nothing held,
+or an unresolved personal subscription request. Such a request is:
+- ReconciliationRequired (UncertainDispatch), claimed once, with its lease
+  expired;
+- bound by its exact Dispatched event and recomputed reservation digest;
+- counted at the assumed output ceiling on both the global and provider
+  accounts, with nothing held, no settlement and no reported usage.
+
+Cancellation does not settle or attest that request. It stays uncertain at its
+full ceiling, and the sender's existing claim refuses a second send. A run
+whose job is still Queued, any other live or holding stage, and any unrelated
+live or unsettled operation still refuse. Cancel before editing the issue:
+`run cancel` needs the issue content the run was sealed with and a fresh
+source sync.
+
 ### Read-only subscription capacity and budgets
 
 Use `platform finance personal-capacity` in the CLI or

@@ -1,5 +1,33 @@
 # Changelog
 
+- Accept, during stopped-pilot disabled-sender rebind, a cancelled Build run
+  that was interrupted at or before a provider stage whose personal
+  subscription request is unresolved. This is a general recovery rule, not a
+  run-specific exception. The run job must be exactly what `run cancel` leaves:
+  Cancelled, terminally confirmed, governed, never claimed, with no dispatch or
+  lease. The run must be this owner's remote-git Build with a source baseline
+  and policy digest. Its lifecycle must be Admitted through Revising, or Blocked
+  with one of those as the resume target for a recoverable reason. It must have
+  at least one stage attempt and hold no reservation, settlement or draft
+  intent. Each stage attempt must be either Completed, confirmed and terminally
+  settled with nothing held, or an unresolved personal subscription request:
+  - ReconciliationRequired (UncertainDispatch), claimed once and unconfirmed,
+    with its lease expired;
+  - its latest event the exact Dispatched binding, including the recomputed
+    reservation digest;
+  - output tokens on both the global and provider accounts at the assumed
+    ceiling, with nothing held;
+  - no terminal settlement, no reported usage and no legacy adoption.
+
+  Cancellation is not evidence that the request was not sent. The request stays
+  uncertain and counted at its full assumed ceiling, and its sender claim still
+  refuses a second send. Each of these still refuses: a Queued, unconfirmed,
+  Rejected or claimed run job; a Verifying or later lifecycle; a holding, leased,
+  dispatching, reported, pending, single-scope, metered or foreign stage; and
+  any unrelated live or unsettled operation. A cancelled blocked run whose
+  stage attempts all completed and settled is now accepted too (a documented
+  contract change in `test_blocked_run_rebind.py`). A live stage still refuses.
+
 - Accept a cancelled Build run that the scheduler blocked before any stage
   existed during stopped-pilot disabled-sender rebind. The lifecycle must be
   Blocked by ExecutionDeadlineExceeded or RunDeadlineExceeded. The job must be

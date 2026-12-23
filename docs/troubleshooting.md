@@ -163,6 +163,16 @@ rebind; Hosts before the blocked-run correction did not. A blocked run whose job
 is still Queued still refuses, as does one with any stage job, claim,
 reservation, settlement or draft intent.
 
+If a personal Build request was cut off (the sender log shows the response
+interrupted with status Cancelled) and `recovery resolve` answers Conflict,
+the outcome is unknown and stays counted at its assumed ceiling. Before
+rotating the sender, run `source sync` and `run cancel TASK RUN` while the issue
+text is still the one the run was sealed with. After an issue edit, the
+cancellation answers Not Found. The current Host then accepts the cancelled run
+during the rebind; Hosts before the unresolved-request correction did not. A run
+whose job is still Queued still refuses, as does any other live or holding
+stage or any unrelated unsettled operation.
+
 ## Onboarding
 
 | Symptom | Action |

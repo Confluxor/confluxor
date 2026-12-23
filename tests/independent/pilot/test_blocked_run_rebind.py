@@ -120,6 +120,10 @@ try:
     accepted = {
         "blocked-run-cancelled": [cancel],
         "blocked-run-cancelled-run-deadline": [cancel, f"UPDATE {runs} SET blocked_reason={RUN_DEADLINE} {on_run}"],
+        # Contract change (cancelled interrupted run exemption): a cancelled run whose only stage attempt is
+        # Completed, confirmed and terminally settled with nothing held is inert history, like a terminal run.
+        "blocked-run-with-stage": [cancel, f"UPDATE {jobs} SET work_reference='v02-stage:{run.replace('-', '')}:author:0' "
+                                           f"WHERE job_id='{stage}'"],
     }
     refused = {
         "blocked-run-queued": [f"UPDATE {jobs} SET state={QUEUED}, terminal_confirmed=false {on_job}"],
@@ -135,8 +139,9 @@ try:
         # A confirmed job stays refused for a finished lifecycle: only the Blocked branch accepts confirmation.
         "confirmed-job-failed-lifecycle": [cancel, f"UPDATE {runs} SET state={FAILED}, blocked_reason=NULL, resume_to=NULL "
                                                    f"{on_run}"],
-        "blocked-run-with-stage": [cancel, f"UPDATE {jobs} SET work_reference='v02-stage:{run.replace('-', '')}:author:0' "
-                                           f"WHERE job_id='{stage}'"],
+        # A stage attempt that is still live keeps the cancelled blocked run refused under every branch.
+        "blocked-run-with-unsettled-stage": [cancel, f"UPDATE {jobs} SET work_reference='v02-stage:{run.replace('-', '')}"
+                                                     f":author:0', state=2, terminal_confirmed=false WHERE job_id='{stage}'"],
         "blocked-run-reservation": [cancel, f"INSERT INTO accounting.resource_reservations SELECT '{run}', lease_epoch, "
                                             f"account_id, reserved_amount, 0, 0, reservation_class, settlement_basis, "
                                             f"released_at FROM accounting.resource_reservations WHERE job_id='{stage}' LIMIT 1"],

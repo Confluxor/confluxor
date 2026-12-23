@@ -249,6 +249,76 @@ regression does.
   refused, exit 0. On the live pre-cancel history its two accepted cases
   refuse, because the blocked run's job is still Queued.
 
+## Unresolved-request sender rebind
+
+**Cause.** Replacement run 751070f6's author request (dispatch 142190ac) reached
+the provider transport. The sender's fixed 300 s native transport bound cut it
+off after 298 s, so the stage is ReconciliationRequired (UncertainDispatch).
+The sender claim exists but has no outcome, so `ReadOutcomeAsync` and
+`FenceUnclaimedSubscription` return nothing and reconciliation answers
+Conflict. The scheduler already settled the exposure at the assumed ceiling
+(45,056 output tokens on both accounts). Replacement C needs a sender rotation,
+and `MixedSubscriptionHistory` refused the run's unresolved stage and its
+Queued run job, before and after a simulated `run cancel`.
+
+**Correction.** This is a general rule, not a run-specific exception. Two
+self-contained exemptions sit before the finished-run exemption:
+- **Run exemption.** It requires all of the following:
+  - the run job is exactly what `run cancel` leaves: Cancelled, confirmed,
+    governed, never claimed, with no dispatch or lease;
+  - this owner's remote-git Build with a source baseline and policy digest;
+  - lifecycle Admitted through Revising, or Blocked for a recoverable reason
+    with one of those as its resume target;
+  - at least one stage attempt;
+  - no reservation, settlement or draft intent of the run;
+  - every stage attempt either Completed, confirmed and terminally settled with
+    nothing held, or an unresolved personal subscription request.
+- **Request exemption.** The unresolved request itself is accepted only while
+  its own run job is such a confirmed cancellation.
+
+An unresolved request is:
+- ReconciliationRequired (UncertainDispatch), governed and subscription-funded;
+- claimed once, unconfirmed, with a dispatch and an expired lease;
+- bound by its latest event, the exact Dispatched binding, with
+  `PersonalProviderManagedSubscription` and the recomputed
+  `orchestrix-provider-reservations-v1` digest;
+- holding output-token assumed-ceiling rows on both the policy's global and
+  provider accounts, with nothing held at its lease epoch;
+- free of terminal settlements, reported usage and legacy adoption.
+
+Nothing is settled, released or attested. The request stays uncertain and
+counted at its ceiling, and the sender claim still refuses a second send.
+
+**Verification.** `tests/independent/pilot/test_unresolved_run_rebind.py`
+evaluates the exact generated guard on a private single-user copy and rolls
+back each mutation. It applies exactly the row change `run cancel` makes.
+- **Accepted:** the cancelled run with lifecycle Authoring or Reviewing, or
+  Blocked by ExecutionDeadline, RunDeadline or UncertainDispatch.
+- **Refused:**
+  - the run job Queued, unconfirmed, Rejected or claimed, ungoverned, or with a
+    reservation or draft intent;
+  - the lifecycle Verifying, CandidateReady, AwaitingApproval, Publishing or
+    Failed, or Blocked for CustodyLost, ArtifactIntegrityError or a Verifying
+    resume target;
+  - the stage holding, reported, reconciliation-pending or single-scope;
+  - the stage with tampered reservations, held occupancy, allowance exposure,
+    a terminal settlement or provisional usage;
+  - the stage confirmed, its lease current, metered, ungoverned, foreign, not
+    personal, Dispatching or Leased;
+  - an unrelated stage Leased or unsettled, or a second attempt of the same
+    run Leased or unsettled;
+  - the run or request exemption removed, and the assumed-ceiling basis
+    excluded.
+- **Outcome:** on the live pre-cancel history, 5 accepted and 40 refused,
+  including the current Queued history, exit 0. On a copy with the
+  cancellation applied, the current history is accepted as well: 6 accepted
+  and 39 refused, exit 0. The pilot inventory is unchanged.
+- **Other regressions on that cancelled copy:** terminal-run 2 accepted and
+  26 refused; mixed-review prior refused and review-inclusive accepted.
+  Blocked-run is 3 accepted and 17 refused: `blocked-run-with-stage`, a
+  completed and settled stage, moved to accepted under the new run exemption,
+  and `blocked-run-with-unsettled-stage` was added as a refusal.
+
 
 The fourth pilot activation committed the successor review, but the native
 sender refused its permit before sending it: the Worker had stamped the
