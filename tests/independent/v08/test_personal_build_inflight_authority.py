@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shutil
 import signal
@@ -444,7 +445,8 @@ def _replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def personal_catalogue_driver(typed=False, large_native=False, composite=False, oversized=False):
+def personal_catalogue_driver(typed=False, large_native=False, composite=False, oversized=False, long_author=False,
+                              outcome_lookup=False):
     composition = PERSONAL_COMPOSITION
     fixture_types = FIXTURE_TYPES
     if typed:
@@ -465,15 +467,17 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
             'if (renewals is not null) File.AppendAllText(renewals, "renewed\\n");\n        '
             'return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)')
     if large_native:
+        # A long author uses the whole technical transport bound (PersonalBuildTechnicalBounds.TransportSeconds).
+        execution, coordination, validity = (900, 960, 1020) if long_author else (300, 360, 420)
         composition = _replace_once(composition,
             '"registered-oauth", 32768, 1024, 30) { SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768), '
             'PersonalBuildBudget = new(8192, 8192, 131072, 60, 60) };',
-            '''"registered-oauth", 4096, 45056, 300)
-{
+            f'''"registered-oauth", 4096, 45056, {execution})
+{{
     SubscriptionInputLimits = new(32768, 229376),
-    PersonalBuildBudget = new(131072, 120000, 12582912, 360, 420)
-        { Ceilings = new(new(32768, 229376), 45056, 300, 360, 420, 131072, 120000, 12582912) }
-};''')
+    PersonalBuildBudget = new(131072, 120000, 12582912, {coordination}, {validity})
+        {{ Ceilings = new(new(32768, 229376), 45056, {execution}, {coordination}, {validity}, 131072, 120000, 12582912) }}
+}};''')
     if large_native or composite or oversized:
         composition = _replace_once(composition, 'WritePrivate(receiverDirectory, "authorization.der", authorityKey);',
             'WritePrivate(receiverDirectory, "authorization.der", authorityKey);\n'
@@ -482,6 +486,15 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
             'var personalPin = Env("FIXTURE_RECEIVER_PIN");\n' +
             (COMPOSITE_CREDENTIAL_ACTION if composite else "") + NATIVE_SENDER_ACTION)
         fixture_types += NATIVE_SENDER_TYPES
+    if outcome_lookup and not composite:
+        # Only the composite fixture's authenticated journal readback; no credential rotation.
+        query = COMPOSITE_CREDENTIAL_ACTION[COMPOSITE_CREDENTIAL_ACTION.index('if (action == "query-fixture-outcome")'):]
+        composition = _replace_once(composition, 'var personalPin = Env("FIXTURE_RECEIVER_PIN");',
+            'var personalPin = Env("FIXTURE_RECEIVER_PIN");\n' + query)
+        composition = _replace_once(composition, 'WritePrivate(receiverDirectory, "authorization.der", authorityKey);',
+            'WritePrivate(receiverDirectory, "authorization.der", authorityKey);\n'
+            '    WritePrivate(receiverDirectory, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes("qualified-fixture-token")));')
+        fixture_types += COMPOSITE_TYPES[:COMPOSITE_TYPES.index('sealed class SuspendBeforeSettlement')]
     if composite:
         composition = composition.replace('["resource.invoke", "chatgpt.tokens.use.direct"]',
             '["offline_access", "resource.invoke", "chatgpt.tokens.use.direct"]')
@@ -515,7 +528,7 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
             'if (action is "resume" or "interrupt-settled-review" or "crash-review")')
     if large_native:
         driver = _replace_once(driver, 'new CancellationTokenSource(TimeSpan.FromMinutes(3))',
-            'new CancellationTokenSource(TimeSpan.FromMinutes(7))')
+            f'new CancellationTokenSource(TimeSpan.FromMinutes({16 if long_author else 7}))')
     if typed:
         driver = _replace_once(driver,
             '    if (intent.Policy.BuildPolicy is not null) return 76; // Restart once before the first author dispatch.\n', '')
@@ -546,7 +559,9 @@ class InflightRuntime(funded.FundedRuntime):
     @classmethod
     def prepare(cls, case):
         with patch.object(funded, "DRIVER", personal_catalogue_driver(typed=case.typed, large_native=case.large_native,
-                                                                     composite=case.composite, oversized=case.oversized)):
+                                                                     composite=case.composite, oversized=case.oversized,
+                                                                     long_author=bool(case.long_author),
+                                                                     outcome_lookup=case.refuse_author)):
             super().prepare(case)
 
     @classmethod
@@ -593,6 +608,10 @@ class InflightScenario(funded.FundedImportedBuild):
     large_native = False
     composite = False
     oversized = False
+    # Seconds the synthetic provider holds the first author response under a sealed 900 s window.
+    long_author = None
+    # Withdraw the sender authority row just before the first author send, so the database refuses it.
+    refuse_author = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -622,7 +641,8 @@ class InflightScenario(funded.FundedImportedBuild):
             if self.large_native:
                 return subprocess.run([runtime.tools["dotnet"], str(driver), action, str(runtime.port), runtime.workspace,
                                        runtime.owner, runtime.admin], input=runtime.password + "\n", text=True,
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=420, check=False)
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                                      timeout=1200 if self.long_author else 420, check=False)
             return runtime.command("dotnet", str(driver), action, str(runtime.port), runtime.workspace,
                                    runtime.owner, runtime.admin, data=runtime.password + "\n", env=env, expected=None)
 
@@ -662,6 +682,8 @@ class InflightScenario(funded.FundedImportedBuild):
         native_sender = self.large_native or self.composite or self.oversized
         if native_sender:
             personal.update(self.native_fixture_authority(personal["FIXTURE_INSTALLATION"], selection["epoch"]))
+            state["sender"] = dict(deployment=personal["FIXTURE_INSTALLATION"], epoch=personal["FIXTURE_AUTHORITY_EPOCH"],
+                                   ca=personal["FIXTURE_PG_CA"])
         if native_sender and not self.composite:
             state["signed_sender"] = lambda permit, response, delay: self.send_native(
                 invoke, {**base, **personal, "FIXTURE_RECEIVER_PIN": selection["settingsPin"]}, permit, response, delay)
@@ -687,7 +709,7 @@ class InflightScenario(funded.FundedImportedBuild):
                             checks={"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", checker, local.SOURCE_PATH, "in_range"]},
                             containmentApproved=True, ownershipDirectory=str(self.local / "ownership"), engineId=self.engine_id)
         observed_at = funded.datetime.fromisoformat(selection["observedUtc"])
-        grant_expiry = min(observed_at + funded.timedelta(minutes=25 if self.large_native else 15),
+        grant_expiry = min(observed_at + funded.timedelta(minutes=45 if self.long_author else 25 if self.large_native else 15),
                            funded.datetime.fromisoformat(selection["grantExpiresUtc"]))
         build = self.local / "qualified-build.json"
         build_pin = journey._local_policy(build, dict(version=3, catalog=catalog_pin, recipient=PROVIDER, model=MODEL,
@@ -712,8 +734,11 @@ class InflightScenario(funded.FundedImportedBuild):
                 maximumRevisionRounds=1, stages=stages)
             if self.large_native:
                 inference = dict(stage, scheduleToStartSeconds=120, startToCloseSeconds=300, scheduleToCloseSeconds=480)
+                if self.long_author:
+                    inference.update(startToCloseSeconds=900, scheduleToCloseSeconds=1020)
                 stages[1:5] = [inference] * 4
-                policy["buildPolicy"].update(runSeconds=1500, maximumInputBytes=229376, maximumOutputTokensPerAttempt=45056,
+                policy["buildPolicy"].update(runSeconds=2400 if self.long_author else 1500,
+                    maximumInputBytes=229376, maximumOutputTokensPerAttempt=45056,
                     maximumOutputTokensPerRun=180224, maximumFinalOutputBytes=131072, maximumStreamBytes=12582912)
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, dict(version=1, policies=[policy]))
@@ -759,6 +784,14 @@ class InflightScenario(funded.FundedImportedBuild):
             state["bump_projection"] = lambda: run("projection-bump", 0)
         if self.composite:
             self.configure_composite(state, env, invoke, connection)
+        if self.refuse_author:
+            def lookup(raw):
+                binding_path = self.local / f"{uuid.uuid4().hex}.fixture-outcome-query"
+                self.publish(binding_path, raw)
+                probe = invoke("query-fixture-outcome", {**env, "FIXTURE_OUTCOME_BINDING": str(binding_path)})
+                self.assertIn(probe.returncode, (0, 74), self.stages(probe.stdout))
+                return next((line.encode() for line in probe.stdout.splitlines() if line.startswith("{")), None)
+            state.update(lookup_outcome=lookup, outcome_results=[])
         result = invoke("execute", env)
         driver_trace = [json.loads(line[6:]) for line in result.stdout.splitlines() if line.startswith("TRACE ")]
         observation = next((row for row in driver_trace if row["event"] == "observation"), None)
@@ -773,6 +806,8 @@ class InflightScenario(funded.FundedImportedBuild):
         t0 = int(t0_file.read_text()) / 1000
         run_id = observation["run"]
         review_exit = None
+        if self.refuse_author:
+            return self.finish_unsent_author(result, run, state, run_id, t0)
         if self.oversized:
             self.assertEqual(75, result.returncode)
             call, = state["calls"]
@@ -832,6 +867,8 @@ class InflightScenario(funded.FundedImportedBuild):
                      observationExpires=funded.datetime.fromisoformat(observation["expiresUtc"]).timestamp() - t0,
                      calls=state["calls"], driver=[self.relative(row, t0) for row in driver_trace],
                      jobs=self.jobs(run_id, t0), events=self.events(run_id, t0))
+        if "probes" in state:
+            trace["probes"] = state["probes"]
         if self.typed:
             trace["renewals"] = renewals.read_text().splitlines() if renewals.is_file() else []
             trace["reviewExit"] = review_exit
@@ -839,6 +876,62 @@ class InflightScenario(funded.FundedImportedBuild):
             trace["stages"] = self.stages(result.stdout)
         self.record(trace)
         return trace
+
+    def finish_unsent_author(self, result, run, state, run_id, t0):
+        """The database refused the only author send. While an approved successor could still start, the run
+        waits in Authoring. Once none can, the next continuation blocks it with ExecutionDeadlineExceeded,
+        without a new attempt, send or reservation, and the unsent attempt keeps its zero settlement."""
+        call, = state["calls"]
+        identity, dispatch = uuid.UUID(run_id), uuid.UUID(call["dispatch"])
+        self.assertNotEqual(0, call["senderStatus"], "The database refused the send")
+        author = self.stage({"jobs": self.jobs(run_id, t0)}, call["dispatch"])
+        if author["state"] == "ReconciliationRequired":
+            # As on the pilot: the next continuation reconciles through the sender's authenticated journal.
+            self.assertFalse(any(row["terminal"] for row in author["settlements"]))
+            checkpoint = run("resume", 75)
+            self.assertIn((call["dispatch"], True), state["outcome_results"])
+            author = self.stage({"jobs": self.jobs(run_id, t0)}, call["dispatch"])
+        else:
+            checkpoint = None
+        self.assertEqual("Completed", author["state"], result.stdout[-2000:])
+        self.assertEqual([f"build-not-sent:{dispatch.hex}"],
+                         [row["reference"] for row in author["settlements"] if row["terminal"]])
+        exposure = ("SELECT coalesce(sum(r.held_amount),0)::text, coalesce(sum(coalesce(r.actual_amount,0)),0)::text "
+                    "FROM accounting.resource_reservations r JOIN orchestration.scheduled_jobs j USING(job_id) "
+                    f"WHERE j.dispatch_id='{dispatch}'")
+        self.assertEqual([["0", "0"]], self.query(exposure), "The attested non-send holds and uses nothing")
+
+        def position():
+            return self.query("SELECT state::text, coalesce(blocked_reason::text,''), coalesce(resume_to::text,''), "
+                              f"stage::text FROM orchestration.engineering_runs WHERE run_id='{identity}'")
+
+        def stage_jobs():
+            return self.query("SELECT count(*)::text FROM orchestration.scheduled_jobs "
+                              f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%'")
+        jobs_before = stage_jobs()
+        if checkpoint is not None:
+            self.assertEqual("Durable checkpoint Authoring/Author (PolicyDeferred)", checkpoint)
+        self.assertEqual("Durable checkpoint Authoring/Author (PolicyDeferred)", run("resume", 75))
+        self.assertEqual([["3", "", "", "2"]], position(), "A recovery may still start: the run waits for the operator")
+        # No successor fits once start + StartToClose passes StageAvailableAt + ScheduleToClose (300 s / 480 s).
+        (available,), = self.query(f"SELECT extract(epoch FROM updated_at)::text FROM orchestration.engineering_runs "
+                                   f"WHERE run_id='{identity}'")
+        remaining = float(available) + 480 - 300 + 2 - time.time()
+        self.assertGreater(remaining, 0)
+        time.sleep(remaining)
+        self.assertEqual("Durable checkpoint Blocked/Author (PolicyDeferred)", run("resume", 75))
+        self.assertEqual([["11", "12", "3", "2"]], position(), "ExecutionDeadlineExceeded, resumable to Authoring")
+        self.assertEqual("Durable checkpoint Blocked/Author (PolicyDeferred)", run("resume", 75), "Idempotent")
+        self.assertEqual(jobs_before, stage_jobs(), "No new author attempt")
+        self.assertEqual(1, len(state["calls"]), "No further send")
+        self.assertEqual([["0", "0"]], self.query(exposure))
+        blocked = [row for row in self.events(run_id, t0) if row["rule"] == CONTINUATION and row["outcome"] == DENIED
+                   and row["after"] == 12]
+        self.assertEqual(1, len(blocked), "One governance record names the deadline block")
+        self.record(dict(scenario="typed-native-unsent-author-blocks", expect=EXPECT, exit=result.returncode,
+                         revision=self.revision(), calls=state["calls"], jobs=self.jobs(run_id, t0),
+                         events=self.events(run_id, t0), position=position()))
+        return {"calls": state["calls"]}
 
     def native_fixture_authority(self, deployment, qualification):
         runtime = self.runtime
@@ -1050,13 +1143,13 @@ class InflightScenario(funded.FundedImportedBuild):
                     case.assertEqual("/v1/dedicated-subscription", self.path)
                     case.assertEqual("Bearer qualified-fixture-token", self.headers["Authorization"])
                     raw = self.rfile.read(int(self.headers["Content-Length"]))
-                    if (case.recover_and_publish and self.headers.get_content_type() ==
+                    if ((case.recover_and_publish or case.refuse_author) and self.headers.get_content_type() ==
                             "application/vnd.confluxor.subscription-outcome+json"):
                         binding = json.loads(raw)
                         dispatch = binding["dispatch"]
                         case.assertTrue(state["bindings"].get(dispatch) == binding)
                         state["lookups"].append(dispatch)
-                        if case.composite:
+                        if case.composite or case.refuse_author:
                             outcome = state["lookup_outcome"](raw)
                             state["outcome_results"].append((dispatch, outcome is not None))
                             if outcome is not None:
@@ -1068,7 +1161,7 @@ class InflightScenario(funded.FundedImportedBuild):
                         return
                     permit = json.loads(raw)
                     dispatch = permit["scope"]["dispatch"]
-                    if case.recover_and_publish:
+                    if case.recover_and_publish or case.refuse_author:
                         state["bindings"][dispatch] = permit["dispatchBinding"]
                     prompt = json.loads(permit["prompt"])
                     ordinal = len(state["calls"])
@@ -1109,7 +1202,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 if case.large_native:
                     try:
                         body, status, sender_diagnostics = case.large_native_receipt(state, call, raw, permit, prompt, ordinal)
-                        if status != 0:
+                        call["senderStatus"] = status
+                        if status != 0 and not (case.refuse_author and ordinal == 0):
                             state["failures"].append(f"Native sender status {status}, diagnostics {sender_diagnostics}")
                         self.reply(call, t0, body)
                     except (AssertionError, KeyError, ValueError, OSError, subprocess.TimeoutExpired) as failure:
@@ -1250,6 +1344,72 @@ class InflightScenario(funded.FundedImportedBuild):
             with_expiry.join(timeout=6)
             state["author_sender_done"].set()
 
+    SENDER_FUNCTION = "orchestration.read_subscription_sender_dispatch"
+
+    def sender_binding(self, permit):
+        """Read the committed dispatch binding as the fixture administrator (the sender role cannot read tables)."""
+        job = uuid.UUID(permit["scope"]["workId"])
+        row, = self.query(
+            "SELECT b->>'Workspace',b->>'Provider',b->>'Qualification',b->>'Job',b->>'LeaseEpoch',b->>'Dispatch',"
+            "b->>'Principal',b->>'Model',t.task_id::text,b->>'WorkRevision',b->>'ReservationDigest',j.state::text,"
+            "extract(epoch FROM j.lease_expires_at)::text,"
+            "e.payload #>> '{Inputs,ContextReceipt,SubscriptionBudget,ExecutionSeconds}' "
+            "FROM (SELECT job_id,payload,payload->'ProviderDispatch' b FROM orchestration.clarification_events "
+            f"WHERE job_id='{job}' ORDER BY job_version DESC LIMIT 1) e "
+            "JOIN orchestration.scheduled_jobs j USING(job_id) JOIN orchestration.tasks t USING(task_key)")
+        names = ("workspace", "provider", "qualification", "job", "leaseEpoch", "dispatch", "principal", "model",
+                 "task", "workRevision", "reservationDigest", "state", "leaseExpires", "executionSeconds")
+        return dict(zip(names, row))
+
+    def sender_probe(self, permit, state, deadline=None, deadline_seconds=None, role="typed_build_fixture_sender",
+                     epoch=None, dispatch=None):
+        """Call the restricted sender authorization function exactly as the native sender does, over verified TLS."""
+        binding, sender = self.sender_binding(permit), state["sender"]
+        if deadline_seconds is not None:
+            deadline_sql = f"clock_timestamp() + make_interval(secs => {deadline_seconds})"
+        else:
+            deadline_sql = "'" + deadline + "'::timestamptz"
+        def literal(value):
+            if not re.fullmatch(r"[A-Za-z0-9:._+-]{1,128}", value):
+                raise AssertionError("Unexpected binding literal")
+            return "'" + value + "'"
+        arguments = [literal(sender["deployment"]) + "::uuid", literal(binding["workspace"]) + "::uuid",
+                     literal(binding["provider"]), literal(binding["qualification"]),
+                     literal(epoch or sender["epoch"]) + "::uuid", literal(binding["job"]) + "::uuid",
+                     literal(binding["leaseEpoch"]) + "::bigint", literal(dispatch or binding["dispatch"]) + "::uuid",
+                     literal(binding["principal"]) + "::uuid", literal(binding["model"]), literal(binding["task"]),
+                     literal(binding["workRevision"]), literal(binding["reservationDigest"]), deadline_sql]
+        statement = ("SET client_min_messages = log; SELECT count(*) FROM " + self.SENDER_FUNCTION +
+                     "(" + ",".join(arguments) + ");")
+        runtime = self.runtime
+        connection = (f"host=127.0.0.1 port={runtime.port} dbname=orchestrix_test user={role} "
+                      f"sslmode=verify-full sslrootcert={sender['ca']} connect_timeout=5")
+        result = subprocess.run([runtime.tools["psql"], "-XqAt", "-v", "ON_ERROR_STOP=1", connection, "-c", statement],
+                                env={"PATH": runtime.env["PATH"], "PGPASSWORD": runtime.password},
+                                capture_output=True, text=True, timeout=30, check=False)
+        reasons = re.findall(r"subscription_sender_authority (granted|refused)[^\n]*?(?:reason=([a-z0-9-]+))?$",
+                             result.stderr, re.MULTILINE)
+        rows = result.stdout.strip().splitlines()
+        return dict(exit=result.returncode, rows=int(rows[-1]) if result.returncode == 0 and rows else None,
+                    decision=reasons[-1][0] if reasons else None, reason=(reasons[-1][1] or None) if reasons else None,
+                    denied="permission denied" in result.stderr, jobState=binding["state"],
+                    executionSeconds=binding["executionSeconds"])
+
+    def sender_probes(self, permit, state):
+        """While the author dispatch is live: the exact request is authorized; expired, excessive and
+        unauthorized variants are refused by the database before any provider effect."""
+        probes = dict(exact=self.sender_probe(permit, state, deadline=permit["deadline"]),
+                      expired=self.sender_probe(permit, state, deadline_seconds=-1),
+                      beyondWindow=self.sender_probe(permit, state, deadline_seconds=901),
+                      wrongEpoch=self.sender_probe(permit, state, deadline=permit["deadline"], epoch=str(uuid.uuid4())),
+                      wrongDispatch=self.sender_probe(permit, state, deadline=permit["deadline"], dispatch=str(uuid.uuid4())),
+                      runtimeRole=self.sender_probe(permit, state, deadline=permit["deadline"], role="orchestrix_test"))
+        binding = self.sender_binding(permit)
+        probes["leaseSeconds"] = round(float(binding["leaseExpires"]) - time.time(), 1)
+        if float(binding["leaseExpires"]) - time.time() > 905:
+            probes["withinLeaseBeyondWindow"] = self.sender_probe(permit, state, deadline_seconds=903)
+        return probes
+
     def large_native_receipt(self, state, call, raw, permit, prompt, ordinal):
         authored = ordinal % 2 == 0
         if authored:
@@ -1274,7 +1434,17 @@ class InflightScenario(funded.FundedImportedBuild):
             output=[dict(type="message", role="assistant", status="completed",
                          content=[dict(type="output_text", text=output)])]))
         event = ("data: " + json.dumps(upstream) + "\n\n").encode()
-        return state["signed_sender"](raw, event, 122000 if authored else 0)
+        delay = 122000 if authored else 0
+        if self.refuse_author and ordinal == 0:
+            epoch = uuid.UUID(state["sender"]["epoch"])
+            self.query("UPDATE orchestration.subscription_sender_authority SET enabled=false "
+                       f"WHERE authority_epoch='{epoch}' RETURNING enabled")
+            delay = 0
+        if self.long_author and ordinal == 0:
+            state["probes"] = self.sender_probes(permit, state)
+            self.long_probe = (permit, state)
+            delay = self.long_author * 1000
+        return state["signed_sender"](raw, event, delay)
 
     @staticmethod
     def publish(path, contents):
@@ -1455,6 +1625,58 @@ class TypedNativeS7Build(InflightScenario):
                 self.assertEqual(32000, call["outputTokens"])
 
 
+class TypedNativeLongAuthor(InflightScenario):
+    """A sealed 900 s execution window admits an author that answers after 330 s through the restricted
+    PostgreSQL sender role. Migration 1056 refused any window above 300 s before transmission."""
+    typed = True
+    large_native = True
+    long_author = 330
+
+    def test_author_beyond_300_seconds_completes_and_variants_are_refused(self):
+        trace = self.scenario("typed-native-long-author", launch=7, reply_at=0, lead_ms=0)
+        calls = trace["calls"]
+        self.assertEqual([0, 1, 2, 3], [call["ordinal"] for call in calls])
+        first = calls[0]
+        self.assertGreaterEqual(first["replied"] - first["arrived"], self.long_author)
+        self.assertGreater(first["permitDeadline"] - first["permitIssued"], 300.5)
+        for call in calls:
+            self.assertLessEqual(call["permitDeadline"] - call["permitIssued"], 900.01)
+            attempt = self.stage(trace, call["dispatch"])
+            self.assertEqual("Completed", attempt["state"])
+            exact, = attempt["settlements"]
+            self.assertTrue(exact["terminal"])
+        probes = trace["probes"]
+        self.assertEqual("900", probes["exact"]["executionSeconds"])
+        self.assertEqual("3", probes["exact"]["jobState"])
+        self.assertEqual((0, 1, "granted"), (probes["exact"]["exit"], probes["exact"]["rows"], probes["exact"]["decision"]))
+        expected = dict(expired="deadline-passed", wrongEpoch="sender-role", wrongDispatch="job-lease-state",
+                        withinLeaseBeyondWindow="execution-window")
+        for name, reason in expected.items():
+            if name in probes:
+                self.assertEqual((0, 0, "refused", reason), (probes[name]["exit"], probes[name]["rows"],
+                                 probes[name]["decision"], probes[name]["reason"]), name)
+        beyond = probes["beyondWindow"]
+        self.assertEqual((0, 0, "refused"), (beyond["exit"], beyond["rows"], beyond["decision"]))
+        self.assertIn(beyond["reason"], ("job-lease-state", "execution-window"))
+        self.assertTrue(probes["runtimeRole"]["exit"] != 0 and probes["runtimeRole"]["denied"] or
+                        probes["runtimeRole"]["rows"] == 0, probes["runtimeRole"])
+        # The settled author can never be authorized again, even inside its original lease epoch.
+        after = self.sender_probe(*self.long_probe, deadline_seconds=60)
+        self.assertEqual((0, 0, "refused", "job-lease-state"), (after["exit"], after["rows"], after["decision"], after["reason"]))
+        self.assertEqual("5", after["jobState"])
+
+
+class TypedNativeUnsentAuthorBlocks(InflightScenario):
+    """The replacement D shape: the database refuses the author before transmission and the sender fences it
+    as not sent. The run must not stay in Authoring with a pending review after no recovery could start."""
+    typed = True
+    large_native = True
+    refuse_author = True
+
+    def test_unsent_author_blocks_after_its_recovery_window(self):
+        self.scenario("typed-native-unsent-author", launch=7, reply_at=0, lead_ms=0)
+
+
 class TypedNativeComposite(InflightScenario):
     typed = True
     composite = True
@@ -1476,4 +1698,5 @@ class TypedNativeOversizedAuthor(InflightScenario):
 if __name__ == "__main__":
     unittest.main(defaultTest=("AuthorAnsweredAt40",) if EXPECT == "baseline" else
                   ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight",
-                   "TypedCatalogueRenewal", "TypedReviewPublicationRecovery", "TypedNativeS7Build", "TypedNativeComposite"))
+                   "TypedCatalogueRenewal", "TypedReviewPublicationRecovery", "TypedNativeS7Build", "TypedNativeComposite",
+                   "TypedNativeLongAuthor", "TypedNativeUnsentAuthorBlocks"))

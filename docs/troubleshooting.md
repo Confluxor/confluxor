@@ -1,5 +1,68 @@
 # Troubleshooting
 
+## Personal Build author refused before transmission with `execution-window`
+
+Symptom: the sender log shows `stage=database reason=database-authority`, then
+`stage=launch` and `Subscription send refused locally before transmission`. The
+PostgreSQL log shows `subscription_sender_authority refused … reason=execution-window`.
+The author job is `Completed` with an attested non-send (`build-not-sent:<dispatch>`)
+and zero use.
+
+Cause: the database sender authorization (`read_subscription_sender_dispatch`)
+refuses a sealed `ExecutionSeconds` above its cap, or a request deadline beyond
+`database_now + ExecutionSeconds`. Before migration 1057 the cap was 300 s, so
+any route above 300 s was refused there even after the managed limits, bridge and
+ingress allowed 900 s.
+
+Remedy: apply forward migration 1057 with the installed runtime's
+`DatabaseOperations migrate … apply`, then validate. The refused attempt was never
+sent, so it holds and uses nothing. Cancel its run, or use an approved stage
+recovery while a successor still fits its windows.
+
+## Build run stays in Authoring after an unsent author
+
+Symptom: the run graph shows the author `Completed` with a non-success reason and
+the review `Pending`, and the lifecycle stays `Authoring` with no reason.
+
+Cause: a stage attempt the sender attested as never sent waits for an approved
+recovery (`/continue/recovery`). Before this correction it waited indefinitely,
+even after no successor could fit its pinned stage window.
+
+Remedy: current runtimes block the run with `ExecutionDeadlineExceeded` (or
+`RunDeadlineExceeded`) at the next continuation once no successor can start and
+finish in time. A successor must start by `StageAvailableAt + ScheduleToClose −
+StartToClose` (for a 900 s author with a 1020 s stage, 120 s after the stage
+became available). Inspect the run and cancel it; nothing was sent or charged.
+
+## Long personal Build stages: execution-time preconditions
+
+These constraints admit a 900 s personal subscription stage only when their
+preconditions hold. None is a fixed 300 s limit.
+- Drive long stages with the engineering pump, which owns imported remote-git
+  runs after admission. An HTTP `/continue` or `/continue/recovery` request ties
+  its effect to the caller's bearer, which a personal session limits to 10
+  minutes. A run started by `run execute-intent` inline (non-imported) is also
+  bound to the CLI's 150 s request.
+- Seal explicit `personalBuildBudget` ceilings (for example 900/960/1020). Without
+  them the route falls back to the 120/150/180 s pilot ceilings and is refused at
+  load.
+- Run `provider-refresh` with the Build policy inventory (`--build-policies`), so
+  the refresh lead covers the 900 s window. The sender and activation refuse a
+  token that expires within `now + timeoutSeconds`.
+- Every provider stage must start with at least the route duration left on the
+  qualified grant and catalogue. Under a 55-minute grant the last provider stage
+  must start within about 40 minutes of the seal. A 12-minute admitted review
+  renewal cannot hold a 900 s window.
+- The first author must start within `ScheduleToClose − StartToClose` of the seal
+  (120 s for 900/1020).
+- Lease (910 s), coordination (900 s after clamping) and settlement margins leave
+  about 10 s at the full bound. A response that takes the entire 900 s is treated
+  as timed out and reconciled conservatively.
+- Restart the sender after a route change, and install the rebuilt ingress (910 s
+  connection lifetime).
+- A Host stop or credential-epoch rotation during a stage cancels it within the
+  8 s drain; the request stays uncertain and keeps its assumed ceiling.
+
 ## Personal Build author cut off near 300 seconds
 
 Symptom: the sender log shows `Subscription response interrupted: … phase=transport

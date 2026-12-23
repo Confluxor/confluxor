@@ -75,3 +75,21 @@ adopted or accepted stage output is read, the continuation is reported as
 unavailable. It does not record `ArtifactIntegrityError`. That fault is
 recorded only when evidence or a read output fails verification.
 
+
+An attested non-send waits for an approved recovery only while a successor
+attempt could still start and finish inside the pinned stage and run windows.
+After that, the next continuation blocks the run with the deadline reason
+(`ExecutionDeadlineExceeded` or `RunDeadlineExceeded`), resumable to the same
+stage, exactly as an approved recovery would find. A run never stays in a stage
+state indefinitely with no attempt able to proceed. The attempt, its zero
+settlement and its history are unchanged, and no attempt or send is created.
+
+## Sender authorization window (2026-12-23)
+
+The restricted database sender authorization bounds a personal Build dispatch
+by its sealed `ExecutionSeconds`, at most the technical transport bound
+(`PersonalBuildTechnicalBounds.TransportSeconds`, 900 s, migration 1057). The
+managed sender, the database function, the native bridge and the ingress must
+agree on this bound. A change to it needs a forward migration of the function
+and its boundary digest, and an installed rehearsal of a dispatch above the old
+bound through the restricted role.

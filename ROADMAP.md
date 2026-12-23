@@ -1,5 +1,17 @@
 # Confluxor roadmap
 
+Replacement D's run 5633945e was sealed and launched, but PostgreSQL refused its
+author before transmission (`reason=execution-window`): migration 1056 still capped
+the sealed sender window at 300 s. Nothing was sent and no inference was used.
+Forward migration 1057 raises that cap to the 900 s technical bound. An audit of
+every execution-time constraint across the Host, Worker, native sender,
+transport, PostgreSQL, leases, grants, catalogue, scheduler, verification and
+recovery found no other point that refuses the pilot's pump-driven 900 s author.
+It recorded the remaining tight margins and operating preconditions in
+troubleshooting. The run also stayed in `Authoring` with a pending review; an
+unrecoverable unsent stage now blocks with its deadline reason. Replacement E will
+cancel 5633945e, apply 1057 and run within the approved four-call limit.
+
 Replacement C's author (run 2b0246b1) was also cut off at 298.5 s. That makes two
 consecutive authors stopped by the fixed transfer bound. The bound is now
 configurable up to 900 s across the managed limits, a version 2 native bridge

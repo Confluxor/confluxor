@@ -566,6 +566,11 @@ used without a stored input override.
   provider stage (`max(120, stage + 10)` seconds). Serialized personal subscription input remains within
   that request buffer. A bounded metadata allowance and exact base64 framing
   determine the separate signed permit and envelope bounds.
+- The database sender authorization (`orchestration.read_subscription_sender_dispatch`)
+  accepts a sealed `ExecutionSeconds` of at most 900 seconds from migration 1057.
+  Migration 1056 refused anything above 300 seconds (`reason=execution-window`),
+  so a route above 300 seconds also needs 1057 applied. The request deadline must
+  still fall within the sealed window and the job lease.
 - The staged output store and reader share a 256 KiB per-response allocation
   boundary. Excerpts fit the response boundary. The larger Build tree and
   source-capture bounds remain independent.

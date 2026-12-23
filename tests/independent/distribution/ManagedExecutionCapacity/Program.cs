@@ -20,7 +20,7 @@ await using (var migration = Connect(PostgreSqlConnectionPurpose.TestMigration))
 {
     var result = await new MigrationRunner(MigrationCatalog.LoadEmbedded(PostgreSqlMigrationLineage.PortableV1))
         .RunAsync(migration, new(MigrationAction.Apply, AllowMigration: true));
-    Check(result.Error == MigrationError.None && result.Committed.Length == 56, "portable migrations applied over verified TLS");
+    Check(result.Error == MigrationError.None && result.Committed.Length == 57, "portable migrations applied over verified TLS");
 }
 
 var workspace = Guid.NewGuid();

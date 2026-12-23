@@ -1,5 +1,39 @@
 # Changelog
 
+- Raise the restricted PostgreSQL sender authorization window to the 900-second
+  technical transport bound with forward migration 1057
+  (`sender_execution_window_bound`). Migration 1056's
+  `orchestration.read_subscription_sender_dispatch` still refused any sealed
+  `ExecutionSeconds` above 300 (`reason=execution-window`), so replacement D's
+  900-second author (run 5633945e) was refused before transmission. This was the
+  fourth enforcement point of the old 300-second limit. The C# sender check
+  already allowed `PersonalBuildTechnicalBounds.TransportSeconds`.
+  - 1057 is 1056 with one predicate changed (`> 300` to `> 900`). It keeps the
+    same signature, grants, refusal reasons and owner; the request deadline must
+    still fit inside the sealed window and the job lease.
+  - Historical migration checksums are unchanged. The portable boundary accepts
+    the new function body digest `57e4d000…` from 1057 on.
+- Block a Build run whose stage attempt the sender attested as never sent, once
+  no approved recovery could still start and finish inside the pinned stage and
+  run windows. The run moves to `Blocked` with `ExecutionDeadlineExceeded`
+  (or `RunDeadlineExceeded`), resumable to the same stage, instead of staying in
+  `Authoring` with a pending review indefinitely. While a successor still fits,
+  the run waits for an approved `/continue/recovery` as before. The unsent
+  attempt, its zero settlement, its history and every reservation are unchanged,
+  and no new attempt or send is made. Review-stage renewal already accepts this
+  blocked state.
+- Add installed coverage in `test_personal_build_inflight_authority.py`:
+  - `TypedNativeLongAuthor`: a sealed 900-second window admits an author whose
+    synthetic provider answers after 330 seconds, through the real restricted
+    sender role. While that author is in flight, the database authorizes the
+    exact request and refuses an expired deadline (`deadline-passed`), a wrong
+    epoch (`sender-role`), a wrong dispatch and a deadline beyond the lease
+    (`job-lease-state`), the runtime role, and, after settlement, the same
+    request again.
+  - `TypedNativeUnsentAuthorBlocks`: a database-refused author is fenced as not
+    sent, waits while recovery is possible, and then blocks with
+    `ExecutionDeadlineExceeded` without a new attempt, send or reservation.
+- Migration inventory assertions now expect 57 portable migrations.
 - Extend the unresolved-run rebind regression to histories with several cut-off
   runs. The subject is the run still live, or the last one, and every other run
   must already be cancelled. A new negative case per other run checks that

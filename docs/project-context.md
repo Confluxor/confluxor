@@ -1,5 +1,19 @@
 # Confluxor project context
 
+Replacement D (23 December 2026) sealed run 5633945e with a 900 s author window.
+PostgreSQL then refused the author before transmission: migration 1056 still
+limited the database sender authorization to 300 s. The sender attested the
+attempt as not sent, so it used nothing. The run then stayed in `Authoring` with
+a pending review, because an unsent stage without an approved recovery waited
+indefinitely. Forward migration 1057 raises the database bound to the 900 s
+technical transport bound. A stage that can no longer be recovered now blocks
+with its deadline reason. An audit of every execution-time constraint found no
+other limit on the pilot's pump-driven 900 s author; the preconditions are
+listed in [troubleshooting](troubleshooting.md#long-personal-build-stages-execution-time-preconditions).
+Two installed journeys cover a 330 s author through the restricted sender role
+and the unsent-author block. Replacement E (owner-approved, conditional on
+Gemini's GO) cancels 5633945e, applies 1057 and runs within four Build calls.
+
 The C6 activation stopped before any live step. The pilot's access token had
 expired, a closed start refused at the sender check, and the rotation's sender
 rebind refused while the never-sent review was uncertain. The C7 candidate

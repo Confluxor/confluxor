@@ -99,6 +99,7 @@ internal sealed class PortableDatabaseBoundary(PostgreSqlConnectionOptions optio
         {
             TypedValue = lastMigration switch
             {
+                >= 1057 => PortableBoundarySql.SenderAuthorityExecutionWindowBody,
                 >= 1056 => PortableBoundarySql.SenderAuthorityRefusalReasonBody,
                 >= 1053 => PortableBoundarySql.SenderAuthorityBuildLifecycleBody,
                 >= 1050 => PortableBoundarySql.SenderAuthorityCheckpointFlagBody,

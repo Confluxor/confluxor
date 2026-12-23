@@ -466,8 +466,16 @@ public sealed partial class EngineeringWorkflowService
                         !stageRecovery.Matches(pending, stageRecovery.SuccessorJob, recorded.Number,
                             lifecycle.Stage(recorded.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent,
                             await CountUnsentAttemptsAsync(recorded, senderConfirmedNotSent, ct)))
+                    {
+                        // An attested unsent attempt waits for an approved recovery only while a successor could
+                        // still start and finish inside the pinned stage and run windows. Once none can, the run
+                        // blocks with the deadline reason (as an approved recovery would find), instead of
+                        // remaining in its stage indefinitely. The attempt, its zero settlement and history stay.
+                        if (senderConfirmedNotSent && stageRecovery is null && stageKind is { } unsentStage)
+                            await ReadDeadlinesAsync(unsentStage, ct, registeringSuccessor: true);
                         return (new(SchedulingStatus.Deferred, senderConfirmedNotSent ? SchedulingReason.PolicyDeferred : pending.Reason,
                             parent), default, null);
+                    }
                     priorRecovery = stageRecovery;
                     registeringSuccessor = true;
                 }
