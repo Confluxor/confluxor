@@ -13,6 +13,7 @@ The typed cases also exercise the real restricted sender with synthetic S7
 responses and the composite recovery path through a loopback draft.
 INFLIGHT_TRACE_DIR, when set, receives one JSON trace per scenario.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -445,8 +446,37 @@ def _replace_once(text, old, new):
     return text.replace(old, new)
 
 
+CARRIED_REVIEW_ACTIONS = r'''
+if (action == "describe-carried-intent")
+{
+    var described = acquisition.Intent;
+    var carriedCheckpoint = (await store.ReadEngineeringRunAsync(described.Run, ct)).Current
+        ?? throw new InvalidOperationException("read the blocked review checkpoint");
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        workspace = described.Workspace, principal = described.Principal, operation = described.Operation, run = described.Run,
+        project = described.Project, profile = described.Profile, profileRevision = described.ProfileRevision,
+        task = described.Task, taskRevision = described.TaskRevision, requestDigest = described.RequestDigest,
+        executionPolicy = described.Policy.ExecutionPolicy, sourceDigest = baseline.Digest,
+        grantRevision = carriedCheckpoint.Inputs.EngineeringIntent?.GrantRevision
+    }));
+    return 0;
+}
+if (action == "renew-carried-review")
+{
+    // The same service call the management API makes, with the operator's bounded review evidence.
+    var renewing = acquisition.Intent;
+    var reviewEvidence = File.ReadAllText(Env("FIXTURE_REVIEW_EVIDENCE"), new System.Text.UTF8Encoding(false, true));
+    var refused = await workflow.RenewAdmittedReviewWithReasonAsync(workspaceId, renewing.Task, actor, renewing.Run,
+        Guid.Parse(Env("FIXTURE_RENEWAL_OPERATION")), Current, ct, reviewEvidence);
+    Console.WriteLine("Renewal " + (refused ?? "accepted"));
+    return refused is null ? 0 : 86;
+}
+'''
+
+
 def personal_catalogue_driver(typed=False, large_native=False, composite=False, oversized=False, long_author=False,
-                              outcome_lookup=False):
+                              outcome_lookup=False, carry=False):
     composition = PERSONAL_COMPOSITION
     fixture_types = FIXTURE_TYPES
     if typed:
@@ -536,6 +566,12 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
             '\nasync Task<EngineeringSourceBaseline?> CaptureExactAsync')
         driver = _replace_once(driver, '\nif (action == "execute")\n{',
             PROJECTION_BUMP + '\nif (action == "execute")\n{')
+    if carry:
+        # The personal profile directory enables a pinned accepted-intent execution renewal.
+        driver = _replace_once(driver, 'capture, store, store, policies, registry, allowLocal: false, allowRemote: true);',
+            'capture, store, store, policies, registry, allowLocal: false, allowRemote: true, '
+            'personalProfileDirectory: Environment.GetEnvironmentVariable("FIXTURE_PERSONAL_PROFILE"));')
+        driver = _replace_once(driver, '\nif (action == "resume")\n{', '\n' + CARRIED_REVIEW_ACTIONS + 'if (action == "resume")\n{')
     driver = _replace_once(driver,
         'var clock = TimeProvider.System;\n'
         'var catalog = StockEngineeringCatalog.Load(Management("ENGINEERING_FILE"), store, clock, '
@@ -561,7 +597,8 @@ class InflightRuntime(funded.FundedRuntime):
         with patch.object(funded, "DRIVER", personal_catalogue_driver(typed=case.typed, large_native=case.large_native,
                                                                      composite=case.composite, oversized=case.oversized,
                                                                      long_author=bool(case.long_author),
-                                                                     outcome_lookup=case.refuse_author)):
+                                                                     outcome_lookup=case.refuse_author,
+                                                                     carry=case.carry_author)):
             super().prepare(case)
 
     @classmethod
@@ -612,6 +649,8 @@ class InflightScenario(funded.FundedImportedBuild):
     long_author = None
     # Withdraw the sender authority row just before the first author send, so the database refuses it.
     refuse_author = False
+    # Block the never-dispatched review, renew it with operator evidence and carry the completed author.
+    carry_author = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -704,12 +743,21 @@ class InflightScenario(funded.FundedImportedBuild):
         checker = journey._BOUNDARY_CHECK.replace(
             'exec(compile(source.read(), path, "exec"), namespace)',
             'exec(compile(source.read().split(bytes([96])*3)[1][7:], path, "exec"), namespace)')
+        docker_config, ownership = self.docker_config, self.local / "ownership"
+        if self.carry_author:
+            # An execution renewal needs the personal profile; its verifier storage must lie inside it.
+            engineering = Path(selection["identityDirectory"]) / "engineering"
+            engineering.mkdir(mode=0o700, exist_ok=True)
+            docker_config, ownership = engineering / "docker-config", engineering / "ownership"
+            docker_config.mkdir(mode=0o700)
+            ownership.mkdir(mode=0o700)
         verification = dict(backend="docker", dockerExecutable=self.docker_path, dockerSocket=self.docker_socket,
-                            dockerConfigDirectory=str(self.docker_config), image=journey._LOCAL_IMAGE,
+                            dockerConfigDirectory=str(docker_config), image=journey._LOCAL_IMAGE,
                             checks={"python-boundaries": ["/usr/bin/python3", "-I", "-B", "-c", checker, local.SOURCE_PATH, "in_range"]},
-                            containmentApproved=True, ownershipDirectory=str(self.local / "ownership"), engineId=self.engine_id)
+                            containmentApproved=True, ownershipDirectory=str(ownership), engineId=self.engine_id)
         observed_at = funded.datetime.fromisoformat(selection["observedUtc"])
-        grant_expiry = min(observed_at + funded.timedelta(minutes=45 if self.long_author else 25 if self.large_native else 15),
+        grant_expiry = min(observed_at + funded.timedelta(minutes=3 if self.carry_author else 45 if self.long_author else
+                                                          25 if self.large_native else 15),
                            funded.datetime.fromisoformat(selection["grantExpiresUtc"]))
         build = self.local / "qualified-build.json"
         build_pin = journey._local_policy(build, dict(version=3, catalog=catalog_pin, recipient=PROVIDER, model=MODEL,
@@ -737,6 +785,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 if self.long_author:
                     inference.update(startToCloseSeconds=900, scheduleToCloseSeconds=1020)
                 stages[1:5] = [inference] * 4
+                if self.carry_author:
+                    stages[2] = dict(inference, scheduleToStartSeconds=30)
                 policy["buildPolicy"].update(runSeconds=2400 if self.long_author else 1500,
                     maximumInputBytes=229376, maximumOutputTokensPerAttempt=45056,
                     maximumOutputTokensPerRun=180224, maximumFinalOutputBytes=131072, maximumStreamBytes=12582912)
@@ -767,6 +817,8 @@ class InflightScenario(funded.FundedImportedBuild):
             env["FIXTURE_CLOCK_SIGNAL"] = str(clock_signal)
         if self.typed:
             env.update(FIXTURE_LIFECYCLE="1", FIXTURE_RENEWALS=str(renewals))
+        if self.carry_author:
+            env["FIXTURE_PERSONAL_PROFILE"] = selection["identityDirectory"]
         if self.recover_and_publish:
             env["FIXTURE_REVIEW_RECOVERY"] = "1"
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
@@ -850,6 +902,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 # Keep the Worker and PostgreSQL clocks aligned. Only legacy timing
                 # probes use a synthetic Worker-only time jump.
                 time.sleep(review_at - real_elapsed)
+            if self.carry_author:
+                return self.finish_carried_author(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.large_native:
                 for checkpoint in ("Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"):
                     self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
@@ -874,6 +928,83 @@ class InflightScenario(funded.FundedImportedBuild):
             trace["reviewExit"] = review_exit
         if result.returncode not in (73, 75):
             trace["stages"] = self.stages(result.stdout)
+        self.record(trace)
+        return trace
+
+    def finish_carried_author(self, run, env, state, run_id, build, build_pin, grant_expiry, selection):
+        identity = uuid.UUID(run_id)
+
+        def position():
+            return self.query("SELECT state, coalesce(blocked_reason::text,''), coalesce(resume_to::text,''), stage "
+                              f"FROM orchestration.engineering_runs WHERE run_id='{identity}'")
+
+        def author_jobs():
+            return self.query("SELECT count(*) FROM orchestration.scheduled_jobs "
+                              f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%:author:%'")
+
+        # The review is never dispatched within its start window: the run blocks at Review.
+        time.sleep(31)
+        run("resume", 75)
+        self.assertEqual([["11", "12", "4", "3"]], position(), "ExecutionDeadlineExceeded, resumable to Reviewing")
+        self.assertEqual(1, len(state["calls"]))
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM orchestration.scheduled_jobs "
+                                             f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%:review:%'"))
+        # An execution renewal starts no earlier than the admitted grant's expiry.
+        time.sleep(max(0.0, grant_expiry.timestamp() - time.time() + 1))
+        described = json.loads(run("describe-carried-intent", 0))
+        starts = funded.datetime.now(funded.timezone.utc).replace(microsecond=0)
+        renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
+                                                   "profileRevision", "task", "taskRevision", "requestDigest", "sourceDigest")}
+        renewal.update(executionPolicy=build_pin, qualification=selection["epoch"], startsAt=starts.isoformat(),
+                       expiresAt=min(starts + funded.timedelta(minutes=11),
+                                     funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat(),
+                       admittedGrantRevision=described["grantRevision"])
+        self.assertEqual(build_pin, described["executionPolicy"])
+        inventory = self.local / "qualified-build-inventory.json"
+        inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
+            dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=renewal))
+        env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin)
+        evidence = ("regression-and-docs exit 1: test_parser_contract_and_coverage failed: "
+                    "Execution parser mismatch (2) <route> \"restrict\" é")
+        evidence_file = self.local / "review-evidence.txt"
+        self.publish(evidence_file, evidence.encode())
+        env.update(FIXTURE_REVIEW_EVIDENCE=str(evidence_file), FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()))
+        before = self.query("SELECT r.job_id, r.account_id, r.reserved_amount, r.held_amount, coalesce(r.actual_amount::text,'') "
+                            "FROM accounting.resource_reservations r JOIN orchestration.scheduled_jobs j USING (job_id) "
+                            f"WHERE j.work_reference LIKE 'v02-stage:{identity.hex}:%:author:%' ORDER BY 1, 2")
+        result = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                      "renew-carried-review", str(self.runtime.port), self.runtime.workspace,
+                                      self.runtime.owner, self.runtime.admin, data=self.runtime.password + "\n",
+                                      env=env, expected=None)
+        renewed = [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+        self.assertEqual((0, ["Renewal accepted"]), (result.returncode, renewed), self.stages(result.stdout))
+        self.assertEqual([["4", "", "", "3"]], position(), "The renewal reopens the review")
+        self.assertEqual([["1"]], self.query("SELECT count(*) FROM orchestration.clarification_events "
+                                             f"WHERE job_id='{identity}' AND event_kind=8 AND payload::text LIKE '%arriedBuildAuthor%' "
+                                             f"AND payload::text LIKE '%{hashlib.sha256(evidence.encode()).hexdigest()}%'"))
+        for checkpoint in ("Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"):
+            self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
+        verified = json.loads(run("resume", 0))
+        calls = state["calls"]
+        self.assertEqual([0, 1, 2, 3], [call["ordinal"] for call in calls])
+        self.assertEqual([calls[2]["dispatch"], calls[3]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+        self.assertEqual([["1"]], author_jobs(), "The completed author is carried, never registered or dispatched again")
+        digest = hashlib.sha256(evidence.encode()).hexdigest()
+        self.assertEqual([None, digest, digest, digest], [call["evidence"] for call in calls],
+                         "The review, revision and final review receive the operator evidence")
+        for call in calls:
+            self.assertTrue(call["rawMarkup"] and not call["escapedMarkup"], "Stage requests are compact JSON")
+        self.assertEqual(before, self.query("SELECT r.job_id, r.account_id, r.reserved_amount, r.held_amount, "
+                                            "coalesce(r.actual_amount::text,'') FROM accounting.resource_reservations r "
+                                            "JOIN orchestration.scheduled_jobs j USING (job_id) "
+                                            f"WHERE j.work_reference LIKE 'v02-stage:{identity.hex}:%:author:%' ORDER BY 1, 2"),
+                         "The carried author's reservations are unchanged")
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM accounting.resource_reservations r "
+                                             "JOIN orchestration.scheduled_jobs j USING (job_id) WHERE r.held_amount > 0 AND "
+                                             f"(j.job_id='{identity}' OR j.work_reference LIKE 'v02-stage:{identity.hex}:%')"))
+        print("A renewed review carried the completed author through revision, final review and verification.", flush=True)
+        trace = dict(scenario="typed-native-carried-author", expect=EXPECT, revision=self.revision(), calls=calls,
+                     jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
 
@@ -1427,14 +1558,16 @@ class InflightScenario(funded.FundedImportedBuild):
                           disposition="revise" if ordinal == 1 else "accept", findings=findings)
         output = json.dumps(result)
         call.update(ordinal=ordinal, permitBytes=len(raw), promptBytes=len(permit["prompt"].encode()),
-                    outputBytes=len(output.encode()), diff=prompt.get("diff"), outputTokens=32000 if authored else 160)
+                    outputBytes=len(output.encode()), diff=prompt.get("diff"), outputTokens=32000 if authored else 160,
+                    evidence=(prompt.get("operatorEvidence") or {}).get("sha256"),
+                    rawMarkup="<" in permit["prompt"], escapedMarkup="\\u003c" in permit["prompt"].lower())
         upstream = dict(type="response.completed", response=dict(id="offline-s7", object="response", model=MODEL,
             status="completed", usage=dict(input_tokens=14200, output_tokens=call["outputTokens"],
                                                input_tokens_details=dict(cached_tokens=0), total_tokens=14200 + call["outputTokens"]),
             output=[dict(type="message", role="assistant", status="completed",
                          content=[dict(type="output_text", text=output)])]))
         event = ("data: " + json.dumps(upstream) + "\n\n").encode()
-        delay = 122000 if authored else 0
+        delay = 122000 if authored and not self.carry_author else 0
         if self.refuse_author and ordinal == 0:
             epoch = uuid.UUID(state["sender"]["epoch"])
             self.query("UPDATE orchestration.subscription_sender_authority SET enabled=false "
@@ -1687,6 +1820,17 @@ class TypedNativeComposite(InflightScenario):
         self.assertEqual(3, len(trace["calls"]))
 
 
+class TypedNativeCarriedAuthor(InflightScenario):
+    """A typed author completes, its review is never dispatched and the run blocks at Review. An authenticated
+    renewal with bounded operator evidence carries the completed author through review, revision and verification."""
+    typed = True
+    large_native = True
+    carry_author = True
+
+    def test_renewed_review_carries_the_completed_author(self):
+        self.scenario("typed-native-carried-author", launch=7, reply_at=0, lead_ms=0)
+
+
 class TypedNativeOversizedAuthor(InflightScenario):
     typed = True
     oversized = True
@@ -1699,4 +1843,4 @@ if __name__ == "__main__":
     unittest.main(defaultTest=("AuthorAnsweredAt40",) if EXPECT == "baseline" else
                   ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight",
                    "TypedCatalogueRenewal", "TypedReviewPublicationRecovery", "TypedNativeS7Build", "TypedNativeComposite",
-                   "TypedNativeLongAuthor", "TypedNativeUnsentAuthorBlocks"))
+                   "TypedNativeLongAuthor", "TypedNativeUnsentAuthorBlocks", "TypedNativeCarriedAuthor"))
