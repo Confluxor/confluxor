@@ -2011,7 +2011,7 @@ class InflightScenario(funded.FundedImportedBuild):
             code = local.BEFORE.replace("lower <", "lower <=")
             if self.accepted_round is None or ordinal < 2 * self.accepted_round:
                 code = code.replace("value < upper", "value <= upper")
-            if ordinal > 0 and self.revision_rounds > 1:
+            if ordinal > 0 and (self.revision_rounds > 1 or self.accepted_round is None):
                 # Every round changes the candidate: an unchanged one is refused before its review.
                 code += f"\n# revision round {ordinal // 2}\n"
             text = "# " + "fixture " * 9600 + "\n" + local.document(code)
