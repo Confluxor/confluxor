@@ -1458,15 +1458,21 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
     internal readonly record struct ProcessIdentity(int Id, DateTime Started)
     {
-        internal static ProcessIdentity? Observe(int id)
+        internal static ProcessIdentity? Observe(int id) => Observe(id, static process => process.StartTime);
+
+        internal static ProcessIdentity? Observe(int id, Func<System.Diagnostics.Process, DateTime> started)
         {
-            try
-            {
-                using var process = System.Diagnostics.Process.GetProcessById(id);
-                return process.HasExited ? null : new ProcessIdentity(id, process.StartTime);
-            }
-            catch (ArgumentException) { return null; }
-            catch (InvalidOperationException) { return null; }
+            for (var attempt = 0; ; attempt++)
+                try
+                {
+                    using var process = System.Diagnostics.Process.GetProcessById(id);
+                    return process.HasExited ? null : new ProcessIdentity(id, started(process));
+                }
+                catch (ArgumentException) { return null; }
+                catch (InvalidOperationException) { return null; }
+                // A process that exits after the check above has no start time to read. Look again: once it is gone the
+                // lookup reports that. A process that stays unreadable is still an error.
+                catch (Win32Exception) when (attempt < 10) { Thread.Sleep(20); }
         }
 
         internal bool IsRunning() => Observe(Id) == this;

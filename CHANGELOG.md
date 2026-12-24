@@ -1,5 +1,11 @@
 # Changelog
 
+- Send a Build stage request that exceeds its input limit as compact JSON in a
+  smaller form with the same content, and tell a revising author how much edited
+  text still fits. A run blocked with `InputLimitExceeded` before the stage was
+  registered can continue through an admitted stage renewal.
+- Finish `local stop` when a service exits while the Host is reading its start
+  time. Previously the command failed and left the sender and PostgreSQL running.
 - Return a Build candidate that fails its required checks to its author while a
   sealed revision round is left. Previously the run ended `RequiredChecksFailed`
   and the author never saw the output.

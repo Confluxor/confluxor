@@ -30,7 +30,7 @@ QUEUED, LEASED, RECONCILIATION, COMPLETED, REJECTED_JOB = 0, 2, 4, 5, 7      # S
 UNCERTAIN = 10                                                               # SchedulingReason.UncertainDispatch
 REVIEW, AUTHOR_REVISION, REVIEW_REVISION = 3, 4, 5                           # BuildStage
 REVIEWING, REVISING, BLOCKED, FAILED = 4, 5, 11, 12                          # BuildRunState
-RUN_DEADLINE, EXECUTION_DEADLINE, REVIEW_REJECTED = 6, 12, 17                # BuildReasonCode
+RUN_DEADLINE, EXECUTION_DEADLINE, REVIEW_REJECTED, INPUT_LIMIT = 6, 12, 17, 23                # BuildReasonCode
 parser = argparse.ArgumentParser()
 parser.add_argument("--profile", type=Path, required=True)
 parser.add_argument("--policy", type=Path)
@@ -159,6 +159,7 @@ try:
         "current-history": [],
         "waiting-round-2": waiting(),
         "waiting-run-deadline": waiting(reason=RUN_DEADLINE),
+        "waiting-input-limit": waiting(reason=INPUT_LIMIT),
         "waiting-review-of-round-2": [*waiting(stage=REVIEW_REVISION, resume=REVIEWING), role(reviewed, "author-revision-2")],
         "waiting-after-an-unresolved-request": waiting(finished),
         "lapsed-round-2": lapsed(),

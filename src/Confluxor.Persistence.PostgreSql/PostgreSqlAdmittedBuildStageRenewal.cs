@@ -89,12 +89,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                 return "lifecycle";
             var earlierRoles = EngineeringStageGraph.Roles(parallel: false, ordinal).TakeWhile(r => r != role).ToArray();
             if (await db.ScalarAsync("""
-                    SELECT state=$4 OR state=$5 AND resume_to=$4 AND blocked_reason IN ($6,$7,$8)
+                    SELECT state=$4 OR state=$5 AND resume_to=$4 AND blocked_reason IN ($6,$7,$8,$9)
                     FROM orchestration.engineering_runs
                     WHERE run_id=$1 AND policy_digest=$2 AND stage=$3 FOR UPDATE
                     """, ct, Uuid(intent.Run), Text(policy.Digest()), Small((short)stage), Small((short)running),
                     Small((short)BuildRunState.Blocked), Small((short)BuildReasonCode.ExecutionDeadlineExceeded),
-                    Small((short)BuildReasonCode.RunDeadlineExceeded), Small((short)BuildReasonCode.UncertainDispatch)) is not true)
+                    Small((short)BuildReasonCode.RunDeadlineExceeded), Small((short)BuildReasonCode.UncertainDispatch),
+                    // The oversized request of the current stage was never registered, which the history check below requires.
+                    Small((short)(uncertainDispatch is null ? BuildReasonCode.InputLimitExceeded : BuildReasonCode.UncertainDispatch))) is not true)
                 return "lifecycle";
             if (await db.ScalarAsync("""
                     SELECT EXISTS (SELECT FROM orchestration.legacy_build_author_adoptions WHERE successor_run=$1)

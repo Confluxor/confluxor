@@ -38,6 +38,12 @@ Cause: the admitted grant ended before the stage was registered.
 Remedy: renew without a dispatch, as described in [Continuing a run whose grant
 lapsed between stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 
+## A Build run is Blocked with InputLimitExceeded
+
+Cause: the complete stage request exceeds the enforced input limit in both request
+forms. Nothing was sent. Compare the request size with the limits. After the cause
+is corrected, renew the admitted stage without naming a dispatch.
+
 ## A Build run returns from Verify to AuthorRevision
 
 Cause: the reviewer accepted the candidate, but a required check failed and a

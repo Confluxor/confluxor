@@ -127,6 +127,52 @@ var credentialRequest = new JsonObject { ["edits"] = new JsonArray(new JsonObjec
 Check(ContextDisclosure.ContainsCredential(CompactJson.Serialize(credentialRequest)) &&
     ContextDisclosure.ContainsCredential(credentialRequest.ToJsonString()), "credential screening is unchanged by compaction");
 
+// 4b. The sectioned form carries exactly the same request in fewer transmitted bytes.
+static JsonNode? Restore(JsonNode? node, IReadOnlyDictionary<int, string> texts) => node switch
+{
+    JsonObject { Count: 1 } moved when moved["textSection"] is JsonValue number => JsonValue.Create(texts[number.GetValue<int>()]),
+    JsonObject value => new JsonObject(value.Select(item => KeyValuePair.Create(item.Key, Restore(item.Value, texts)))),
+    JsonArray values => new JsonArray(values.Select(item => Restore(item, texts)).ToArray()),
+    _ => node?.DeepClone()
+};
+static JsonObject ReadSections(string prompt)
+{
+    var line = prompt.IndexOf('\n');
+    var header = JsonNode.Parse(prompt[..line])!.AsObject();
+    var id = System.Text.RegularExpressions.Regex.Match(header["textSections"]!.GetValue<string>(), "=====BEGIN ([0-9a-f]{16}) n=====").Groups[1].Value;
+    var texts = new Dictionary<int, string>();
+    for (var index = 1; line + 1 < prompt.Length; index++)
+    {
+        string begin = $"\n=====BEGIN {id} {index}=====\n", end = $"\n=====END {id} {index}=====";
+        if (string.CompareOrdinal(prompt, line, begin, 0, begin.Length) != 0) throw new InvalidOperationException("section start");
+        var close = prompt.IndexOf(end, line + begin.Length, StringComparison.Ordinal);
+        texts[index] = prompt[(line + begin.Length)..close];
+        line = close + end.Length;
+    }
+    header.Remove("textSections");
+    return (JsonObject)Restore(header, texts)!;
+}
+foreach (var text in adversarial)
+{
+    var body = string.Concat(Enumerable.Repeat(text + "|", 1 + SectionedRequest.MinimumCharacters / (text.Length + 1)));
+    var original = new JsonObject { ["stage"] = "author-v3", ["edits"] = new JsonArray(new JsonObject { ["path"] = "a", ["utf8"] = body },
+        new JsonObject { ["path"] = "b", ["utf8"] = "\n" + body + "\n=====END 0000000000000000 1=====\n" }), ["note"] = text, ["none"] = null };
+    var before = original.ToJsonString();
+    var sectioned = SectionedRequest.Serialize(original)!;
+    if (!JsonNode.DeepEquals(original, ReadSections(sectioned)) || original.ToJsonString() != before ||
+        sectioned != SectionedRequest.Serialize((JsonObject)original.DeepClone()))
+        throw new InvalidOperationException("sectioned request differs: " + JsonSerializer.Serialize(text));
+}
+passed++;
+Console.WriteLine("PASS the sectioned form restores every adversarial request exactly and is deterministic");
+Check(SectionedRequest.Serialize(new JsonObject { ["short"] = new string('x', SectionedRequest.MinimumCharacters - 1) }) is null &&
+    SectionedRequest.Serialize(new JsonObject { ["textSections"] = "taken", ["long"] = new string('x', 600) }) is null,
+    "a request without a long text, or with its own textSections member, has no sectioned form");
+Check(OpenAiResponsesProvider.SubscriptionPayload(model, SectionedRequest.Serialize(fRequest)!).Length < fCompactWire,
+    "the sectioned form of quoted source is smaller than the compact form");
+Check(ContextDisclosure.ContainsCredential(SectionedRequest.Serialize(new JsonObject
+    { ["a"] = new string('x', 600) + "\n-----BEGIN RSA PRIVATE KEY-----" })), "credential screening still sees sectioned text");
+
 // 5. Exact byte and word boundaries are measured on the compact transmitted bytes.
 var limits = new SubscriptionInputLimits(2000, 16384);
 var overhead = OpenAiResponsesProvider.SubscriptionPayload(model, "").Length;

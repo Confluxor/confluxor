@@ -388,6 +388,14 @@ public sealed partial class StockEngineeringCatalog
         // Every limit below measures these exact compact bytes, which are also the digested and transmitted stage input.
         var prompt = CompactJson.Serialize(request);
         if (ContextDisclosure.ContainsCredential(prompt)) return default;
+        // A request that fits keeps its compact JSON bytes, so stages registered earlier resolve to the same input. Only
+        // one that exceeds a subscription limit uses the sectioned form, which carries the same content in fewer bytes.
+        if (QualifiedProviderInputExceedsLimit(grant.Gateway.Service, prompt, build.Policy.EffectiveSubscriptionInputLimits) &&
+            SectionedStagePrompt(grant.Gateway.Service, request, build.Policy.EffectiveSubscriptionInputLimits) is { } sectioned)
+        {
+            if (ContextDisclosure.ContainsCredential(sectioned)) return default;
+            prompt = sectioned;
+        }
         if (!bound.Budget.Fits(prompt) ||
             !QualifiedProviderInputFits(grant.Gateway.Service, prompt, now, build.Policy.EffectiveSubscriptionInputLimits))
             return new(null, !bound.Budget.Fits(prompt) ||

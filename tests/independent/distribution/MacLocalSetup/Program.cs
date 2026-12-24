@@ -110,6 +110,28 @@ try
         await ownedExit;
         Require(!watched.IsRunning(), "Stop returned before the known process exited.");
     }
+    using (var exiting = Process.Start("/bin/sleep", "30") ?? throw new InvalidOperationException("Missing fixture process"))
+    {
+        // The process exits after its lookup and before its start time is read.
+        var reads = 0;
+        var observed = MacLocalInstallation.ProcessIdentity.Observe(exiting.Id, _ =>
+        {
+            reads++;
+            exiting.Kill();
+            exiting.WaitForExit();
+            throw new System.ComponentModel.Win32Exception(3);
+        });
+        Require(observed is null && reads == 1, "A process that exits while it is observed must be reported as stopped.");
+    }
+    using (var current = Process.GetCurrentProcess())
+    {
+        try
+        {
+            MacLocalInstallation.ProcessIdentity.Observe(current.Id, _ => throw new System.ComponentModel.Win32Exception(1));
+            throw new InvalidOperationException("A live process that cannot be read was reported as stopped.");
+        }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
     using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(250)))
     {
         try

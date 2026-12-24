@@ -541,7 +541,7 @@ internal static class MacLocalPostgreSql
 
     /// <summary>
     /// A Build run at an author or review revision that was never registered: its grant lapsed first (the lifecycle stays
-    /// Revising or Reviewing) or the scheduler blocked it on a pinned deadline. Its job is Queued, governed and never claimed, dispatched or leased; it holds, settles and publishes
+    /// Revising or Reviewing), or the scheduler blocked it on a pinned deadline or because its request exceeded an input limit. Its job is Queued, governed and never claimed, dispatched or leased; it holds, settles and publishes
     /// nothing itself; each stage attempt belongs to an earlier stage of the run and is either Completed, confirmed and
     /// terminally settled for this provider with nothing held, or an unresolved personal subscription request. It sends
     /// nothing until an admitted stage renewal proves continuity under the new qualification.
@@ -564,7 +564,7 @@ internal static class MacLocalPostgreSql
                           AND (run.stage={{(int)BuildStage.AuthorRevision}} AND run.resume_to={{(int)BuildRunState.Revising}}
                               OR run.stage={{(int)BuildStage.ReviewRevision}} AND run.resume_to={{(int)BuildRunState.Reviewing}})
                           AND run.blocked_reason IN ({{(int)BuildReasonCode.ExecutionDeadlineExceeded}},
-                              {{(int)BuildReasonCode.RunDeadlineExceeded}}))
+                              {{(int)BuildReasonCode.RunDeadlineExceeded}}, {{(int)BuildReasonCode.InputLimitExceeded}}))
                   AND EXISTS (SELECT FROM orchestration.scheduled_jobs earlier
                       WHERE starts_with(earlier.work_reference, 'v02-stage:' || replace({{job}}.job_id::text, '-', '') || ':'))
                   AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage

@@ -834,6 +834,19 @@ rotation after a failed check would have been blocked. The guard now accepts a c
 only when it has its own released reservation and no reservation of the run job
 holds or used anything. Independent review found this gap (finding VF-1).
 
+### Requests over the input limit
+
+Replacement run G stopped before its fourth revision: the request was 262,501 bytes
+and the route limit is 262,144. A stage request that exceeds the limit as compact
+JSON is now sent in a sectioned form. Its long strings follow the JSON line in
+marked sections, so they are escaped once instead of twice. The content is
+complete. A request that fits keeps its earlier bytes, so registered stages
+resolve unchanged. A revising author also receives `editRoom`, the edited text the
+same limit can still hold. If the sectioned form exceeds the limit too, the run
+still blocks with `InputLimitExceeded`. An admitted stage renewal without a
+dispatch, and the sender rebind guard, now accept that block when the stage was
+never registered.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

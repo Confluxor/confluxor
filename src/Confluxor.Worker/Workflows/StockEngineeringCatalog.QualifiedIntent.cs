@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using Confluxor.Core;
 using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
@@ -212,6 +213,37 @@ public sealed partial class StockEngineeringCatalog
         ProviderPreventiveLimits.LocalSubscriptionPayloadFit(route.Route.Model, prompt,
             effectiveInput is null ? limits : limits.Tighten(effectiveInput),
             personalBuild: route.PersonalBuildBudget is not null) == SubscriptionPayloadFit.ExceedsLimit;
+
+    // Room for a round's review findings and failed-checks report. The next round replaces the ones in this request.
+    private const int RevisionEvidenceReserveBytes = 7168;
+
+    /// <summary>
+    /// The sectioned form of a stage request. The next round must carry the complete edits again, so a revising author
+    /// also learns how much edited text the same limit can still hold.
+    /// </summary>
+    private static string? SectionedStagePrompt(QualifiedGateway route, JsonObject request, SubscriptionInputLimits? effectiveInput)
+    {
+        if (route.LocalSubscriptionLimits is not { } limits || SectionedRequest.Serialize(request) is not { } prompt) return null;
+        if (request["previousEdits"] is not JsonArray previous) return prompt;
+        var maximum = (effectiveInput is null ? limits : limits.Tighten(effectiveInput)).MaximumSerializedBytes;
+        var edited = previous.Sum(edit => edit?["utf8"] is JsonValue text && text.TryGetValue<string>(out var utf8)
+            ? Encoding.UTF8.GetByteCount(utf8) : 0);
+        var spare = maximum - OpenAiResponsesProvider.SubscriptionPayload(route.Route.Model, prompt).Length -
+            Math.Max(0, RevisionEvidenceReserveBytes - Evidence("review") - Evidence("failedChecks"));
+        var room = Math.Max(0, edited + (spare > 0 ? spare * 9 / 10 : spare));
+        var bounded = (JsonObject)request.DeepClone();
+        bounded["editRoom"] = new JsonObject
+        {
+            ["previousEditsUtf8Bytes"] = edited,
+            ["maximumUtf8Bytes"] = room,
+            ["notice"] = "The next review and revision requests must carry the complete text of every edited file. Keep the total " +
+                "UTF-8 size of that text, measured like previousEdits, within maximumUtf8Bytes, or the run stops. Consolidate " +
+                "text to stay within it. This limit does not relax any requirement, test or finding."
+        };
+        return SectionedRequest.Serialize(bounded);
+
+        int Evidence(string field) => request[field] is { } evidence ? CompactJson.SerializeToUtf8Bytes(evidence).Length : 0;
+    }
 
     private static bool QualifiedProviderInputFits(QualifiedGateway route, string prompt, DateTimeOffset now,
         SubscriptionInputLimits? effectiveInput = null)

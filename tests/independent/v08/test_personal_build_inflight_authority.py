@@ -680,6 +680,24 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
     return driver + fixture_types
 
 
+def read_stage_request(prompt):
+    """A stage request as JSON, or in the sectioned form: a JSON line whose long strings follow in marked sections."""
+    line, _, rest = prompt.partition("\n")
+    if not rest:
+        return json.loads(prompt)
+    request = json.loads(line)
+    marker, = re.findall(r"=====BEGIN ([0-9a-f]{16}) n=====", request["textSections"])
+    texts = re.findall(rf"=====BEGIN {marker} (\d+)=====\n(.*?)\n=====END {marker} \1=====\n", rest, re.DOTALL)
+    assert [int(number) for number, _ in texts] == list(range(1, len(texts) + 1)) and texts
+
+    def restore(value):
+        if isinstance(value, dict):
+            return texts[value["textSection"] - 1][1] if set(value) == {"textSection"} else \
+                {key: restore(item) for key, item in value.items()}
+        return [restore(item) for item in value] if isinstance(value, list) else value
+    return restore(request)
+
+
 class InflightRuntime(funded.FundedRuntime):
     @classmethod
     def prepare(cls, case):
@@ -755,6 +773,10 @@ class InflightScenario(funded.FundedImportedBuild):
     lapsed_round = False
     # The reviewer accepts every candidate; the contained check fails the ones before `accepted_round` (all when None).
     failed_checks = False
+    # The lapsed round is recorded as blocked on an input limit instead of a deadline.
+    input_blocked = False
+    # Quoted source makes every request after the first author exceed the route limit as compact JSON.
+    sectioned = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -1341,6 +1363,9 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertNotEqual(0, lapsed.returncode)
         self.assertEqual((4, [["0"]]), (len(calls), later_jobs()), "A lapsed grant registers and sends nothing")
         self.assertEqual([["11", "12", "5", "4", "2"]], position(), self.stages(lapsed.stdout))
+        if self.input_blocked:
+            # The same unregistered round, blocked because its request exceeded an input limit.
+            self.query(f"UPDATE orchestration.engineering_runs SET blocked_reason=23 WHERE run_id='{identity}' RETURNING state")
         described = json.loads(run("describe-carried-intent", 0))
         starts = funded.datetime.now(funded.timezone.utc).replace(microsecond=0)
         renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
@@ -1748,7 +1773,7 @@ class InflightScenario(funded.FundedImportedBuild):
                     dispatch = permit["scope"]["dispatch"]
                     if case.recover_and_publish or case.refuse_author or case.uncertain_revision:
                         state["bindings"][dispatch] = permit["dispatchBinding"]
-                    prompt = json.loads(permit["prompt"])
+                    prompt = read_stage_request(permit["prompt"])
                     ordinal = len(state["calls"])
                     # The dropped revision is retried once; the stages after it shift by one request.
                     dropped = 2 * case.uncertain_round
@@ -2019,7 +2044,9 @@ class InflightScenario(funded.FundedImportedBuild):
             if ordinal > 0 and (self.revision_rounds > 1 or self.accepted_round is None):
                 # Every round changes the candidate: an unchanged one is refused before its review.
                 code += f"\n# revision round {ordinal // 2}\n"
-            text = "# " + "fixture " * 9600 + "\n" + local.document(code)
+            # Quotation marks cost four bytes in the compact JSON form of a request and two in its sectioned form.
+            filler = '"' * 60000 if self.sectioned else "fixture " * 9600
+            text = "# " + filler + "\n" + local.document(code)
             result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
                           edits=[dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"], utf8=text)])
         else:
@@ -2032,6 +2059,18 @@ class InflightScenario(funded.FundedImportedBuild):
         if self.f_author:
             # Every request the provider receives fits the route's enforced input limit.
             self.assertLessEqual(len(permit["prompt"].encode()), 262144, (ordinal, prompt["stage"]))
+        if self.sectioned:
+            edits = prompt.get("edits") or prompt.get("previousEdits")
+            self.assertEqual(ordinal > 0, "textSections" in prompt, "Only a request over the limit uses the sectioned form")
+            if ordinal > 0:
+                self.assertEqual(state["authored"], edits[0]["utf8"], "The sectioned request carries the complete edit")
+            room = prompt.get("editRoom")
+            self.assertEqual(authored and ordinal > 0, room is not None)
+            if room:
+                self.assertEqual(len(state["authored"].encode()), room["previousEditsUtf8Bytes"])
+                self.assertGreater(room["maximumUtf8Bytes"], room["previousEditsUtf8Bytes"])
+            if authored:
+                state["authored"] = text
         call.update(ordinal=len(state["calls"]) - 1, position=ordinal, permitBytes=len(raw),
                     promptBytes=len(permit["prompt"].encode()),
                     outputBytes=len(output.encode()), diff=prompt.get("diff"), outputTokens=32000 if authored else 160,
@@ -2490,6 +2529,11 @@ class TypedNativeLapsedRound(InflightScenario):
         self.scenario("typed-native-lapsed-round", launch=7, reply_at=0, lead_ms=0)
 
 
+class TypedNativeInputBlockedRound(TypedNativeLapsedRound):
+    """The unregistered round was blocked on an input limit; the renewal continues with it under the installed limits."""
+    input_blocked = True
+
+
 class TypedNativeExhaustedRevisions(InflightScenario):
     """Sealed with two rounds and never satisfied, the reviewer ends the run after exactly six provider requests."""
     typed = True
@@ -2518,6 +2562,12 @@ class TypedNativeFailedChecksExhausted(TypedNativeFailedChecks):
     """Every accepted candidate fails the check: the last sealed round ends the run with RequiredChecksFailed."""
     revision_rounds = 1
     accepted_round = None
+
+
+class TypedNativeSectionedRevision(TypedNativeFailedChecks):
+    """The same journey with quoted source: every request after the first author exceeds the route limit as compact JSON,
+    so the run completes only because those requests are sent, complete, in the sectioned form."""
+    sectioned = True
 
 
 class TypedNativeOversizedAuthor(InflightScenario):
