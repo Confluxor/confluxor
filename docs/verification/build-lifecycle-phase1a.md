@@ -1255,3 +1255,14 @@ reservation or settlement. The mixed-history guard now excludes only that
 inert state from required dispatch bindings. A read-only native regression
 checks that the previous eight-entry policy still refuses and the nine-entry
 policy accepts this preserved state. Qualification remains pending.
+
+# Listener certificate renewal (24 December 2026)
+
+Preparing the next pilot run showed that the enrolled personal receiver accepted
+only an ingress change, so its expiring listener certificate could not be renewed.
+The comparison now also accepts a certificate with the enrolled key and name and a
+later end, checked against the retained enrolled certificate. The enrollment checks
+passed (25, exit 0): ten new checks cover the accepted renewal and the refusals for
+a missing, wrong or unreadable retained certificate, another key, another name, an
+earlier end, another changed setting and a different installed certificate. The
+installed cutover is not verified yet.

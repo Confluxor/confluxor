@@ -500,6 +500,17 @@ to the ingress executable path and digest and the selected binary verifies.
 Refresh catalogue visibility and rebind the disabled sender to the resulting
 qualification before using the upgraded receiver.
 
+An approved listener certificate renewal uses the same predecessor, with or
+without an ingress upgrade. While the installation is stopped and closed, keep
+the enrolled certificate as an owner-only `listener.enrolled.pem`. Issue the new
+certificate with the same key and the same name, and replace `listener.pem` and
+`listener.p12`. Then set `listenerCertificateSha256` in `native-receiver.json`
+and pin the new settings in the engineering selection. The Worker requires the
+retained certificate to match the enrolled digest, the new one to match the
+selected digest, an identical subject, issuer and public key, and a later end.
+A listener with a new key needs a new enrollment. Refresh catalogue visibility
+and rebind the disabled sender afterwards, as for an ingress upgrade.
+
 The subscription request leaves upstream generation under provider control.
 Confluxor locally enforces response-byte and accepted output-token limits. A
 four-dispatch run at 8,192 tokens needs 32,768 tokens in each applicable account

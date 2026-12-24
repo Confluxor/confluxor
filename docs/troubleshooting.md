@@ -1288,6 +1288,15 @@ each stage attempt is settled solely as `build-not-sent` for its own dispatch
 and holds nothing. Opening admission or dispatch selects the ordinary check,
 which still refuses an expired grant.
 
+## The Host refuses to start after the sender's listener certificate was replaced
+
+**Cause.** The enrollment pins the original receiver settings, including the
+certificate digest. The Worker accepts a new certificate only as a renewal.
+
+**Resolution.** Keep the enrolled certificate as `listener.enrolled.pem` and issue
+the new one with the same key and name and a later end. Older runtimes accept only
+an ingress change. See [listener certificate renewal](deployment/dedicated-provider-sender.md).
+
 ## A closed recovery start refuses at personal-execution-provisioning
 
 **Symptom.** With admission and dispatch closed and the provider grant

@@ -1,4 +1,7 @@
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using Confluxor.Core.Workflows;
 using Confluxor.Worker.Management;
@@ -9,6 +12,8 @@ namespace Confluxor.Worker.Inference;
 internal sealed record PersonalCatalogueSelection(string Directory, string SettingsPin, PersonalSenderInstallation Installation)
 {
     internal const string IngressPredecessorFile = "native-receiver.ingress-predecessor.json";
+    // The certificate that the enrolled settings pin, retained when the listener certificate is renewed.
+    internal const string EnrolledListenerFile = "listener.enrolled.pem";
     internal string? IngressPredecessorPin { get; init; }
 
     internal static PersonalCatalogueSelection? ReadLaunch(Func<string, string?> environment, Guid? enrolledPrincipal)
@@ -43,10 +48,15 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         var selected = Read("native-receiver.json", SettingsPin);
         if (enrolled is not { Version: 1, MacTlsIngressPath: not null, MacTlsIngressSha256: not null } ||
             selected is not { MacTlsIngressPath: { } executable, MacTlsIngressSha256: { } digest } ||
-            !QualifiedGateway.ValidDigest(enrolled.MacTlsIngressSha256) || enrolled.MacTlsIngressSha256 == digest ||
+            !QualifiedGateway.ValidDigest(enrolled.MacTlsIngressSha256) ||
             enrolled.PersonalInstallation != Installation ||
             enrolled.QualificationMode != PersonalSubscriptionQualification.EvidenceKind || enrolled.MeteredWorkspace is not null ||
-            (enrolled with { MacTlsIngressPath = executable, MacTlsIngressSha256 = digest }) != selected)
+            (enrolled with { MacTlsIngressPath = executable, MacTlsIngressSha256 = digest,
+                ListenerCertificateSha256 = selected.ListenerCertificateSha256 }) != selected)
+            return false;
+        var renewed = enrolled.ListenerCertificateSha256 != selected.ListenerCertificateSha256;
+        if (enrolled.MacTlsIngressSha256 == digest && (!renewed || enrolled.MacTlsIngressPath != executable) ||
+            renewed && !RenewsListener(enrolled.ListenerCertificateSha256, selected.ListenerCertificateSha256))
             return false;
         _ = DedicatedSubscriptionNativeHost.VerifyMacIngressFile(executable, digest);
         return true;
@@ -57,6 +67,29 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
             if (DedicatedProviderSender.Digest(bytes) != pin) return null;
             return JsonSerializer.Deserialize<DedicatedSubscriptionNativeHost.Settings>(bytes, QualifiedGateway.Json);
         }
+
+        // A renewal keeps the enrolled key and name and only extends the validity. A new key needs a new enrollment.
+        bool RenewsListener(string enrolledDigest, string selectedDigest)
+        {
+            try
+            {
+                using var before = Certificate(EnrolledListenerFile);
+                using var after = Certificate("listener.pem");
+                return DedicatedProviderSender.Digest(before.RawData) == enrolledDigest &&
+                    DedicatedProviderSender.Digest(after.RawData) == selectedDigest &&
+                    after.SubjectName.RawData.AsSpan().SequenceEqual(before.SubjectName.RawData) &&
+                    after.IssuerName.RawData.AsSpan().SequenceEqual(before.IssuerName.RawData) &&
+                    after.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(before.PublicKey.ExportSubjectPublicKeyInfo()) &&
+                    after.NotAfter > before.NotAfter;
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException)
+            {
+                return false;
+            }
+        }
+
+        X509Certificate2 Certificate(string file) =>
+            X509Certificate2.CreateFromPem(Encoding.ASCII.GetString(DedicatedProviderSender.Read(receiver, file, 32768)));
     }
 
     internal bool CurrentIngressPredecessor() => IngressPredecessorPin is null ||

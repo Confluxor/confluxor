@@ -1,5 +1,10 @@
 # Changelog
 
+- Accept a renewed listener certificate on an enrolled personal subscription
+  receiver. The certificate must keep the enrolled key and name and end later, and
+  the enrolled certificate is retained as `listener.enrolled.pem`. Previously the
+  Worker refused every receiver change except the ingress, so an expiring
+  certificate could not be replaced. No migration is needed.
 - Let a Build run be sealed with `compactRevisions` in its `buildPolicy`. Every
   revision round then states the response limit and may answer with exact
   replacements. A policy without the field keeps its bytes and digest.

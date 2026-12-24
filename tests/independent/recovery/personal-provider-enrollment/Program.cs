@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
@@ -89,8 +90,71 @@ Deny(() => CredentialEpochFence.LoadProviderOnly(marker, pin, transition with { 
     "the predecessor must bind the original enrolled receiver");
 Require(!transitioned.Current(), "an altered predecessor fences the active transition");
 
+// A listener certificate renewal keeps the enrolled key, name and every other setting.
+using var listenerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+using var otherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+var issued = DateTimeOffset.UtcNow.AddDays(-7);
+using var enrolledListener = Listener(listenerKey, "CN=localhost", issued.AddDays(7));
+using var renewedListener = Listener(listenerKey, "CN=localhost", issued.AddDays(14));
+using var rekeyedListener = Listener(otherKey, "CN=localhost", issued.AddDays(14));
+using var renamedListener = Listener(listenerKey, "CN=other", issued.AddDays(14));
+using var shorterListener = Listener(listenerKey, "CN=localhost", issued.AddDays(6));
+var enrolledListenerPath = Path.Combine(catalogue.Directory, PersonalCatalogueSelection.EnrolledListenerFile);
+var listenerPath = Path.Combine(catalogue.Directory, "listener.pem");
+var listenerEnrolled = oldSettings with { ListenerCertificateSha256 = Pin(enrolledListener) };
+var listenerEnrolledPin = WriteSettings(predecessorPath, listenerEnrolled);
+pin = WriteMarker(enrollment with { ReceiverSettingsSha256 = listenerEnrolledPin });
+Deny(() => Select(renewedListener), "a renewed listener certificate needs the retained enrolled certificate");
+WriteCertificate(enrolledListenerPath, enrolledListener);
+var renewal = Select(renewedListener);
+Require(renewal.Current() && renewal.PersonalEnrollment?.ReceiverSettingsSha256 == listenerEnrolledPin,
+    "a listener certificate renewed with the enrolled key keeps the enrollment");
+Require(Select(renewedListener, listenerEnrolled with { MacTlsIngressPath = executable,
+    MacTlsIngressSha256 = activeSettings.MacTlsIngressSha256 }, predecessorIngress: true).Current(),
+    "a listener renewal does not need an ingress change");
+listenerEnrolledPin = WriteSettings(predecessorPath, listenerEnrolled);
+pin = WriteMarker(enrollment with { ReceiverSettingsSha256 = listenerEnrolledPin });
+Deny(() => Select(rekeyedListener), "a listener certificate with another key is not a renewal");
+Deny(() => Select(renamedListener), "a listener certificate with another name is not a renewal");
+Deny(() => Select(shorterListener), "a listener certificate that ends earlier is not a renewal");
+Deny(() => Select(renewedListener, listenerEnrolled with { Port = 12346 }), "a listener renewal cannot change another setting");
+Deny(() => Select(renewedListener, installed: rekeyedListener), "the installed listener certificate must be the selected one");
+WriteCertificate(enrolledListenerPath, rekeyedListener);
+Deny(() => Select(renewedListener), "the retained certificate must be the enrolled one");
+File.WriteAllText(enrolledListenerPath, "not a certificate");
+Deny(() => Select(renewedListener), "an unreadable retained certificate is refused");
+
 Console.WriteLine($"PASS Personal provider epoch ({checks} checks)");
 return 0;
+
+CredentialEpochFence Select(X509Certificate2 listener, DedicatedSubscriptionNativeHost.Settings? basis = null,
+    bool predecessorIngress = false, X509Certificate2? installed = null)
+{
+    if (predecessorIngress)
+    {
+        listenerEnrolledPin = WriteSettings(predecessorPath, basis!);
+        pin = WriteMarker(enrollment with { ReceiverSettingsSha256 = listenerEnrolledPin });
+    }
+    WriteCertificate(listenerPath, installed ?? listener);
+    var selected = WriteSettings(settingsPath, (basis ?? listenerEnrolled) with
+    {
+        MacTlsIngressPath = executable, MacTlsIngressSha256 = activeSettings.MacTlsIngressSha256,
+        ListenerCertificateSha256 = Pin(listener)
+    });
+    return CredentialEpochFence.LoadProviderOnly(marker, pin,
+        catalogue with { SettingsPin = selected, IngressPredecessorPin = listenerEnrolledPin });
+}
+
+X509Certificate2 Listener(ECDsa key, string name, DateTimeOffset ends) =>
+    new CertificateRequest(name, key, HashAlgorithmName.SHA256).CreateSelfSigned(issued, ends);
+
+string Pin(X509Certificate2 certificate) => Convert.ToHexString(SHA256.HashData(certificate.RawData));
+
+void WriteCertificate(string path, X509Certificate2 certificate)
+{
+    File.WriteAllText(path, certificate.ExportCertificatePem());
+    File.SetUnixFileMode(path, privateFile);
+}
 
 string WriteSettings(string path, DedicatedSubscriptionNativeHost.Settings settings)
 {

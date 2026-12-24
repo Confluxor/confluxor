@@ -4,7 +4,9 @@ Replacement G ended `ArtifactIntegrityError` because one quoted text in a revisi
 did not match. New runs can be sealed with compact revisions that leave such a
 replacement out and never approve the incomplete candidate. Personal Build routes
 can select requests up to 524,288 bytes. Both are implemented and verified offline.
-Packaging, independent verification and the next live run remain.
+An enrolled personal receiver also accepts a listener certificate that is renewed
+with its enrolled key. Packaging, independent verification and the next live run
+remain.
 
 Replacement F ended `ReviewRejected` after its only sealed revision round. The
 next pilot run needs several rounds: configurable revision rounds (migration

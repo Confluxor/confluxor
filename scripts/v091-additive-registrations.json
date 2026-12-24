@@ -303,12 +303,12 @@
   },
   {
     "id": "v09.1-personal-provider-ingress-transition",
-    "count": 15,
+    "count": 25,
     "mode": "dotnet",
     "project": "tests/independent/recovery/personal-provider-enrollment/PersonalProviderEnrollment.csproj",
     "platform": "darwin-arm64",
     "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
-    "terminal": "PASS Personal provider epoch (15 checks)"
+    "terminal": "PASS Personal provider epoch (25 checks)"
   },
   {
     "id": "v09.1-dedicated-provider-sender",
