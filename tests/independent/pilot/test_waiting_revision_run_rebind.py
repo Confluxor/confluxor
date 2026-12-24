@@ -5,8 +5,8 @@ Two shapes the rebind history guard must accept, and only as described:
 1. A Build run that finished (its lifecycle Failed, its job Rejected) after one of its stages was retried past a sent
    request whose outcome is still unresolved. The request keeps its uncertain outcome and its full assumed output
    ceiling, as it does for a cancelled run; the finished run can never send it again.
-2. A Build run the scheduler blocked on a pinned deadline at a revision stage of any round before that stage was
-   registered. Every attempt belongs to an earlier stage and is settled (or is such an unresolved request). It sends
+2. A Build run at a revision stage of any round that was never registered: its grant lapsed first (the lifecycle stays
+   Revising or Reviewing) or the scheduler blocked it on a pinned deadline. Every attempt belongs to an earlier stage and is settled (or is such an unresolved request). It sends
    nothing until an admitted stage renewal proves continuity under the new qualification.
 
 Run only with an authorized stopped pilot (or a verified cold copy of one) and an owner-private evidence directory. The
@@ -61,6 +61,8 @@ clauses = {
     "finished-parent": (f"OR (parent.state={REJECTED_JOB} AND NOT parent.terminal_confirmed", 1),
     "waiting-position": (f"AND (run.stage={AUTHOR_REVISION} AND run.resume_to={REVISING} "
                          f"OR run.stage={REVIEW_REVISION} AND run.resume_to={REVIEWING})", 2),
+    "lapsed-position": (f"AND (run.stage={AUTHOR_REVISION} AND run.state={REVISING} "
+                        f"OR run.stage={REVIEW_REVISION} AND run.state={REVIEWING} ", 2),
     "earlier-only": (">= (run.stage_ordinal, run.stage::integer)", 2),
 }
 for name, (text, count) in clauses.items():
@@ -133,6 +135,11 @@ try:
                 f"UPDATE {runs} SET state={BLOCKED}, stage={stage}, stage_ordinal={ordinal}, resume_to={resume}, "
                 f"blocked_reason={reason} WHERE run_id='{run}'"]
 
+    def lapsed(run=settled, stage=AUTHOR_REVISION, ordinal=2, state=REVISING):
+        return [f"UPDATE {jobs} SET state={QUEUED}, reason=0, terminal_confirmed=false {on(run)}",
+                f"UPDATE {runs} SET state={state}, stage={stage}, stage_ordinal={ordinal}, resume_to=NULL, "
+                f"blocked_reason=NULL WHERE run_id='{run}'"]
+
     def role(job, name):
         return f"UPDATE {jobs} SET work_reference=regexp_replace(work_reference, ':[a-z0-9-]+:([A-Fa-f0-9]+)$', ':{name}:\\1') {on(job)}"
 
@@ -142,6 +149,9 @@ try:
         "waiting-run-deadline": waiting(reason=RUN_DEADLINE),
         "waiting-review-of-round-2": [*waiting(stage=REVIEW_REVISION, resume=REVIEWING), role(reviewed, "author-revision-2")],
         "waiting-after-an-unresolved-request": waiting(finished),
+        "lapsed-round-2": lapsed(),
+        "lapsed-review-of-round-2": [*lapsed(stage=REVIEW_REVISION, state=REVIEWING), role(reviewed, "author-revision-2")],
+        "lapsed-after-an-unresolved-request": lapsed(finished),
     }
     refused = {
         # The finished run and its unresolved request.
@@ -160,8 +170,15 @@ try:
         "waiting-ungoverned": [*waiting(), f"UPDATE {jobs} SET governed=false {on(settled)}"],
         "waiting-other-reason": waiting(reason=REVIEW_REJECTED),
         "waiting-other-resume-target": waiting(resume=REVIEWING),
-        "waiting-not-blocked": [*waiting(), f"UPDATE {runs} SET state={REVISING}, blocked_reason=NULL, resume_to=NULL "
-                                            f"WHERE run_id='{settled}'"],
+        "lapsed-other-state": lapsed(state=REVIEWING),
+        "lapsed-review-other-state": lapsed(stage=REVIEW_REVISION, state=REVISING),
+        "lapsed-claimed": [*lapsed(), f"UPDATE {jobs} SET claims=1 {on(settled)}"],
+        "lapsed-stage-already-attempted": lapsed(ordinal=1),
+        "lapsed-same-stage-attempt": [*lapsed(), role(reviewed, "author-revision-2")],
+        "lapsed-stage-live": [*lapsed(), f"UPDATE {jobs} SET state={LEASED}, terminal_confirmed=false {on(reviewed)}"],
+        "lapsed-run-reservation": [*lapsed(), f"INSERT INTO {reservations} SELECT '{settled}', lease_epoch, account_id, "
+                                   f"reserved_amount, 0, 0, reservation_class, settlement_basis, released_at "
+                                   f"FROM {reservations} {on(reviewed)} LIMIT 1"],
         "waiting-stage-already-attempted": waiting(ordinal=1),
         "waiting-later-attempt": [*waiting(), role(reviewed, "review-revision-2")],
         "waiting-same-stage-attempt": [*waiting(), role(reviewed, "author-revision-2")],
@@ -188,6 +205,7 @@ try:
         "finished-stage-removed": ([], without("finished-stage")),
         "finished-parent-removed": ([], without("finished-parent")),
         "waiting-position-removed": (waiting(), without("waiting-position")),
+        "lapsed-position-removed": (lapsed(), without("lapsed-position")),
     }
     outcomes = {label: case(label, steps) for label, steps in (accepted | refused).items()}
     outcomes |= {label: case(label, steps, statement) for label, (steps, statement) in tightened.items()}

@@ -1387,9 +1387,11 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertNotEqual(0, final.returncode)
         calls = state["calls"]
         self.assertEqual(2 + 2 * self.revision_rounds, len(calls), "The last review never starts another round")
-        self.assertEqual([["12", "17", str(self.revision_rounds)]], self.query(
-            "SELECT state, blocked_reason, stage_ordinal FROM orchestration.engineering_runs "
-            f"WHERE run_id='{identity}'"), self.stages(final.stdout))
+        # A failed run is not blocked; its run job records the terminal reason, ReviewRejected.
+        self.assertEqual([["12", "", str(self.revision_rounds), "17"]], self.query(
+            "SELECT run.state, coalesce(run.blocked_reason::text,''), run.stage_ordinal, job.reason_code "
+            "FROM orchestration.engineering_runs run JOIN orchestration.scheduled_jobs job ON job.job_id=run.run_id "
+            f"WHERE run.run_id='{identity}'"), self.stages(final.stdout))
         self.assertEqual([[str(self.revision_rounds + 1)]], self.query(
             "SELECT count(DISTINCT candidate_digest) FROM observability.review_observations "
             f"WHERE run_id='{identity}' AND disposition='revise'"), "Each round reviewed a different candidate")
