@@ -83,7 +83,7 @@ public sealed partial class StockEngineeringCatalog
     {
         var policy = execution.Configuration;
         var author = gateways?.FindService(policy.Recipient);
-        var provider = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
+        var provider = BuildStageRole.IsReview(role) && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var gateway = gateways?.FindService(provider);
         var renewal = RenewalFor(execution, intent, source);
@@ -91,7 +91,8 @@ public sealed partial class StockEngineeringCatalog
             policy is not { Version: 3, ReviewImportedBuild: true } ||
             intent is not { Imported: true, Policy.SourceKind: "remote-git" } ||
             !WorkspaceProviderPolicy.ValidRevision(intent.RequestDigest) || !ExactIntentSource(intent, source) ||
-            !EngineeringStageGraph.Roles(false).Contains(role, StringComparer.Ordinal) || child == Guid.Empty ||
+            !BuildStageRole.TryParse(role, out _, out var round) ||
+            round > Math.Max(1, intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 1) || child == Guid.Empty ||
             !ImportedPolicyMatches(policy, renewal is not null) || author is null || gateway is null ||
             (!Controls.MayAdmitPendingAdoption(intent, provider) && !Controls.MayDispatch(provider)) ||
             gateways?.RegistrationCurrent(provider, now, hasDirectPolicy: true) != true)
@@ -129,7 +130,7 @@ public sealed partial class StockEngineeringCatalog
         if (review is null || mixed && QualifiedPrompt(review.Gateway.Service, build.Policy, source, instruction, now) is null)
             return null;
         var stages = EngineeringStageGraph.Roles(false).Select(role =>
-            (Role: role, Stage: role is "review" or "review-revision" ? review : grant)).ToArray();
+            (Role: role, Stage: BuildStageRole.IsReview(role) ? review : grant)).ToArray();
         var egress = stages.Where(stage => stage.Stage.Gateway.Service.Location == InferenceLocation.OutsideDeployment)
             .Select(stage => stage.Stage.Gateway.Service.Route.ProviderId).ToImmutableHashSet(StringComparer.Ordinal);
         var graph = new EngineeringStageGraph(1, false, [.. stages.Select(stage =>
@@ -190,7 +191,7 @@ public sealed partial class StockEngineeringCatalog
         if (SelectLocal(binding.Intent) is not { } execution || !MatchesRecordedIntentGrant(execution, binding))
             return BuildReasonCode.AuthorityRevoked;
         var policy = execution.Configuration;
-        var recipient = role is "review" or "review-revision" && policy.Reviewer is { } reviewer
+        var recipient = BuildStageRole.IsReview(role) && policy.Reviewer is { } reviewer
             ? reviewer.Recipient : policy.Recipient;
         var service = gateways?.FindService(recipient);
         if (service is null || !(closedReviewRenewal && role == "review" &&
@@ -225,7 +226,7 @@ public sealed partial class StockEngineeringCatalog
         EngineeringStageGraph admitted, string role, CancellationToken token)
     {
         if (OperatingSystem.IsWindows() || binding.Intent is not { Policy.BuildPolicy: not null } ||
-            role is not ("author" or "review" or "author-revision" or "review-revision") ||
+            !BuildStageRole.TryParse(role, out _, out _) ||
             SelectLocal(binding.Intent, historicalActivity: true) is not { Configuration.ReviewImportedBuild: true } selected ||
             RenewalFor(selected, binding.Intent, binding.Source) is not { AdmittedGrantRevision: { } previous } renewal ||
             previous != binding.GrantRevision || admitted.QualifiedIntentGrant != previous ||
@@ -381,7 +382,7 @@ public sealed partial class StockEngineeringCatalog
         var request = (JsonObject)payload.DeepClone();
         request["baseRevision"] = binding.Source.Digest;
         request["task"] = JsonNode.Parse(bound.Prompt)?["task"]?.DeepClone();
-        if (role is "author" or "author-revision")
+        if (BuildStageRole.IsAuthor(role))
             request["responseContract"] = build.Policy.WritableExcerpts.IsEmpty ? DirectBuildResponseContract
                 : DirectBuildResponseContract + "\n" + GeneratedBuildPolicy.ExcerptResponseContract;
         // Every limit below measures these exact compact bytes, which are also the digested and transmitted stage input.

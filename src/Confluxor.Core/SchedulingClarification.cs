@@ -48,16 +48,21 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BuildStageCarryover? CarriedBuildRevision { get; init; }
 
+    // Written only by an admitted stage renewal after the first revision round: the accepted stages that follow
+    // the first author revision, in execution order.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<BuildStageCarryover>? CarriedBuildRounds { get; init; }
+
     // Written only by an admitted stage renewal: the sent, unresolved attempt whose explicit retry it prepared.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? RenewedUncertainDispatch { get; init; }
 
-    /// <summary>The renewal-carried accepted stage for a review or author-revision role, if any.</summary>
+    /// <summary>The renewal-carried accepted stage for a role after the initial author, if any.</summary>
     public BuildStageCarryover? CarriedStage(string role) => role switch
     {
         "review" => CarriedBuildReview,
         "author-revision" => CarriedBuildRevision,
-        _ => null
+        _ => CarriedBuildRounds is { IsDefault: false } rounds ? rounds.FirstOrDefault(stage => stage.Role == role) : null
     };
 
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
@@ -117,7 +122,7 @@ public sealed record BuildAuthorCarryover(int Version, Guid Checkpoint, Guid Job
 }
 
 /// <summary>
-/// An accepted review or author-revision stage carried by an admitted stage renewal to the renewed checkpoint.
+/// An accepted review or revision stage carried by an admitted stage renewal to the renewed checkpoint.
 /// </summary>
 /// <remarks>
 /// The renewal store writes this only after proving, inside the renewal transaction, that the stage is the run's single
@@ -128,15 +133,15 @@ public sealed record BuildAuthorCarryover(int Version, Guid Checkpoint, Guid Job
 public sealed record BuildStageCarryover(int Version, string Role, Guid Checkpoint, Guid Job, Guid Dispatch, string OutputDigest)
 {
     [JsonIgnore]
-    public bool Valid => Version == 1 && Role is "review" or "author-revision" && Checkpoint != Guid.Empty &&
+    public bool Valid => Version == 1 && Role != "author" && BuildStageRole.TryParse(Role, out _, out _) && Checkpoint != Guid.Empty &&
         Job != Guid.Empty && Dispatch != Guid.Empty &&
         OutputDigest is { Length: 64 } && OutputDigest.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 
     [JsonIgnore]
-    public BuildStage Stage => Role == "review" ? BuildStage.Review : BuildStage.AuthorRevision;
+    public BuildStage Stage => BuildStageRole.TryParse(Role, out var stage, out _) ? stage : default;
 
     [JsonIgnore]
-    public int Ordinal => Role == "review" ? 0 : 1;
+    public int Ordinal => BuildStageRole.TryParse(Role, out _, out var ordinal) ? ordinal : 0;
 }
 
 public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cancelled, Registered, Superseded, Dispatched, AuthorityRenewed }

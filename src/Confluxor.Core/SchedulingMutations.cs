@@ -120,6 +120,7 @@ public abstract record SchedulingMutation
         Guid? Coauthor, bool Passed, EngineeringIntentExecution Binding, Func<bool> HasCurrentIdentity) : SchedulingMutation
     {
         public bool Revised { get; init; }
+        public int RevisionRound { get; init; }
     }
 
     public sealed record RejectBuildOutput(ScheduledJob Job, Guid Checkpoint, EngineeringIntentExecution Binding,
@@ -196,7 +197,7 @@ public abstract record SchedulingMutation
         RegisterEngineering e => e.Register(tx),
         CompleteIntentBuild c => c.HasCurrentIdentity()
             ? tx.CompleteGeneratedVerification(c.Job, c.Checkpoint, c.Artifact, c.Author, c.Reviewer, c.Passed,
-                revised: c.Revised, coauthor: c.Coauthor, intent: c.Binding)
+                revised: c.Revised, coauthor: c.Coauthor, intent: c.Binding, revisionRound: c.RevisionRound)
             : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),
         RejectBuildOutput r => r.HasCurrentIdentity() ? tx.RejectInvalidBuildOutput(r)
             : new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied),

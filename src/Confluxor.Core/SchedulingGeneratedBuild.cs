@@ -48,21 +48,26 @@ public sealed partial class SchedulingTransaction
 
     internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
         Guid author, Guid reviewer, bool passed, bool revised = false, Guid? coauthor = null,
-        EngineeringIntentExecution? intent = null)
+        EngineeringIntentExecution? intent = null, int revisionRound = 0)
     {
         const string prefix = "t04-candidate:";
         if (!MayRunBuildChecks(expected) || !artifact.StartsWith(prefix, StringComparison.Ordinal) ||
             artifact.Length != prefix.Length + 64 || !artifact[prefix.Length..].All(char.IsAsciiHexDigit))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
+        if (revisionRound != 0 && (!revised || revisionRound is < 2 or > BuildStageRole.MaximumRevisionRounds))
+            return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+        var round = Math.Max(1, revisionRound);
+        var authorRole = revised ? BuildStageRole.AuthorRevision(round) : "author";
+        var reviewRole = revised ? BuildStageRole.ReviewRevision(round) : "review";
         var checkpoint = clarifications.LastOrDefault(c => c.JobId == expected.Work.Id);
         if (checkpoint?.Id != checkpointId || checkpoint.Inputs.EngineeringIntent != intent ||
             intent is not null && checkpoint.Inputs.StageGraph is null || author == reviewer ||
             (checkpoint.Inputs.StageGraph?.ParallelAuthors == true) != coauthor.HasValue ||
             (coauthor is { } second && (second == author || second == reviewer ||
                 !GeneratedStageSettled(expected, checkpoint, "coauthor", second))) ||
-            (revised && !GeneratedStagePrerequisitesSettled(expected, checkpoint, "review-revision")) ||
-            !GeneratedStageSettled(expected, checkpoint, revised ? "author-revision" : "author", author) ||
-            !GeneratedStageSettled(expected, checkpoint, revised ? "review-revision" : "review", reviewer))
+            (revised && !GeneratedStagePrerequisitesSettled(expected, checkpoint, reviewRole)) ||
+            !GeneratedStageSettled(expected, checkpoint, authorRole, author) ||
+            !GeneratedStageSettled(expected, checkpoint, reviewRole, reviewer))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
         if (passed) return AcceptBuildCandidate(expected, artifact, verifiedStages: true);
         var failed = AcceptBuildCandidate(expected, "v02-verification-failed:" + artifact[prefix.Length..], verifiedStages: true);
@@ -117,7 +122,7 @@ public sealed partial class SchedulingTransaction
     {
         if (!carried.Valid || dispatch is { } expected && expected != carried.Dispatch ||
             clarifications.FirstOrDefault(c => c.JobId == parent.Work.Id && c.Id == carried.Checkpoint) is not { } original ||
-            !CarriedStageCheckpointMatches(checkpoint, original) ||
+            !CarriedStageCheckpointMatches(checkpoint, original, carried.Role) ||
             !jobs.TryGetValue(carried.Job, out var stage) || stage.DispatchId != carried.Dispatch ||
             !acceptedBuildStageJobs.Contains(carried.Job))
             return false;
@@ -129,9 +134,10 @@ public sealed partial class SchedulingTransaction
     /// <summary>
     /// A renewed checkpoint may carry a review or author revision accepted under an earlier checkpoint of the run. As for
     /// the carried author, both keep the intent, source, grant identity, grants and authority. The earlier checkpoint may
-    /// itself be a renewal: then it carried exactly the author (and review) that the renewed checkpoint still carries.
+    /// itself be a renewal: then it carried only stages that precede <paramref name="role"/>, which the renewed checkpoint
+    /// still carries unchanged.
     /// </summary>
-    public static bool CarriedStageCheckpointMatches(ClarificationEvent renewed, ClarificationEvent original) =>
+    public static bool CarriedStageCheckpointMatches(ClarificationEvent renewed, ClarificationEvent original, string role) =>
         original.JobId == renewed.JobId && original.Id != renewed.Id && original.Version < renewed.Version &&
         original.Kind != ClarificationEventKind.Dispatched &&
         renewed.Inputs.EngineeringIntent is { } binding && original.Inputs.EngineeringIntent is { } admitted &&
@@ -143,7 +149,11 @@ public sealed partial class SchedulingTransaction
         original.Inputs.Authority.Requester == renewed.Inputs.Authority.Requester &&
         (original.Inputs.CarriedBuildAuthor is null || original.Inputs.CarriedBuildAuthor == renewed.Inputs.CarriedBuildAuthor) &&
         (original.Inputs.CarriedBuildReview is null || original.Inputs.CarriedBuildReview == renewed.Inputs.CarriedBuildReview) &&
-        original.Inputs.CarriedBuildRevision is null;
+        BuildStageRole.TryParse(role, out _, out var round) &&
+        EngineeringStageGraph.Roles(false, BuildStageRole.MaximumRevisionRounds).SkipWhile(later => later != role)
+            .All(later => original.Inputs.CarriedStage(later) is null) &&
+        EngineeringStageGraph.Roles(false, round).TakeWhile(earlier => earlier != role)
+            .All(earlier => original.Inputs.CarriedStage(earlier) is not { } carried || carried == renewed.Inputs.CarriedStage(earlier));
 
     /// <summary>The renewed checkpoint keeps the original intent, source, grant identity, grants and authority.</summary>
     public static bool CarriedAuthorCheckpointMatches(ClarificationEvent renewed, ClarificationEvent original) =>
@@ -184,7 +194,7 @@ public sealed partial class SchedulingTransaction
         var parts = reference.Split(':');
         if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out parent) ||
             !Guid.TryParseExact(parts[2], "N", out checkpoint) ||
-            parts[3] is not ("author" or "coauthor" or "review" or "author-revision" or "review-revision") ||
+            parts[3] != "coauthor" && !BuildStageRole.TryParse(parts[3], out _, out _) ||
             parts[4].Length != 64 || !parts[4].All(char.IsAsciiHexDigit)) return false;
         role = parts[3];
         return true;
@@ -201,6 +211,8 @@ public sealed partial class SchedulingTransaction
             clarifications.LastOrDefault(c => c.JobId == parentId) is not { } bound || bound.Id != checkpointId ||
             bound.Inputs.Definition?.Mode != WorkflowMode.Build || bound.Inputs.EngineeringPolicyDigest is null ||
             bound.Inputs.Authority.Scope != inputs.Authority.Scope || bound.Inputs.Authority.Requester != inputs.Authority.Requester ||
+            BuildStageRole.TryParse(role, out _, out var round) &&
+                round > Math.Max(1, bound.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 1) ||
             inputs.Definition?.Step != role || inputs.Definition.Mode != WorkflowMode.Analyze ||
             !MembershipAllows(bound.Inputs) || !bound.Inputs.Evaluate(WorkflowBoundary.Dispatch, now).Covered)
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);

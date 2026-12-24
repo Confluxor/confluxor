@@ -786,6 +786,26 @@ Earlier runs:
 review, at 45,056 output tokens each. 104,807 is free at the unchanged 448,247
 ceiling, so no capacity increase is needed.
 
+## Configurable revision rounds
+
+Replacement F ended `ReviewRejected`: its second review found genuine defects,
+but its policy could seal only one revision round. The policy now seals 0–8
+rounds. Verified offline on the working tree on `e08830f6`, 24 December 2026:
+
+| Check | Result |
+|---|---|
+| `Confluxor.slnx` build | exit 0, 0 errors, 3 warnings |
+| Workflow suite, including `configurable Build revision rounds` | exit 0 |
+| `RevisedImportedBuildChecks` | 19 passed |
+| Persistence suite, before the optional-dispatch renewal was added | exit 0 |
+| Six sender rebind guard regressions on private copies of pilot histories | exit 0 each |
+
+Not yet passed: the T05 PostgreSQL suite on this tree and the three installed
+journeys `TypedNativeLaterRoundRecovery`, `TypedNativeLapsedRound` and
+`TypedNativeExhaustedRevisions`. The first run of the last one failed because its
+fixture repeated the original candidate as its first revision, which the product
+correctly refuses. The fixture now changes the candidate in every round.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

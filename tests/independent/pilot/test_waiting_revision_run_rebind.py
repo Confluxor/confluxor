@@ -1,0 +1,203 @@
+"""Explicit native regression: sender rebind with an unresolved request of a finished run, and between revision rounds.
+
+Two shapes the rebind history guard must accept, and only as described:
+
+1. A Build run that finished (its lifecycle Failed, its job Rejected) after one of its stages was retried past a sent
+   request whose outcome is still unresolved. The request keeps its uncertain outcome and its full assumed output
+   ceiling, as it does for a cancelled run; the finished run can never send it again.
+2. A Build run the scheduler blocked on a pinned deadline at a revision stage of any round before that stage was
+   registered. Every attempt belongs to an earlier stage and is settled (or is such an unresolved request). It sends
+   nothing until an admitted stage renewal proves continuity under the new qualification.
+
+Run only with an authorized stopped pilot (or a verified cold copy of one) and an owner-private evidence directory. The
+history must hold a failed run with an unresolved request, and a failed run with settled stages only, which the second
+shape is derived from inside a rolled-back transaction. Like test_uncertain_stage_run_rebind.py, the pilot database is
+only read to make a private copy, the exact Host guard is evaluated on that copy in single-user mode, and the copy is
+removed at the end. Nothing authenticates, dispatches or writes the pilot.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+os.umask(0o077)
+REFUSAL = "Subscription sender history does not match the preserved mixed quarantines"
+QUEUED, LEASED, RECONCILIATION, COMPLETED, REJECTED_JOB = 0, 2, 4, 5, 7      # ScheduledState
+UNCERTAIN = 10                                                               # SchedulingReason.UncertainDispatch
+REVIEW, AUTHOR_REVISION, REVIEW_REVISION = 3, 4, 5                           # BuildStage
+REVIEWING, REVISING, BLOCKED, FAILED = 4, 5, 11, 12                          # BuildRunState
+RUN_DEADLINE, EXECUTION_DEADLINE, REVIEW_REJECTED = 6, 12, 17                # BuildReasonCode
+parser = argparse.ArgumentParser()
+parser.add_argument("--profile", type=Path, required=True)
+parser.add_argument("--policy", type=Path)
+parser.add_argument("--evidence", type=Path, required=True)
+parser.add_argument("--dotnet", type=Path, required=True)
+args = parser.parse_args()
+profile = args.profile.resolve(strict=True)
+evidence = args.evidence.resolve(strict=True)
+source = profile / "postgres"
+assert evidence.is_dir() and not evidence.is_relative_to(profile)
+assert not (source / "postmaster.pid").exists(), "stop the pilot first"
+policy_path = (args.policy or profile / "engineering/personal-output.json").resolve(strict=True)
+policy = {k.lower(): v for k, v in json.loads(policy_path.read_text()).items()}
+provider = policy["provider"]
+assert re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", provider)
+
+project = Path(__file__).with_name("mixed_review_guard") / "mixed_review_guard.csproj"
+subprocess.run([str(args.dotnet), "build", str(project), "-c", "Release", "-m:1"],
+               check=True, capture_output=True, text=True, timeout=600)
+assembly = project.parent / "bin/Release/net10.0/mixed_review_guard.dll"
+sql = evidence / "finished-and-waiting-mixed-review-guard.sql"
+subprocess.run([str(args.dotnet), str(assembly), str(policy_path), str(sql)],
+               check=True, capture_output=True, text=True, timeout=60)
+guard = re.sub(r"\s+", " ", sql.read_text())
+assert not any(word in guard.upper() for word in (" UPDATE ", " INSERT ", " DELETE ", " DROP ", " ALTER "))
+clauses = {
+    "finished-stage": (f"AND NOT ((j.state={REJECTED_JOB} AND NOT j.terminal_confirmed", 1),
+    "finished-parent": (f"OR (parent.state={REJECTED_JOB} AND NOT parent.terminal_confirmed", 1),
+    "waiting-position": (f"AND (run.stage={AUTHOR_REVISION} AND run.resume_to={REVISING} "
+                         f"OR run.stage={REVIEW_REVISION} AND run.resume_to={REVIEWING})", 2),
+    "earlier-only": (">= (run.stage_ordinal, run.stage::integer)", 2),
+}
+for name, (text, count) in clauses.items():
+    found = guard.count(text)
+    assert found == count, f"clause {name}: {found} occurrences in the generated guard"
+pg_bin = Path(json.loads((profile / "local-settings").read_text())[0]).resolve(strict=True)
+
+
+def inventory(root):
+    return hashlib.sha256("\n".join(f"{p.relative_to(root)}:{p.stat().st_size}:{p.stat().st_mtime_ns}"
+                                    for p in sorted(root.rglob("*")) if p.is_file()).encode()).hexdigest()
+
+
+copy = evidence / "finished-and-waiting-copy"
+assert not copy.exists()
+before = inventory(source)
+subprocess.run(["/usr/bin/ditto", str(source), str(copy)], check=True, timeout=900)
+try:
+    assert before == inventory(source) and before == inventory(copy), "pilot database changed while copied"
+    assert not (source / "postmaster.pid").exists()
+    (copy / "postgresql.auto.conf").write_text("listen_addresses = ''\nssl = off\narchive_mode = off\n")
+
+    def session(text, label, read_only):
+        command = [str(pg_bin / "postgres"), "--single", "-D", str(copy)]
+        if read_only: command += ["-c", "default_transaction_read_only=on"]
+        result = subprocess.run(command + ["orchestrix"], input=text + "\n", capture_output=True, text=True, timeout=120)
+        (evidence / f"finished-and-waiting-{label}.stderr").write_text(result.stderr)
+        assert result.returncode == 0, label
+        return result
+
+    def ids(query, label):
+        result = session(" ".join(query.split()), label, True)
+        assert "ERROR:" not in result.stderr, label
+        return re.findall(r'id = "([0-9a-f-]{36})"', result.stdout)
+
+    prefix = "'v02-stage:'||replace(j.job_id::text,'-','')||':'"
+    unresolved = f"s.state={RECONCILIATION} AND s.reason={UNCERTAIN} AND NOT s.terminal_confirmed"
+    failed = (f"SELECT j.job_id AS id FROM orchestration.scheduled_jobs j JOIN orchestration.engineering_runs run ON "
+              f"run.run_id=j.job_id WHERE j.provider_id='{provider}' AND j.state={REJECTED_JOB} AND run.state={FAILED} "
+              f"AND run.stage={REVIEW_REVISION} AND EXISTS (SELECT FROM orchestration.scheduled_jobs s "
+              f"WHERE starts_with(s.work_reference,{prefix}))")
+    some = f"(SELECT FROM orchestration.scheduled_jobs s WHERE starts_with(s.work_reference,{prefix}) AND {unresolved})"
+    finished, *_ = ids(f"{failed} AND EXISTS {some} ORDER BY 1;", "preflight-finished") or [None]
+    settled, *_ = ids(f"{failed} AND NOT EXISTS {some} ORDER BY 1;", "preflight-settled") or [None]
+    assert finished and settled, "this history lacks a failed run with an unresolved request or one without"
+
+    def stage_job(run, role, state=COMPLETED):
+        return ids(f"""SELECT s.job_id AS id FROM orchestration.scheduled_jobs s WHERE s.state={state} AND
+            starts_with(s.work_reference,'v02-stage:{run.replace('-', '')}:')
+            AND split_part(s.work_reference,':',4)='{role}';""", f"preflight-{role}-{state}")[0]
+
+    request = stage_job(finished, "author-revision", RECONCILIATION)
+    successor = stage_job(finished, "author-revision")
+    reviewed = stage_job(settled, "review-revision")
+
+    def case(label, mutations=(), statement=None):
+        statement = statement or guard
+        steps = [f"DO $case$ BEGIN {m}; IF NOT FOUND THEN RAISE EXCEPTION 'case matched nothing'; END IF; END $case$;"
+                 for m in mutations]
+        text = "\n".join(["BEGIN;", *steps, statement, "ROLLBACK;"]) if steps else statement
+        errors = [line for line in session(text, label, not steps).stderr.splitlines() if "ERROR:" in line]
+        return "refused" if errors and all(REFUSAL in e for e in errors) else "accepted" if not errors else "error"
+
+    jobs, runs = "orchestration.scheduled_jobs", "orchestration.engineering_runs"
+    reservations, settlements = "accounting.resource_reservations", "accounting.settlement_events"
+    on = lambda job: f"WHERE job_id='{job}'"
+
+    def waiting(run=settled, stage=AUTHOR_REVISION, ordinal=2, resume=REVISING, reason=EXECUTION_DEADLINE):
+        return [f"UPDATE {jobs} SET state={QUEUED}, reason=0, terminal_confirmed=false {on(run)}",
+                f"UPDATE {runs} SET state={BLOCKED}, stage={stage}, stage_ordinal={ordinal}, resume_to={resume}, "
+                f"blocked_reason={reason} WHERE run_id='{run}'"]
+
+    def role(job, name):
+        return f"UPDATE {jobs} SET work_reference=regexp_replace(work_reference, ':[a-z0-9-]+:([A-Fa-f0-9]+)$', ':{name}:\\1') {on(job)}"
+
+    accepted = {
+        "current-history": [],
+        "waiting-round-2": waiting(),
+        "waiting-run-deadline": waiting(reason=RUN_DEADLINE),
+        "waiting-review-of-round-2": [*waiting(stage=REVIEW_REVISION, resume=REVIEWING), role(reviewed, "author-revision-2")],
+        "waiting-after-an-unresolved-request": waiting(finished),
+    }
+    refused = {
+        # The finished run and its unresolved request.
+        "finished-lifecycle-open": [f"UPDATE {runs} SET state={REVISING} WHERE run_id='{finished}'"],
+        "finished-job-claimed": [f"UPDATE {jobs} SET claims=1 {on(finished)}"],
+        "finished-job-ungoverned": [f"UPDATE {jobs} SET governed=false {on(finished)}"],
+        "request-live": [f"UPDATE {jobs} SET state={LEASED} {on(request)}"],
+        "request-unexpired-lease": [f"UPDATE {jobs} SET lease_expires_at=clock_timestamp()+interval '1 hour' {on(request)}"],
+        "request-terminal-settlement": [f"UPDATE {settlements} SET terminal_confirmed=true {on(request)}"],
+        "request-foreign-provider": [f"UPDATE {jobs} SET provider_id='independent-foreign-provider' {on(request)}"],
+        "successor-unconfirmed": [f"UPDATE {jobs} SET terminal_confirmed=false {on(successor)}"],
+        "successor-holding": [f"UPDATE {reservations} SET settlement_basis=3, held_amount=reserved_amount, actual_amount=NULL "
+                              f"{on(successor)} AND reservation_class=2 AND reserved_amount>0"],
+        # The run waiting between rounds.
+        "waiting-claimed": [*waiting(), f"UPDATE {jobs} SET claims=1 {on(settled)}"],
+        "waiting-ungoverned": [*waiting(), f"UPDATE {jobs} SET governed=false {on(settled)}"],
+        "waiting-other-reason": waiting(reason=REVIEW_REJECTED),
+        "waiting-other-resume-target": waiting(resume=REVIEWING),
+        "waiting-not-blocked": [*waiting(), f"UPDATE {runs} SET state={REVISING}, blocked_reason=NULL, resume_to=NULL "
+                                            f"WHERE run_id='{settled}'"],
+        "waiting-stage-already-attempted": waiting(ordinal=1),
+        "waiting-later-attempt": [*waiting(), role(reviewed, "review-revision-2")],
+        "waiting-same-stage-attempt": [*waiting(), role(reviewed, "author-revision-2")],
+        "waiting-unknown-role": [*waiting(), role(reviewed, "review-revision-9")],
+        "waiting-parallel-role": [*waiting(), role(reviewed, "coauthor")],
+        "waiting-stage-live": [*waiting(), f"UPDATE {jobs} SET state={LEASED}, terminal_confirmed=false {on(reviewed)}"],
+        "waiting-stage-unsettled": [*waiting(), f"UPDATE {settlements} SET terminal_confirmed=false {on(reviewed)}"],
+        "waiting-stage-holding": [*waiting(), f"UPDATE {reservations} SET settlement_basis=3, held_amount=reserved_amount, "
+                                  f"actual_amount=NULL {on(reviewed)} AND reservation_class=2 AND reserved_amount>0"],
+        "waiting-run-reservation": [*waiting(), f"INSERT INTO {reservations} SELECT '{settled}', lease_epoch, account_id, "
+                                    f"reserved_amount, 0, 0, reservation_class, settlement_basis, released_at "
+                                    f"FROM {reservations} {on(reviewed)} LIMIT 1"],
+        "waiting-publication-intent": [*waiting(), f"INSERT INTO orchestration.draft_publication_intents VALUES "
+                                       f"(repeat('D', 64), '{settled}', '{{}}'::jsonb)"],
+    }
+    # Each new clause must carry the decision: without it the same history is refused.
+    def without(name):
+        text, _ = clauses[name]
+        changed = guard.replace(text, text.replace("=", "=-", 1) if "state=" in text else text.replace("run.stage=", "run.stage=-"))
+        assert changed != guard, name
+        return changed
+
+    tightened = {
+        "finished-stage-removed": ([], without("finished-stage")),
+        "finished-parent-removed": ([], without("finished-parent")),
+        "waiting-position-removed": (waiting(), without("waiting-position")),
+    }
+    outcomes = {label: case(label, steps) for label, steps in (accepted | refused).items()}
+    outcomes |= {label: case(label, steps, statement) for label, (steps, statement) in tightened.items()}
+    expected = {**{k: "accepted" for k in accepted}, **{k: "refused" for k in refused}, **{k: "refused" for k in tightened}}
+    (evidence / "finished-and-waiting-outcomes.json").write_text(json.dumps(
+        {"finished": finished, "settled": settled, "request": request, "outcomes": outcomes}, indent=2) + "\n")
+    wrong = {k: (v, expected[k]) for k, v in outcomes.items() if v != expected[k]}
+    assert not wrong, wrong
+finally:
+    shutil.rmtree(copy, ignore_errors=True)
+assert not copy.exists() and before == inventory(source), "pilot database changed during the test"
+print(f"PASS: finished and between-round Build runs accepted in {len(accepted)} shapes; "
+      f"{len(refused) + len(tightened)} negative cases refused; pilot unchanged")

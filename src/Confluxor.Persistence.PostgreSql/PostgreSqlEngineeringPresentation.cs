@@ -32,8 +32,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringPre
             if (kind == EngineeringPresentationKind.Graph)
             {
                 var lifecycle = binding.BuildVersion is not null;
-                var stages = EngineeringStageGraph.Roles(true).Length +
-                    (lifecycle ? 4 * (BuildExecutionPolicyCeilings.MaximumAttemptsPerStage - 1) : 0);
+                var stages = EngineeringStageGraph.Roles(true, BuildStageRole.MaximumRevisionRounds).Length +
+                    (lifecycle ? EngineeringStageGraph.Roles(false, BuildStageRole.MaximumRevisionRounds).Length * (BuildExecutionPolicyCeilings.MaximumAttemptsPerStage - 1) : 0);
                 using var command=db.Command("""
                     SELECT job_id FROM orchestration.scheduled_jobs WHERE work_reference >= $1 AND work_reference < $2
                     ORDER BY work_reference LIMIT $3

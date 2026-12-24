@@ -81,6 +81,7 @@ internal static class BuildLifecycleChecks
         Advance(BuildRunEventKind.StageSucceeded, BuildRunState.Reviewing, BuildStage.ReviewRevision);
         Require(BuildRunMachine.Next(run, new(BuildRunEventKind.RevisionRequested, run.Stage), policy, now, end)?.State ==
             BuildRunState.Failed, "second revision refusal");
+        CheckRevisionRounds(policy, now, end);
         Advance(BuildRunEventKind.ReviewAccepted, BuildRunState.Verifying, BuildStage.Verify);
         Require(BuildRunMachine.Next(run, new(BuildRunEventKind.VerificationFailed, run.Stage), policy, now, end)?.State ==
             BuildRunState.Failed, "failed verification never advances to publication");
@@ -105,6 +106,49 @@ internal static class BuildLifecycleChecks
                 ?? throw new InvalidOperationException($"Missing transition for {kind}.");
             Require(run.State == expected && run.Stage == stage, $"{kind} reaches {expected}/{stage}");
         }
+    }
+
+    private static void CheckRevisionRounds(BuildExecutionPolicy one, DateTimeOffset now, DateTimeOffset end)
+    {
+        Require((one with { MaximumRevisionRounds = 0 }).Validate().IsEmpty &&
+            (one with { MaximumRevisionRounds = BuildStageRole.MaximumRevisionRounds }).Validate().IsEmpty &&
+            (one with { MaximumRevisionRounds = -1 }).Validate().Contains("MaximumRevisionRounds") &&
+            (one with { MaximumRevisionRounds = BuildStageRole.MaximumRevisionRounds + 1 }).Validate().Contains("MaximumRevisionRounds"),
+            "the number of revision rounds is configurable and bounded");
+        var policy = one with { MaximumRevisionRounds = 3 };
+        var run = new BuildRunPosition(BuildRunState.Reviewing, BuildStage.Review, 0);
+        for (var round = 1; round <= 3; round++)
+        {
+            run = BuildRunMachine.Next(run, new(BuildRunEventKind.RevisionRequested, run.Stage), policy, now, end)!.Value;
+            Require(run is { State: BuildRunState.Revising, Stage: BuildStage.AuthorRevision } && run.Ordinal == round, "each request opens the next round");
+            run = BuildRunMachine.Next(run, new(BuildRunEventKind.StageSucceeded, run.Stage), policy, now, end)!.Value;
+            Require(run is { State: BuildRunState.Reviewing, Stage: BuildStage.ReviewRevision } && run.Ordinal == round, "a revision is reviewed in its own round");
+            Require(BuildRunMachine.Next(run, new(BuildRunEventKind.ReviewAccepted, run.Stage), policy, now, end)?.State ==
+                BuildRunState.Verifying, "any round can be accepted");
+        }
+        Require(BuildRunMachine.Next(run, new(BuildRunEventKind.RevisionRequested, run.Stage), policy, now, end)?.State ==
+            BuildRunState.Failed, "the last sealed round ends the run");
+
+        var roles = EngineeringStageGraph.Roles(false, 3);
+        Require(roles.SequenceEqual(["author", "review", "author-revision", "review-revision", "author-revision-2",
+                "review-revision-2", "author-revision-3", "review-revision-3"]) &&
+            EngineeringStageGraph.Roles(false, 0).SequenceEqual(EngineeringStageGraph.Roles(false)) &&
+            EngineeringStageGraph.Roles(false, 1).SequenceEqual(EngineeringStageGraph.Roles(false)),
+            "later rounds follow the original roles in order");
+        Require(roles.All(role => BuildStageRole.TryParse(role, out var stage, out var ordinal) &&
+                BuildStageRole.For(stage, ordinal) == role && BuildStageAttempt.First(Guid.NewGuid(), role, "") is { } attempt &&
+                attempt.Stage == stage && attempt.Ordinal == ordinal) &&
+            BuildStageRole.Grant("review-revision-3") == "review-revision" && BuildStageRole.Grant("coauthor") == "coauthor",
+            "a role and its stage position identify each other");
+        foreach (var invalid in new[] { null, "", "coauthor", "author-2", "author-revision-", "author-revision-1", "author-revision-9",
+                     "author-revision-02", "author-revision-2x", "review-revision2", "Review", "verify" })
+            Require(!BuildStageRole.TryParse(invalid, out _, out _) && !BuildStageRole.IsAuthor(invalid) &&
+                !BuildStageRole.IsReview(invalid), "an unknown role has no stage: " + invalid);
+        var graph = new EngineeringStageGraph(1, false, [.. EngineeringStageGraph.Roles(false).Select(role =>
+            new EngineeringStageGrant(role, "fixture", "model", ExecutionFunding.Local, 0, 8192))]);
+        Require(graph.Find("author-revision-3")?.Role == "author-revision" && graph.Find("review-revision-2")?.Role == "review-revision" &&
+            graph.Find("author-revision-9") is null, "later rounds run under the sealed revision grants");
+        Console.WriteLine("PASS configurable Build revision rounds");
     }
 
     private static void CheckClosedDispatchAdoptionAdmission(BuildExecutionPolicy execution)
@@ -485,6 +529,8 @@ internal static class BuildLifecycleChecks
         var carry = new BuildStageCarryover(1, "review", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('a', 64));
         Require(carry.Valid && carry.Stage == BuildStage.Review && carry.Ordinal == 0 &&
             (carry with { Role = "author-revision" }) is { Valid: true, Stage: BuildStage.AuthorRevision, Ordinal: 1 } &&
+            (carry with { Role = "review-revision-2" }) is { Valid: true, Stage: BuildStage.ReviewRevision, Ordinal: 2 } &&
+            !(carry with { Role = "review-revision-9" }).Valid &&
             !(carry with { Role = "author" }).Valid && !(carry with { Version = 2 }).Valid &&
             !(carry with { OutputDigest = new string('A', 64) }).Valid && !(carry with { Job = Guid.Empty }).Valid,
             "a carried review or revision names one exact accepted attempt");

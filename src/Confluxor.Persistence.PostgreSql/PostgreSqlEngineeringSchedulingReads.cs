@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Data;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
@@ -101,6 +102,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         EngineeringIntentExecution binding, string reference, EngineeringCandidate candidate, CancellationToken token)
     {
         var intent = binding.Intent;
+        if (candidate.AcceptedRound is not { } round) return false;
+        var authorRole = round == 0 ? "author" : BuildStageRole.AuthorRevision(round);
+        var reviewRole = round == 0 ? "review" : BuildStageRole.ReviewRevision(round);
         if (candidate.ReviewDispatch is not { } dispatch || dispatch == Guid.Empty ||
             accepted.AcceptedIntegratedCandidate != reference || accepted.Current?.Inputs.EngineeringIntent != binding ||
             await ReadCheckpointEventAsync(db, intent.Run, false, token, previous: true) is not { } stageCheckpoint)
@@ -126,13 +130,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         // A renewal-carried review or author revision retains its original checkpoint as well.
         var (carriedReviewCheckpoint, carriedReview) = await ReadCarriedStageAsync(db, intent.Run,
             stageCheckpoint.Inputs.CarriedBuildReview, token);
-        var (carriedRevisionCheckpoint, carriedRevision) = await ReadCarriedStageAsync(db, intent.Run,
-            stageCheckpoint.Inputs.CarriedBuildRevision, token);
+        var finalRevision = round == 0 ? stageCheckpoint.Inputs.CarriedBuildRevision : stageCheckpoint.Inputs.CarriedStage(authorRole);
+        var (carriedRevisionCheckpoint, carriedRevision) = await ReadCarriedStageAsync(db, intent.Run, finalRevision, token);
         if (stageCheckpoint.Inputs.CarriedBuildReview is not null && carriedReview is null ||
-            stageCheckpoint.Inputs.CarriedBuildRevision is not null && carriedRevision is null)
+            finalRevision is not null && carriedRevision is null)
             return false;
         var author = candidate.Revised
-            ? carriedRevision ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author-revision", token)
+            ? carriedRevision ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, authorRole, token)
             : carriedAuthor ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", token);
         var adoption = candidate.Revised ? null : await ReadLegacyBuildAuthorAdoptionAsync(db, intent.Run, token);
         EngineeringRunEvidence? predecessor = null;
@@ -150,24 +154,38 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
                 return false;
         }
         var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
-            candidate.Revised ? "review-revision" : "review", token);
+            reviewRole, token);
         var coauthor = candidate.CoauthorDispatch.HasValue
             ? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "coauthor", token) : null;
         EngineeringRunEvidence? initialAuthor = null, initialReviewer = null;
         OperationalReviewEvidence? revisionRequest = null;
+        var earlierRounds = ImmutableArray.CreateBuilder<EarlierRevisionRound>();
         if (candidate.Revised)
         {
             initialAuthor = carriedAuthor ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", token);
             initialReviewer = carriedReview ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", token);
             if (initialReviewer?.Job?.DispatchId is { } initialDispatch)
                 revisionRequest = await ReadReviewDecisionAsync(db, intent, initialDispatch, token);
+            for (var number = 1; number < round; number++)
+            {
+                if (await ReadRoundStageAsync(BuildStageRole.AuthorRevision(number)) is not { Stage: { } roundAuthor } revising ||
+                    await ReadRoundStageAsync(BuildStageRole.ReviewRevision(number)) is not
+                        { Stage: { Job.DispatchId: { } roundDispatch } roundReviewer } reviewing) return false;
+                earlierRounds.Add(new(roundAuthor, revising.Checkpoint, roundReviewer, reviewing.Checkpoint,
+                    await ReadReviewDecisionAsync(db, intent, roundDispatch, token)));
+            }
         }
         if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
             initialAuthor, initialReviewer, revisionRequest, adoption, predecessor, predecessorCheckpoint, carriedCheckpoint,
-            carriedReviewCheckpoint, carriedRevisionCheckpoint))
+            carriedReviewCheckpoint, carriedRevisionCheckpoint, earlierRounds.ToImmutable()))
             return false;
         var decision = await ReadReviewDecisionAsync(db, intent, dispatch, token);
         return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);
+
+        async Task<(ClarificationEvent? Checkpoint, EngineeringRunEvidence? Stage)> ReadRoundStageAsync(string role) =>
+            stageCheckpoint.Inputs.CarriedStage(role) is { } carry
+                ? await ReadCarriedStageAsync(db, intent.Run, carry, token)
+                : (null, await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, role, token));
     }
 
     /// <summary>The original checkpoint and evidence of a carried stage, with its single exact accepted output.</summary>

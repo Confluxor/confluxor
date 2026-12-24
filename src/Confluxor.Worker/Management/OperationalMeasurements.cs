@@ -81,7 +81,7 @@ internal static class OperationalMeasurements
             decimal? value = metric switch
             {
                 OperationalMetric.VerificationPassRate => passed.HasValue ? passed.Value ? 1 : 0 : null,
-                OperationalMetric.FirstPassRate => passed.HasValue ? passed.Value && !run.Any(x => x.Role == "author-revision" && x.Dispatch.HasValue) ? 1 : 0 : null,
+                OperationalMetric.FirstPassRate => passed.HasValue ? passed.Value && !run.Any(x => Confluxor.Core.Workflows.BuildStageRole.IsAuthorRevision(x.Role) && x.Dispatch.HasValue) ? 1 : 0 : null,
                 OperationalMetric.MeanCostUsd => e.ActualUsd,
                 OperationalMetric.MeanOutputTokens => e.OutputTokens,
                 OperationalMetric.MeanLatencyMs => e.DurationMs,

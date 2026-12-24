@@ -122,6 +122,47 @@ Check(!Export(candidate with { Revised = false }, previousAuthor, previousReview
 Check(!JsonSerializer.SerializeToElement(candidate with { Revised = false }).TryGetProperty("Revised", out _) &&
       JsonSerializer.SerializeToElement(candidate).GetProperty("Revised").GetBoolean(),
     "candidate metadata preserves original serialization and records the revised round");
+
+// A third candidate: round 1's review asked for another revision and round 2 was accepted.
+var secondAuthor = TerminalStage("author-revision-2");
+var secondReviewer = TerminalStage("review-revision-2");
+var later = snapshot with
+{
+    Jobs = [.. snapshot.Jobs, secondAuthor.Job, secondReviewer.Job],
+    Clarifications = [.. snapshot.Clarifications, secondAuthor.Checkpoint, secondReviewer.Checkpoint],
+    Settlements = [.. snapshot.Settlements, secondAuthor.Settlement, secondReviewer.Settlement]
+};
+var completeLater = complete with { Author = secondAuthor.Job.DispatchId!.Value,
+    Reviewer = secondReviewer.Job.DispatchId!.Value, RevisionRound = 2 };
+Check(new[] { revisedAuthor, revisedReviewer }.All(stage => completeLater.Apply(new SchedulingTransaction(later with
+        { Settlements = later.Settlements.Remove(stage.Settlement) }, now)).Status == SchedulingStatus.Denied) &&
+    (completeLater with { RevisionRound = 0 }).Apply(new SchedulingTransaction(later, now)).Status == SchedulingStatus.Denied &&
+    (completeLater with { RevisionRound = 9 }).Apply(new SchedulingTransaction(later, now)).Status == SchedulingStatus.Denied &&
+    (completeLater with { Revised = false }).Apply(new SchedulingTransaction(later, now)).Status == SchedulingStatus.Denied,
+    "a later round completes only as itself and with every earlier round settled");
+var laterTx = new SchedulingTransaction(later, now);
+Check(completeLater.Apply(laterTx).Status == SchedulingStatus.Applied, "an accepted second round can complete the imported Build");
+var laterAccepted = EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, run);
+var laterCandidate = candidate with { AuthorDispatch = completeLater.Author, ReviewDispatch = completeLater.Reviewer, RevisionRound = 2 };
+var firstRound = new EarlierRevisionRound(EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, revisedAuthor.Job.Work.Id), null,
+    EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, revisedReviewer.Job.Work.Id), null,
+    request with { Dispatch = revisedReviewer.Job.DispatchId!.Value, CandidateDigest = executionPin });
+Check(ExportLater(laterCandidate, firstRound) && laterCandidate.AcceptedRound == 2 && candidate.AcceptedRound == 1,
+    "export accepts the second round with the exact evidence of the first");
+Check(!ExportLater(laterCandidate) && !ExportLater(laterCandidate, firstRound, firstRound) &&
+      !ExportLater(laterCandidate, firstRound with { Author = null }) && !ExportLater(laterCandidate, firstRound with { Reviewer = null }) &&
+      !ExportLater(laterCandidate, firstRound with { Request = null }) &&
+      !ExportLater(laterCandidate, firstRound with { Request = firstRound.Request! with { Disposition = "accept" } }) &&
+      !ExportLater(laterCandidate, firstRound with { Request = firstRound.Request! with { Dispatch = request.Dispatch } }) &&
+      !ExportLater(laterCandidate, firstRound with { Request = firstRound.Request! with { CandidateDigest = candidate.DiffDigest } }),
+    "export requires the settled stages and the changed-diff revision request of every earlier round");
+Check(!ExportLater(laterCandidate with { RevisionRound = 0 }, firstRound) && !ExportLater(laterCandidate with { RevisionRound = 3 }, firstRound) &&
+      !ExportLater(laterCandidate with { Revised = false }, firstRound) && (candidate with { RevisionRound = 1 }).AcceptedRound is null,
+    "export cannot relabel a later round");
+Check(!JsonSerializer.SerializeToElement(candidate).TryGetProperty("RevisionRound", out _) &&
+      !JsonSerializer.SerializeToElement(candidate).TryGetProperty("AcceptedRound", out _) &&
+      JsonSerializer.Deserialize<EngineeringCandidate>(JsonSerializer.Serialize(laterCandidate))!.AcceptedRound == 2,
+    "only a later round adds candidate metadata");
 Console.WriteLine($"PASS Revised imported Build ({passed} checks)");
 return 0;
 
@@ -129,6 +170,13 @@ bool Export(EngineeringCandidate evidence, EngineeringRunEvidence? originalAutho
     EngineeringRunEvidence? originalReviewer, OperationalReviewEvidence? revise) =>
     accepted.MatchesAcceptedImportedSettlements(evidence, checkpoint, finalAuthor, finalReviewer, null,
         originalAuthor, originalReviewer, revise);
+
+bool ExportLater(EngineeringCandidate evidence, params EarlierRevisionRound[] earlier) =>
+    laterAccepted.MatchesAcceptedImportedSettlements(evidence, checkpoint,
+        EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, secondAuthor.Job.Work.Id),
+        EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, secondReviewer.Job.Work.Id), null,
+        EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, author.Job.Work.Id),
+        EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, reviewer.Job.Work.Id), request, earlierRounds: [.. earlier]);
 
 (ScheduledJob Job, ClarificationEvent Checkpoint, RecordedSettlement Settlement) TerminalStage(string role)
 {

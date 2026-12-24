@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Data;
 using System.Text.Json;
 using Confluxor.Core.Observability;
@@ -10,7 +11,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
 {
     /// <summary>
     /// Renews an admitted Build run at its current inference stage when that stage's latest attempt was sent and its
-    /// outcome remains unresolved. Returns null when renewed (or already renewed by the same operation), or a
+    /// outcome remains unresolved, or when that stage was never registered. Returns null when renewed (or already renewed by the same operation), or a
     /// scope-only refusal reason.
     /// </summary>
     /// <remarks>
@@ -23,27 +24,22 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
     /// attested: the unresolved attempts keep their outcome and assumed-ceiling accounting. The renewed checkpoint
     /// names the dispatch, so only an explicitly authorized recovery can retry it, and the renewal resets the run and
     /// stage windows from now under the renewed grant.
+    /// Without a dispatch, no attempt of the current stage may exist in any state, so no request can be repeated; an
+    /// attempt that was sent always needs the named form.
     /// </remarks>
     public Task<string?> RenewAdmittedStageAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding,
-        Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid uncertainDispatch,
+        Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid? uncertainDispatch,
         Guid operatorId, Guid operation, Func<bool> currentIdentity, CancellationToken token)
     {
         var intent = binding.Intent;
-        var role = stage switch
-        {
-            BuildStage.Author => "author",
-            BuildStage.Review => "review",
-            BuildStage.AuthorRevision => "author-revision",
-            BuildStage.ReviewRevision => "review-revision",
-            _ => null
-        };
         var running = stage switch
         {
             BuildStage.Author => BuildRunState.Authoring,
             BuildStage.AuthorRevision => BuildRunState.Revising,
             _ => BuildRunState.Reviewing
         };
-        if (role is null || intent is not { Imported: true, Policy.BuildPolicy: { } policy } || checkpoint == Guid.Empty ||
+        if (stage is not (BuildStage.Author or BuildStage.Review or BuildStage.AuthorRevision or BuildStage.ReviewRevision) ||
+            intent is not { Imported: true, Policy.BuildPolicy: { } policy } || checkpoint == Guid.Empty ||
             operation == Guid.Empty || uncertainDispatch == Guid.Empty || operatorId != intent.Principal ||
             policyDigest is not { Length: 64 } || !policyDigest.All(char.IsAsciiHexDigit) || graph.ParallelAuthors ||
             graph.QualifiedIntentGrant != binding.GrantRevision || !graph.Within(binding.MaximumAllowanceUsd) ||
@@ -53,7 +49,6 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
             renewedBinding.AuthorRecovery != binding.AuthorRecovery ||
             renewedBinding.StableRouteVersion != binding.StableRouteVersion)
             return Task.FromResult<string?>("request");
-        var earlierRoles = EngineeringStageGraph.Roles(parallel: false).TakeWhile(r => r != role).ToArray();
 
         return UseAsync<string?>(async (connection, committing, ct) =>
         {
@@ -86,6 +81,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                 old.ParallelAuthors || !old.Grants.SequenceEqual(graph.Grants) ||
                 graph.QualifiedGrantExpiresAt <= old.QualifiedGrantExpiresAt || graph.QualifiedGrantExpiresAt <= now)
                 return "checkpoint";
+            // The durable position names the revision round; it is locked here with its state.
+            if (await db.ScalarAsync("""
+                    SELECT stage_ordinal FROM orchestration.engineering_runs WHERE run_id=$1 AND stage=$2 FOR UPDATE
+                    """, ct, Uuid(intent.Run), Small((short)stage)) is not int ordinal ||
+                BuildStageRole.For(stage, ordinal) is not { } role)
+                return "lifecycle";
+            var earlierRoles = EngineeringStageGraph.Roles(parallel: false, ordinal).TakeWhile(r => r != role).ToArray();
             if (await db.ScalarAsync("""
                     SELECT state=$4 OR state=$5 AND resume_to=$4 AND blocked_reason IN ($6,$7,$8)
                     FROM orchestration.engineering_runs
@@ -96,8 +98,9 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                 return "lifecycle";
             if (await db.ScalarAsync("""
                     SELECT EXISTS (SELECT FROM orchestration.legacy_build_author_adoptions WHERE successor_run=$1)
-                        OR EXISTS (SELECT FROM orchestration.engineering_stage_outputs WHERE run_id=$1 AND stage>=$2)
-                    """, ct, Uuid(intent.Run), Small((short)stage)) is not false)
+                        OR EXISTS (SELECT FROM orchestration.engineering_stage_outputs WHERE run_id=$1
+                            AND (ordinal>$3 OR ordinal=$3 AND stage>=$2))
+                    """, ct, Uuid(intent.Run), Small((short)stage), Int(ordinal)) is not false)
                 return "history";
 
             // Every stage attempt of the run, with its accepted output (if any) and its terminal settlements.
@@ -160,9 +163,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
             // The current stage: attested non-sends, sent unresolved attempts and attempts fenced by an earlier renewal;
             // the named one is the latest, unresolved and not yet fenced.
             var stageAttempts = attempts.Where(a => a.Role == role).ToArray();
-            var named = stageAttempts.SingleOrDefault(a => a.Dispatch == uncertainDispatch);
-            if (named.Job == Guid.Empty || named.Checkpoint != checkpoint || named.Attempt is not { } latest ||
-                stageAttempts.Any(a => a.Job != named.Job && (a.Attempt is not { } number || number >= latest)))
+            if (uncertainDispatch is null && stageAttempts.Length != 0) return "stage-attempted";
+            var named = uncertainDispatch is null ? default : stageAttempts.SingleOrDefault(a => a.Dispatch == uncertainDispatch);
+            if (uncertainDispatch is not null && (named.Job == Guid.Empty || named.Checkpoint != checkpoint || named.Attempt is not { } latest ||
+                stageAttempts.Any(a => a.Job != named.Job && (a.Attempt is not { } number || number >= latest))))
                 return "uncertain-attempt";
             foreach (var attempt in stageAttempts)
             {
@@ -194,9 +198,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                 existing ?? (stageAccepted.Checkpoint == checkpoint
                     ? new BuildStageCarryover(1, carriedRole, checkpoint, stageAccepted.Job, stageAccepted.Dispatch, stageAccepted.Output)
                     : null);
-            var review = Carry("review", current.Inputs.CarriedBuildReview);
-            var revision = Carry("author-revision", current.Inputs.CarriedBuildRevision);
-            foreach (var (carriedRole, carry) in new[] { ("review", review), ("author-revision", revision) })
+            var carries = EngineeringStageGraph.Roles(parallel: false, BuildStageRole.MaximumRevisionRounds)
+                .Where(carriedRole => carriedRole != "author")
+                .Select(carriedRole => (Role: carriedRole, Carry: Carry(carriedRole, current.Inputs.CarriedStage(carriedRole)) ??
+                    current.Inputs.CarriedStage(carriedRole))).ToArray();
+            foreach (var (carriedRole, carry) in carries)
             {
                 if (!accepted.TryGetValue(carriedRole, out var stageAccepted))
                 {
@@ -225,6 +231,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                     Text(intent.Run.ToString("D")), Time(now)) is true)
                 return "authority";
 
+            var review = carries.Single(item => item.Role == "review").Carry;
+            var revision = carries.Single(item => item.Role == "author-revision").Carry;
+            var rounds = carries.Where(item => item.Role is not ("review" or "author-revision")).Select(item => item.Carry)
+                .OfType<BuildStageCarryover>().ToImmutableArray();
             var nextVersion = parent.Version + 1;
             var renewed = new ClarificationEvent(Guid.NewGuid(), intent.Run, nextVersion,
                 ClarificationEventKind.AuthorityRenewed, now, operatorId,
@@ -232,14 +242,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                 {
                     StageGraph = graph, EngineeringIntent = renewedBinding, EngineeringPolicyDigest = policyDigest,
                     CarriedBuildAuthor = author, CarriedBuildReview = review, CarriedBuildRevision = revision,
+                    CarriedBuildRounds = rounds.IsEmpty ? null : rounds,
                     RenewedUncertainDispatch = uncertainDispatch
                 }, [], operation.ToString("D"));
             if (author is not null && (await ReadCheckpointEventByIdAsync(db, intent.Run, author.Checkpoint, ct) is not { } authorFrom ||
                     !SchedulingTransaction.CarriedAuthorCheckpointMatches(renewed, authorFrom)))
                 return "carry";
-            foreach (var carry in new[] { review, revision })
+            foreach (var (_, carry) in carries)
                 if (carry is not null && (await ReadCheckpointEventByIdAsync(db, intent.Run, carry.Checkpoint, ct) is not { } stageFrom ||
-                        !SchedulingTransaction.CarriedStageCheckpointMatches(renewed, stageFrom)))
+                        !SchedulingTransaction.CarriedStageCheckpointMatches(renewed, stageFrom, carry.Role)))
                     return "carry";
             await RequireOneAsync(db, """
                 UPDATE orchestration.scheduled_jobs SET version=$2 WHERE job_id=$1 AND version=$3 AND state=$4

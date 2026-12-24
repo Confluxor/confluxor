@@ -91,7 +91,10 @@ public sealed partial class EngineeringWorkflowService
             if (!policy.WritableExcerpts.IsEmpty) authorInput["responseContract"] = GeneratedBuildPolicy.ExcerptResponseContract;
         }
         string authorRole = "author", reviewRole = "review";
-        string? previousDiff = null;
+        // Typed runs follow their sealed number of revision rounds; every other run allows one.
+        var revisionRounds = Math.Max(1, intent?.Intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 1);
+        var round = 0;
+        var rejectedDiffs = new HashSet<string>(StringComparer.Ordinal);
         ReviewedBuild? preview = null;
         EngineeringBuildJob candidate;
         string candidateDigest;
@@ -101,7 +104,7 @@ public sealed partial class EngineeringWorkflowService
         {
             ScheduledJob? authorStageJob = null;
             string? authorResponse = null;
-            if (parallel && previousDiff is null)
+            if (parallel && round == 0)
             {
                 var first = AuthorRequest(policy.WritablePaths.Except(policy.ParallelAuthorPaths));
                 var second = AuthorRequest(policy.ParallelAuthorPaths);
@@ -126,7 +129,7 @@ public sealed partial class EngineeringWorkflowService
             }
             var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
             candidateDigest = Sha(diff.Span);
-            if (candidateDigest == previousDiff)
+            if (rejectedDiffs.Contains(candidateDigest))
                 return await RejectParentAsync(authorRole, authorStageJob, authorDispatch, BuildReasonCode.ReviewRejected);
             if (stageOutputs is not null && authorResponse is not null &&
                 !(authorRole == "author" && legacyAdoption is not null) &&
@@ -175,10 +178,11 @@ public sealed partial class EngineeringWorkflowService
                     _ => BuildRunEventKind.ReviewRejected
                 }) is { } reviewPause) return reviewPause;
             if (decision?.Disposition == "accept") break;
-            if (decision?.Disposition != "revise" || previousDiff is not null) return await RejectParentAsync();
-            previousDiff = candidateDigest;
-            authorRole = "author-revision";
-            reviewRole = "review-revision";
+            if (decision?.Disposition != "revise" || round >= revisionRounds) return await RejectParentAsync();
+            rejectedDiffs.Add(candidateDigest);
+            round++;
+            authorRole = BuildStageRole.AuthorRevision(round);
+            reviewRole = BuildStageRole.ReviewRevision(round);
             authorInput["previousEdits"] = edits.DeepClone();
             authorInput["review"] = JsonNode.Parse(reviewer.Response);
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
@@ -219,7 +223,7 @@ public sealed partial class EngineeringWorkflowService
                     completion, () => hasCurrentIdentity?.Invoke() != false, token)) return Unavailable();
             if (completion == BuildRunEventKind.ReviewRejected ||
                 completion == BuildRunEventKind.RevisionRequested &&
-                    (role == "review-revision" || intent!.Intent.Policy.BuildPolicy?.MaximumRevisionRounds == 0))
+                    step.Ordinal >= intent!.Intent.Policy.BuildPolicy!.MaximumRevisionRounds)
             {
                 var terminal = (await scheduler.ReadEngineeringRunAsync(work.Id, token)).Job;
                 return terminal is { State: ScheduledState.Rejected, Reason: SchedulingReason.WorkUnavailable }
@@ -284,7 +288,7 @@ public sealed partial class EngineeringWorkflowService
                 (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
             // The accepted artifact binds the original provider contributions and the independently verified report.
             var accepted = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch,
-                CoauthorDispatch = coauthorDispatch, Revised = previousDiff is not null };
+                CoauthorDispatch = coauthorDispatch, Revised = round > 0, RevisionRound = round > 1 ? round : 0 };
             if (supplemental is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
             {
                 using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
@@ -305,7 +309,7 @@ public sealed partial class EngineeringWorkflowService
             if (intent is not null)
                 return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
                     reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, VerificationAuthorityCurrent)
-                    { Revised = accepted.Revised }, verificationToken);
+                    { Revised = accepted.Revised, RevisionRound = accepted.RevisionRound }, verificationToken);
             return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
                 ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
                     authorDispatch, reviewDispatch, passed, accepted.Revised, coauthorDispatch) : Unavailable(), verificationToken);
@@ -442,7 +446,7 @@ public sealed partial class EngineeringWorkflowService
                     outputCheckpoint = carriedStage.Valid && carriedStage.Job == acceptedOutput.Job &&
                         carriedStage.Dispatch == acceptedOutput.Dispatch && carriedStage.OutputDigest == acceptedOutput.Digest &&
                         await scheduler.ReadEngineeringCheckpointAsync(work.Id, carriedStage.Checkpoint, ct) is { } stageFrom &&
-                        stageFrom.Id == carriedStage.Checkpoint && SchedulingTransaction.CarriedStageCheckpointMatches(checkpoint, stageFrom)
+                        stageFrom.Id == carriedStage.Checkpoint && SchedulingTransaction.CarriedStageCheckpointMatches(checkpoint, stageFrom, role)
                         ? stageFrom : null;
                 var priorResponse = outputCheckpoint is not null &&
                     priorEvidence.HasExactReceipt && priorEvidence.Current?.Inputs.BuildAttempt == acceptedOutput.Attempt &&
@@ -654,7 +658,7 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stored.State is ScheduledState.Cancelled or ScheduledState.Rejected)
                 return (await RejectParentAsync(), default, null);
-            if (stageOutputs is null && stored.State == ScheduledState.ReconciliationRequired && role is "author" or "author-revision" &&
+            if (stageOutputs is null && stored.State == ScheduledState.ReconciliationRequired && BuildStageRole.IsAuthor(role) &&
                 hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
             {
                 if (await scheduler.RecordHeldComputationAsync(stage, registry, ct) is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied &&
@@ -698,7 +702,7 @@ public sealed partial class EngineeringWorkflowService
                 if (lifecyclePolicy is not null && done.Execution?.OutputLimitExceeded == true)
                     return (await BlockForOutputLimitAsync(ct), default, null);
                 if (stageOutputs is null && done.Scheduling.Job?.State == ScheduledState.ReconciliationRequired &&
-                    role is "author" or "author-revision" && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
+                    BuildStageRole.IsAuthor(role) && hasCurrentIdentity?.Invoke() != false && await SourceCurrentAsync(ct))
                     await scheduler.RecordHeldComputationAsync(await scheduler.ReadEngineeringRunAsync(stageId, ct), registry, ct);
                 if (done.Scheduling.Job?.State != ScheduledState.Completed) return (done.Scheduling, default, null);
                 stage = await scheduler.ReadEngineeringRunAsync(stageId, ct);

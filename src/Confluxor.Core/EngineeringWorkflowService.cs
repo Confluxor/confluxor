@@ -88,10 +88,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     /// Renews an admitted Build run whose current inference stage's latest attempt was sent and remains unresolved,
     /// naming that attempt's dispatch, or returns a scope-only reason code for the refusal. The renewal only prepares
     /// a retry: the attempt keeps its uncertain outcome and accounting, and a separate recovery with the operator's
-    /// explicit uncertain-predecessor authorization registers the successor.
+    /// explicit uncertain-predecessor authorization registers the successor. Without a dispatch, the current stage must
+    /// never have been registered (its authority lapsed first), and the run simply continues with it.
     /// </summary>
     public async Task<string?> RenewAdmittedStageWithReasonAsync(Guid workspace, Guid task, Guid principal, Guid run,
-        Guid operation, Guid uncertainDispatch, Func<bool> hasCurrentIdentity, CancellationToken token)
+        Guid operation, Guid? uncertainDispatch, Func<bool> hasCurrentIdentity, CancellationToken token)
     {
         if (operation == Guid.Empty || uncertainDispatch == Guid.Empty || !hasCurrentIdentity()) return "identity";
         if (plans is not IQualifiedImportedBuildStages qualified || storage is not IAdmittedBuildStageRenewalStore renewals ||
@@ -105,14 +106,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (parent is not { State: ScheduledState.Queued }) return "run-state";
         if (graph.ParallelAuthors) return "parallel";
         if (await lifecycle.ReadBuildStageClockAsync(intent, token) is not { Revoked: false } clock) return "lifecycle";
-        var role = clock.Stage switch
-        {
-            BuildStage.Author => "author",
-            BuildStage.Review => "review",
-            BuildStage.AuthorRevision => "author-revision",
-            BuildStage.ReviewRevision => "review-revision",
-            _ => null
-        };
+        var role = BuildStageRole.For(clock.Stage, clock.Ordinal);
         if (role is null) return "stage";
         if (!qualified.MatchesSealedLocalBuild(binding, graph)) return "sealed-build";
         if (storage is not IEngineeringIntentScheduling source ||

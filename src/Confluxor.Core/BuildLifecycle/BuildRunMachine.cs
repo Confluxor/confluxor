@@ -92,14 +92,8 @@ public sealed record BuildStageAttempt(Guid Run, BuildStage Stage, int Ordinal, 
     [System.Text.Json.Serialization.JsonIgnore]
     public string StepKey => FormattableString.Invariant($"{Run:N}:{(short)Stage}:{Ordinal}");
 
-    public static BuildStageAttempt? First(Guid run, string role, string inputDigest) => role switch
-    {
-        "author" => new(run, BuildStage.Author, 0, 1, inputDigest),
-        "review" => new(run, BuildStage.Review, 0, 1, inputDigest),
-        "author-revision" => new(run, BuildStage.AuthorRevision, 1, 1, inputDigest),
-        "review-revision" => new(run, BuildStage.ReviewRevision, 1, 1, inputDigest),
-        _ => null
-    };
+    public static BuildStageAttempt? First(Guid run, string role, string inputDigest) =>
+        BuildStageRole.TryParse(role, out var stage, out var ordinal) ? new(run, stage, ordinal, 1, inputDigest) : null;
 
     public bool MatchesReference(Guid run, string role, string inputDigest) =>
         First(run, role, inputDigest) == (this with { Number = 1, Recovery = null }) &&
@@ -134,12 +128,13 @@ public interface IAdmittedBuildReviewRenewalStore
 
 /// <summary>
 /// Renews an admitted Build run at an inference stage whose latest attempt was sent and remains unresolved, so that an
-/// explicitly authorized recovery may retry exactly that attempt under the renewed checkpoint.
+/// explicitly authorized recovery may retry exactly that attempt under the renewed checkpoint. Without a dispatch, it
+/// renews a run whose current stage was never registered: no request exists, so the stage then runs normally.
 /// </summary>
 public interface IAdmittedBuildStageRenewalStore
 {
     Task<string?> RenewAdmittedStageAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding,
-        Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid uncertainDispatch,
+        Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid? uncertainDispatch,
         Guid operatorId, Guid operation, Func<bool> currentIdentity, CancellationToken token);
 }
 
@@ -179,6 +174,8 @@ public interface ILegacyBuildAuthorAdoptionStore
 public readonly record struct BuildStageClock(BuildRunState State, BuildStage Stage, DateTimeOffset AdmittedAt,
     DateTimeOffset StageAvailableAt, DateTimeOffset ObservedAt, bool Revoked = false)
 {
+    public int Ordinal { get; init; }
+
     public bool PublicationWindowOpen(BuildExecutionPolicy policy) => !Revoked && State == BuildRunState.Publishing &&
         Stage is BuildStage.PushBranch or BuildStage.CreateDraft && ObservedAt < AdmittedAt.AddSeconds(policy.RunSeconds) &&
         ObservedAt < StageAvailableAt.AddSeconds(policy.Stage(Stage).ScheduleToCloseSeconds);
@@ -244,8 +241,10 @@ public static class BuildRunMachine
             (BuildRunState.Verifying, BuildStage.Verify, BuildRunEventKind.StartStage) => run,
             (BuildRunState.Authoring, BuildStage.Author, BuildRunEventKind.StageSucceeded) =>
                 new(BuildRunState.Reviewing, BuildStage.Review, 0),
-            (BuildRunState.Reviewing, BuildStage.Review, BuildRunEventKind.RevisionRequested) when policy.MaximumRevisionRounds == 1 =>
-                new(BuildRunState.Revising, BuildStage.AuthorRevision, 1),
+            // The initial review has ordinal 0 and the review of round N has ordinal N.
+            (BuildRunState.Reviewing, BuildStage.Review or BuildStage.ReviewRevision, BuildRunEventKind.RevisionRequested)
+                when run.Ordinal < policy.MaximumRevisionRounds =>
+                new(BuildRunState.Revising, BuildStage.AuthorRevision, run.Ordinal + 1),
             (BuildRunState.Reviewing, BuildStage.Review or BuildStage.ReviewRevision,
                 BuildRunEventKind.RevisionRequested or BuildRunEventKind.ReviewRejected) =>
                 new(BuildRunState.Failed, run.Stage, run.Ordinal, BuildReasonCode.ReviewRejected),

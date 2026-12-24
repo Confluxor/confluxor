@@ -1,5 +1,12 @@
 # Confluxor roadmap
 
+Replacement F ended `ReviewRejected` after its only sealed revision round. The
+next pilot run needs several rounds: configurable revision rounds (migration
+1059), renewal of a stage that was never registered and two more rebind guard
+histories are implemented. Installed journeys, packaging, independent
+verification and the live run remain. The paragraphs below describe the earlier
+recovery of F.
+
 Replacement F's run 8c5a8283 completed its author, then blocked at Review
 because the review request was larger than the 262,144 B input limit. Three
 general corrections prepare its in-place recovery:

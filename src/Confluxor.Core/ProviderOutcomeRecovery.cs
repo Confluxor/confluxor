@@ -179,7 +179,7 @@ public sealed partial class SchedulingTransaction
             job is not { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
             !MatchesProviderDispatch(job, binding) || !GeneratedParentAllows(job) ||
             !TryGeneratedStage(job.Work.WorkReference, out var parent, out _, out var role) ||
-            role is not ("author" or "author-revision") ||
+            !Workflows.BuildStageRole.IsAuthor(role) ||
             clarifications.LastOrDefault(c => c.JobId == parent)?.Inputs.EngineeringIntent?.Intent.Imported != true ||
             clarifications.LastOrDefault(c => c.JobId == binding.Job) is not { RetainsEngineeringOutput: true } ||
             !computation.MatchesFullHold(reservations.Values.Where(r => r.JobId == binding.Job && r.Epoch == binding.LeaseEpoch)

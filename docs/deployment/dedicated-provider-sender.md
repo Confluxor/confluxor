@@ -702,6 +702,25 @@ sender while such a run waits, Queued and uncancelled, at its interrupted stage.
 The rebind guard accepts only that shape (see
 `tests/independent/pilot/test_uncertain_stage_run_rebind.py`).
 
+### Continuing a run whose grant lapsed between stages
+
+A run with several revision rounds can outlast one admitted grant. If the grant
+lapses before the next stage is registered, no request exists for that stage and
+there is nothing to recover. After the grant expires, refresh the credential,
+rebind the sender, sync the personal catalogue and set a later
+`executionRenewal` window. Then call
+`POST …/runs/{run}/renew-admitted-stage?operation={uuid}` without `dispatch`.
+
+The renewal carries every accepted earlier stage and reopens the run and stage
+windows, and the run continues normally. It is refused with 409 if any attempt
+of the current stage exists, in any state. Name the dispatch instead when that
+attempt was sent and is unresolved.
+
+The rebind guard accepts such a run only while it is blocked on a deadline at a
+revision stage, with every attempt belonging to an earlier stage. It also accepts
+a failed run that retains an unresolved request. See
+`tests/independent/pilot/test_waiting_revision_run_rebind.py`.
+
 ### Revising stored subscription input limits
 
 The installation provider-configuration input-limits operation uses the current

@@ -45,9 +45,18 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             FormattableString.Invariant($"qualified-imported-stage-v1|{grant}|{child:D}|{role}"))));
 
+    /// <summary>The granted roles: every later revision round runs under the grants of the first.</summary>
     public static string[] Roles(bool parallel) => parallel
         ? ["author", "coauthor", "review", "author-revision", "review-revision"]
         : ["author", "review", "author-revision", "review-revision"];
+
+    /// <summary>All stage roles in execution order for a run with up to <paramref name="rounds"/> revision rounds.</summary>
+    public static string[] Roles(bool parallel, int rounds) =>
+    [
+        .. Roles(parallel),
+        .. Enumerable.Range(2, Math.Max(0, rounds - 1)).SelectMany(round =>
+            new[] { BuildStageRole.AuthorRevision(round), BuildStageRole.ReviewRevision(round) })
+    ];
 
     public static string[] Prerequisites(string role, bool parallel) => role switch
     {
@@ -55,6 +64,8 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         "review" => parallel ? ["author", "coauthor"] : ["author"],
         "author-revision" => ["review"],
         "review-revision" => ["author-revision"],
+        _ when BuildStageRole.TryParse(role, out var stage, out var round) =>
+            [stage == BuildStage.AuthorRevision ? BuildStageRole.ReviewRevision(round - 1) : BuildStageRole.AuthorRevision(round)],
         _ => throw new ArgumentOutOfRangeException(nameof(role))
     };
 
@@ -62,7 +73,7 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
     public static IEnumerable<string> RequiredSettlements(string role, bool parallel) => role switch
     {
         "author" or "coauthor" => [],
-        "review" or "author-revision" or "review-revision" => Roles(parallel).TakeWhile(previous => previous != role),
+        _ when BuildStageRole.TryParse(role, out _, out var round) => Roles(parallel, round).TakeWhile(previous => previous != role),
         _ => throw new ArgumentOutOfRangeException(nameof(role))
     };
 
@@ -172,5 +183,9 @@ public sealed record EngineeringStageGraph(int Version, bool ParallelAuthors, Im
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray()));
     }
 
-    public EngineeringStageGrant? Find(string role) => Grants.SingleOrDefault(g => g.Role == role);
+    public EngineeringStageGrant? Find(string role)
+    {
+        var granted = BuildStageRole.Grant(role);
+        return Grants.SingleOrDefault(g => g.Role == granted);
+    }
 }

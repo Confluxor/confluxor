@@ -24,7 +24,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IOperationalRev
                     WHERE j.dispatch_id=$1 AND j.terminal_confirmed
                       AND split_part(j.work_reference,':',1)='v02-stage'
                       AND split_part(j.work_reference,':',2)=replace($2::text,'-','')
-                      AND split_part(j.work_reference,':',4) IN ('review','review-revision')
+                      AND split_part(j.work_reference,':',4) COLLATE "C" ~ '^review(-revision(-[2-8])?)?$'
                       AND c.payload #>> '{Inputs,Authority,Scope,Workspace}'=$3::text
                       AND c.payload #>> '{Inputs,Authority,Scope,Task}'=$4::text
                       AND s.evidence_reference='execution:' || replace($1::text,'-',''))

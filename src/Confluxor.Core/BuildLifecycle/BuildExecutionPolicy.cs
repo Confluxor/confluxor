@@ -65,7 +65,7 @@ public sealed record BuildExecutionPolicy(
             MaximumStreamBytes >= PersonalBuildTechnicalBounds.ReceiptBytes(MaximumFinalOutputBytes) &&
             MaximumStreamBytes <= PersonalBuildTechnicalBounds.ParserBufferBytes, nameof(MaximumStreamBytes));
         Require(MaximumRunUsd >= 0 && MaximumDailyUsd >= MaximumRunUsd, nameof(MaximumRunUsd) + "/" + nameof(MaximumDailyUsd));
-        Require(MaximumRevisionRounds is 0 or 1, nameof(MaximumRevisionRounds));
+        Require(MaximumRevisionRounds is >= 0 and <= BuildStageRole.MaximumRevisionRounds, nameof(MaximumRevisionRounds));
         var stages = Enum.GetValues<BuildStage>();
         Require(!Stages.IsDefault && Stages.Length == stages.Length, nameof(Stages));
         if (Stages.IsDefault || Stages.Length != stages.Length) return violations.ToImmutable();

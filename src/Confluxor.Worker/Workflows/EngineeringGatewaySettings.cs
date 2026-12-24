@@ -46,7 +46,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
 
     private bool PersonalBuild => Service.InstallationCatalogueQualification && Service.UsesPersonalSubscription &&
         Grant.Mode == nameof(WorkflowMode.Build) &&
-        Grant.Role is "author" or "review" or "author-revision" or "review-revision";
+        BuildStageRole.TryParse(Grant.Role, out _, out _);
 
     private TimeSpan ExecutionTimeout => PersonalBuild ? Service.ProviderDuration : ProviderTimeout;
     internal TimeSpan CoordinationTimeout => PersonalBuild

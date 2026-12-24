@@ -36,7 +36,7 @@ HOST = {
     "RemoteBuildExcerpt": r"PASS Remote Build excerpts \((17) checks\)",
     "RemoteCreationPath": r"Remote creation paths: (13) passed, 0 failed, 0 skipped\.",
     "RemoteWorkspaceProposal": r"PASS Remote workspace proposal \((16) checks\)",
-    "RevisedImportedBuild": r"PASS Revised imported Build \((13) checks\)",
+    "RevisedImportedBuild": r"PASS Revised imported Build \((19) checks\)",
     "StagedSettlementFence": r"PASS Staged settlement fence \((13) checks\)",
 }
 HOST_POSTGRES = {"ImportedCandidatePresentation", "ImportedExportDeliveryFence", "ImportedSourceJourney"}
@@ -56,7 +56,9 @@ JOURNEYS = {
                                            "TypedReviewPublicationRecovery", "TypedNativeS7Build",
                                            "TypedNativeOversizedAuthor", "TypedNativeComposite",
                                            "TypedNativeLongAuthor", "TypedNativeUnsentAuthorBlocks",
-                                           "TypedNativeCarriedAuthor", "TypedNativeUncertainRevision"), 15),
+                                           "TypedNativeCarriedAuthor", "TypedNativeUncertainRevision",
+                                           "TypedNativeLaterRoundRecovery", "TypedNativeLapsedRound",
+                                           "TypedNativeExhaustedRevisions"), 18),
     "personal_subscription_generation": (("ManagedPersonalFirstPass",), 1),
     "personal_subscription_workflow": (("PersonalFirstPass", "PersonalRevision", "PersonalDenial"), 3),
     "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild", "DurableReviewerRecovery",

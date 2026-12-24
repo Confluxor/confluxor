@@ -105,16 +105,17 @@ internal static partial class EngineeringWorkflowApi
         });
 
         // Prepares the explicit retry of a sent stage attempt whose outcome is unresolved. The operator names that
-        // attempt's dispatch; nothing is dispatched, settled or released here.
+        // attempt's dispatch; nothing is dispatched, settled or released here. Without a dispatch, renews a run whose
+        // authority lapsed before its current stage was registered.
         app.MapPost(route + "/renew-admitted-stage", async (HttpContext context, Guid workspace, Guid task,
-            Guid run, Guid operation, Guid dispatch) =>
+            Guid run, Guid operation, Guid? dispatch) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (Actor(context) is not { } actor) return Results.Unauthorized();
             bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
                 "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
             if (!Current()) return Results.Unauthorized();
-            if (HasBody(context) || context.Request.Query.Count != 2 || context.Request.Query.Any(field => field.Value.Count != 1) ||
+            if (HasBody(context) || context.Request.Query.Count != (dispatch is null ? 1 : 2) || context.Request.Query.Any(field => field.Value.Count != 1) ||
                 operation == Guid.Empty || dispatch == Guid.Empty)
                 return Results.BadRequest();
             using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);

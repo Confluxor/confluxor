@@ -210,6 +210,19 @@ public sealed record EngineeringCandidate(Guid Run, string TaskRevision,
     public Guid? CoauthorDispatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Revised { get; init; }
+    /// <summary>The accepted revision round when it is later than the first; otherwise zero and not serialized.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int RevisionRound { get; init; }
+
+    /// <summary>0 for the original proposal, otherwise the accepted round; null when the recorded round is not valid.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? AcceptedRound => (Revised, RevisionRound) switch
+    {
+        (false, 0) => 0,
+        (true, 0) => 1,
+        (true, >= 2 and <= BuildStageRole.MaximumRevisionRounds) => RevisionRound,
+        _ => null
+    };
 
     public bool HasSeparateReview() =>
         AuthorDispatch is { } author && author != Guid.Empty &&

@@ -28,6 +28,16 @@ from its outcome. If it resolves after the renewal, its outcome settles only its
 own accounting. Repeat the recovery with the predecessor's current version if the
 successor is not yet registered.
 
+## A Build run blocked between revision rounds
+
+Symptom: the lifecycle shows `Blocked` with `ExecutionDeadlineExceeded` at
+`AuthorRevision` or `ReviewRevision`, and that round has no stage job.
+
+Cause: the admitted grant ended before the stage was registered.
+
+Remedy: renew without a dispatch, as described in [Continuing a run whose grant
+lapsed between stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
+
 ## A Build run blocked at Review with a review that was never dispatched
 
 Symptom: the lifecycle shows `Blocked` at `Review` (resumable to `Reviewing`),

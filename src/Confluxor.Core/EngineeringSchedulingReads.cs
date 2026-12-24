@@ -1,7 +1,15 @@
+using System.Collections.Immutable;
 using Confluxor.Core.Workflows;
 using Confluxor.Core.Observability;
 
 namespace Confluxor.Core.Scheduling;
+
+/// <summary>
+/// The settled evidence of one revision round before the accepted round. A checkpoint is present only when an admitted
+/// stage renewal carried that stage.
+/// </summary>
+public sealed record EarlierRevisionRound(EngineeringRunEvidence? Author, ClarificationEvent? AuthorCheckpoint,
+    EngineeringRunEvidence? Reviewer, ClarificationEvent? ReviewerCheckpoint, OperationalReviewEvidence? Request);
 
 public sealed record PriorEngineeringStage(Guid Job, string Reference);
 public sealed record EngineeringOutputAuthority(Guid Dispatch, WorkflowMode Mode,
@@ -55,23 +63,28 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         OperationalReviewEvidence? revisionRequest = null, LegacyBuildAuthorAdoption? adoption = null,
         EngineeringRunEvidence? predecessor = null, ClarificationEvent? predecessorCheckpoint = null,
         ClarificationEvent? carriedAuthorCheckpoint = null, ClarificationEvent? carriedReviewCheckpoint = null,
-        ClarificationEvent? carriedRevisionCheckpoint = null)
+        ClarificationEvent? carriedRevisionCheckpoint = null, ImmutableArray<EarlierRevisionRound> earlierRounds = default)
     {
+        if (candidate.AcceptedRound is not { } round) return false;
+        var authorRole = round == 0 ? "author" : BuildStageRole.AuthorRevision(round);
+        var reviewRole = round == 0 ? "review" : BuildStageRole.ReviewRevision(round);
         // A renewal-carried review or author revision is confirmed against the checkpoint it ran under. Only a
         // revised candidate has either: the renewal that carries them precedes the revision or its review.
         var carriedReview = stageCheckpoint.Inputs.CarriedBuildReview;
-        var carriedRevision = stageCheckpoint.Inputs.CarriedBuildRevision;
+        var carriedRevision = round == 0 ? stageCheckpoint.Inputs.CarriedBuildRevision : stageCheckpoint.Inputs.CarriedStage(authorRole);
         if (!CarriedStageMatches(carriedReview, carriedReviewCheckpoint, initialReviewer) ||
             !CarriedStageMatches(carriedRevision, carriedRevisionCheckpoint, author) ||
             (carriedReview is not null || carriedRevision is not null) && (!candidate.Revised || adoption is not null) ||
-            carriedRevision is not null && carriedReview is null)
+            carriedRevision is not null && carriedReview is null ||
+            round > 0 && stageCheckpoint.Inputs.CarriedStage(reviewRole) is not null ||
+            round == 0 && stageCheckpoint.Inputs.CarriedBuildRounds is not null)
             return false;
         var reviewCheckpoint = carriedReview is null ? stageCheckpoint : carriedReviewCheckpoint!;
         var revisionCheckpoint = carriedRevision is null ? stageCheckpoint : carriedRevisionCheckpoint!;
 
         bool CarriedStageMatches(BuildStageCarryover? carry, ClarificationEvent? original, EngineeringRunEvidence? evidence) =>
             carry is null ? original is null : carry.Valid && original is not null && original.Id == carry.Checkpoint &&
-                SchedulingTransaction.CarriedStageCheckpointMatches(stageCheckpoint, original) &&
+                SchedulingTransaction.CarriedStageCheckpointMatches(stageCheckpoint, original, carry.Role) &&
                 evidence?.Job is { } job && job.Work.Id == carry.Job && job.DispatchId == carry.Dispatch;
 
         // A renewal-carried author is confirmed against the original checkpoint it ran under.
@@ -102,24 +115,40 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
                 predecessorCheckpoint is { } oldStage &&
                 author.ConfirmsGeneratedStage(oldParent, oldStage, "author", candidate.AuthorDispatch) ||
               adoption is null && author?.ConfirmsGeneratedStage(parent, candidate.Revised ? revisionCheckpoint : authorCheckpoint,
-                  candidate.Revised ? "author-revision" : "author", candidate.AuthorDispatch) == true) ||
-            reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint,
-                candidate.Revised ? "review-revision" : "review", candidate.ReviewDispatch) != true ||
+                  authorRole, candidate.AuthorDispatch) == true) ||
+            reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint, reviewRole, candidate.ReviewDispatch) != true ||
             (graph.ParallelAuthors
                 ? coauthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "coauthor", candidate.CoauthorDispatch) != true
                 : coauthor is not null))
             return false;
 
         if (!candidate.Revised)
-            return initialAuthor is null && initialReviewer is null && revisionRequest is null;
+            return initialAuthor is null && initialReviewer is null && revisionRequest is null && earlierRounds.IsDefaultOrEmpty;
 
         var intent = binding.Intent;
         return initialAuthor?.ConfirmsGeneratedStage(parent, authorCheckpoint, "author", carried?.Dispatch) == true &&
-            revisionRequest is { Valid: true, Disposition: "revise" } &&
-            revisionRequest.Workspace == intent.Workspace && revisionRequest.Task == intent.Task &&
-            revisionRequest.Run == intent.Run && revisionRequest.Info + revisionRequest.Warnings + revisionRequest.Errors > 0 &&
-            !string.Equals(revisionRequest.CandidateDigest, candidate.DiffDigest, StringComparison.OrdinalIgnoreCase) &&
-            initialReviewer?.ConfirmsGeneratedStage(parent, reviewCheckpoint, "review", revisionRequest.Dispatch) == true;
+            RequestsRevision(revisionRequest) &&
+            initialReviewer?.ConfirmsGeneratedStage(parent, reviewCheckpoint, "review", revisionRequest!.Dispatch) == true &&
+            (earlierRounds.IsDefault ? 0 : earlierRounds.Length) == round - 1 &&
+            Enumerable.Range(1, round - 1).All(number => ConfirmsEarlierRound(number, earlierRounds[number - 1]));
+
+        // Every round before the accepted one keeps its own settled revision, settled review and revision request.
+        bool ConfirmsEarlierRound(int number, EarlierRevisionRound earlier)
+        {
+            var (revising, reviewing) = (BuildStageRole.AuthorRevision(number), BuildStageRole.ReviewRevision(number));
+            return CarriedStageMatches(stageCheckpoint.Inputs.CarriedStage(revising), earlier.AuthorCheckpoint, earlier.Author) &&
+                CarriedStageMatches(stageCheckpoint.Inputs.CarriedStage(reviewing), earlier.ReviewerCheckpoint, earlier.Reviewer) &&
+                earlier.Author?.ConfirmsGeneratedStage(parent, earlier.AuthorCheckpoint ?? stageCheckpoint, revising) == true &&
+                RequestsRevision(earlier.Request) &&
+                earlier.Reviewer?.ConfirmsGeneratedStage(parent, earlier.ReviewerCheckpoint ?? stageCheckpoint, reviewing,
+                    earlier.Request!.Dispatch) == true;
+        }
+
+        bool RequestsRevision(OperationalReviewEvidence? request) =>
+            request is { Valid: true, Disposition: "revise" } &&
+            request.Workspace == intent.Workspace && request.Task == intent.Task && request.Run == intent.Run &&
+            request.Info + request.Warnings + request.Errors > 0 &&
+            !string.Equals(request.CandidateDigest, candidate.DiffDigest, StringComparison.OrdinalIgnoreCase);
     }
 
     public bool ConfirmsGeneratedStage(ScheduledJob parent, ClarificationEvent parentCheckpoint, string role,
@@ -129,7 +158,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             !(HasExactReceipt && stage is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true } ||
                 HeldComputation is { } held && Current?.ProviderDispatch == held.Dispatch &&
                 stage is { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false } &&
-                role is ("author" or "author-revision") &&
+                BuildStageRole.IsAuthor(role) &&
                 parentCheckpoint.Inputs.EngineeringIntent?.Intent.Imported == true) ||
             dispatch == Guid.Empty || expectedDispatch is { } expected && dispatch != expected ||
             !SchedulingTransaction.TryGeneratedStage(stage.Work.WorkReference, out var parentId, out var checkpointId, out var stageRole) ||

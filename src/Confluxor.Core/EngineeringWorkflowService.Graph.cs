@@ -133,7 +133,7 @@ public sealed partial class EngineeringWorkflowService
             if (stage is not { Job: { } job, Dispatch: { } dispatch } ||
                 (stage.TerminalConfirmed ? stage.State != nameof(ScheduledState.Completed) || stage.Reason != nameof(SchedulingReason.None)
                     : stage.State != nameof(ScheduledState.ReconciliationRequired)) ||
-                stage.Role is not ("author" or "author-revision") || job == run)
+                !BuildStageRole.IsAuthor(stage.Role) || job == run)
                 continue;
             var scheduled = snapshot.Jobs.Single(j => j.Work.Id == job);
             var checkpoint = snapshot.Clarifications.LastOrDefault(c => c.JobId == job);
@@ -241,7 +241,7 @@ public sealed partial class EngineeringWorkflowService
             bound.EngineeringIntent.Source.Digest != adopted.SourceDigest)) return null;
         var parallel = graph?.ParallelAuthors ?? false;
         var stages = ImmutableArray.CreateBuilder<EngineeringStageStatus>();
-        var roles = EngineeringStageGraph.Roles(parallel);
+        var roles = EngineeringStageGraph.Roles(parallel, bound.EngineeringIntent?.Intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 1);
         var children = new Dictionary<string, ScheduledJob>(StringComparer.Ordinal);
         var attemptByJob = attempts.IsDefault ? null : attempts.ToDictionary(attempt => attempt.Job);
         EngineeringStageStatus? retained = null;
@@ -268,6 +268,8 @@ public sealed partial class EngineeringWorkflowService
         foreach (var role in roles)
         {
             var stage = children.GetValueOrDefault(role);
+            // A later revision round appears once it is registered.
+            if (stage is null && BuildStageRole.TryParse(role, out _, out var round) && round > 1) continue;
             var checkpoint = stage is null ? null : snapshot.Clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
             var waiting = parent.State is ScheduledState.Completed or ScheduledState.Rejected or ScheduledState.Cancelled
                 ? "NotRun" : role.EndsWith("-revision", StringComparison.Ordinal) ? "Conditional" : "Pending";
@@ -278,7 +280,7 @@ public sealed partial class EngineeringWorkflowService
                     Dispatch = adopted.AuthorDispatch, TerminalConfirmed = true };
             stages.Add(described);
         }
-        var reviewRole = children.ContainsKey("review-revision") ? "review-revision" : "review";
+        var reviewRole = roles.LastOrDefault(role => BuildStageRole.IsReview(role) && children.ContainsKey(role)) ?? "review";
         stages.Add(Describe("verify", [reviewRole], parent, null, bound, state, bound.EngineeringPolicyDigest) with { Provider = "engine" });
         return new EngineeringRunGraph(1, run, parent.Work.WorkVersion, state, stages.ToImmutable())
             { RetainedAuthorAttempt = retained, AdoptedAuthor = adopted };

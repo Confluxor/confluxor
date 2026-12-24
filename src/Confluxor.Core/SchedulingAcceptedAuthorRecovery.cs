@@ -60,7 +60,7 @@ public sealed partial class SchedulingTransaction
             UnresolvedAuthorLease(parent, recovery, binding, checkpoint.Id) is not { } originalLease)
             return denied;
 
-        if (CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace, binding.Intent.Principal) is { } unavailable)
+        if (CheckImportedOutputCapacity(work, graph, binding, binding.Intent.Principal) is { } unavailable)
             return unavailable;
         var isolated = QuarantinedLeases(work.ProviderId, binding.Intent.Workspace, binding.Intent.Principal)
             .Append(originalLease).ToArray();

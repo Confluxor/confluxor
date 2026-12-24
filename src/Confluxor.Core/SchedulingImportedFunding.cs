@@ -16,8 +16,11 @@ public sealed partial class SchedulingTransaction
             inputs.EngineeringIntent is not { } binding || jobs.ContainsKey(work.Id))
             return null;
 
+        // The approved USD allowance covers exactly one revision round, so further rounds never exceed it.
+        if (binding.MaximumAllowanceUsd > 0 && RevisionRounds(binding) > 1)
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
         if (graph.HasProviderManagedSubscriptionCompute())
-            return CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace, binding.Intent.Principal);
+            return CheckImportedOutputCapacity(work, graph, binding, binding.Intent.Principal);
         if (binding.MaximumAllowanceUsd <= 0) return null;
 
         var metered = ApplicableAccounts(work with { Funding = ExecutionFunding.MeteredMonetary }, binding.Intent.Workspace)
@@ -39,11 +42,13 @@ public sealed partial class SchedulingTransaction
             return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity) { RefusedResource = MemberAllowanceUsd };
         if (binding.MaximumAllowanceUsd > ImportedMemberFundingAvailable(member, history, work))
             return new(SchedulingStatus.Denied, SchedulingReason.CapacityExhausted) { RefusedResource = MemberAllowanceUsd };
-        return graph.HasQualifiedPair() ? CheckImportedOutputCapacity(work, graph, binding.Intent.Workspace) : null;
+        return graph.HasQualifiedPair() ? CheckImportedOutputCapacity(work, graph, binding) : null;
     }
 
-    private SchedulingResult? CheckImportedOutputCapacity(ScheduledWork work, EngineeringStageGraph graph, Guid workspace, Guid? personalOwner = null)
+    private SchedulingResult? CheckImportedOutputCapacity(ScheduledWork work, EngineeringStageGraph graph,
+        EngineeringIntentExecution binding, Guid? personalOwner = null)
     {
+        var workspace = binding.Intent.Workspace;
         var providers = graph.Grants.Select(stage => stage.Provider).Append(work.ProviderId).Distinct(StringComparer.Ordinal);
         var output = accounts.Values.Where(account => account.Definition.Resource == ImportedOutputTokens &&
             providers.Any(provider => MatchesScope(account.Definition, work with { ProviderId = provider }, workspace))).ToArray();
@@ -58,7 +63,7 @@ public sealed partial class SchedulingTransaction
             if (account.Definition.EndsAt is { } ends && ends < graph.QualifiedGrantExpiresAt)
                 return new(SchedulingStatus.Denied, SchedulingReason.MissingCapacity)
                     { RefusedResource = ImportedOutputTokens, RefusalScope = account.Definition.Scope };
-            if (ImportedOutputDemand(account.Definition, work, graph, workspace) > ImportedFundingAvailable(account, work) +
+            if (ImportedOutputDemand(account.Definition, work, graph, binding) > ImportedFundingAvailable(account, work) +
                 PersonalOutputIncrement(account, work, workspace, personalOwner, personalOwner.HasValue,
                     graph.Grants.Max(stage => stage.MaximumOutputTokens)))
                 return new(SchedulingStatus.Denied, SchedulingReason.CapacityExhausted)
@@ -68,10 +73,14 @@ public sealed partial class SchedulingTransaction
     }
 
     private static decimal ImportedOutputDemand(CapacityDefinition account, ScheduledWork parent,
-        EngineeringStageGraph graph, Guid workspace) =>
-        (MatchesScope(account, parent, workspace) ? OutputDemand(parent) : 0) +
-        graph.Grants.Where(stage => MatchesScope(account, parent with { ProviderId = stage.Provider }, workspace))
-            .Sum(stage => (decimal)stage.MaximumOutputTokens);
+        EngineeringStageGraph graph, EngineeringIntentExecution binding) =>
+        (MatchesScope(account, parent, binding.Intent.Workspace) ? OutputDemand(parent) : 0) +
+        graph.Grants.Where(stage => MatchesScope(account, parent with { ProviderId = stage.Provider }, binding.Intent.Workspace))
+            .Sum(stage => (decimal)stage.MaximumOutputTokens *
+                (stage.Role is "author-revision" or "review-revision" ? Math.Max(1, RevisionRounds(binding)) : 1));
+
+    private static int RevisionRounds(EngineeringIntentExecution binding) =>
+        binding.Intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 1;
 
     private static decimal OutputDemand(ScheduledWork work) =>
         work.Resources.FirstOrDefault(resource => resource.Resource == ImportedOutputTokens)?.Amount ?? 0;
@@ -110,7 +119,7 @@ public sealed partial class SchedulingTransaction
                     (binding.MaximumAllowanceUsd <= 0 || !graph.HasQualifiedPair())) continue;
                 // The parent runs local verification. Its own reservation and each child's
                 // reservation or actual replace corresponding portions of the commitment.
-                var remainingOutput = ImportedOutputDemand(account, parent, graph, intent.Workspace) -
+                var remainingOutput = ImportedOutputDemand(account, parent, graph, binding) -
                     reservations.Values.Where(row => row.AccountId == account.Id && (row.JobId == parent.Id ||
                         jobs.TryGetValue(row.JobId, out var stageJob) &&
                         TryGeneratedStage(stageJob.Work.WorkReference, out var stageParent, out _, out _) && stageParent == parent.Id && row.JobId != binding.AuthorRecovery?.Job))

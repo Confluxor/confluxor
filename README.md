@@ -150,7 +150,7 @@ provider evidence. [Local token accounting](docs/deployment/metered-local-token-
 
 The [managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
 describes imported Build with qualified local, subscription and metered
-routes, one optional revision round, and private candidate export. Personal
+routes, up to eight sealed revision rounds, and private candidate export. Personal
 subscription Build reserves provider tokens for inference and local compute
 for verification. The guide includes the offline verifier for personal CLI
 Builds and its private, profile-local verifier storage. Live provider

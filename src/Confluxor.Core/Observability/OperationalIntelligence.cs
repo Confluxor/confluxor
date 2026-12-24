@@ -101,7 +101,7 @@ public static partial class OperationalIntelligence
             {
                 var parts = job.Work.WorkReference.Split(':');
                 if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out run) ||
-                    !EngineeringStageGraph.Roles(true).Contains(parts[3])) continue;
+                    parts[3] != "coauthor" && !BuildStageRole.TryParse(parts[3], out _, out _)) continue;
                 role = parts[3];
             }
 
@@ -172,7 +172,7 @@ public static partial class OperationalIntelligence
         var byRun = entries.ToLookup(e => e.Work.Run);
         var reviewRows = (reviews ?? []).Where(r => r.Workspace == workspace && r.Valid &&
             parents.TryGetValue(r.Run, out var parent) && r.Task == parent.Task &&
-            byRun[r.Run].Any(e => e.Work.Role is "review" or "review-revision" && e.Effect.Dispatch == r.Dispatch))
+            byRun[r.Run].Any(e => BuildStageRole.IsReview(e.Work.Role) && e.Effect.Dispatch == r.Dispatch))
             .DistinctBy(r => r.Dispatch).ToArray();
         var builds = parents.Values.Where(w => w.Role == nameof(WorkflowMode.Build)).Select(w =>
         {
@@ -190,7 +190,7 @@ public static partial class OperationalIntelligence
             }
             var publication = snapshot.DraftIntents.Any(i => i.Manifest.Workspace == workspace && i.Manifest.Task == w.Task &&
                 i.Manifest.Run == w.Run && snapshot.DraftEvents.Any(e => e.Digest == i.Digest && e.Receipt is not null));
-            return new Build(w, generated, verified, children.Any(e => e.Work.Role == "author-revision" && e.Effect.Dispatch.HasValue),
+            return new Build(w, generated, verified, children.Any(e => BuildStageRole.IsAuthorRevision(e.Work.Role) && e.Effect.Dispatch.HasValue),
                 verified.HasValue, children.Any(e => e.Work.Question), children.Any(e => e.Work.Answered),
                 directFailure || w.Job.State == ScheduledState.Rejected || w.Job.State == ScheduledState.Completed && w.Job.Reason != SchedulingReason.None, publication);
         }).ToArray();
@@ -259,7 +259,7 @@ public static partial class OperationalIntelligence
                 }).ToImmutableArray(),
             FailedRunUsd = CompleteCost(effects.Where(e => failedIds.Contains(e.Run))),
             RevisionUsd = CompleteCost(effects.Where(e => e.Role.EndsWith("-revision", StringComparison.Ordinal))),
-            ReviewUsd = CompleteCost(effects.Where(e => e.Role is "review" or "review-revision")),
+            ReviewUsd = CompleteCost(effects.Where(e => BuildStageRole.IsReview(e.Role))),
             RetryUsd = entries.Any(e => e.Effect.Claims > 1 && e.Effect.Metered && e.Effect.Dispatch.HasValue) ? null : CompleteCost(entries.Where(e => e.Work.Inputs.FallbackFrom.HasValue).Select(e => e.Effect)),
             UnattributableRetriedJobs = effects.Count(e => e.Claims > 1 && e.Metered && e.Dispatch.HasValue),
             MaximumMinusActualUsd = CoveredSum(paidEffects.Where(e => e.Dispatch.HasValue).Select(e => e.InvocationMaximumUsd - e.ActualUsd)),
@@ -275,7 +275,7 @@ public static partial class OperationalIntelligence
         OperationalRatio Rate(string metric, int n, int d, int missing, string basis) => Ratio(metric, n, d, builds.Length, missing, basis);
         var verifications = builds.Count(b => b.Verified.HasValue);
         var decisions = reviewRows.Count(r => r.Disposition != "invalid");
-        var reviewAttempts = effects.Count(e => e.Role is "review" or "review-revision" && e.Dispatch.HasValue);
+        var reviewAttempts = effects.Count(e => BuildStageRole.IsReview(e.Role) && e.Dispatch.HasValue);
         OperationalRatio Review(string metric, string disposition) => Ratio(metric, reviewRows.Count(r => r.Disposition == disposition),
             decisions, reviewAttempts, reviewAttempts - decisions, "Parsed independent decisions of the selected disposition / all parsed decisions; invalid and absent replies counted as unknown");
         var quality = new OperationalQuality(suppressed, suppressed ? [] :

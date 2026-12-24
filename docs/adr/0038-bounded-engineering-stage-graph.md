@@ -10,6 +10,10 @@ Configure a second author by selecting a nonempty proper subset of approved sour
 
 Each effect uses a separately acknowledged scheduler job, lease, reservation, dispatch and settlement. A completed stage has an immutable response reference. A worker recovering the parent can reconstruct a handoff using the same source identities and prompt digest. An outstanding effect keeps its original dispatch identity. Authority and capacity still apply while other roles wait. The implementation uses the existing transaction storage and PostgreSQL checkpoint representation.
 
+## Amendment: sealed revision rounds (24 December 2026)
+
+The single conditional revision becomes a sealed number of rounds, 0 to 8. The topology stays closed: each round adds one author revision and one final review, each with its own role, ordinal, quote and accepted output. The funding proof stays finite because the run reserves against `2 + 2 × rounds` attempts. Graphs with zero or one round keep their existing digests. A run whose authority lapses before a stage is registered may be renewed without naming a dispatch, only while no attempt of that stage exists.
+
 ## Alternatives and trade-offs
 
 Unmanaged child invocations would share a reservation and obscure partial failure. A new graph database or queue would divide admission, recovery and cancellation across stores. The closed topology supports a finite funding proof and stable reconstruction for V1. Arbitrary operator-supplied DAGs, recursive delegation and dynamic agent-created responsibilities require further scope and validation. Current partitioning requires at least two distinct writable files. A technical conflict involving disjoint files can still pass a limited static check. The exact review and verification policy determine how much evidence exists for accepting a combined candidate.

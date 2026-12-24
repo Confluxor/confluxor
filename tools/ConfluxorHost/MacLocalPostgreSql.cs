@@ -439,19 +439,25 @@ internal static class MacLocalPostgreSql
                        waits, uncancelled, for an explicit admitted stage renewal and an explicitly authorized recovery
                        (RecoverableUncertainRun below). */
                     AND NOT ({{RecoverableUncertainRun("j", provider, owner, workspace, policy)}})
+                    /* So is a run the scheduler blocked between revision stages (WaitingRevisionRun below). */
+                    AND NOT ({{WaitingRevisionRun("j", provider, owner, workspace, policy)}})
                     /* The unresolved request itself is listed here only while its own run job is a confirmed
-                       cancellation or such a waiting run; that run job is checked by the exemptions above, so any
+                       cancellation, such a waiting run or a finished run; that run job is checked by the exemptions above, so any
                        other stage, holding or reporting attempt, or reservation of the run still blocks. */
                     AND NOT ({{UnresolvedSubscriptionStage("j", provider, owner, workspace, policy)}}
                         AND EXISTS (SELECT FROM orchestration.scheduled_jobs parent
                             WHERE split_part(j.work_reference, ':', 2)=replace(parent.job_id::text, '-', '')
                               AND parent.provider_id=j.provider_id AND parent.task_key=j.task_key
                               AND parent.work_version=j.work_version AND ({{CancelledRunJob("parent")}}
-                                  OR {{RecoverableUncertainRun("parent", provider, owner, workspace, policy)}})))
+                                  OR {{RecoverableUncertainRun("parent", provider, owner, workspace, policy)}}
+                                  OR {{WaitingRevisionRun("parent", provider, owner, workspace, policy)}}
+                                  OR {{FailedRunJob("parent")}})))
                     /* A finished Build run is inert only when its job and its lifecycle are both terminal,
                        it was never claimed, it holds, settles and publishes nothing itself, and every one
                        of its stage attempts is Completed, governed, confirmed and terminally settled for
-                       this provider with nothing held. Any unsettled, holding, foreign or ungoverned stage,
+                       this provider with nothing held. A failed run may also keep an unresolved personal
+                       subscription request, as a cancelled one may: a retried stage finished without it, and it
+                       stays uncertain at its full assumed ceiling. Any other unsettled, holding, foreign or ungoverned stage,
                        or any reservation, settlement or publication intent of the run itself, blocks. */
                     AND NOT (j.state IN ({{(int)ScheduledState.Cancelled}}, {{(int)ScheduledState.Rejected}})
                         AND j.governed AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
@@ -486,7 +492,9 @@ internal static class MacLocalPostgreSql
                                   AND EXISTS (SELECT FROM accounting.settlement_events settled
                                       WHERE settled.job_id=stage.job_id AND settled.terminal_confirmed)
                                   AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
-                                      WHERE held.job_id=stage.job_id AND held.held_amount<>0)))
+                                      WHERE held.job_id=stage.job_id AND held.held_amount<>0))
+                              AND NOT ({{FailedRunJob("j")}}
+                                  AND {{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
@@ -510,6 +518,64 @@ internal static class MacLocalPostgreSql
         ({job}.state={(int)ScheduledState.Cancelled} AND {job}.terminal_confirmed AND {job}.governed AND {job}.claims=0
             AND {job}.dispatch_id IS NULL AND {job}.lease_token IS NULL
             AND {job}.work_reference NOT LIKE 'v02-stage:%')
+        """;
+
+    /// <summary>A never-claimed Build run job that its Failed lifecycle rejected.</summary>
+    private static string FailedRunJob(string job) => $"""
+        ({job}.state={(int)ScheduledState.Rejected} AND NOT {job}.terminal_confirmed AND {job}.governed AND {job}.claims=0
+            AND {job}.dispatch_id IS NULL AND {job}.lease_token IS NULL
+            AND {job}.work_reference NOT LIKE 'v02-stage:%'
+            AND EXISTS (SELECT FROM orchestration.engineering_runs failed WHERE failed.run_id={job}.job_id
+                AND failed.policy_digest IS NOT NULL AND failed.state={(int)BuildRunState.Failed}))
+        """;
+
+    /// <summary>
+    /// A Build run the scheduler blocked on a pinned deadline at an author or review revision before that stage was
+    /// registered. Its job is Queued, governed and never claimed, dispatched or leased; it holds, settles and publishes
+    /// nothing itself; each stage attempt belongs to an earlier stage of the run and is either Completed, confirmed and
+    /// terminally settled for this provider with nothing held, or an unresolved personal subscription request. It sends
+    /// nothing until an admitted stage renewal proves continuity under the new qualification.
+    /// </summary>
+    private static string WaitingRevisionRun(string job, string provider, Guid owner, Guid workspace,
+        PersonalOutputAdmission policy) => $$"""
+        ({{job}}.work_reference NOT LIKE 'v02-stage:%' AND {{job}}.state={{(int)ScheduledState.Queued}}
+            AND {{job}}.governed AND {{job}}.claims=0 AND {{job}}.dispatch_id IS NULL AND {{job}}.lease_token IS NULL
+            AND NOT {{job}}.terminal_confirmed
+            AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
+                JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
+                JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
+                WHERE i.run_id={{job}}.job_id
+                  AND i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                  AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
+                  AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
+                  AND run.state={{(int)BuildRunState.Blocked}}
+                  AND (run.stage={{(int)BuildStage.AuthorRevision}} AND run.resume_to={{(int)BuildRunState.Revising}}
+                      OR run.stage={{(int)BuildStage.ReviewRevision}} AND run.resume_to={{(int)BuildRunState.Reviewing}})
+                  AND run.blocked_reason IN ({{(int)BuildReasonCode.ExecutionDeadlineExceeded}},
+                      {{(int)BuildReasonCode.RunDeadlineExceeded}})
+                  AND EXISTS (SELECT FROM orchestration.scheduled_jobs earlier
+                      WHERE starts_with(earlier.work_reference, 'v02-stage:' || replace({{job}}.job_id::text, '-', '') || ':'))
+                  AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
+                      CROSS JOIN LATERAL (SELECT split_part(stage.work_reference, ':', 4) AS name) role
+                      WHERE starts_with(stage.work_reference, 'v02-stage:' || replace({{job}}.job_id::text, '-', '') || ':')
+                        AND (role.name !~ '^(author|review)(-revision(-[2-8])?)?$'
+                            OR (CASE WHEN role.name ~ '-[2-8]$' THEN right(role.name, 1)::integer
+                                    WHEN role.name ~ '-revision$' THEN 1 ELSE 0 END,
+                                CASE role.name WHEN 'author' THEN {{(int)BuildStage.Author}} WHEN 'review' THEN {{(int)BuildStage.Review}}
+                                    ELSE CASE WHEN starts_with(role.name, 'author') THEN {{(int)BuildStage.AuthorRevision}}
+                                        ELSE {{(int)BuildStage.ReviewRevision}} END END)
+                                >= (run.stage_ordinal, run.stage::integer)
+                            OR NOT (stage.provider_id={{job}}.provider_id AND stage.governed
+                                AND stage.state={{(int)ScheduledState.Completed}} AND stage.terminal_confirmed
+                                AND stage.dispatch_id IS NOT NULL
+                                AND EXISTS (SELECT FROM accounting.settlement_events settled
+                                    WHERE settled.job_id=stage.job_id AND settled.terminal_confirmed)
+                                AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
+                                    WHERE held.job_id=stage.job_id AND held.held_amount<>0))
+                              AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))))
+            AND NOT EXISTS (SELECT FROM accounting.resource_reservations own WHERE own.job_id={{job}}.job_id)
+            AND NOT EXISTS (SELECT FROM accounting.settlement_events own WHERE own.job_id={{job}}.job_id)
+            AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents own WHERE own.job_id={{job}}.job_id))
         """;
 
     /// <summary>
@@ -585,7 +651,7 @@ internal static class MacLocalPostgreSql
                 AND {{stage}}.reason={{(int)SchedulingReason.UncertainDispatch}} AND {{stage}}.claims=1
                 AND NOT {{stage}}.terminal_confirmed AND {{stage}}.dispatch_id IS NOT NULL AND {{stage}}.lease_token IS NOT NULL
                 AND {{stage}}.lease_expires_at <= clock_timestamp()
-                AND {{stage}}.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:[a-z-]+:[a-fA-F0-9]{64}$'
+                AND {{stage}}.work_reference ~ '^v02-stage:[a-f0-9]{32}:[a-f0-9]{32}:[a-z]+(-[a-z]+(-[2-8])?)?:[a-fA-F0-9]{64}$'
                 AND EXISTS (SELECT FROM orchestration.clarification_events sent
                     WHERE sent.job_id={{stage}}.job_id AND sent.event_kind={{(int)ClarificationEventKind.Dispatched}}
                       AND sent.job_version=(SELECT max(latest.job_version) FROM orchestration.clarification_events latest

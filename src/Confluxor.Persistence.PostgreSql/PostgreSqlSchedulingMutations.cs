@@ -192,7 +192,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
     {
         if (!carried.Valid ||
             await ReadCheckpointEventByIdAsync(db, parentJob.Work.Id, carried.Checkpoint, token) is not { } original ||
-            !SchedulingTransaction.CarriedStageCheckpointMatches(current, original) ||
+            !SchedulingTransaction.CarriedStageCheckpointMatches(current, original, carried.Role) ||
             await db.ScalarAsync("""
                 SELECT count(*) FROM orchestration.engineering_stage_outputs
                 WHERE run_id=$1 AND job_id=$2 AND stage=$3 AND ordinal=$4 AND artifact_ref=$5 AND output_digest=$6

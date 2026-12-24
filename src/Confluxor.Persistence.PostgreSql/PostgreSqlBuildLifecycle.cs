@@ -257,14 +257,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                     (e.scope_kind=1 AND e.scope_id='installation') OR
                     (e.scope_kind=4 AND e.scope_id=i.project_id::text) OR
                     (e.scope_kind=5 AND e.scope_id=i.principal_id::text) OR
-                    (e.scope_kind=6 AND e.scope_id=i.run_id::text)))
+                    (e.scope_kind=6 AND e.scope_id=i.run_id::text))),r.stage_ordinal
             FROM orchestration.engineering_runs r JOIN orchestration.engineering_run_intents i USING (run_id)
             WHERE r.run_id=$1 AND r.policy_digest=$2 AND i.workspace_id=$3 AND i.principal_id=$4 AND i.operation_id=$5
             """, Uuid(intent.Run), Text(digest), Uuid(intent.Workspace), Uuid(intent.Principal), Uuid(intent.Operation));
         await using var row = await command.ExecuteReaderAsync(token);
         return await row.ReadAsync(token) ? new((BuildRunState)row.GetInt16(0), (BuildStage)row.GetInt16(1),
             row.GetFieldValue<DateTimeOffset>(2), row.GetFieldValue<DateTimeOffset>(3), row.GetFieldValue<DateTimeOffset>(4),
-            row.GetBoolean(5)) : null;
+            row.GetBoolean(5)) { Ordinal = row.GetInt32(6) } : null;
     }
 
     public Task<BuildStageOutput?> ReadBuildStageOutputAsync(EngineeringIntentExecution binding, BuildStage stage,

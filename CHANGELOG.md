@@ -1,5 +1,25 @@
 # Changelog
 
+- Configure the number of Build revision rounds (`maximumRevisionRounds`, 0–8;
+  previously at most 1). The value is sealed with the run:
+  - Rounds after the first use the stage roles `author-revision-N` and
+    `review-revision-N` and the stage ordinal N. Round 1 keeps its existing names,
+    policy digests and candidate format.
+  - Each round needs its own author and final-review capacity. A run therefore
+    needs `2 + 2 × rounds` attempts of output tokens. More than one round is
+    refused for a policy with a nonzero USD limit.
+  - A revision identical to an earlier rejected candidate still ends the run. So
+    does a revision request in the last sealed round (`ReviewRejected`).
+  - Forward migration 59/1059 accepts the new roles in the sender's authority
+    function. Earlier migrations are unchanged.
+- Renew an admitted Build run whose authority lapsed before its current stage
+  was registered. `POST …/renew-admitted-stage` now accepts `operation` without
+  `dispatch`. It is refused if any attempt of that stage exists, so it can never
+  repeat a request.
+- Accept two more run histories in the subscription sender rebind guard:
+  - a failed run that keeps an unresolved subscription request after a successor
+    finished that stage (the request stays uncertain at its full assumed ceiling);
+  - a run blocked on a deadline between revision stages.
 - Recover a Build stage that was sent but whose outcome is unresolved
   (option B for replacement F, run `8c5a8283`, whose author revision `557ebd3d`
   was cancelled in flight). Before this change, a run sealed with one attempt per

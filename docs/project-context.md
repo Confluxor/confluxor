@@ -41,6 +41,13 @@ run and no larger input limit:
   required. Implemented and verified offline: see Phase 1A, "Recovery of a sent,
   unresolved stage".
 
+- F then ended `ReviewRejected` (2026-12-24 13:04Z): its second review found
+  genuine defects and its policy allowed one revision round. The owner lifted the
+  numeric limits for the isolated pilot and authorized as many rounds as needed.
+  Configurable rounds (0–8, migration 59/1059), renewal of an unregistered stage
+  and two rebind guard histories are implemented in the working tree. Status: see
+  Phase 1A, "Configurable revision rounds".
+
 Recovery needs capacity only for the three remaining stages (3 × 45,056 tokens
 against 151,420 free under the 448,247 ceiling). Two limits remain under the
 262,144 B bound, and each would block before any send:
