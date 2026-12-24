@@ -26,6 +26,15 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         "Return version 3, the same baseRevision and policy, and edits. For a grant with byteOffset and byteLength, " +
         "copy its path and beforeSha256 and supply only the nonempty excerpt replacement in utf8. " +
         "Excerpt edits cannot rename or delete the file.";
+    public const int MaximumReplacements = 256;
+    public const string RevisionResponseContract =
+        "For this revision, edits apply to the candidate in previousEdits: a file you omit keeps its previousEdits state. For a " +
+        "file whose previousEdits utf8 is text, prefer an edit with exactly path, beforeSha256 copied from its grant, and " +
+        "replacements: 1 to 256 objects with exactly find and replace. find is exact, nonempty text that occurs exactly once in " +
+        "that previousEdits utf8, whitespace included; add surrounding text until it is unique. Every find is matched against " +
+        "that text as supplied, so matches must not overlap, and replace must differ from find. One missing, repeated or " +
+        "overlapping find discards the whole response. An edit with complete utf8 still works, and one that restores a file's " +
+        "original content withdraws its change. Restate only what changes.";
 
     public ImmutableHashSet<string> ParallelAuthorPaths { get; init; } = [];
     public int ProposalVersion { get; init; } = 1;
@@ -166,7 +175,20 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
 
     // Apply proposed edits to the service-owned in-memory tree. The accepted tree
     // still requires materialization, preventive containment and verification.
-    public EngineeringBuildJob? Apply(string response)
+    public EngineeringBuildJob? Apply(string response) => Apply(response, null);
+
+    /// <summary>
+    /// Apply a revision to the previous candidate. An edit may list exact replacements in the text the author was shown
+    /// for a previously edited file, and a file the revision does not name keeps its previous state. The resulting files
+    /// meet the same path, preimage, excerpt and text rules as a complete proposal.
+    /// </summary>
+    public EngineeringBuildJob? ApplyRevision(string response, EngineeringBuildJob previous)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        return ProposalVersion == 3 && previous.BaseFiles == Baseline.BaseFiles ? Apply(response, previous) : null;
+    }
+
+    private EngineeringBuildJob? Apply(string response, EngineeringBuildJob? previous)
     {
         if (!Valid || !AcceptsResponse(response)) return null;
         try
@@ -185,7 +207,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             if (root.GetProperty("policy").GetString() != Digest()) return null;
             var edits = root.GetProperty("edits");
             if (edits.GetArrayLength() is 0 or > 32) return null;
-            if (ProposalVersion == 3) return ApplyWorkspaceEdits(edits);
+            if (ProposalVersion == 3) return ApplyWorkspaceEdits(edits, previous);
             var tree = Baseline.BaseFiles.ToBuilder();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var edit in edits.EnumerateArray())
@@ -207,14 +229,15 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException) { return null; }
     }
 
-    private EngineeringBuildJob? ApplyWorkspaceEdits(JsonElement edits)
+    private EngineeringBuildJob? ApplyWorkspaceEdits(JsonElement edits, EngineeringBuildJob? previous)
     {
-        var tree = Baseline.BaseFiles.ToBuilder();
+        var tree = (previous?.CandidateFiles ?? Baseline.BaseFiles).ToBuilder();
         var touched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var edit in edits.EnumerateArray())
         {
             var rename = Exact(edit, "path", "beforeSha256", "renameTo");
-            if (!rename && !Exact(edit, "path", "beforeSha256", "utf8")) return null;
+            var replaces = previous is not null && Exact(edit, "path", "beforeSha256", "replacements");
+            if (!rename && !replaces && !Exact(edit, "path", "beforeSha256", "utf8")) return null;
             if (edit.GetProperty("path").GetString() is not { } path || !Authorize(path)) return null;
 
             var exists = Baseline.BaseFiles.TryGetValue(path, out var before);
@@ -228,14 +251,21 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                     !Authorize(destination) || Baseline.BaseFiles.ContainsKey(destination) || IsIndependentTestPath(destination))
                     return null;
                 tree.Remove(path);
-                tree.Add(destination, before);
+                tree[destination] = before;
                 continue;
             }
 
-            var content = edit.GetProperty("utf8").GetString();
+            string? content;
+            if (replaces)
+            {
+                if (PreviousText(path) is not { } text || Replace(text, edit.GetProperty("replacements")) is not { } replaced) return null;
+                content = replaced;
+            }
+            else content = edit.GetProperty("utf8").GetString();
             if (content is null)
             {
-                if (!exists || excerpted) return null;
+                // A revision may also withdraw a file that only the previous candidate created.
+                if (excerpted || !exists && previous?.CandidateFiles.ContainsKey(path) != true) return null;
                 tree.Remove(path);
                 continue;
             }
@@ -243,19 +273,75 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             var after = StrictUtf8.GetBytes(content);
             if (excerpted)
             {
-                if ((after.Length == 0 || after.Length > MaximumExcerptBytes) ||
-                    after.AsSpan().SequenceEqual(before.AsSpan(excerpt.ByteOffset, excerpt.ByteLength))) return null;
+                if (after.Length == 0 || after.Length > MaximumExcerptBytes) return null;
+                if (after.AsSpan().SequenceEqual(before.AsSpan(excerpt.ByteOffset, excerpt.ByteLength)))
+                {
+                    if (!Withdraw(path, before)) return null;
+                    continue;
+                }
                 var end = excerpt.ByteOffset + excerpt.ByteLength;
                 tree[path] = [.. before.AsSpan(0, excerpt.ByteOffset), .. after, .. before.AsSpan()[end..]];
                 continue;
             }
-            if (exists && after.AsSpan().SequenceEqual(before.AsSpan())) return null;
+            if (exists && after.AsSpan().SequenceEqual(before.AsSpan()))
+            {
+                if (!Withdraw(path, before)) return null;
+                continue;
+            }
             tree[path] = [.. after];
         }
         var result = Baseline with { CandidateFiles = tree.ToImmutable() };
+        // A revision that withdraws every change proposes nothing.
+        if (previous is not null && result.CandidateFiles.Count == Baseline.BaseFiles.Count &&
+            result.CandidateFiles.All(file => Baseline.BaseFiles.TryGetValue(file.Key, out var original) &&
+                original.AsSpan().SequenceEqual(file.Value.AsSpan()))) return null;
         return EngineeringBuild.Valid(result) ? result : null;
 
+        // Restoring the original content is an edit only where the previous candidate changed it.
+        bool Withdraw(string path, ImmutableArray<byte> original)
+        {
+            if (previous is null || previous.CandidateFiles.TryGetValue(path, out var changed) &&
+                changed.AsSpan().SequenceEqual(original.AsSpan())) return false;
+            tree[path] = original;
+            return true;
+        }
+
+        // Exactly the text that previousEdits supplied: only a file the previous candidate changed and kept has one.
+        string? PreviousText(string path)
+        {
+            if (!previous!.CandidateFiles.TryGetValue(path, out var bytes) ||
+                Baseline.BaseFiles.TryGetValue(path, out var original) && original.AsSpan().SequenceEqual(bytes.AsSpan())) return null;
+            _ = StrictUtf8.GetCharCount(bytes.AsSpan());
+            return ReadReviewText(path, bytes);
+        }
+
         bool Authorize(string path) => WritablePaths.Contains(path, StringComparer.Ordinal) && touched.Add(path);
+    }
+
+    // Every find is located in the original text, so the order of the list has no effect.
+    private static string? Replace(string text, JsonElement replacements)
+    {
+        if (replacements.ValueKind != JsonValueKind.Array || replacements.GetArrayLength() is 0 or > MaximumReplacements) return null;
+        var found = new List<(int Start, int End, string Text)>();
+        foreach (var replacement in replacements.EnumerateArray())
+        {
+            if (!Exact(replacement, "find", "replace") || replacement.GetProperty("find").GetString() is not { Length: > 0 } find ||
+                replacement.GetProperty("replace").GetString() is not { } replace || find == replace) return null;
+            var start = text.IndexOf(find, StringComparison.Ordinal);
+            if (start < 0 || text.IndexOf(find, start + 1, StringComparison.Ordinal) >= 0) return null;
+            found.Add((start, start + find.Length, replace));
+        }
+        found.Sort((left, right) => left.Start.CompareTo(right.Start));
+        var result = new StringBuilder();
+        var position = 0;
+        foreach (var (start, end, replace) in found)
+        {
+            if (start < position) return null;
+            result.Append(text, position, start - position).Append(replace);
+            position = end;
+        }
+        var changed = result.Append(text, position, text.Length - position).ToString();
+        return changed == text ? null : changed;
     }
 
     private bool ValidExcerpt(KeyValuePair<string, BuildTextExcerpt> entry)

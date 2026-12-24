@@ -543,7 +543,8 @@ internal static class MacLocalPostgreSql
     /// A Build run at an author or review revision that was never registered: its grant lapsed first (the lifecycle stays
     /// Revising or Reviewing), or the scheduler blocked it on a pinned deadline or because its request exceeded an input limit. Its job is Queued, governed and never claimed, dispatched or leased; it holds, settles and publishes
     /// nothing itself; each stage attempt belongs to an earlier stage of the run and is either Completed, confirmed and
-    /// terminally settled for this provider with nothing held, or an unresolved personal subscription request. It sends
+    /// terminally settled for this provider with nothing held, or an unresolved personal subscription request. The waiting
+    /// stage itself may have only a confirmed output-limited attempt that blocks the run or that a renewal retired. It sends
     /// nothing until an admitted stage renewal proves continuity under the new qualification.
     /// </summary>
     private static string WaitingRevisionRun(string job, string provider, Guid owner, Guid workspace,
@@ -564,7 +565,13 @@ internal static class MacLocalPostgreSql
                           AND (run.stage={{(int)BuildStage.AuthorRevision}} AND run.resume_to={{(int)BuildRunState.Revising}}
                               OR run.stage={{(int)BuildStage.ReviewRevision}} AND run.resume_to={{(int)BuildRunState.Reviewing}})
                           AND run.blocked_reason IN ({{(int)BuildReasonCode.ExecutionDeadlineExceeded}},
-                              {{(int)BuildReasonCode.RunDeadlineExceeded}}, {{(int)BuildReasonCode.InputLimitExceeded}}))
+                              {{(int)BuildReasonCode.RunDeadlineExceeded}}, {{(int)BuildReasonCode.InputLimitExceeded}},
+                              {{(int)BuildReasonCode.BudgetExhausted}}))
+                  /* Only a confirmed output limit blocks a run with this reason, so its attempt must be there. */
+                  AND (run.state<>{{(int)BuildRunState.Blocked}} OR run.blocked_reason<>{{(int)BuildReasonCode.BudgetExhausted}}
+                      OR EXISTS (SELECT FROM orchestration.scheduled_jobs stage
+                          WHERE stage.step_key=concat_ws(':', replace({{job}}.job_id::text, '-', ''), run.stage, run.stage_ordinal)
+                            AND {{OutputLimitedAttempt("stage", job)}}))
                   AND EXISTS (SELECT FROM orchestration.scheduled_jobs earlier
                       WHERE starts_with(earlier.work_reference, 'v02-stage:' || replace({{job}}.job_id::text, '-', '') || ':'))
                   AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
@@ -577,6 +584,15 @@ internal static class MacLocalPostgreSql
                                     ELSE CASE WHEN starts_with(role.name, 'author') THEN {{(int)BuildStage.AuthorRevision}}
                                         ELSE {{(int)BuildStage.ReviewRevision}} END END)
                                 >= (run.stage_ordinal, run.stage::integer)
+                              /* The waiting stage itself may have only a confirmed output-limited attempt, which the run is
+                                 blocked on or which its current checkpoint records as retired. */
+                              AND NOT (stage.step_key=concat_ws(':', replace({{job}}.job_id::text, '-', ''), run.stage, run.stage_ordinal)
+                                  AND {{OutputLimitedAttempt("stage", job)}}
+                                  AND (run.state={{(int)BuildRunState.Blocked}} AND run.blocked_reason={{(int)BuildReasonCode.BudgetExhausted}}
+                                      OR EXISTS (SELECT FROM jsonb_array_elements((SELECT current.payload#>'{Inputs,RetiredBuildStages}'
+                                              FROM orchestration.clarification_events current WHERE current.job_id={{job}}.job_id
+                                              ORDER BY current.job_version DESC LIMIT 1)) retired
+                                          WHERE retired->>'Job'=stage.job_id::text AND retired->>'Dispatch'=stage.dispatch_id::text)))
                             OR NOT (stage.provider_id={{job}}.provider_id AND stage.governed
                                 AND stage.state={{(int)ScheduledState.Completed}} AND stage.terminal_confirmed
                                 AND stage.dispatch_id IS NOT NULL
@@ -587,6 +603,20 @@ internal static class MacLocalPostgreSql
                               AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))))
             AND NOT EXISTS (SELECT FROM accounting.settlement_events own WHERE own.job_id={{job}}.job_id)
             AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents own WHERE own.job_id={{job}}.job_id))
+        """;
+
+    /// <summary>
+    /// A stage attempt whose only terminal settlement confirms that its response exceeded the sealed limit. It holds
+    /// nothing and has no accepted output, so it can neither send nor supply anything again.
+    /// </summary>
+    private static string OutputLimitedAttempt(string stage, string job) => $"""
+        ({stage}.provider_id={job}.provider_id AND {stage}.governed AND {stage}.state={(int)ScheduledState.Completed}
+            AND {stage}.reason={(int)SchedulingReason.None} AND {stage}.terminal_confirmed AND {stage}.claims=1
+            AND EXISTS (SELECT FROM accounting.settlement_events limited WHERE limited.job_id={stage}.job_id AND limited.terminal_confirmed)
+            AND NOT EXISTS (SELECT FROM accounting.settlement_events other WHERE other.job_id={stage}.job_id AND other.terminal_confirmed
+                AND other.evidence_reference IS DISTINCT FROM 'build-output-limit:' || replace({stage}.dispatch_id::text, '-', ''))
+            AND NOT EXISTS (SELECT FROM accounting.resource_reservations held WHERE held.job_id={stage}.job_id AND held.held_amount<>0)
+            AND NOT EXISTS (SELECT FROM orchestration.engineering_stage_outputs accepted WHERE accepted.job_id={stage}.job_id))
         """;
 
     /// <summary>

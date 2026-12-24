@@ -89,7 +89,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     /// naming that attempt's dispatch, or returns a scope-only reason code for the refusal. The renewal only prepares
     /// a retry: the attempt keeps its uncertain outcome and accounting, and a separate recovery with the operator's
     /// explicit uncertain-predecessor authorization registers the successor. Without a dispatch, the current stage must
-    /// never have been registered (its authority lapsed first), and the run simply continues with it.
+    /// never have been registered (its authority lapsed first), and the run simply continues with it. In a run that is
+    /// blocked because the named attempt's response was confirmed larger than its limit, the renewal retires that
+    /// attempt instead, and the run continues with the same stage as its next attempt, without a separate recovery.
     /// </summary>
     public async Task<string?> RenewAdmittedStageWithReasonAsync(Guid workspace, Guid task, Guid principal, Guid run,
         Guid operation, Guid? uncertainDispatch, Func<bool> hasCurrentIdentity, CancellationToken token)
@@ -122,7 +124,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         // store then answers it as already renewed without a change. Any other renewal needs a later grant.
         var replay = checkpoint is { Kind: ClarificationEventKind.AuthorityRenewed } &&
             checkpoint.ReplacementRevision == operation.ToString("D") &&
-            checkpoint.Inputs.RenewedUncertainDispatch == uncertainDispatch;
+            checkpoint.Inputs.DispatchNamedBy(operation) == uncertainDispatch;
         if (replay ? renewed.Binding != binding || renewed.Graph.QualifiedGrantExpiresAt != graph.QualifiedGrantExpiresAt
                    : renewed.Graph.QualifiedGrantExpiresAt <= graph.QualifiedGrantExpiresAt) return "grant-not-later";
         if (await qualified.CheckImportedBuildStageWindowAsync(renewed.Binding, role, token) is var window and

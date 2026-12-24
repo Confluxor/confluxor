@@ -35,6 +35,15 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         Current is { Kind: ClarificationEventKind.Dispatched, ProviderDispatch: { } binding } &&
         binding.Job == job.Work.Id && binding.Dispatch == dispatch && binding.LeaseEpoch == job.Lease.Epoch;
 
+    /// <summary>
+    /// A request that was answered and confirmed, whose response was larger than its sealed limit: it has no receipt for a
+    /// usable output, and its usage is settled.
+    /// </summary>
+    public bool ConfirmedOutputLimited(Guid dispatch) => Job is
+        { State: ScheduledState.Completed, TerminalConfirmed: true, Reason: SchedulingReason.None, Governed: true, Claims: 1,
+            DispatchId: { } id } && id == dispatch && !HasExactReceipt && !HasConflictingReceipt &&
+        LastTerminalReference == SchedulingTransaction.BuildOutputLimitReference(dispatch);
+
     public string? AcceptedIntegratedCandidate =>
         Job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true, DispatchId: not null } &&
         Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph: not null, Inputs.EngineeringIntent: not null } &&

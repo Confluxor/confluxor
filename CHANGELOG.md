@@ -1,5 +1,13 @@
 # Changelog
 
+- Continue a Build run that stopped with `BudgetExhausted` because one answer
+  exceeded the sealed response limit. An admitted stage renewal that names that
+  exact confirmed attempt retires it once per stage round. The attempt keeps its
+  history, usage and settlement, and the same role runs once more.
+  - From that stage on, requests state the response limit, and a revising author
+    may return exact replacements against its previous text instead of complete
+    files. Runs without a retired attempt keep their exact requests.
+  - The sender rebind guard accepts this history. No migration is needed.
 - Send a Build stage request that exceeds its input limit as compact JSON in a
   smaller form with the same content, and tell a revising author how much edited
   text still fits. A run blocked with `InputLimitExceeded` before the stage was

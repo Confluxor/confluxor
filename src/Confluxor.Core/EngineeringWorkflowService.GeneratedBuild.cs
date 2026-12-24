@@ -99,7 +99,7 @@ public sealed partial class EngineeringWorkflowService
             ? storage as IBuildVerificationFailureStore : null;
         BuildVerificationFailure? failedChecks = null;
         ReviewedBuild? preview = null;
-        EngineeringBuildJob candidate;
+        EngineeringBuildJob candidate = tree;
         string candidateDigest;
         Guid authorDispatch, reviewDispatch;
         Guid? coauthorDispatch = null;
@@ -121,9 +121,13 @@ public sealed partial class EngineeringWorkflowService
             }
             else
             {
-                var author = await RunStageAsync(authorRole, authorInput, token);
+                // After a retired output-limited attempt, a revision may state only what it changes in the previous
+                // candidate. The stored response and that candidate always reproduce the same result.
+                var replacements = round > 0 && structuredWorkspaceReview && checkpoint.Inputs.StatesResponseLimit(authorRole);
+                if (replacements) authorInput["revisionAnswer"] = GeneratedBuildPolicy.RevisionResponseContract;
+                var author = await RunStageAsync(authorRole, StateResponseLimit(authorRole, authorInput), token);
                 if (author.Response is null) return author.Status;
-                if (policy.Apply(author.Response) is not { } proposed)
+                if ((replacements ? policy.ApplyRevision(author.Response, candidate) : policy.Apply(author.Response)) is not { } proposed)
                     return await RejectParentAsync(authorRole, author.Status.Job, author.Dispatch, BuildReasonCode.ArtifactIntegrityError);
                 candidate = proposed;
                 authorDispatch = author.Dispatch;
@@ -158,7 +162,7 @@ public sealed partial class EngineeringWorkflowService
 
             if (OperatorReviewEvidence() is { } reviewEvidence) reviewerInput["operatorEvidence"] = reviewEvidence;
             if (failedChecks is not null) reviewerInput["failedChecks"] = failedChecks.Evidence();
-            var reviewer = await RunStageAsync(reviewRole, reviewerInput, token);
+            var reviewer = await RunStageAsync(reviewRole, StateResponseLimit(reviewRole, reviewerInput), token);
             if (reviewer.Response is null) return reviewer.Status;
             reviewDispatch = reviewer.Dispatch;
             if (authorDispatch == reviewDispatch) return await RejectParentAsync();
@@ -199,6 +203,18 @@ public sealed partial class EngineeringWorkflowService
             authorInput["review"] = JsonNode.Parse(reviewer.Response);
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
             if (failedChecks is not null) authorInput["failedChecks"] = failedChecks.Evidence();
+        }
+
+        JsonObject StateResponseLimit(string role, JsonObject input)
+        {
+            if (checkpoint.Inputs.StatesResponseLimit(role))
+                input["responseLimit"] = new JsonObject
+                {
+                    ["maximumUtf8Bytes"] = Math.Min(policy.MaximumResponseBytes,
+                        intent?.Intent.Policy.BuildPolicy?.MaximumFinalOutputBytes ?? int.MaxValue),
+                    ["notice"] = "The complete JSON response, escapes included, must not exceed this size. A larger response is discarded."
+                };
+            return input;
         }
 
         // Bounded evidence the authenticated operator recorded when renewing a carried author's review. It reports
@@ -854,17 +870,20 @@ public sealed partial class EngineeringWorkflowService
     private static string Sha(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     // Walks the approved recovery chain of one step and counts the attempts that the sender attested as
-    // never sent, the latest included when it was. The scheduler applies the same rule authoritatively.
+    // never sent, the latest included when it was, and the retired output-limited attempt. The scheduler applies the
+    // same rule authoritatively.
     private async Task<int> CountUnsentAttemptsAsync(BuildStageAttempt latest, bool latestUnsent, CancellationToken ct)
     {
         var unsent = latestUnsent ? 1 : 0;
-        var link = latest.Recovery;
-        for (var remaining = latest.Number; link is not null && remaining > 1; remaining--)
+        var link = latest;
+        for (var remaining = latest.Number; remaining > 1 &&
+            (link.Recovery?.PredecessorJob ?? link.Retired?.Job) is { } predecessor; remaining--)
         {
-            var earlier = await scheduler.ReadEngineeringRunAsync(link.PredecessorJob, ct);
+            var earlier = await scheduler.ReadEngineeringRunAsync(predecessor, ct);
             if (earlier.Current?.Inputs.BuildAttempt is not { } attempt || attempt.StepKey != latest.StepKey) break;
-            if (earlier.Job?.DispatchId is { } dispatch && earlier.SenderConfirmedNotSent(dispatch)) unsent++;
-            link = attempt.Recovery;
+            if (earlier.Job?.DispatchId is { } dispatch && (earlier.SenderConfirmedNotSent(dispatch) ||
+                link.Retired is { } retired && retired.Dispatch == dispatch && earlier.ConfirmedOutputLimited(dispatch))) unsent++;
+            link = attempt;
         }
         return unsent;
     }

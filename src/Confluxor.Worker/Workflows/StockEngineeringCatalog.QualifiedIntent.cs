@@ -244,6 +244,9 @@ public sealed partial class StockEngineeringCatalog
                 "UTF-8 size of that text, measured like previousEdits, within maximumUtf8Bytes, or the run stops. Consolidate " +
                 "text to stay within it. This limit does not relax any requirement, test or finding."
         };
+        // Only a request that states a response limit repeats it here, so every other request keeps its registered bytes.
+        if (request["responseLimit"]?["maximumUtf8Bytes"] is JsonValue response)
+            bounded["editRoom"]!["maximumResponseUtf8Bytes"] = response.DeepClone();
         // The note itself must not push a request over the limit that fits without it.
         return SectionedRequest.Serialize(bounded) is { } noted &&
             ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, noted, limits, personalBuild) == SubscriptionPayloadFit.Fits

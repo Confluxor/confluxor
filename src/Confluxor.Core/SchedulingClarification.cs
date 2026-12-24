@@ -57,6 +57,29 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? RenewedUncertainDispatch { get; init; }
 
+    // Written only by an admitted stage renewal that retires a confirmed output-limited attempt, and kept by every later
+    // renewal of the run: at most one per stage round, in the order they were retired.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<RetiredBuildStage>? RetiredBuildStages { get; init; }
+
+    /// <summary>The retired output-limited attempt of a stage round, if any.</summary>
+    public RetiredBuildStage? RetiredStage(string role) =>
+        RetiredBuildStages is { IsDefault: false } retired ? retired.FirstOrDefault(stage => stage.Role == role) : null;
+
+    /// <summary>The attempt that the renewal with this operation named, whether unresolved or retired.</summary>
+    public Guid? DispatchNamedBy(Guid operation) => RenewedUncertainDispatch ??
+        (RetiredBuildStages is { IsDefault: false } retired
+            ? retired.FirstOrDefault(stage => stage.Operation == operation)?.Dispatch : null);
+
+    /// <summary>
+    /// Whether a stage's request states the response limit, and lets a reviser answer with replacements. Only stages at or
+    /// after the first retired attempt do. Nothing after that attempt was registered when it was retired, and every
+    /// earlier stage precedes it, so no input that was already registered changes.
+    /// </summary>
+    public bool StatesResponseLimit(string role) => BuildStageRole.TryParse(role, out var stage, out var ordinal) &&
+        RetiredBuildStages is { IsDefault: false } retired &&
+        retired.Any(item => item.Valid && (item.Ordinal, (int)item.Stage).CompareTo((ordinal, (int)stage)) <= 0);
+
     /// <summary>The renewal-carried accepted stage for a role after the initial author, if any.</summary>
     public BuildStageCarryover? CarriedStage(string role) => role switch
     {
@@ -136,6 +159,29 @@ public sealed record BuildStageCarryover(int Version, string Role, Guid Checkpoi
     public bool Valid => Version == 1 && Role != "author" && BuildStageRole.TryParse(Role, out _, out _) && Checkpoint != Guid.Empty &&
         Job != Guid.Empty && Dispatch != Guid.Empty &&
         OutputDigest is { Length: 64 } && OutputDigest.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+
+    [JsonIgnore]
+    public BuildStage Stage => BuildStageRole.TryParse(Role, out var stage, out _) ? stage : default;
+
+    [JsonIgnore]
+    public int Ordinal => BuildStageRole.TryParse(Role, out _, out var ordinal) ? ordinal : 0;
+}
+
+/// <summary>
+/// A stage attempt whose response was confirmed larger than its sealed limit, retired by an admitted stage renewal.
+/// </summary>
+/// <remarks>
+/// The renewal store writes this only after proving, inside the renewal transaction, that the attempt is the stage's
+/// latest, ran under <see cref="Checkpoint"/>, is confirmed and terminally settled for exactly that reason, holds nothing
+/// and has no accepted output. The attempt keeps its history and its settled usage. Its stage round may then be
+/// registered once more, as the next attempt.
+/// </remarks>
+public sealed record RetiredBuildStage(int Version, string Role, Guid Checkpoint, Guid Job, Guid Dispatch, int Attempt,
+    Guid Operation)
+{
+    [JsonIgnore]
+    public bool Valid => Version == 1 && BuildStageRole.TryParse(Role, out _, out _) && Checkpoint != Guid.Empty &&
+        Job != Guid.Empty && Dispatch != Guid.Empty && Attempt > 0 && Operation != Guid.Empty;
 
     [JsonIgnore]
     public BuildStage Stage => BuildStageRole.TryParse(Role, out var stage, out _) ? stage : default;

@@ -109,6 +109,7 @@ Check(args.Length == 0 && DockerContainment.UsesIsolatedLaunchSpec());
 if (OperatingSystem.IsMacOS()) await LocalManifestDeliveryChecks.RunAsync();
 await DockerContainment.SyntheticLauncherAsync();
 BuildLifecycleChecks.Run();
+RetiredOutputLimitChecks.Run();
 await BuildDraftLifecycleChecks.RunAsync();
 GeneratedBuildChecks.Run();
 OperationalDriftChecks.Run();

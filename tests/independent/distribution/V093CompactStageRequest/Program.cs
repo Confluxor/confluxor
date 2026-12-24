@@ -190,6 +190,20 @@ Check(!ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, fRequest
 Check(ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, revision, new(32768, 262144), true)!).ContainsKey("editRoom"),
     "the personal Build route's 262144-byte limit keeps the note");
 
+var limited = (JsonObject)revision.DeepClone();
+limited["responseLimit"] = new JsonObject { ["maximumUtf8Bytes"] = 131072 };
+Check(ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, limited, new(32768, 262144), true)!)["editRoom"]!
+        ["maximumResponseUtf8Bytes"]!.GetValue<int>() == 131072 && !roomy["editRoom"]!.AsObject().ContainsKey("maximumResponseUtf8Bytes"),
+    "the edit room repeats a stated response limit and is otherwise unchanged");
+// Literal digests of the earlier request forms: stages registered in them must resolve to the same bytes.
+string Sha(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+var registeredForms = Sha(CompactJson.Serialize(revision)) + Sha(bare) +
+    Sha(StockEngineeringCatalog.SectionedStagePrompt(model, revision, new(32768, 262144), true)!);
+Check(registeredForms ==
+    "5b33c158e54deb3ebb892aab2b060dc7f3ee5a56a4b7ee228f9052738d82d724" +
+    "09a555099cec34c50fa8a8a9f80205f8b7c21d955d852b2543a02bb2f2de3f43" +
+    "06e25a4d6e2f24f83d90fa7ff87978d32b00042042cf2d797067bf9a79cc6a98", "registered request forms keep their exact bytes: " + registeredForms);
+
 // 5. Exact byte and word boundaries are measured on the compact transmitted bytes.
 var limits = new SubscriptionInputLimits(2000, 16384);
 var overhead = OpenAiResponsesProvider.SubscriptionPayload(model, "").Length;

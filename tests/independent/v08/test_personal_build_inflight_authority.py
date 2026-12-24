@@ -775,6 +775,9 @@ class InflightScenario(funded.FundedImportedBuild):
     failed_checks = False
     # The lapsed round is recorded as blocked on an input limit instead of a deadline.
     input_blocked = False
+    # The second revision's first answer exceeds the sealed response limit; its renewal retires it and later revisions
+    # answer with replacements. Uses the lapsed round's renewal after the admitted grant ends.
+    output_limited = False
     # Quoted source makes every request after the first author exceed the route limit as compact JSON.
     sectioned = False
 
@@ -1064,6 +1067,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 time.sleep(review_at - real_elapsed)
             if self.uncertain_revision:
                 return self.finish_uncertain_revision(run, env, state, run_id, build, build_pin, grant_expiry, selection)
+            if self.output_limited:
+                return self.finish_retired_output(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.lapsed_round:
                 return self.finish_lapsed_round(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.failed_checks:
@@ -1402,6 +1407,159 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertEqual(86, renew("none")[0], "A finished run cannot be renewed")
         print("A grant that lapsed between revision rounds was renewed and the run finished without repeating a stage.", flush=True)
         trace = dict(scenario="typed-native-lapsed-round", expect=EXPECT, exit=0, revision=self.revision(),
+                     calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
+        self.record(trace)
+        return trace
+
+    def finish_retired_output(self, run, env, state, run_id, build, build_pin, grant_expiry, selection):
+        """The second revision's answer exceeds the sealed limit, which blocks the run with BudgetExhausted. A stage
+        renewal that names exactly that confirmed attempt retires it once; every other attempt or state is refused. The
+        round then runs as attempt 2 and, like the later round, answers with replacements."""
+        identity = uuid.UUID(run_id)
+        for checkpoint in ("Revising/AuthorRevision", "Reviewing/ReviewRevision", "Revising/AuthorRevision"):
+            self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
+        calls = state["calls"]
+        self.assertEqual(4, len(calls))
+
+        def driver(action):
+            return self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                        action, str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                        self.runtime.admin, data=self.runtime.password + "\n", env=env, expected=None)
+
+        def position():
+            return self.query("SELECT state, coalesce(blocked_reason::text,''), coalesce(resume_to::text,''), stage, "
+                              f"stage_ordinal FROM orchestration.engineering_runs WHERE run_id='{identity}'")
+
+        blocked = driver("resume")
+        self.assertNotEqual(0, blocked.returncode)
+        self.assertEqual((5, [["11", "7", "5", "4", "2"]]), (len(calls), position()), self.stages(blocked.stdout))
+        limited = str(uuid.UUID(calls[4]["dispatch"]))
+        job, = self.query("SELECT job_id, state, reason, terminal_confirmed, attempt, claims FROM orchestration.scheduled_jobs "
+                          f"WHERE dispatch_id='{limited}'")
+        self.assertEqual(["5", "0", "t", "1", "1"], job[1:])
+        job = job[0]
+
+        def retained():
+            return (self.query(f"SELECT * FROM orchestration.scheduled_jobs WHERE job_id='{job}'"),
+                    self.query(f"SELECT * FROM accounting.settlement_events WHERE job_id='{job}' ORDER BY event_id"),
+                    self.query(f"SELECT * FROM accounting.resource_reservations WHERE job_id='{job}' ORDER BY lease_epoch, account_id"),
+                    self.query(f"SELECT * FROM orchestration.clarification_events WHERE job_id='{job}' ORDER BY job_version"))
+
+        history = retained()
+        self.assertEqual([["1"]], self.query("SELECT count(*) FROM accounting.settlement_events WHERE terminal_confirmed AND "
+                                             f"job_id='{job}' AND evidence_reference='build-output-limit:{uuid.UUID(limited).hex}'"))
+        self.assertNotEqual(0, driver("resume").returncode)
+        self.assertEqual((5, [["11", "7", "5", "4", "2"]], history), (len(calls), position(), retained()),
+                         "Continuing the blocked run sends and changes nothing")
+
+        time.sleep(max(0.0, grant_expiry.timestamp() - time.time() + 1))
+        described = json.loads(run("describe-carried-intent", 0))
+        starts = funded.datetime.now(funded.timezone.utc).replace(microsecond=0)
+        renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
+                                                   "profileRevision", "task", "taskRevision", "requestDigest", "sourceDigest")}
+        renewal.update(executionPolicy=build_pin, qualification=selection["epoch"], startsAt=starts.isoformat(),
+                       admittedGrantRevision=described["grantRevision"],
+                       expiresAt=min(starts + funded.timedelta(minutes=50),
+                                     funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat())
+        inventory = self.local / "qualified-build-inventory-retired.json"
+        inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
+            dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=renewal))
+        env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin,
+                   FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()))
+        run("refresh-catalogue", 0)
+
+        def renew(dispatch):
+            env["FIXTURE_UNCERTAIN_DISPATCH"] = dispatch
+            result = driver("renew-uncertain-stage")
+            return result.returncode, [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+
+        def checkpoints():
+            return self.query("SELECT count(*) FROM orchestration.clarification_events "
+                              f"WHERE job_id='{identity}' AND event_kind=8")
+
+        def altered(change, restore, reason):
+            """One differing fact of the same history refuses the renewal without a change; it is then put back."""
+            replica = "SET session_replication_role=replica; "
+            self.query(replica + change)
+            try:
+                before = checkpoints()
+                self.assertEqual(((86, [f"Renewal {reason}"]), before), (renew(limited), checkpoints()), change)
+            finally:
+                self.query(replica + restore)
+
+        self.assertEqual((86, ["Renewal lifecycle"]), renew("none"), "An output-limited attempt must be named")
+        self.assertEqual((86, ["Renewal uncertain-attempt"]), renew(str(uuid.UUID(calls[2]["dispatch"]))),
+                         "An accepted earlier attempt cannot be named")
+        self.assertEqual((86, ["Renewal uncertain-attempt"]), renew(str(uuid.uuid4())))
+        runs, jobs = "orchestration.engineering_runs", "orchestration.scheduled_jobs"
+        settlements, held = "accounting.settlement_events", "accounting.resource_reservations"
+        reference = f"UPDATE {settlements} SET evidence_reference='%s' WHERE job_id='{job}' AND terminal_confirmed"
+        exact = reference % f"build-output-limit:{uuid.UUID(limited).hex}"
+        # Without its exact block reason the attempt is only a named attempt, and that must be unresolved.
+        altered(f"UPDATE {runs} SET blocked_reason=11 WHERE run_id='{identity}'",
+                f"UPDATE {runs} SET blocked_reason=7 WHERE run_id='{identity}'", "uncertain-attempt")
+        altered(f"UPDATE {runs} SET blocked_reason=17 WHERE run_id='{identity}'",
+                f"UPDATE {runs} SET blocked_reason=7 WHERE run_id='{identity}'", "lifecycle")
+        for other in (f"execution:{uuid.UUID(limited).hex}", f"build-not-sent:{uuid.UUID(limited).hex}",
+                      f"v02-invalid-output:{uuid.UUID(limited).hex}", f"build-output-limit:{uuid.uuid4().hex}"):
+            altered(reference % other, exact, "output-limited-attempt")
+        altered(f"UPDATE {settlements} SET terminal_confirmed=false WHERE job_id='{job}' AND "
+                f"evidence_reference LIKE 'build-output-limit:%'; UPDATE {jobs} SET state=4, reason=10, terminal_confirmed=false "
+                f"WHERE job_id='{job}'",
+                f"UPDATE {settlements} SET terminal_confirmed=true WHERE job_id='{job}' AND evidence_reference LIKE "
+                f"'build-output-limit:%'; UPDATE {jobs} SET state=5, reason=0, terminal_confirmed=true WHERE job_id='{job}'",
+                "output-limited-attempt")
+        altered(f"UPDATE {jobs} SET reason=16 WHERE job_id='{job}'", f"UPDATE {jobs} SET reason=0 WHERE job_id='{job}'",
+                "output-limited-attempt")
+        account = self.query(f"SELECT account_id, held_amount, actual_amount, settlement_basis FROM {held} WHERE job_id='{job}' AND "
+                             "reservation_class=2 AND actual_amount>0 ORDER BY account_id LIMIT 1")[0]
+        altered(f"UPDATE {held} SET held_amount=reserved_amount, actual_amount=NULL, settlement_basis=3 WHERE job_id='{job}' "
+                f"AND account_id='{account[0]}'",
+                f"UPDATE {held} SET held_amount={account[1]}, actual_amount={account[2]}, settlement_basis={account[3]} "
+                f"WHERE job_id='{job}' AND account_id='{account[0]}'", "uncertain-attempt")
+        output = (f"INSERT INTO orchestration.engineering_stage_outputs SELECT '{identity}',4,2,1,'{job}',repeat('a',64),"
+                  f"repeat('b',64),'{uuid.UUID(limited).hex}'")
+        altered(output, f"DELETE FROM orchestration.engineering_stage_outputs WHERE job_id='{job}'", "history")
+        # A stage round that already retired an attempt retires no other: its record is planted for this check only.
+        current = (f"job_id='{identity}' AND job_version=(SELECT max(job_version) FROM orchestration.clarification_events "
+                   f"WHERE job_id='{identity}')")
+        record = (f"jsonb_build_array(jsonb_build_object('Version',1,'Role','author-revision-2','Checkpoint',event_id,'Job','{job}',"
+                  f"'Dispatch','{limited}','Attempt',1,'Operation','{uuid.uuid4()}'))")
+        altered("UPDATE orchestration.clarification_events SET payload=jsonb_set(payload,'{Inputs,RetiredBuildStages}'," + record +
+                f") WHERE {current}", "UPDATE orchestration.clarification_events SET payload=payload #- '{Inputs,RetiredBuildStages}' "
+                f"WHERE {current}", "stage-already-retired")
+        self.assertEqual((history, 5, [["0"]]), (retained(), len(calls), checkpoints()), "Refused renewals leave no trace")
+
+        self.assertEqual((0, ["Renewal accepted"]), renew(limited))
+        self.assertEqual((0, ["Renewal accepted"]), renew(limited), "The same operation replays idempotently")
+        self.assertEqual(86, renew("none")[0], "The same operation cannot change what it named")
+        self.assertEqual(([["5", "", "", "4", "2"]], [["1"]], history), (position(), checkpoints(), retained()),
+                         "The renewal reopens the round and leaves the retired attempt unchanged")
+        self.assertEqual([["author-revision-2", limited, "1", ""]], self.query(
+            "SELECT retired->>'Role', retired->>'Dispatch', retired->>'Attempt', coalesce(payload#>>'{Inputs,RenewedUncertainDispatch}','') "
+            "FROM orchestration.clarification_events, jsonb_array_elements(payload#>'{Inputs,RetiredBuildStages}') retired "
+            f"WHERE job_id='{identity}' AND event_kind=8"))
+        for checkpoint in ("Reviewing/ReviewRevision", "Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"):
+            self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
+        verified = json.loads(run("resume", 0))
+        self.assertEqual(list(range(9)), [call["ordinal"] for call in calls], "Only the retired round was requested twice")
+        self.assertEqual([calls[7]["dispatch"], calls[8]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+        for number in (5, 7):
+            self.assertLess(calls[number]["outputBytes"], 2048, "A compact answer states only its changes")
+        self.assertEqual([["author", "1"], ["review", "1"], ["author-revision", "1"], ["review-revision", "1"],
+                          ["author-revision-2", "1"], ["author-revision-2", "2"], ["review-revision-2", "1"],
+                          ["author-revision-3", "1"], ["review-revision-3", "1"]], self.query(
+            "SELECT split_part(work_reference,':',4), attempt FROM orchestration.scheduled_jobs "
+            f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%' ORDER BY enqueued_at"))
+        self.assertEqual([["2", "0", "1"], ["3", "0", "1"], ["4", "1", "1"], ["5", "1", "1"], ["4", "2", "2"], ["5", "2", "1"],
+                          ["4", "3", "1"], ["5", "3", "1"]], self.query(
+            "SELECT stage, ordinal, attempt FROM orchestration.engineering_stage_outputs "
+            f"WHERE run_id='{identity}' ORDER BY ordinal, stage"))
+        self.assertEqual(history, retained(), "The retired attempt keeps its history and settlement")
+        env["FIXTURE_RENEWAL_OPERATION"] = str(uuid.uuid4())
+        self.assertEqual(86, renew(limited)[0], "A finished run cannot be renewed")
+        print("A confirmed output-limited revision was retired once and compact answers completed the run.", flush=True)
+        trace = dict(scenario="typed-native-retired-output", expect=EXPECT, exit=0, revision=self.revision(),
                      calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
@@ -1780,6 +1938,8 @@ class InflightScenario(funded.FundedImportedBuild):
                     # The dropped revision is retried once; the stages after it shift by one request.
                     dropped = 2 * case.uncertain_round
                     position = ordinal - 1 if case.uncertain_revision and ordinal > dropped else ordinal
+                    # So is the round whose first answer was larger than its limit.
+                    position = ordinal - 1 if case.output_limited and ordinal > 4 else position
                     if case.large_native:
                         case.assertLess(position, 2 + 2 * case.revision_rounds)
                         expected_stage = ("author-v3", "review-v3")[position % 2]
@@ -2049,8 +2209,23 @@ class InflightScenario(funded.FundedImportedBuild):
             # Quotation marks cost four bytes in the compact JSON form of a request and two in its sectioned form.
             filler = '"' * 40000 if self.sectioned else "fixture " * 9600
             text = "# " + filler + "\n" + local.document(code)
+            replaced = self.output_limited and len(state["calls"]) > 5
+            self.assertEqual(replaced, "revisionAnswer" in prompt, "Only the retired round and later revisions accept replacements")
             result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
                           edits=[dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"], utf8=text)])
+            if replaced:
+                # The compact answer: only what differs from the text in previousEdits.
+                old = f"# revision round {ordinal // 2 - 1}"
+                swaps = [(old, f"# revision round {ordinal // 2}")]
+                if ordinal == 2 * self.accepted_round:
+                    swaps.append(("value <= upper", "value < upper"))
+                expected = state["authored"]
+                for find, replace in swaps:
+                    self.assertEqual(1, expected.count(find))
+                    expected = expected.replace(find, replace)
+                self.assertEqual(text, expected)
+                result["edits"] = [dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"],
+                                        replacements=[dict(find=find, replace=replace) for find, replace in swaps])]
         else:
             revise = not self.failed_checks and (self.accepted_round is None or ordinal < 2 * self.accepted_round + 1)
             findings = [dict(severity="error", path=local.SOURCE_PATH, finding="Upper endpoint included.",
@@ -2058,6 +2233,12 @@ class InflightScenario(funded.FundedImportedBuild):
             result = dict(version=3, policy=prompt["policy"], diff=prompt["diff"],
                           disposition="revise" if revise else "accept", findings=findings)
         output = json.dumps(result)
+        over_limit = self.output_limited and len(state["calls"]) == 5
+        if over_limit:
+            output += " " * 131072
+        self.assertEqual(self.output_limited and len(state["calls"]) > 5, "responseLimit" in prompt)
+        if "responseLimit" in prompt:
+            self.assertEqual(120000, prompt["responseLimit"]["maximumUtf8Bytes"])
         if self.f_author:
             # Every request the provider receives fits the route's enforced input limit.
             self.assertLessEqual(len(permit["prompt"].encode()), 262144, (ordinal, prompt["stage"]))
@@ -2071,7 +2252,8 @@ class InflightScenario(funded.FundedImportedBuild):
             if room:
                 self.assertEqual(len(state["authored"].encode()), room["previousEditsUtf8Bytes"])
                 self.assertGreater(room["maximumUtf8Bytes"], room["previousEditsUtf8Bytes"])
-            if authored:
+                self.assertEqual((prompt.get("responseLimit") or {}).get("maximumUtf8Bytes"), room.get("maximumResponseUtf8Bytes"))
+            if authored and not over_limit:
                 state["authored"] = text
         call.update(ordinal=len(state["calls"]) - 1, position=ordinal, permitBytes=len(raw),
                     promptBytes=len(permit["prompt"].encode()),
@@ -2534,6 +2716,21 @@ class TypedNativeLapsedRound(InflightScenario):
 class TypedNativeInputBlockedRound(TypedNativeLapsedRound):
     """The unregistered round was blocked on an input limit; the renewal continues with it under the installed limits."""
     input_blocked = True
+
+
+class TypedNativeRetiredOutput(InflightScenario):
+    """The second revision answers with more than the sealed response limit. Its renewal retires that attempt, and the
+    round and the next one complete with replacement answers, in the sectioned request form."""
+    typed = True
+    large_native = True
+    carry_author = True
+    revision_rounds = 3
+    accepted_round = 3
+    output_limited = True
+    sectioned = True
+
+    def test_a_renewal_retires_a_confirmed_output_limited_attempt_once(self):
+        self.scenario("typed-native-retired-output", launch=7, reply_at=0, lead_ms=0)
 
 
 class TypedNativeExhaustedRevisions(InflightScenario):

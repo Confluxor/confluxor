@@ -56,7 +56,9 @@ public sealed record BuildStageRecovery(Guid Approval, Guid Operator, Guid Prede
         Scheduling.SchedulingTransaction.TryGeneratedStage(reference, out var parent, out _, out _) ? parent : Guid.Empty;
 
     // unsentAttempts counts the earlier attempts of this step, the predecessor included, that the sender
-    // attested as never sent. They made no provider attempt, so the configured cap applies to the others.
+    // attested as never sent. They made no provider attempt, so the configured cap applies to the others. It also
+    // counts the step's retired output-limited attempt, of which there is at most one: the admitted stage renewal
+    // that retired it granted exactly one replacement.
     // predecessorFenced is the caller's evidence that the run's current checkpoint is the admitted stage renewal that
     // named the predecessor's dispatch, which the renewal admitted only while the predecessor was unresolved. No
     // outcome of it can then become the stage's output. Before registration the operator's exact predecessor version
@@ -89,6 +91,10 @@ public sealed record BuildStageAttempt(Guid Run, BuildStage Stage, int Ordinal, 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BuildStageRecovery? Recovery { get; init; }
 
+    /// <summary>The confirmed output-limited attempt that an admitted stage renewal retired, which this one follows.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Scheduling.RetiredBuildStage? Retired { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string StepKey => FormattableString.Invariant($"{Run:N}:{(short)Stage}:{Ordinal}");
 
@@ -96,8 +102,10 @@ public sealed record BuildStageAttempt(Guid Run, BuildStage Stage, int Ordinal, 
         BuildStageRole.TryParse(role, out var stage, out var ordinal) ? new(run, stage, ordinal, 1, inputDigest) : null;
 
     public bool MatchesReference(Guid run, string role, string inputDigest) =>
-        First(run, role, inputDigest) == (this with { Number = 1, Recovery = null }) &&
-        (Number == 1 ? Recovery is null : Recovery is { } recovery && Number > 1 && recovery.Attempt == Number);
+        First(run, role, inputDigest) == (this with { Number = 1, Recovery = null, Retired = null }) &&
+        (Number == 1 ? Recovery is null && Retired is null : Number > 1 && (Recovery is { } recovery
+            ? Retired is null && recovery.Attempt == Number
+            : Retired is { Valid: true } retired && retired.Role == role && retired.Attempt == Number - 1));
 }
 
 public readonly record struct BuildRunPosition(BuildRunState State, BuildStage Stage, int Ordinal,
@@ -129,7 +137,9 @@ public interface IAdmittedBuildReviewRenewalStore
 /// <summary>
 /// Renews an admitted Build run at an inference stage whose latest attempt was sent and remains unresolved, so that an
 /// explicitly authorized recovery may retry exactly that attempt under the renewed checkpoint. Without a dispatch, it
-/// renews a run whose current stage was never registered: no request exists, so the stage then runs normally.
+/// renews a run whose current stage was never registered: no request exists, so the stage then runs normally. When the
+/// run is blocked because the latest attempt's response was confirmed larger than its limit, naming that attempt retires
+/// it, and the stage round runs once more as the next attempt.
 /// </summary>
 public interface IAdmittedBuildStageRenewalStore
 {

@@ -331,10 +331,10 @@
   },
   {
     "id": "v09.3-compact-stage-request",
-    "count": 39,
+    "count": 41,
     "mode": "dotnet",
     "project": "tests/independent/distribution/V093CompactStageRequest/V093CompactStageRequest.csproj",
     "platform": "posix64",
-    "terminal": "Compact stage requests: 39 passed, 0 failed, 0 skipped."
+    "terminal": "Compact stage requests: 41 passed, 0 failed, 0 skipped."
   }
 ]

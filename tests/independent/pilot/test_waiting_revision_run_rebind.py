@@ -7,7 +7,8 @@ Two shapes the rebind history guard must accept, and only as described:
    ceiling, as it does for a cancelled run; the finished run can never send it again.
 2. A Build run at a revision stage of any round that was never registered: its grant lapsed first (the lifecycle stays
    Revising or Reviewing) or the scheduler blocked it on a pinned deadline. Every attempt belongs to an earlier stage and is settled (or is such an unresolved request). It sends
-   nothing until an admitted stage renewal proves continuity under the new qualification.
+   nothing until an admitted stage renewal proves continuity under the new qualification. The waiting stage may itself
+   have an attempt only when that attempt is confirmed output-limited, and the run is blocked on it or retired it.
 
 Run only with an authorized stopped pilot (or a verified cold copy of one) and an owner-private evidence directory. The
 history must hold a failed run with an unresolved request, and a failed run with settled stages only, which the second
@@ -30,7 +31,7 @@ QUEUED, LEASED, RECONCILIATION, COMPLETED, REJECTED_JOB = 0, 2, 4, 5, 7      # S
 UNCERTAIN = 10                                                               # SchedulingReason.UncertainDispatch
 REVIEW, AUTHOR_REVISION, REVIEW_REVISION = 3, 4, 5                           # BuildStage
 REVIEWING, REVISING, BLOCKED, FAILED = 4, 5, 11, 12                          # BuildRunState
-RUN_DEADLINE, EXECUTION_DEADLINE, REVIEW_REJECTED, INPUT_LIMIT = 6, 12, 17, 23                # BuildReasonCode
+RUN_DEADLINE, EXECUTION_DEADLINE, REVIEW_REJECTED, INPUT_LIMIT, OUTPUT_LIMIT = 6, 12, 17, 23, 7                # BuildReasonCode
 parser = argparse.ArgumentParser()
 parser.add_argument("--profile", type=Path, required=True)
 parser.add_argument("--policy", type=Path)
@@ -151,7 +152,25 @@ try:
                 f"AND reserved_amount>0 LIMIT 1",
                 f"UPDATE {jobs} SET claims={claims}, maximum_claims=greatest(maximum_claims, {claims}) {on(run)}"]
 
+    OUTPUTS, EVENTS = "orchestration.engineering_stage_outputs", "orchestration.clarification_events"
+    limit = f"'build-output-limit:'||replace((SELECT dispatch_id::text FROM {jobs} {on(reviewed)}),'-','')"
+
+    def limited(reason=OUTPUT_LIMIT, reference=limit):
+        """The settled run's last review becomes a confirmed output-limited attempt of the stage the run waits at."""
+        return [*waiting(stage=REVIEW_REVISION, ordinal=1, resume=REVIEWING, reason=reason),
+                f"DELETE FROM {OUTPUTS} {on(reviewed)}",
+                f"UPDATE {settlements} SET evidence_reference={reference} {on(reviewed)} AND terminal_confirmed"]
+
+    def retired(job=reviewed):
+        """The same run after the renewal that retired the attempt: its checkpoint names it and the stage is open."""
+        return [*limited(), f"UPDATE {runs} SET state={REVIEWING}, resume_to=NULL, blocked_reason=NULL WHERE run_id='{settled}'",
+                f"UPDATE {EVENTS} SET payload=jsonb_set(payload,'{{Inputs,RetiredBuildStages}}',(SELECT jsonb_build_array("
+                f"jsonb_build_object('Job',job_id,'Dispatch',dispatch_id)) FROM {jobs} {on(job)})) {on(settled)} AND job_version="
+                f"(SELECT max(job_version) FROM {EVENTS} {on(settled)})"]
+
     accepted = {
+        "output-limited": limited(),
+        "output-limited-retired": retired(),
         "waiting-after-a-failed-check": [*waiting(), *returned(settled)],
         "lapsed-after-a-failed-check": [*lapsed(), *returned(settled)],
         "finished-after-a-failed-check": returned(finished),
@@ -180,6 +199,26 @@ try:
                               f"{on(successor)} AND reservation_class=2 AND reserved_amount>0"],
         "finished-claim-used": returned(finished, actual="1"),
         "finished-claim-without-its-reservation": returned(finished, claims=2),
+        # The confirmed output-limited attempt of the waiting stage.
+        "output-limited-other-block": limited(reason=EXECUTION_DEADLINE),
+        "output-limited-input-block": limited(reason=INPUT_LIMIT),
+        "output-limited-other-settlement": limited(reference="'execution:'||replace(gen_random_uuid()::text,'-','')"),
+        "output-limited-other-dispatch": limited(reference="'build-output-limit:'||replace(gen_random_uuid()::text,'-','')"),
+        "output-limited-with-output": [*waiting(stage=REVIEW_REVISION, ordinal=1, resume=REVIEWING, reason=OUTPUT_LIMIT),
+                                       f"UPDATE {settlements} SET evidence_reference={limit} {on(reviewed)} AND terminal_confirmed",
+                                       f"UPDATE {OUTPUTS} SET attempt=attempt {on(reviewed)}"],
+        "output-limited-unconfirmed": [*limited(), f"UPDATE {jobs} SET terminal_confirmed=false {on(reviewed)}"],
+        "output-limited-unresolved": [*limited(), f"UPDATE {jobs} SET state={RECONCILIATION}, reason={UNCERTAIN}, "
+                                      f"terminal_confirmed=false {on(reviewed)}"],
+        "output-limited-holding": [*limited(), f"UPDATE {reservations} SET settlement_basis=3, held_amount=reserved_amount, "
+                                   f"actual_amount=NULL {on(reviewed)} AND reservation_class=2 AND reserved_amount>0"],
+        "output-limited-foreign-provider": [*limited(), f"UPDATE {jobs} SET provider_id='independent-foreign-provider' {on(reviewed)}"],
+        "output-limited-without-attempt": waiting(reason=OUTPUT_LIMIT),
+        "output-limited-later-attempt": [*limited(), f"UPDATE {runs} SET stage={AUTHOR_REVISION}, resume_to={REVISING} "
+                                         f"WHERE run_id='{settled}'"],
+        "output-limited-not-retired": [*limited(), f"UPDATE {runs} SET state={REVIEWING}, resume_to=NULL, blocked_reason=NULL "
+                                       f"WHERE run_id='{settled}'"],
+        "output-limited-other-retired": retired(successor),
         # The run waiting between rounds.
         "lapsed-claim-used": [*lapsed(), *returned(settled, actual="1")],
         "lapsed-claim-unsettled": [*lapsed(), *returned(settled, held="reserved_amount", actual="NULL")],

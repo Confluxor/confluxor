@@ -847,6 +847,36 @@ still blocks with `InputLimitExceeded`. An admitted stage renewal without a
 dispatch, and the sender rebind guard, now accept that block when the stage was
 never registered.
 
+### Answers over the response limit
+
+Run G then stopped at its fifth author revision. Complete replacement files no
+longer fitted the sealed response limit, and `BudgetExhausted` had no supported
+continuation. Three corrections apply to any Build run:
+
+- An admitted stage renewal may name the current stage's latest attempt when that
+  attempt is confirmed output-limited: completed, settled with
+  `build-output-limit:<dispatch>`, claimed once, nothing held, no accepted output.
+  It appends a `RetiredBuildStages` record to its checkpoint. The attempt itself does
+  not change. The scheduler checks the same facts again when it registers the next
+  attempt and when it dispatches it. One attempt per stage round can be retired. An
+  unresolved, accepted, unsent or differently settled attempt is refused, and the
+  rules for uncertain predecessors are unchanged.
+- From the earliest retired round on, requests carry `responseLimit`, `editRoom`
+  also states it, and a revising author receives `revisionAnswer`. It may return, per
+  file it changed before, at most 256 exact replacements. Each `find` must occur
+  exactly once in the previous text. Overlapping, empty and no-op replacements are
+  refused, and all existing path, preimage, excerpt and text rules apply to the
+  result. The candidate is always recomputed from the stored answers.
+- The sender rebind guard accepts such an attempt at the waiting stage only while the
+  run is blocked on it or its checkpoint names it as retired.
+
+The record decides the request form, so registered inputs keep their bytes: a run
+without it is unchanged, nothing is registered after a retired attempt, and a later
+retirement cannot move the starting round back. Literal digests of the earlier
+request forms are pinned in `V093CompactStageRequest`. Attempt numbers, the sender's
+authority function and the live-step indexes already allow a second attempt after a
+completed one, so there is no migration.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

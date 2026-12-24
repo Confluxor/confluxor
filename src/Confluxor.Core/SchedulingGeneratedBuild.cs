@@ -202,6 +202,12 @@ public sealed partial class SchedulingTransaction
         clarifications.LastOrDefault(c => c.JobId == parent) is { } bound && bound.Id == checkpoint
             ? bound.Inputs.EngineeringIntent : null;
 
+    // The output-limited attempt that the run's current checkpoint records as retired for this stage round.
+    internal RetiredBuildStage? RetiredStage(string reference) =>
+        TryGeneratedStage(reference, out var parent, out var checkpoint, out var role) &&
+        clarifications.LastOrDefault(c => c.JobId == parent) is { } bound && bound.Id == checkpoint
+            ? bound.Inputs.RetiredStage(role) : null;
+
     public static bool TryGeneratedStage(string reference, out Guid parent, out Guid checkpoint, out string role)
     {
         parent = checkpoint = default;
@@ -259,7 +265,21 @@ public sealed partial class SchedulingTransaction
                 roleJobs.Where(job => job.Work.Id != work.Id).Any(job =>
                     RegisteredInputs(job)?.BuildAttempt is not { } registered || registered.StepKey != attempt.StepKey ||
                     registered.Number >= attempt.Number || job.State != ScheduledState.ReconciliationRequired &&
-                    !SenderConfirmedNotSent(job) && !RenewalFenced(job)))
+                    !SenderConfirmedNotSent(job) && !RenewalFenced(job) && !OutputLimitRetired(job)))
+                return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+            return null;
+        }
+        if (inputs.BuildAttempt is { Retired: { } retired } replacement)
+        {
+            // Only the one attempt that follows the retired one; a registered successor is replayed, never joined.
+            if (roleJobs.FirstOrDefault(job => job.Work.Id != work.Id &&
+                    RegisteredInputs(job)?.BuildAttempt?.Number >= replacement.Number) is { } successor)
+                return new(SchedulingStatus.Conflict, SchedulingReason.Replay, successor);
+            if (bound.Inputs.RetiredStage(role) != retired || replacement.Number != retired.Attempt + 1 ||
+                roleJobs.FirstOrDefault(job => job.Work.Id == retired.Job) is not { } limited || !OutputLimitRetired(limited) ||
+                roleJobs.Where(job => job.Work.Id != work.Id).Any(job =>
+                    RegisteredInputs(job)?.BuildAttempt is not { } registered || registered.StepKey != replacement.StepKey ||
+                    !SenderConfirmedNotSent(job) && !RenewalFenced(job) && !OutputLimitRetired(job)))
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             return null;
         }
@@ -279,6 +299,8 @@ public sealed partial class SchedulingTransaction
     private bool GeneratedParentAllows(ScheduledJob child)
     {
         if (RegisteredInputs(child)?.BuildAttempt?.Recovery is not null && !BuildRecoveryCurrent(child)) return false;
+        if (RegisteredInputs(child)?.BuildAttempt?.Retired is { } retired && (RetiredStage(child.Work.WorkReference) != retired ||
+                !jobs.TryGetValue(retired.Job, out var limited) || !OutputLimitRetired(limited))) return false;
         if (TryGeneratedStage(child.Work.WorkReference, out var parentId, out _, out _) &&
             clarifications.LastOrDefault(e => e.JobId == parentId)?.Inputs.EngineeringIntent is
                 { AuthorRecovery: { } recovery } binding &&
@@ -309,10 +331,11 @@ public sealed partial class SchedulingTransaction
                 registered: true);
     }
 
-    // Earlier attempts of one step that the sender attested as never sent made no provider effect.
+    // Earlier attempts of one step that the sender attested as never sent made no provider effect. The one attempt that
+    // an admitted renewal retired after a confirmed output limit was replaced under that renewal's own authority.
     private int UnsentStepAttempts(IEnumerable<ScheduledJob> roleJobs, string stepKey, Guid excluding) =>
         roleJobs.Count(job => job.Work.Id != excluding && RegisteredInputs(job)?.BuildAttempt?.StepKey == stepKey &&
-            SenderConfirmedNotSent(job));
+            (SenderConfirmedNotSent(job) || OutputLimitRetired(job)));
 
     // A recovery replaces exactly its predecessor stage. An admitted renewal gives the run a new checkpoint, so a
     // predecessor the sender attested as never sent, or a sent and unresolved one whose retry the operator explicitly
@@ -341,6 +364,15 @@ public sealed partial class SchedulingTransaction
         job.DispatchId is { } dispatch && TryGeneratedStage(job.Work.WorkReference, out var parent, out var checkpoint, out _) &&
         clarifications.Any(item => item.JobId == parent && item.Id != checkpoint &&
             item.Kind == ClarificationEventKind.AuthorityRenewed && item.Inputs.RenewedUncertainDispatch == dispatch);
+
+    // A confirmed output-limited attempt that the run's current checkpoint records as retired.
+    private bool OutputLimitRetired(ScheduledJob job) =>
+        job.DispatchId is { } dispatch && TryGeneratedStage(job.Work.WorkReference, out var parent, out var checkpoint, out var role) &&
+        clarifications.LastOrDefault(item => item.JobId == parent)?.Inputs.RetiredStage(role) is { Valid: true } retired &&
+        retired.Job == job.Work.Id && retired.Dispatch == dispatch && retired.Checkpoint == checkpoint &&
+        retired.Attempt == RegisteredInputs(job)?.BuildAttempt?.Number && !acceptedBuildStageJobs.Contains(job.Work.Id) &&
+        EngineeringRunEvidence.FromRecords(job, clarifications.LastOrDefault(item => item.JobId == job.Work.Id),
+            settlements.Values.Where(item => item.Evidence.JobId == job.Work.Id)).ConfirmedOutputLimited(dispatch);
 
     private bool SentOutcomeUnresolved(ScheduledJob job) => job is
         { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false, DispatchId: { } dispatch } &&

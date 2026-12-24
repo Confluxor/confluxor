@@ -67,7 +67,9 @@ public abstract record SchedulingMutation
                 if (run != binding.Intent.Run ||
                     BuildStageAttempt.First(run, role, Work.WorkReference[(Work.WorkReference.LastIndexOf(':') + 1)..]) is not { } attempt)
                     return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.InvalidInput);
-                buildAttempt = BuildRecovery is { } recovery ? attempt with { Number = recovery.Attempt, Recovery = recovery } : attempt;
+                buildAttempt = BuildRecovery is { } recovery ? attempt with { Number = recovery.Attempt, Recovery = recovery } :
+                    tx.RetiredStage(Work.WorkReference) is { } retired
+                        ? attempt with { Number = retired.Attempt + 1, Retired = retired } : attempt;
             }
             if (BuildRecovery is not null && buildAttempt is null)
                 return new SchedulingResult(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);

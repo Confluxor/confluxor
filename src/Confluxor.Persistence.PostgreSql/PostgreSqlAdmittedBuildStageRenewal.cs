@@ -25,7 +25,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
     /// names the dispatch, so only an explicitly authorized recovery can retry it, and the renewal resets the run and
     /// stage windows from now under the renewed grant.
     /// Without a dispatch, no attempt of the current stage may exist in any state, so no request can be repeated; an
-    /// attempt that was sent always needs the named form.
+    /// attempt that was sent always needs the named form. An attempt this run already retired is the one exception.
+    /// In a run blocked with BudgetExhausted the named attempt must instead be confirmed output-limited: Completed,
+    /// terminally settled for exactly that reason, holding nothing and without an accepted output. The renewed
+    /// checkpoint then records it as retired, once per stage round, and the round may be registered once more as the
+    /// next attempt. Its settlement and history stay unchanged, and no recovery can name it.
     /// </remarks>
     public Task<string?> RenewAdmittedStageAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding,
         Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid? uncertainDispatch,
@@ -70,7 +74,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
             if (current is { Kind: ClarificationEventKind.AuthorityRenewed } prior &&
                 prior.ReplacementRevision == operation.ToString("D") &&
                 prior.Inputs.EngineeringIntent == renewedBinding &&
-                prior.Inputs.RenewedUncertainDispatch == uncertainDispatch &&
+                prior.Inputs.DispatchNamedBy(operation) == uncertainDispatch &&
                 prior.Inputs.StageGraph is { } priorGraph &&
                 priorGraph.QualifiedGrantExpiresAt == graph.QualifiedGrantExpiresAt &&
                 priorGraph.Grants.SequenceEqual(graph.Grants))
@@ -87,6 +91,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                     """, ct, Uuid(intent.Run), Small((short)stage)) is not int ordinal ||
                 BuildStageRole.For(stage, ordinal) is not { } role)
                 return "lifecycle";
+            // Only a confirmed output limit blocks a run with this reason. It retires the named attempt; every other named
+            // attempt must be unresolved.
+            var retiring = uncertainDispatch is not null && await db.ScalarAsync("""
+                SELECT state=$2 AND blocked_reason=$3 FROM orchestration.engineering_runs WHERE run_id=$1
+                """, ct, Uuid(intent.Run), Small((short)BuildRunState.Blocked), Small((short)BuildReasonCode.BudgetExhausted)) is true;
             var earlierRoles = EngineeringStageGraph.Roles(parallel: false, ordinal).TakeWhile(r => r != role).ToArray();
             if (await db.ScalarAsync("""
                     SELECT state=$4 OR state=$5 AND resume_to=$4 AND blocked_reason IN ($6,$7,$8,$9)
@@ -96,7 +105,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                     Small((short)BuildRunState.Blocked), Small((short)BuildReasonCode.ExecutionDeadlineExceeded),
                     Small((short)BuildReasonCode.RunDeadlineExceeded), Small((short)BuildReasonCode.UncertainDispatch),
                     // The oversized request of the current stage was never registered, which the history check below requires.
-                    Small((short)(uncertainDispatch is null ? BuildReasonCode.InputLimitExceeded : BuildReasonCode.UncertainDispatch))) is not true)
+                    Small((short)(uncertainDispatch is null ? BuildReasonCode.InputLimitExceeded :
+                        retiring ? BuildReasonCode.BudgetExhausted : BuildReasonCode.UncertainDispatch))) is not true)
                 return "lifecycle";
             if (await db.ScalarAsync("""
                     SELECT EXISTS (SELECT FROM orchestration.legacy_build_author_adoptions WHERE successor_run=$1)
@@ -144,14 +154,28 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                     if (!Guid.TryParseExact(reader.GetString(0), "D", out var fencedDispatch) || !fenced.Add(fencedDispatch) || fenced.Count > 64)
                         return "history";
 
-            // Earlier stages: exactly one accepted attempt each; any other attempt was attested as never sent, or was
-            // sent and fenced by an earlier stage renewal (it has no accepted output and keeps its own accounting).
+            // Attempts that an earlier renewal of this run retired. Each keeps its confirmed output-limit settlement.
+            var retiredStages = current.Inputs.RetiredBuildStages is { IsDefault: false } recorded ? recorded : [];
+            if (retiredStages.Any(item => !item.Valid) ||
+                retiredStages.Select(item => item.Role).Distinct(StringComparer.Ordinal).Count() != retiredStages.Length)
+                return "history";
+            foreach (var item in retiredStages)
+                if (attempts.SingleOrDefault(a => a.Job == item.Job) is not { Output: null, Held: false } limited ||
+                    (limited.Role, limited.Checkpoint, limited.Dispatch, limited.Attempt) !=
+                        (item.Role, item.Checkpoint, item.Dispatch, item.Attempt) ||
+                    !(await ReadEngineeringRunAsync(db, item.Job, ct)).ConfirmedOutputLimited(item.Dispatch))
+                    return "history";
+            bool Retired(Guid job) => retiredStages.Any(item => item.Job == job);
+
+            // Earlier stages: exactly one accepted attempt each; any other attempt was attested as never sent, was
+            // sent and fenced by an earlier stage renewal (it has no accepted output and keeps its own accounting), or
+            // was retired after a confirmed output limit.
             var accepted = new Dictionary<string, (Guid Job, Guid Checkpoint, Guid Dispatch, string Output)>(StringComparer.Ordinal);
             foreach (var attempt in attempts.Where(a => a.Role != role))
             {
                 if (!earlierRoles.Contains(attempt.Role) || attempt.Dispatch is not { } dispatch || attempt.Held) return "history";
                 // A late outcome of a fenced attempt (any terminal settlement) settles only its own accounting.
-                if (attempt.Output is null && fenced.Contains(dispatch)) continue;
+                if (attempt.Output is null && (fenced.Contains(dispatch) || Retired(attempt.Job))) continue;
                 if (attempt.OtherTerminal) return "history";
                 var evidence = await ReadEngineeringRunAsync(db, attempt.Job, ct);
                 if (evidence.SenderConfirmedNotSent(dispatch) && attempt.Output is null) continue;
@@ -165,15 +189,23 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
             // The current stage: attested non-sends, sent unresolved attempts and attempts fenced by an earlier renewal;
             // the named one is the latest, unresolved and not yet fenced.
             var stageAttempts = attempts.Where(a => a.Role == role).ToArray();
-            if (uncertainDispatch is null && stageAttempts.Length != 0) return "stage-attempted";
+            if (uncertainDispatch is null && stageAttempts.Length != 0 &&
+                !Retired(stageAttempts.MaxBy(a => a.Attempt ?? int.MaxValue).Job)) return "stage-attempted";
             var named = uncertainDispatch is null ? default : stageAttempts.SingleOrDefault(a => a.Dispatch == uncertainDispatch);
             if (uncertainDispatch is not null && (named.Job == Guid.Empty || named.Checkpoint != checkpoint || named.Attempt is not { } latest ||
                 stageAttempts.Any(a => a.Job != named.Job && (a.Attempt is not { } number || number >= latest))))
                 return "uncertain-attempt";
+            if (retiring && current.Inputs.RetiredStage(role) is not null) return "stage-already-retired";
             foreach (var attempt in stageAttempts)
             {
                 if (attempt.Dispatch is not { } dispatch || attempt.Output is not null || attempt.Held) return "uncertain-attempt";
-                if (attempt.Job != named.Job && fenced.Contains(dispatch)) continue;
+                if (attempt.Job != named.Job && (fenced.Contains(dispatch) || Retired(attempt.Job))) continue;
+                if (retiring && attempt.Job == named.Job)
+                {
+                    if (fenced.Contains(dispatch) || !(await ReadEngineeringRunAsync(db, attempt.Job, ct)).ConfirmedOutputLimited(dispatch))
+                        return "output-limited-attempt";
+                    continue;
+                }
                 if (attempt.OtherTerminal) return "uncertain-attempt";
                 var evidence = await ReadEngineeringRunAsync(db, attempt.Job, ct);
                 if (!(attempt.Job == named.Job ? evidence.SentOutcomeUnresolved(dispatch) && !fenced.Contains(dispatch) :
@@ -245,7 +277,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                     StageGraph = graph, EngineeringIntent = renewedBinding, EngineeringPolicyDigest = policyDigest,
                     CarriedBuildAuthor = author, CarriedBuildReview = review, CarriedBuildRevision = revision,
                     CarriedBuildRounds = rounds.IsEmpty ? null : rounds,
-                    RenewedUncertainDispatch = uncertainDispatch
+                    RenewedUncertainDispatch = retiring ? null : uncertainDispatch,
+                    RetiredBuildStages = retiring
+                        ? retiredStages.Add(new(1, role, checkpoint, named.Job, uncertainDispatch!.Value, named.Attempt!.Value, operation))
+                        : current.Inputs.RetiredBuildStages
                 }, [], operation.ToString("D"));
             if (author is not null && (await ReadCheckpointEventByIdAsync(db, intent.Run, author.Checkpoint, ct) is not { } authorFrom ||
                     !SchedulingTransaction.CarriedAuthorCheckpointMatches(renewed, authorFrom)))

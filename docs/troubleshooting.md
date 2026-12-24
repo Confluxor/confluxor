@@ -44,6 +44,27 @@ Cause: the complete stage request exceeds the enforced input limit in both reque
 forms. Nothing was sent. Compare the request size with the limits. After the cause
 is corrected, renew the admitted stage without naming a dispatch.
 
+## A Build run is Blocked with BudgetExhausted after an oversized answer
+
+Cause: the provider's complete answer exceeded the sealed response limit. It was
+discarded, its reported usage was settled, and the attempt has the terminal
+reference `build-output-limit:<dispatch>`. Continuing the run sends nothing.
+
+Remedy: renew the admitted stage and name that attempt's `dispatch`. The renewal
+retires the attempt and the stage runs once more with the response limit stated.
+A revising author may then answer with exact replacements. Refusals:
+
+- `lifecycle`: no dispatch was named, or the run is blocked for another reason.
+- `uncertain-attempt`: the named attempt is not the current stage's latest one, or
+  it still holds capacity.
+- `output-limited-attempt`: its outcome is not a confirmed output limit. Resolve an
+  uncertain request through its own procedure instead.
+- `stage-already-retired`: this stage round already used its one retirement. Start a
+  replacement run with a larger response limit or a smaller change.
+
+A replacement answer that does not match the previous text exactly once is an
+invalid answer and ends the run, as any other invalid answer does.
+
 ## A Build run returns from Verify to AuthorRevision
 
 Cause: the reviewer accepted the candidate, but a required check failed and a
