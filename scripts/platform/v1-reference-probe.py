@@ -31,6 +31,13 @@ def host(name, scratch, *arguments, data=None):
                 *BUILD, "--", *map(str, arguments)], data)
 
 
+def qualification_refresh(scratch):
+    # The program prints its own exact summary line after its last check.
+    project = f"{registration.V08}/QualificationRefreshChecks/QualificationRefreshChecks.csproj"
+    return run(["dotnet", "run", "--project", project, "--no-launch-profile", "--artifacts-path", str(scratch / "artifacts"),
+                *BUILD])
+
+
 def personal_catalogue(scratch):
     project = f"{registration.V08}/PersonalCatalogueWorkerChecks/PersonalCatalogueWorkerChecks.csproj"
     result = subprocess.run(["dotnet", "run", "--project", project, "--no-launch-profile",
@@ -157,7 +164,7 @@ def main():
     if len(sys.argv) != 2:
         return 2
     name = sys.argv[1]
-    if name not in {*registration.HOST, "cli-export-tls", registration.PERSONAL_CATALOGUE}:
+    if name not in {*registration.HOST, "cli-export-tls", registration.PERSONAL_CATALOGUE, registration.QUALIFICATION_REFRESH}:
         return 2
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="confluxor-reference-probe-",
@@ -165,6 +172,8 @@ def main():
         scratch = Path(directory).resolve()
         if name == registration.PERSONAL_CATALOGUE:
             return personal_catalogue(scratch)
+        if name == registration.QUALIFICATION_REFRESH:
+            return qualification_refresh(scratch)
         if name == "cli-export-tls":
             output = scratch / "cli"
             status = run(["dotnet", "publish", "tools/ConfluxorCli/ConfluxorCli.csproj", "-c", "Release",

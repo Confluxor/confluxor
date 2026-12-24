@@ -746,7 +746,8 @@ class InflightScenario(funded.FundedImportedBuild):
         renewals = self.local / "catalogue-renewals"
         state = dict(calls=[], failures=[], receiver=None, bindings={}, lookups=[])
         signals = {"withdraw": lambda: self.publish(Path(state["receiver"]) / "withdrawn", b"withdrawn\n"),
-                   "expire": lambda: self.publish(clock_signal, b"40")}
+                   "expire": lambda: self.publish(clock_signal, b"40"),
+                   "renew": lambda: self.renew_catalogue(state, reply_at - launch - trigger_after - 1.0)}
         port = self.receiver(state, cert, key, t0_file, reply_at, signals.get(trigger), trigger_after)
 
         personal = dict(FIXTURE_INSTALLATION=str(uuid.uuid4()), FIXTURE_PROFILE="cx-inflight-" + uuid.uuid4().hex[:8],
@@ -976,6 +977,9 @@ class InflightScenario(funded.FundedImportedBuild):
                 run("interrupt-settled-review", 83)
                 review_exit = 83
             self.assertFalse(state["failures"], state["failures"])
+        if "renewer" in state:
+            state["renewalStop"].set()
+            state["renewer"].join(timeout=10)
         trace = dict(scenario=name, expect=EXPECT, revision=self.revision(), launchSeconds=launch, replySeconds=reply_at,
                      trigger=trigger, launchLeadMs=lead_ms, exit=result.returncode,
                      observationExpires=funded.datetime.fromisoformat(observation["expiresUtc"]).timestamp() - t0,
@@ -983,6 +987,8 @@ class InflightScenario(funded.FundedImportedBuild):
                      jobs=self.jobs(run_id, t0), events=self.events(run_id, t0))
         if "probes" in state:
             trace["probes"] = state["probes"]
+        if "catalogueRenewals" in state:
+            trace["catalogueRenewals"] = state["catalogueRenewals"]
         if self.typed:
             trace["renewals"] = renewals.read_text().splitlines() if renewals.is_file() else []
             trace["reviewExit"] = review_exit
@@ -1749,6 +1755,28 @@ class InflightScenario(funded.FundedImportedBuild):
         return dict(version=3, policy=prompt["policy"], diff=prompt["diff"],
                     disposition="revise" if ordinal == 1 else "accept", findings=findings)
 
+    def renew_catalogue(self, state, seconds):
+        """Renew the qualification receipt in place for `seconds`, as catalogue observations do: each renewal is a
+        complete file with a later observation instant, renamed over the receipt, about every 10 ms. The observation
+        expiry is unchanged, so only the replacement itself and the later instant can affect the in-flight call."""
+        catalogue = Path(state["receiver"]) / "personal-subscription-qualification.json"
+        receipt = json.loads(catalogue.read_bytes())
+        until = time.time() + seconds
+        stop = state["renewalStop"] = threading.Event()
+        state["catalogueRenewals"] = 0
+
+        def renew():
+            while time.time() < until and not stop.is_set():
+                receipt["observedUtc"] = funded.datetime.now(funded.timezone.utc).isoformat()
+                staged = catalogue.with_name(f"fixture-renewed-catalogue-{state['catalogueRenewals']}.json")
+                self.publish(staged, json.dumps(receipt).encode())
+                staged.replace(catalogue)
+                state["catalogueRenewals"] += 1
+                time.sleep(0.01)
+
+        state["renewer"] = threading.Thread(target=renew, daemon=True)
+        state["renewer"].start()
+
     @staticmethod
     def publish(path, contents):
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -1870,6 +1898,36 @@ class RouteWithdrawnInFlight(InflightScenario):
 class CatalogueExpiredInFlight(InflightScenario):
     def test_catalogue_expiry_cancels_in_flight_author(self):
         self.assert_cancelled(self.scenario("expire-at-25", launch=22, reply_at=40, trigger="expire"))
+
+
+class CatalogueRenewedInFlight(InflightScenario):
+    """Replacement F (run 8c5a8283): a catalogue observation replaced the qualification receipt while the author
+    revision was in flight, and the next authority poll cancelled the call. Continuous renewal from t=25 s to t=39 s
+    must leave the same request durable: it completes at t=40 s with no revocation."""
+
+    def test_catalogue_renewal_keeps_the_in_flight_author(self):
+        trace = self.scenario("renew-from-25", launch=22, reply_at=40, trigger="renew")
+        call, = trace["calls"]
+        self.assertTrue(24.0 <= call["trigger"] <= 27.0, call)
+        revoked = [row for row in trace["events"] if row["kind"] == "dispatch-input" and row["after"] == POLICY_DENIED]
+        if EXPECT == "baseline":
+            # Before the correction the first poll that met a renewal cancelled the call.
+            self.assertGreater(trace["catalogueRenewals"], 0)
+            self.assertEqual(75, trace["exit"], trace["driver"])
+            self.assertNotIn("replied", call)
+            self.assertTrue(call["trigger"] <= call["closed"] <= call["trigger"] + 2.5, call)
+            self.assertEqual(1, len(revoked), trace["events"])
+            return
+        self.assertGreater(trace["catalogueRenewals"], 300)
+        self.assertEqual(73, trace["exit"], trace["driver"])
+        self.assertNotIn("closed", call)
+        self.assertTrue(39.8 <= call["replied"] <= 41.0, call)
+        self.assertFalse(revoked, trace["events"])
+        author = self.stage(trace, call["dispatch"])
+        self.assertEqual("Completed", author["state"])
+        settled, = author["settlements"]
+        self.assertTrue(settled["terminal"])
+        self.assertEqual("execution:" + uuid.UUID(call["dispatch"]).hex, settled["reference"])
 
 
 class TypedCatalogueRenewal(InflightScenario):
@@ -2023,5 +2081,5 @@ class TypedNativeOversizedAuthor(InflightScenario):
 if __name__ == "__main__":
     unittest.main(defaultTest=("AuthorAnsweredAt40",) if EXPECT == "baseline" else
                   ("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight", "CatalogueExpiredInFlight",
-                   "TypedCatalogueRenewal", "TypedReviewPublicationRecovery", "TypedNativeS7Build", "TypedNativeComposite",
+                   "CatalogueRenewedInFlight", "TypedCatalogueRenewal", "TypedReviewPublicationRecovery", "TypedNativeS7Build", "TypedNativeComposite",
                    "TypedNativeLongAuthor", "TypedNativeUnsentAuthorBlocks", "TypedNativeCarriedAuthor"))

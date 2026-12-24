@@ -70,7 +70,9 @@ internal static class PersonalSubscriptionQualification
         token.ThrowIfCancellationRequested();
         if (stillCurrent?.Invoke() == false) throw Refused();
         var receipt = selection.Bind(active.ObservedUtc, expires);
-        PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json));
+        // The Host's own renewal and an operator's catalogue read may publish at once.
+        PosixPrivateStorage.PublishReceipt(current, EvidenceFile, JsonSerializer.SerializeToUtf8Bytes(receipt, QualifiedGateway.Json),
+            uniqueStage: true);
         PosixPrivateStorage.Sync(current);
         if (selection.Sender.Route.PersonalBuildBudget is not null)
             retainStableRoute?.Invoke(StableRoute(receipt, selection.Sender));

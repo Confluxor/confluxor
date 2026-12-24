@@ -61,7 +61,7 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
         // The signed personal sender already enforces the deadline fixed at handoff.
         // Poll current authority without requiring room for another full call.
         var deadline = now + (alreadyInvoking && PersonalBuild ? TimeSpan.Zero : ExecutionTimeout);
-        return (Service.PersonalBuildBudget is null || PersonalBuild) && Service.Current && Service.VerifiedAt <= now && now < Service.StatusExpiresAt &&
+        return (Service.PersonalBuildBudget is null || PersonalBuild) && Service.Current && Service.QualifiedBy(now) && now < Service.StatusExpiresAt &&
             deadline <= Service.ExpiresAt && now < Grant.ExpiresAt && deadline <= Grant.ExpiresAt &&
             (Service.Funding != ExecutionFunding.Subscription && Service.Evidence.DedicatedMetered is null ||
                 deadline <= Service.StatusExpiresAt);
@@ -109,13 +109,17 @@ internal sealed record GrantedEngineeringGateway(QualifiedGateway Service, Engin
             MeteredSpend = service.Funding == ExecutionFunding.MeteredMonetary ? maximum : null,
             PrepaidCreditDebit = service.Funding == ExecutionFunding.PrepaidMonetaryCredit ? maximum : null };
         var slots = estimate.LocalComputeSlots;
-        var snapshot = new RouteSnapshot(service.Route, service.EvidenceDigest, service.VerifiedAt, true, true, true, true, estimate)
+        // A catalogue renewal can land after the caller sampled now. The route is then evaluated at the renewed
+        // observation instant, a few milliseconds later, which only shortens every expiry the router checks.
+        var status = service.Status;
+        var evaluated = service.InstallationCatalogueQualification && status.ObservedAt > now ? status.ObservedAt : now;
+        var snapshot = new RouteSnapshot(service.Route, service.EvidenceDigest, status.ObservedAt, true, true, true, true, estimate)
         {
             LocalComputeSlotsAvailable = slots, PrepaidBalance = service.PrepaidBalance, SubscriptionQuota = service.Quota,
             StableBinding = StableRouteVersion
         };
-        return new RoutingRequest(work.TaskId, "engineering", now, requirements, authority, budget, spending,
-            new("explicit-qualified-route-v1") { SubscriptionFirst = false, MaximumSnapshotAge = service.StatusExpiresAt - service.VerifiedAt },
+        return new RoutingRequest(work.TaskId, "engineering", evaluated, requirements, authority, budget, spending,
+            new("explicit-qualified-route-v1") { SubscriptionFirst = false, MaximumSnapshotAge = status.ExpiresAt - status.ObservedAt },
             [snapshot], service.Comparison) { IsFallback = Grant.FallbackFrom.HasValue,
             PinnedPersonalSubscription = service.InstallationCatalogueQualification,
             FundingScope = new(workspace, Grant.Member, work.Id, work.WorkVersion) };
@@ -366,7 +370,7 @@ internal sealed class EngineeringGatewayRoutes
 
     internal MemberUsageQuote? Quote(ScheduledWork work, DateTimeOffset now)
     {
-        if (!services.TryGetValue(work.ProviderId, out var service) || now < service.VerifiedAt || now >= service.ExpiresAt ||
+        if (!services.TryGetValue(work.ProviderId, out var service) || !service.QualifiedBy(now) || now >= service.ExpiresAt ||
             service.InstallationCatalogueQualification && !service.ModelQualificationCurrent) return null;
         bool parent = work.WorkReference.EndsWith(":Build", StringComparison.Ordinal);
         if (work.Funding != (parent ? ExecutionFunding.Local : service.Funding)) return null;

@@ -22,6 +22,13 @@ run and no larger input limit:
   carried-author renewal, is inert history for a sender rebind. Before this, the
   guard refused the credential rotation that F's recovery needs, on the real
   pilot history (validate, 22:59Z on 2026-12-23).
+- Live recovery (2026-12-24, 04:30Z): the review ran and requested revision. The
+  revision was cancelled after 263.8 s by a qualification-refresh race: an
+  atomic catalogue renewal looked like lost authority to the in-flight poll. It
+  stays ReconciliationRequired with its 45,056-token hold. The race is corrected
+  in the working tree (see Phase 1A verification). F itself cannot resume: its
+  sealed policy allows one attempt per stage, and the revision stage window has
+  closed. The owner decides how delivery continues.
 
 Recovery needs capacity only for the three remaining stages (3 × 45,056 tokens
 against 151,420 free under the 448,247 ceiling). Two limits remain under the

@@ -81,18 +81,29 @@ internal static class PosixPrivateStorage
         catch { handle.Dispose(); throw; }
     }
 
+    // PublishReceipt replaces a receipt by renaming a complete staged file over it. A reader that opened the
+    // former file just before that rename finds it with no remaining link: superseded, not hard-linked or
+    // foreign. Its name is read again, a bounded number of times, so an atomic replacement is never seen as
+    // a missing or refused receipt. Any other link count, owner or mode is still refused at once.
+    private const int SupersededReceiptReads = 8;
+
     internal static SafeFileHandle? OpenReceipt(SafeFileHandle directory, string name)
     {
         if (name is "." or ".." || name.Contains('/')) throw Refused();
-        var descriptor = NativeMetadata.OpenAt(Fd(directory), name, Flags, 0);
-        if (descriptor < 0 && Marshal.GetLastPInvokeError() == 2) return null; // ENOENT
-        using var handle = descriptor < 0 ? throw Refused() : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
-        var entry = Read(handle);
-        if (entry.Owner != NativeMetadata.EffectiveUser() || entry.Links != 1 || entry.Mode != 0x8180)
-            throw Refused();
-        var result = new SafeFileHandle(handle.DangerousGetHandle(), ownsHandle: true);
-        handle.SetHandleAsInvalid();
-        return result;
+        for (var read = 1; ; read++)
+        {
+            var descriptor = NativeMetadata.OpenAt(Fd(directory), name, Flags, 0);
+            if (descriptor < 0 && Marshal.GetLastPInvokeError() == 2) return null; // ENOENT
+            using var handle = descriptor < 0 ? throw Refused() : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+            var entry = Read(handle);
+            if (entry.Owner != NativeMetadata.EffectiveUser() || entry.Mode != 0x8180)
+                throw Refused();
+            if (entry.Links == 0 && read < SupersededReceiptReads) continue;
+            if (entry.Links != 1) throw Refused();
+            var result = new SafeFileHandle(handle.DangerousGetHandle(), ownsHandle: true);
+            handle.SetHandleAsInvalid();
+            return result;
+        }
     }
 
     internal static FileStream OpenDeploymentFile(string path) => OpenDeploymentFile(path, installedConsole: false);
@@ -254,11 +265,16 @@ internal static class PosixPrivateStorage
         if (Fsync(Fd(directory)) != 0) throw Refused();
     }
 
-    // Callers serialize publication with their existing private state lock.
-    internal static void PublishReceipt(SafeFileHandle directory, string name, ReadOnlySpan<byte> contents)
+    // Callers serialize publication with their existing private state lock, or pass uniqueStage when separate
+    // processes may publish the same receipt: each then stages its own file, so no publisher can remove or rename
+    // another's partly written stage, and the last complete rename wins.
+    internal static void PublishReceipt(SafeFileHandle directory, string name, ReadOnlySpan<byte> contents,
+        bool uniqueStage = false)
     {
         RequireReceiptName(name);
-        string staged = "." + name + ".stage";
+        string staged = "." + name +
+            (uniqueStage ? "." + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)) : "") +
+            ".stage";
         RemoveReceipt(directory, staged);
         try
         {

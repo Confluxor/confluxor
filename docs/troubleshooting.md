@@ -130,6 +130,28 @@ needs remaining grant and credential validity of at least its stage bound. Newer
 senders append `receivedBytes=N`, which shows whether any response body had
 arrived.
 
+## Personal Build call cancelled just after a catalogue observation
+
+Symptom: a personal Build stage stops with `Subscription response interrupted: …
+status=Cancelled` well before its bound. A `dispatch-input` governance record with
+outcome Denied follows within about a second of a catalogue observation that
+rewrote `personal-subscription-qualification.json`. The stage stays
+ReconciliationRequired with `UncertainDispatch` and keeps its assumed output
+reservation.
+
+Cause: runtimes before the qualification-refresh correction could read an atomic
+receipt renewal as lost authority. A reader that opened the former receipt saw no
+remaining link, or a renewal observed after the poll's sampled instant looked like
+future evidence. The in-flight watcher then cancelled the call.
+
+Remedy: install a runtime with the correction. The cancelled request was sent, so
+never treat it as unsent; it keeps its hold, and no output can be accepted for it
+because the sender journals an outcome only with attributable usage. A stage
+recovery still obeys the run's sealed `MaximumAttempts` and stage window, so a run
+sealed with one attempt per stage cannot retry that stage. Avoid catalogue reads
+while a call is in flight when the existing observation already covers its
+deadline.
+
 ## Admitted imported Build review window
 
 If an adopted author is at Review but its personal grant or undispatched

@@ -564,6 +564,73 @@ stopped pilot.
   - `test_terminal_run_rebind.py`: 26 refused;
   - `test_blocked_run_rebind.py`: 17 refused.
 
+## Qualification refresh during an in-flight call
+
+**Finding.** On the pilot (2026-12-24), replacement F's author revision
+(dispatch `557ebd3d`) streamed 3,215,406 bytes for 263.8 s and was then
+cancelled. A catalogue observation had replaced
+`personal-subscription-qualification.json`. The in-flight authority poll
+recorded `dispatch-input` Denied 48 ms later, and the request stayed
+ReconciliationRequired with `UncertainDispatch`. Permit, lease, grant,
+credential, stream limit and receipt cover were all current.
+
+**Causes.**
+- `OpenReceipt` opens a receipt and then checks it has exactly one link. A
+  reader that opened the former receipt just before the atomic rename saw no
+  remaining link and refused it.
+- The stage authority check samples `now` once and then reads the receipt again
+  through several properties. `GrantedEngineeringGateway.Current` required
+  `VerifiedAt <= now`. A renewal observed after the sample failed it. `Quote` and
+  `RoutingFor` had the same comparison.
+- Separate processes published the receipt through one fixed stage file, so one
+  publisher could remove or rename the other's partly written stage.
+
+**Correction.**
+- `OpenReceipt` reads the name again, at most eight times, only when the opened
+  receipt has no remaining link.
+- `QualifiedGateway.QualifiedBy(now)` bounds a catalogue route renewed in place by
+  its epoch's activation instant. Every receipt read still refuses an observation
+  later than its clock. Signed evidence keeps its exact verification instant.
+- `RoutingFor` reads the observation and expiry together (`QualifiedGateway.Status`)
+  and evaluates at the renewed observation instant when that is later.
+- `ObserveAsync` publishes with `uniqueStage`. Other publishers are unchanged.
+
+**Verification** (`dotnet run --project
+tests/independent/v08/QualificationRefreshChecks/QualificationRefreshChecks.csproj`,
+exit 0): 18 passed, 0 failed, 0 skipped. Each part was then reverted alone and
+rebuilt; every revert fails its check:
+
+| Reverted part | Result on the previous code |
+| --- | --- |
+| superseded receipt read | 44 of 25,493 reads refused during 614 replacements |
+| in-flight instant (deterministic) | a renewal 7 ms after the sampled instant fails every stage |
+| in-flight instant (real time) | 139 of 311 polls refused during 570 renewals |
+| quote and routing | quote refused and route not proposed after the renewal |
+| unique stage files | 403 publisher or reader refusals in 690 publications |
+
+With the correction all of these are 0. Withdrawal, credential rotation, a
+removed receipt, catalogue expiry, an expired run grant, future evidence, an
+instant before activation and a hard link are still refused.
+
+**Installed** (`test_personal_build_inflight_authority.py
+CatalogueRenewedInFlight`, disposable PostgreSQL and Docker): the receipt is
+renewed about every 10 ms from t=25 s while the author is in flight.
+- Corrected runtime: exit 73, reply at t=40.0 s, no revocation, author Completed
+  and terminally settled.
+- Previous runtime (`INFLIGHT_EXPECT=baseline`): exit 75, the call closed at
+  t=25.45 s, one revocation.
+
+**Recovery of F.** No duplicate accepted result is possible for `557ebd3d`. The
+sender journals an outcome only with attributable usage; the cancelled stream had
+none, and the outcome journal accepts only Succeeded output with usage. The job
+keeps its hold, and the per-job sender claim prevents a resend. A stage recovery
+cannot retry it, however:
+- F's sealed policy allows one attempt on every stage, and
+  `BuildStageRecovery.Matches` refuses attempt 2 after a sent attempt (in the
+  workflow and in the scheduler transaction);
+- the revision stage closed at its availability plus 1,020 s;
+- a Revising run has no execution renewal or sender rebind path.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

@@ -164,6 +164,17 @@ public sealed class QualifiedGateway
     internal bool ReconciliationCurrent => BaseCurrent;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
     internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
+    // The route's qualification had begun by `now`. A personal catalogue receipt is renewed in place by a later
+    // observation of the same epoch, so the latest observation can postdate a `now` the caller sampled before the
+    // renewal landed: it is a renewal, not evidence from the future. Such a route is bounded by its activation
+    // instant instead, which every admissible receipt follows. Each receipt read still refuses an observation
+    // later than its own clock, and Current still requires the latest observation to have happened.
+    internal bool QualifiedBy(DateTimeOffset now) => CatalogueRefresh is not null && InstallationCatalogueQualification
+        ? QuoteValidFrom <= now : VerifiedAt <= now;
+    // The latest observation and its expiry from one read, so a renewal cannot pair one receipt's instant with
+    // another's expiry.
+    internal (DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt) Status =>
+        CurrentCatalogue() is { } catalogue ? (catalogue.ObservedUtc, catalogue.ExpiresUtc) : (Evidence.VerifiedAt, Evidence.StatusExpiresAt);
     // The selected provider credential epoch is still the activated one (not fenced or withdrawn).
     // It says nothing about whether the provider grant or the catalogue observation is current.
     internal bool CredentialEpochCurrent => !DormantMetadataOnly && CredentialEpoch?.Invoke() != false;

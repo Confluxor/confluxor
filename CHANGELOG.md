@@ -1,5 +1,31 @@
 # Changelog
 
+- Keep a personal Build call running while its catalogue qualification is
+  renewed. Replacement F's author revision (run `8c5a8283`) was cancelled after
+  263.8 s, 48 ms after a catalogue observation replaced the qualification
+  receipt. The scheduler's one-second in-flight authority poll judged the route
+  not current. Two transient gaps let an atomic renewal look like lost authority:
+  - A reader that opened the former receipt just before the rename found it with
+    no remaining link and refused it. `PosixPrivateStorage.OpenReceipt` now
+    reads the name again, at most eight times, only in that case. Owner, mode, a
+    hard link and a missing receipt are still refused at once.
+  - The poll samples `now` once, then reads the receipt again. A renewal observed
+    after that sample looked like evidence from the future. A catalogue route
+    renewed in place is now qualified from its epoch's activation instant
+    (`QualifiedGateway.QualifiedBy`). Every receipt read still refuses an
+    observation later than its own clock. Stage authority, member quotes and
+    routing use it. Routing reads the observation and its expiry together and
+    evaluates at the renewed observation instant when that is later.
+
+  Concurrent publishers of the receipt (the Host's renewal and an operator's
+  catalogue read) now stage separate files, so neither can remove or rename the
+  other's partly written stage. Withdrawal, credential rotation, a removed
+  receipt, expiry, an expired run grant and future evidence still stop an
+  in-flight call on the next poll. New checks `QualificationRefreshChecks` (18,
+  registered as `native-qualification-refresh`) and installed scenario
+  `CatalogueRenewedInFlight` (registry 13 → 14 bodies) reproduce every gap on
+  the previous code.
+
 - Serialize generated Build stage requests and the subscription transport
   envelope with compact JSON (`CompactJson`, C1). The default encoder wrote
   HTML-sensitive characters and all non-ASCII text as `\uXXXX`, so source nested
