@@ -51,6 +51,8 @@ public static class BuildStageRole
     public static bool IsReview(string? role) => TryParse(role, out var stage, out _) && stage is BuildStage.Review or BuildStage.ReviewRevision;
     public static bool IsAuthorRevision(string? role) => TryParse(role, out var stage, out _) && stage == BuildStage.AuthorRevision;
 
+    public static bool IsRevision(string? role) => TryParse(role, out _, out var ordinal) && ordinal > 0;
+
     /// <summary>The sealed grant a role runs under. Every revision round uses the round-1 revision grants.</summary>
     public static string Grant(string role) => !TryParse(role, out var stage, out _) ? role :
         stage switch { BuildStage.AuthorRevision => AuthorRevisionName, BuildStage.ReviewRevision => ReviewRevisionName, _ => role };

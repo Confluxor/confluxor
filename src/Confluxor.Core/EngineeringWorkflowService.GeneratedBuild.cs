@@ -427,7 +427,8 @@ public sealed partial class EngineeringWorkflowService
             }
             var lifecyclePolicy = intent?.Intent.Policy.BuildPolicy;
             DateTimeOffset? finishBy = null;
-            var stageKind = stageOutputs is null ? null : BuildStageAttempt.First(work.Id, role, "")?.Stage;
+            var stagePosition = stageOutputs is null ? null : BuildStageAttempt.First(work.Id, role, "");
+            var stageKind = stagePosition?.Stage;
             if (stageOutputs is not null && BuildStageAttempt.First(work.Id, role, "") is { } stageIdentity &&
                 await stageOutputs.ReadBuildStageOutputAsync(intent!, stageIdentity.Stage, stageIdentity.Ordinal, ct) is { } acceptedOutput)
             {
@@ -513,7 +514,7 @@ public sealed partial class EngineeringWorkflowService
                         // blocks with the deadline reason (as an approved recovery would find), instead of
                         // remaining in its stage indefinitely. The attempt, its zero settlement and history stay.
                         if (senderConfirmedNotSent && stageRecovery is null && stageKind is { } unsentStage)
-                            await ReadDeadlinesAsync(unsentStage, ct, registeringSuccessor: true);
+                            await ReadDeadlinesAsync(unsentStage, ct, registeringSuccessor: true, ordinal: stagePosition?.Ordinal);
                         return (new(SchedulingStatus.Deferred, senderConfirmedNotSent ? SchedulingReason.PolicyDeferred : pending.Reason,
                             parent), default, null);
                     }
@@ -562,7 +563,7 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stageRecovery is not null && !registeringSuccessor)
                 return (priorRecovery == stageRecovery ? new(SchedulingStatus.AlreadyApplied, Job: parent) : Unavailable(), default, null);
-            var launchWindow = stageKind is { } nextStage ? await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor) : null;
+            var launchWindow = stageKind is { } nextStage ? await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor, stagePosition?.Ordinal) : null;
             if (stageKind is not null && launchWindow is null) return (Unavailable(), default, null);
             var authorityReason = await CheckStageWindowAsync(role, ct, launchWindow);
             if (authorityReason != BuildReasonCode.None)
@@ -688,7 +689,7 @@ public sealed partial class EngineeringWorkflowService
                 TimeSpan lease;
                 if (stageKind is { } dispatchStage)
                 {
-                    if (await ReadDeadlinesAsync(dispatchStage, ct, stored.EnqueuedAt) is not { } dispatchWindow)
+                    if (await ReadDeadlinesAsync(dispatchStage, ct, stored.EnqueuedAt, ordinal: stagePosition?.Ordinal) is not { } dispatchWindow)
                         return (Unavailable(), default, null);
                     finishBy = dispatchWindow.FinishBy;
                     lease = dispatchWindow.GrantExpiresAt - dispatchWindow.FinishBy +
@@ -809,13 +810,14 @@ public sealed partial class EngineeringWorkflowService
         }
 
         async Task<BuildAttemptDeadlines?> ReadDeadlinesAsync(BuildStage stage, CancellationToken ct,
-            DateTimeOffset? queuedAt = null, bool registeringSuccessor = false)
+            DateTimeOffset? queuedAt = null, bool registeringSuccessor = false, int? ordinal = null)
         {
             if (stageOutputs is null || intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
                 await stageOutputs.ReadBuildStageClockAsync(intent.Intent, ct) is not { } stageClock) return null;
-            if (stageClock.Deadlines(lifecycle, stage, registeringSuccessor ? stageClock.ObservedAt : queuedAt) is { } deadlines)
+            if (stageClock.Deadlines(lifecycle, stage, registeringSuccessor ? stageClock.ObservedAt : queuedAt, ordinal) is { } deadlines)
                 return deadlines;
-            if (stageClock.Stage == stage && storage is IBuildRunFaultStore faults)
+            if (stageClock.Stage == stage && (ordinal is null || ordinal == stageClock.Ordinal) &&
+                storage is IBuildRunFaultStore faults)
                 await faults.RecordBuildRunFaultAsync(intent.Intent,
                     stageClock.Revoked ? BuildReasonCode.AuthorityRevoked :
                     stageClock.ObservedAt >= stageClock.AdmittedAt.AddSeconds(lifecycle.RunSeconds)

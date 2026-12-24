@@ -148,6 +148,12 @@ internal static class BuildLifecycleChecks
             new EngineeringStageGrant(role, "fixture", "model", ExecutionFunding.Local, 0, 8192))]);
         Require(graph.Find("author-revision-3")?.Role == "author-revision" && graph.Find("review-revision-2")?.Role == "review-revision" &&
             graph.Find("author-revision-9") is null, "later rounds run under the sealed revision grants");
+        Require(roles.All(role => BuildStageRole.IsRevision(role) == role.Contains("revision", StringComparison.Ordinal)) &&
+            !BuildStageRole.IsRevision("coauthor") && !BuildStageRole.IsRevision("author-revision-9"), "every round counts as a revision");
+        var second = new BuildStageClock(BuildRunState.Revising, BuildStage.AuthorRevision, now, now, now) { Ordinal = 2 };
+        Require(second.Deadlines(policy, BuildStage.AuthorRevision, ordinal: 2) is not null &&
+            second.Deadlines(policy, BuildStage.AuthorRevision, ordinal: 1) is null,
+            "an earlier round cannot start once a later round is current");
         Console.WriteLine("PASS configurable Build revision rounds");
     }
 

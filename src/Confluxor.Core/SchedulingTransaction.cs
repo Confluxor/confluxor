@@ -189,7 +189,9 @@ public sealed partial class SchedulingTransaction
 
         if (verificationOnly && (clarifications.LastOrDefault(entry => entry.JobId == id) is not { } checkpoint ||
             !(GeneratedStageSettled(job, checkpoint, "author") && GeneratedStageSettled(job, checkpoint, "review") ||
-              GeneratedStageSettled(job, checkpoint, "author-revision") && GeneratedStageSettled(job, checkpoint, "review-revision"))))
+              Enumerable.Range(1, BuildStageRole.MaximumRevisionRounds).Any(round =>
+                  GeneratedStageSettled(job, checkpoint, BuildStageRole.AuthorRevision(round)) &&
+                  GeneratedStageSettled(job, checkpoint, BuildStageRole.ReviewRevision(round))))))
             return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied, job);
 
         if (!verificationOnly && RateReconsideration(job.Work.ProviderId, registered?.Capacity) is { } retryAt)

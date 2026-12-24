@@ -133,7 +133,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
             if (starting)
             {
                 if (BuildStageAttempt.First(parent, role, reference[(reference.LastIndexOf(':') + 1)..]) is not { } attempt ||
-                    !await BuildStageStartCurrentAsync(db, build, attempt.Stage, token, job, recoveryRegistration)) return false;
+                    !await BuildStageStartCurrentAsync(db, build, attempt.Stage, token, job, recoveryRegistration, attempt.Ordinal)) return false;
             }
             else if (await ReadBuildStageClockAsync(db, build, policy.Digest(), token) is not { Revoked: false }) return false;
         }
@@ -227,12 +227,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
     }
 
     private static async Task<bool> BuildStageStartCurrentAsync(Session db, EngineeringRunIntent intent, BuildStage stage,
-        CancellationToken token, Guid? job = null, bool recoveryRegistration = false)
+        CancellationToken token, Guid? job = null, bool recoveryRegistration = false, int? ordinal = null)
     {
         if (intent.Policy.BuildPolicy is not { } policy ||
             await ReadBuildStageClockAsync(db, intent, policy.Digest(), token) is not { } clock) return false;
         var queuedAt = job is { } id ? (await ReadAuthorityJobAsync(db, id, token))?.EnqueuedAt : null;
-        return clock.Deadlines(policy, stage, queuedAt ?? (recoveryRegistration ? clock.ObservedAt : null)) is not null;
+        return clock.Deadlines(policy, stage, queuedAt ?? (recoveryRegistration ? clock.ObservedAt : null), ordinal) is not null;
     }
 
     private static async Task<bool> MayCancelEngineeringIntentAsync(Session db,

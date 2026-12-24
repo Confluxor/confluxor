@@ -180,9 +180,10 @@ public readonly record struct BuildStageClock(BuildRunState State, BuildStage St
         Stage is BuildStage.PushBranch or BuildStage.CreateDraft && ObservedAt < AdmittedAt.AddSeconds(policy.RunSeconds) &&
         ObservedAt < StageAvailableAt.AddSeconds(policy.Stage(Stage).ScheduleToCloseSeconds);
 
-    public BuildAttemptDeadlines? Deadlines(BuildExecutionPolicy policy, BuildStage requested, DateTimeOffset? queuedAt = null)
+    public BuildAttemptDeadlines? Deadlines(BuildExecutionPolicy policy, BuildStage requested, DateTimeOffset? queuedAt = null,
+        int? ordinal = null)
     {
-        if (Revoked || requested != Stage || State is not (BuildRunState.SourceSealed or BuildRunState.Authoring or BuildRunState.Reviewing or
+        if (Revoked || requested != Stage || ordinal is { } expected && expected != Ordinal || State is not (BuildRunState.SourceSealed or BuildRunState.Authoring or BuildRunState.Reviewing or
             BuildRunState.Revising or BuildRunState.Verifying or BuildRunState.CandidateReady or BuildRunState.Publishing) ||
             queuedAt < StageAvailableAt) return null;
         var limits = policy.Stage(requested);

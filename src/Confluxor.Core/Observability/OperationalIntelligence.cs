@@ -258,7 +258,7 @@ public static partial class OperationalIntelligence
                         dispatched.Count(e => e.InputTokens.HasValue), dispatched.Count(e => e.OutputTokens.HasValue));
                 }).ToImmutableArray(),
             FailedRunUsd = CompleteCost(effects.Where(e => failedIds.Contains(e.Run))),
-            RevisionUsd = CompleteCost(effects.Where(e => e.Role.EndsWith("-revision", StringComparison.Ordinal))),
+            RevisionUsd = CompleteCost(effects.Where(e => BuildStageRole.IsRevision(e.Role))),
             ReviewUsd = CompleteCost(effects.Where(e => BuildStageRole.IsReview(e.Role))),
             RetryUsd = entries.Any(e => e.Effect.Claims > 1 && e.Effect.Metered && e.Effect.Dispatch.HasValue) ? null : CompleteCost(entries.Where(e => e.Work.Inputs.FallbackFrom.HasValue).Select(e => e.Effect)),
             UnattributableRetriedJobs = effects.Count(e => e.Claims > 1 && e.Metered && e.Dispatch.HasValue),

@@ -272,7 +272,7 @@ public sealed partial class EngineeringWorkflowService
             if (stage is null && BuildStageRole.TryParse(role, out _, out var round) && round > 1) continue;
             var checkpoint = stage is null ? null : snapshot.Clarifications.LastOrDefault(c => c.JobId == stage.Work.Id)?.Inputs;
             var waiting = parent.State is ScheduledState.Completed or ScheduledState.Rejected or ScheduledState.Cancelled
-                ? "NotRun" : role.EndsWith("-revision", StringComparison.Ordinal) ? "Conditional" : "Pending";
+                ? "NotRun" : BuildStageRole.IsRevision(role) ? "Conditional" : "Pending";
             var described = Describe(role, EngineeringStageGraph.Prerequisites(role, parallel), stage, graph?.Find(role),
                 checkpoint, stage?.State.ToString() ?? waiting, stage?.Work.WorkReference.Split(':')[4]);
             if (role == "author" && adopted is not null && stage is null)
