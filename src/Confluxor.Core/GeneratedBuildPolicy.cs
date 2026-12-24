@@ -259,6 +259,8 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     {
         var tree = (previous?.CandidateFiles ?? Baseline.BaseFiles).ToBuilder();
         var touched = new HashSet<string>(StringComparer.Ordinal);
+        // A qualified personal author may repeat a file it leaves alone. That edit changes nothing, so it is ignored.
+        var ignoresUnchanged = unapplied is not null || previous is null && EffectiveSubscriptionInputLimits is not null;
         foreach (var edit in edits.EnumerateArray())
         {
             var rename = Exact(edit, "path", "beforeSha256", "renameTo");
@@ -325,8 +327,8 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             tree[path] = [.. after];
         }
         var result = Baseline with { CandidateFiles = tree.ToImmutable() };
-        // A revision that withdraws every change proposes nothing.
-        if (previous is not null && result.CandidateFiles.Count == Baseline.BaseFiles.Count &&
+        // An answer that withdraws or repeats everything proposes nothing.
+        if ((previous is not null || ignoresUnchanged) && result.CandidateFiles.Count == Baseline.BaseFiles.Count &&
             result.CandidateFiles.All(file => Baseline.BaseFiles.TryGetValue(file.Key, out var original) &&
                 original.AsSpan().SequenceEqual(file.Value.AsSpan()))) return null;
         return EngineeringBuild.Valid(result) ? result : null;
@@ -335,7 +337,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         bool Withdraw(string path, ImmutableArray<byte> original)
         {
             if (previous is null || previous.CandidateFiles.TryGetValue(path, out var changed) &&
-                changed.AsSpan().SequenceEqual(original.AsSpan())) return false;
+                changed.AsSpan().SequenceEqual(original.AsSpan())) return ignoresUnchanged;
             tree[path] = original;
             return true;
         }
@@ -382,7 +384,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     private static string? ReplaceMatching(string path, string? text, JsonElement replacements,
         ImmutableArray<UnappliedBuildEdit>.Builder unapplied)
     {
-        if (replacements.ValueKind != JsonValueKind.Array || replacements.GetArrayLength() is 0 or > MaximumReplacements) return null;
+        if (replacements.ValueKind != JsonValueKind.Array || replacements.GetArrayLength() > MaximumReplacements) return null;
         var source = text ?? "";
         var found = new List<(int Index, int Start, int End, string Find, string Text)>();
         var refused = new SortedDictionary<int, UnappliedBuildEdit>();

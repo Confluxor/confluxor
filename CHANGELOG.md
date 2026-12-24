@@ -7,6 +7,10 @@
   error is recorded as a revision request, never as an approval. Runs sealed with
   `compactRevisions` state the limits to the reviewer. Other review routes keep their
   exact rules and requests. No migration is needed.
+- Ignore an edit that repeats an unchanged file, or that lists no replacement, in the
+  first proposal of a qualified personal Build or in a compact revision. It ended the
+  run as `ArtifactIntegrityError`. An answer that changes nothing else is still refused
+  as a first proposal.
 - Accept a renewed listener certificate on an enrolled personal subscription
   receiver. The certificate must keep the enrolled key and name and end later, and
   the enrolled certificate is retained as `listener.enrolled.pem`. Previously the

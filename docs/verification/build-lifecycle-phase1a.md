@@ -1289,8 +1289,13 @@ parser refused any text above 512, a limit the request never stated, and the dec
 was recorded as invalid. The run stays as recorded.
 
 A qualified personal review may now contain longer texts, line breaks, more than eight
-findings and a finding about a writable file that the candidate left alone. The
+findings and a finding about a supplied file that the candidate left alone. The
 decision keeps the eight most severe findings, and the next author receives the
 complete review. `CompactRevisionChecks` covers each accepted and refused form and the
 unchanged rules of other routes. `TypedNativeCompactRevisions` uses findings above the
 former limit.
+
+The same survey found that an author ended a run by repeating an unchanged file or by
+listing no replacement for a file. A first proposal of a qualified personal Build and a
+compact revision now ignore such an edit. This replaces one earlier check in
+`CompactRevisionChecks`, which had required an empty replacement list to be refused.

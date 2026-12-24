@@ -130,7 +130,7 @@ internal static class CompactRevisionChecks
                          "src/Code.cs#0:overlapping src/Code.cs#1:overlapping src/Code.cs#2:overlapping"),
                      ([("one", "x"), ("one", "y")], first, "src/Code.cs#0:overlapping src/Code.cs#1:overlapping"),
                      ([("One", "x"), ("one  two", "y"), ("end\r\n", "z")], first, "src/Code.cs#0:missing src/Code.cs#1:missing src/Code.cs#2:missing"),
-                     ([("base code", "x")], first, "src/Code.cs#0:missing"),
+                     ([("base code", "x")], first, "src/Code.cs#0:missing"), ([], first, ""),
                      ([("one ", "1 "), ("two", "2")], "1 2\nthree \"four\"\naaa\nend\n", ""),
                      ([("one", "one")], first, "")
                  })
@@ -142,6 +142,16 @@ internal static class CompactRevisionChecks
         Require(Same(untouched!.Candidate, previous) && Left(untouched) == "src/Other.cs#0:missing",
             "text that previousEdits did not supply is never matched, and the previous candidate stays");
 
+        // A repeated original file or an empty list changes nothing. An answer that holds nothing else still proposes nothing.
+        var repeated = Revise(Full(other, "base other\n"), Swap(code, ("one", "1")), Swap(notes));
+        Require(Text(repeated, code) == "1 two\nthree \"four\"\naaa\nend\n" && Text(repeated, other) == "base other\n" &&
+            Text(repeated, notes) == Text(new(previous, []), notes) && Left(repeated) == "" &&
+            Same(Revise(Full(other, "base other\n"))!.Candidate, previous) &&
+            policy.ApplyRevision(Response(Full(other, "base other\n"), Swap(code, ("one", "1"))), previous) is null,
+            "a compact revision may repeat a file it leaves alone");
+        Require(Same(policy.Apply(Response(Full(code, first), Full(notes, "new excerpt\n"), Full(other, "base other\n")))!, previous) &&
+            policy.Apply(Response(Full(other, "base other\n"), Full(notes, "EXCERPT\n"))) is null, "so may a first proposal that changes something");
+
         var wrongPreimage = Swap(code, ("one", "1")); wrongPreimage["beforeSha256"] = new string('0', 64);
         var outside = Swap(code, ("one", "1")); outside["path"] = "src/Elsewhere.cs";
         var mixed = Swap(code, ("one", "1")); mixed["utf8"] = "both";
@@ -149,7 +159,7 @@ internal static class CompactRevisionChecks
         foreach (var (reason, response) in new (string, string)[]
                  {
                      ("a wrong preimage", Response(wrongPreimage)), ("an unauthorized path", Response(outside)), ("two edit forms", Response(mixed)),
-                     ("an extra member", Response(extra)), ("an empty find", Response(Swap(code, ("", "x")))), ("no replacement", Response(Swap(code))),
+                     ("an extra member", Response(extra)), ("an empty find", Response(Swap(code, ("", "x")))),
                      ("a null list", Response(Edit(code, "replacements", null))), ("too many", Response(Swap(code, [.. Enumerable.Range(0, 257).Select(n => ("m" + n, "x"))]))),
                      ("a control character", Response(Swap(code, ("one", "\u0007")))), ("a control character that would not apply", Response(Swap(code, ("absent", "\u0007")))),
                      ("two edits of one path", Response(Swap(code, ("one", "1")), Swap(code, ("two", "2")))), ("no edit", Response()),
@@ -201,12 +211,12 @@ internal static class CompactRevisionChecks
     // Run H ended because one finding of a revision request had 518 characters, a limit its reviewer was never told.
     private static void CheckDetailedReviews()
     {
-        const string changed = "src/Code.cs", unchanged = "src/Other.cs";
+        const string changed = "src/Code.cs", unchanged = "src/Other.cs", readOnly = "src/Client.cs";
         ImmutableArray<byte> bytes = [.. "base\n"u8];
         var files = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add(changed, bytes).Add(unchanged, bytes);
         var qualified = new GeneratedBuildPolicy(new(Guid.Parse("11111111-2222-3333-4444-555555555555"), "revision",
-            ImmutableDictionary<string, string>.Empty.Add("66666666-7777-8888-9999-aaaaaaaaaaaa", new string('a', 64)), files, files,
-            ["fixture-check"], TimeSpan.FromSeconds(30)), [changed, unchanged])
+            ImmutableDictionary<string, string>.Empty.Add("66666666-7777-8888-9999-aaaaaaaaaaaa", new string('a', 64)),
+            files.Add(readOnly, bytes), files.Add(readOnly, bytes), ["fixture-check"], TimeSpan.FromSeconds(30)), [changed, unchanged])
         {
             ProposalVersion = 3, RemoteWorkspacePaths = true, VerificationPolicyDigest = new string('b', 64),
             MaximumResponseBytes = 262144, EffectiveSubscriptionInputLimits = new(65536, 524288)
@@ -227,7 +237,8 @@ internal static class CompactRevisionChecks
         foreach (var (reason, finding) in new (string, JsonObject)[]
                  {
                      ("a text of 518 characters", Finding(text: new string('x', 518))), ("a long request", Finding(change: new string('x', 8192))),
-                     ("lines and tabs", Finding(text: "first\r\n\tsecond")), ("a writable file the candidate left alone", Finding(path: unchanged))
+                     ("lines and tabs", Finding(text: "first\r\n\tsecond")), ("a writable file the candidate left alone", Finding(path: unchanged)),
+                     ("a supplied read-only file", Finding(path: readOnly))
                  })
             Require(Kept("revise", finding) && Read(ordinary, "revise", finding) is null, "only a qualified personal review may contain " + reason);
         foreach (var (reason, finding) in new (string, JsonObject)[]
@@ -247,7 +258,8 @@ internal static class CompactRevisionChecks
             Kept("accept", Finding("warning")) && Read(qualified, "revise") is null, "an acceptance that reports an error is never an approval");
 
         string Contract(bool stated) => SourceProposalReview.WorkspaceRequest(qualified, diff, [], [], true, stated)["responseContract"]!.GetValue<string>();
-        Require(Sha(Contract(false)) == "8d91f4e9016a7cf2aafb025de2539b98538b8c4fc927342320667db25be1f329" && Contract(true) == Contract(false) + SourceProposalReview.LimitsContract,
+        Require(Sha(Contract(false)) == "8d91f4e9016a7cf2aafb025de2539b98538b8c4fc927342320667db25be1f329" && Contract(true) == Contract(false).Replace("a changed path", "a path copied from writable", StringComparison.Ordinal) +
+            SourceProposalReview.LimitsContract,
             "the limits are stated only in a run sealed with compact revisions: " + Sha(Contract(false)));
         Console.WriteLine("PASS detailed reviews");
     }
