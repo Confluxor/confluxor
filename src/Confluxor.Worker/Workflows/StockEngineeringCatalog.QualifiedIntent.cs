@@ -221,14 +221,18 @@ public sealed partial class StockEngineeringCatalog
     /// The sectioned form of a stage request. The next round must carry the complete edits again, so a revising author
     /// also learns how much edited text the same limit can still hold.
     /// </summary>
-    private static string? SectionedStagePrompt(QualifiedGateway route, JsonObject request, SubscriptionInputLimits? effectiveInput)
+    private static string? SectionedStagePrompt(QualifiedGateway route, JsonObject request, SubscriptionInputLimits? effectiveInput) =>
+        route.LocalSubscriptionLimits is { } limits
+            ? SectionedStagePrompt(route.Route.Model, request, effectiveInput is null ? limits : limits.Tighten(effectiveInput),
+                route.PersonalBuildBudget is not null) : null;
+
+    internal static string? SectionedStagePrompt(string model, JsonObject request, SubscriptionInputLimits limits, bool personalBuild)
     {
-        if (route.LocalSubscriptionLimits is not { } limits || SectionedRequest.Serialize(request) is not { } prompt) return null;
+        if (SectionedRequest.Serialize(request) is not { } prompt) return null;
         if (request["previousEdits"] is not JsonArray previous) return prompt;
-        var maximum = (effectiveInput is null ? limits : limits.Tighten(effectiveInput)).MaximumSerializedBytes;
         var edited = previous.Sum(edit => edit?["utf8"] is JsonValue text && text.TryGetValue<string>(out var utf8)
             ? Encoding.UTF8.GetByteCount(utf8) : 0);
-        var spare = maximum - OpenAiResponsesProvider.SubscriptionPayload(route.Route.Model, prompt).Length -
+        var spare = limits.MaximumSerializedBytes - OpenAiResponsesProvider.SubscriptionPayload(model, prompt).Length -
             Math.Max(0, RevisionEvidenceReserveBytes - Evidence("review") - Evidence("failedChecks"));
         var room = Math.Max(0, edited + (spare > 0 ? spare * 9 / 10 : spare));
         var bounded = (JsonObject)request.DeepClone();
@@ -240,7 +244,10 @@ public sealed partial class StockEngineeringCatalog
                 "UTF-8 size of that text, measured like previousEdits, within maximumUtf8Bytes, or the run stops. Consolidate " +
                 "text to stay within it. This limit does not relax any requirement, test or finding."
         };
-        return SectionedRequest.Serialize(bounded);
+        // The note itself must not push a request over the limit that fits without it.
+        return SectionedRequest.Serialize(bounded) is { } noted &&
+            ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, noted, limits, personalBuild) == SubscriptionPayloadFit.Fits
+                ? noted : prompt;
 
         int Evidence(string field) => request[field] is { } evidence ? CompactJson.SerializeToUtf8Bytes(evidence).Length : 0;
     }

@@ -5,6 +5,7 @@ using Confluxor.Core;
 using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Inference;
+using Confluxor.Worker.Workflows;
 
 // Adversarial and exact-boundary coverage for compact stage requests and their sender permit (C1) and for the
 // classification that lets a Build block with InputLimitExceeded instead of a deadline (C2).
@@ -172,6 +173,22 @@ Check(OpenAiResponsesProvider.SubscriptionPayload(model, SectionedRequest.Serial
     "the sectioned form of quoted source is smaller than the compact form");
 Check(ContextDisclosure.ContainsCredential(SectionedRequest.Serialize(new JsonObject
     { ["a"] = new string('x', 600) + "\n-----BEGIN RSA PRIVATE KEY-----" })), "credential screening still sees sectioned text");
+
+// 4c. A revising author learns the edited text that still fits, but the note never pushes a fitting request over the limit.
+var revision = new JsonObject { ["stage"] = "author-v3", ["previousEdits"] = new JsonArray(
+    new JsonObject { ["path"] = "a", ["utf8"] = new string('"', 9000) + "é" }, new JsonObject { ["path"] = "removed", ["utf8"] = null }) };
+var bare = SectionedRequest.Serialize(revision)!;
+var bareBytes = OpenAiResponsesProvider.SubscriptionPayload(model, bare).Length;
+var roomy = ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, revision, new(32768, bareBytes + 20000), true)!);
+Check(roomy["editRoom"]?["previousEditsUtf8Bytes"]?.GetValue<int>() == 9002 &&
+    roomy["editRoom"]!["maximumUtf8Bytes"]!.GetValue<int>() == 9002 + (20000 - 7168) * 9 / 10, "the stated room follows from the limit");
+Check(StockEngineeringCatalog.SectionedStagePrompt(model, revision, new(32768, bareBytes), true) == bare &&
+    StockEngineeringCatalog.SectionedStagePrompt(model, revision, new(32768, bareBytes + 100), true) == bare,
+    "a request that fits only without the note is sent without it");
+Check(!ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, fRequest, new(32768, 262144), true)!).ContainsKey("editRoom"),
+    "a reviewer receives no edit room");
+Check(ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, revision, new(32768, 262144), true)!).ContainsKey("editRoom"),
+    "the personal Build route's 262144-byte limit keeps the note");
 
 // 5. Exact byte and word boundaries are measured on the compact transmitted bytes.
 var limits = new SubscriptionInputLimits(2000, 16384);

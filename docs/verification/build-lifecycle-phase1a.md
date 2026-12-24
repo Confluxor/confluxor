@@ -842,7 +842,7 @@ JSON is now sent in a sectioned form. Its long strings follow the JSON line in
 marked sections, so they are escaped once instead of twice. The content is
 complete. A request that fits keeps its earlier bytes, so registered stages
 resolve unchanged. A revising author also receives `editRoom`, the edited text the
-same limit can still hold. If the sectioned form exceeds the limit too, the run
+same limit can still hold, unless that note would itself exceed the limit. If the sectioned form exceeds the limit too, the run
 still blocks with `InputLimitExceeded`. An admitted stage renewal without a
 dispatch, and the sender rebind guard, now accept that block when the stage was
 never registered.
