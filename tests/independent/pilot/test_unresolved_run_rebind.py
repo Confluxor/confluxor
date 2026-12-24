@@ -62,14 +62,14 @@ subprocess.run([str(args.dotnet), str(assembly), str(policy_path), str(sql)],
                check=True, capture_output=True, text=True, timeout=60)
 guard = " ".join(sql.read_text().splitlines())
 assert not any(word in guard.upper() for word in (" UPDATE ", " INSERT ", " DELETE ", " DROP ", " ALTER "))
-run_marker = "AND NOT ((j.state=6 AND j.terminal_confirmed AND j.governed AND j.claims=0"
+run_marker = "AND NOT ((j.state=6 AND j.terminal_confirmed AND j.governed AND j.claims=(SELECT count(DISTINCT own.lease_epoch)"
 stage_marker = "AND NOT ((j.provider_id="
 assert guard.count(run_marker) == 1, "cancelled-run exemption missing from the generated guard"
 assert guard.count(stage_marker) == 1, "unresolved-request exemption missing from the generated guard"
 # The waiting-run exemption, for the run job and for the unresolved request's parent; disabled, only the cancelled-run
 # and unresolved-request exemptions above remain.
-waiting_markers = (f"AND NOT ((j.state={QUEUED} AND j.governed AND j.claims=0",
-                   f"OR (parent.state={QUEUED} AND parent.governed AND parent.claims=0")
+waiting_markers = (f"AND NOT ((j.state={QUEUED} AND j.governed AND j.claims=(SELECT count(DISTINCT own.lease_epoch)",
+                   f"OR (parent.state={QUEUED} AND parent.governed AND parent.claims=(SELECT count(DISTINCT own.lease_epoch)")
 assert all(guard.count(m) == 1 for m in waiting_markers), "waiting-run exemption missing from the generated guard"
 without_waiting = guard
 for marker in waiting_markers:
@@ -230,7 +230,7 @@ try:
     # Each new clause carries the decision on the real history: removing or tightening one refuses.
     tightened = {
         "run-exemption-absent": (run_marker, "AND NOT (false AND (j.state=6 AND j.terminal_confirmed AND j.governed "
-                                             "AND j.claims=0"),
+                                             "AND j.claims=(SELECT count(DISTINCT own.lease_epoch)"),
         "stage-exemption-absent": (stage_marker, "AND NOT (false AND (j.provider_id="),
         "assumed-ceiling-excluded": ("r.settlement_basis=2", "r.settlement_basis=-2"),
     }

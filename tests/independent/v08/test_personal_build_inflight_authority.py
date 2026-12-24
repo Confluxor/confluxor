@@ -1388,6 +1388,11 @@ class InflightScenario(funded.FundedImportedBuild):
             self.assertEqual("Durable checkpoint Verifying/Verify (None)", run("resume", 75))
             if number < rounds:
                 self.assertEqual("Durable checkpoint Revising/AuthorRevision (None)", run("resume", 75))
+                # The sender rebind guard relies on this: each claim keeps its own reservation, released at zero use.
+                self.assertEqual([[str(number + 1), str(number + 1), "0"]], self.query(
+                    "SELECT job.claims, count(DISTINCT own.lease_epoch), count(*) FILTER (WHERE own.held_amount<>0 OR "
+                    "own.actual_amount IS DISTINCT FROM 0) FROM orchestration.scheduled_jobs job JOIN "
+                    f"accounting.resource_reservations own USING (job_id) WHERE job.job_id='{identity}' GROUP BY job.claims"))
                 self.assertEqual("Durable checkpoint Reviewing/ReviewRevision (None)", run("resume", 75))
         calls = state["calls"]
         self.assertEqual(2 + 2 * rounds, len(calls))

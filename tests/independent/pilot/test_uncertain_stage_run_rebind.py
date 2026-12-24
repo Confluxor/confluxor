@@ -63,8 +63,8 @@ assert not any(word in guard.upper() for word in (" UPDATE ", " INSERT ", " DELE
 # Clause anchors and their exact counts: the run exemption, its use for the unresolved request's parent, and the
 # unresolved-attempt requirement inside both.
 clauses = {
-    "run-exemption": (f"AND NOT ((j.state={QUEUED} AND j.governed AND j.claims=0 AND j.dispatch_id IS NULL", 1),
-    "request-exemption": (f"OR (parent.state={QUEUED} AND parent.governed AND parent.claims=0", 1),
+    "run-exemption": (f"AND NOT ((j.state={QUEUED} AND j.governed AND j.claims=(SELECT count(DISTINCT own.lease_epoch)", 1),
+    "request-exemption": (f"OR (parent.state={QUEUED} AND parent.governed AND parent.claims=(SELECT count(DISTINCT own.lease_epoch)", 1),
     "unresolved-required": ("AND EXISTS (SELECT FROM orchestration.scheduled_jobs unresolved", 2),
 }
 for name, (text, count) in clauses.items():

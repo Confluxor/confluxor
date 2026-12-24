@@ -63,6 +63,7 @@ clauses = {
                          f"OR run.stage={REVIEW_REVISION} AND run.resume_to={REVIEWING})", 2),
     "lapsed-position": (f"AND (run.stage={AUTHOR_REVISION} AND run.state={REVISING} "
                         f"OR run.stage={REVIEW_REVISION} AND run.state={REVIEWING} ", 2),
+    "released-claims": ("(own.held_amount<>0 OR own.actual_amount IS DISTINCT FROM 0)", 9),
     "earlier-only": (">= (run.stage_ordinal, run.stage::integer)", 2),
 }
 for name, (text, count) in clauses.items():
@@ -143,7 +144,18 @@ try:
     def role(job, name):
         return f"UPDATE {jobs} SET work_reference=regexp_replace(work_reference, ':[a-z0-9-]+:([A-Fa-f0-9]+)$', ':{name}:\\1') {on(job)}"
 
+    def returned(run, claims=1, held="0", actual="0"):
+        """The run job was claimed for a local check that failed: its reservation was released with zero use."""
+        return [f"INSERT INTO {reservations} SELECT '{run}', 1, account_id, reserved_amount, {held}, {actual}, "
+                f"reservation_class, settlement_basis, released_at FROM {reservations} {on(reviewed)} "
+                f"AND reserved_amount>0 LIMIT 1",
+                f"UPDATE {jobs} SET claims={claims} {on(run)}"]
+
     accepted = {
+        "waiting-after-a-failed-check": [*waiting(), *returned(settled)],
+        "lapsed-after-a-failed-check": [*lapsed(), *returned(settled)],
+        "finished-after-a-failed-check": returned(finished),
+        "settled-after-a-failed-check": returned(settled),
         "current-history": [],
         "waiting-round-2": waiting(),
         "waiting-run-deadline": waiting(reason=RUN_DEADLINE),
@@ -165,7 +177,12 @@ try:
         "successor-unconfirmed": [f"UPDATE {jobs} SET terminal_confirmed=false {on(successor)}"],
         "successor-holding": [f"UPDATE {reservations} SET settlement_basis=3, held_amount=reserved_amount, actual_amount=NULL "
                               f"{on(successor)} AND reservation_class=2 AND reserved_amount>0"],
+        "finished-claim-used": returned(finished, actual="1"),
+        "finished-claim-without-its-reservation": returned(finished, claims=2),
         # The run waiting between rounds.
+        "lapsed-claim-used": [*lapsed(), *returned(settled, actual="1")],
+        "lapsed-claim-unsettled": [*lapsed(), *returned(settled, held="reserved_amount", actual="NULL")],
+        "lapsed-claim-without-its-reservation": [*lapsed(), *returned(settled, claims=2)],
         "waiting-claimed": [*waiting(), f"UPDATE {jobs} SET claims=1 {on(settled)}"],
         "waiting-ungoverned": [*waiting(), f"UPDATE {jobs} SET governed=false {on(settled)}"],
         "waiting-other-reason": waiting(reason=REVIEW_REJECTED),

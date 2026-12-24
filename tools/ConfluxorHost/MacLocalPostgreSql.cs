@@ -432,7 +432,6 @@ internal static class MacLocalPostgreSql
                                   AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
                                       WHERE held.job_id=stage.job_id AND held.held_amount<>0))
                               AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))
-                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
                     /* A Build run whose stage attempt was sent and remains unresolved is likewise inert while it
@@ -460,7 +459,7 @@ internal static class MacLocalPostgreSql
                        stays uncertain at its full assumed ceiling. Any other unsettled, holding, foreign or ungoverned stage,
                        or any reservation, settlement or publication intent of the run itself, blocks. */
                     AND NOT (j.state IN ({{(int)ScheduledState.Cancelled}}, {{(int)ScheduledState.Rejected}})
-                        AND j.governed AND j.claims=0 AND j.dispatch_id IS NULL AND j.lease_token IS NULL
+                        AND j.governed AND {{OnlyReleasedClaims("j")}} AND j.dispatch_id IS NULL AND j.lease_token IS NULL
                         AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
                             JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
                             JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
@@ -495,7 +494,6 @@ internal static class MacLocalPostgreSql
                                       WHERE held.job_id=stage.job_id AND held.held_amount<>0))
                               AND NOT ({{FailedRunJob("j")}}
                                   AND {{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))
-                        AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
                 UNION ALL
@@ -513,16 +511,28 @@ internal static class MacLocalPostgreSql
             """;
     }
 
-    /// <summary>A governed Build run job that `run cancel` cancelled and confirmed before any claim.</summary>
+    /// <summary>
+    /// The claims of a Build run job that never left this host. A run job is claimed only for the local contained checks,
+    /// and a failed check returns the run to its author with that claim's reservations released at zero use. So each
+    /// claim must have its own released reservation, and no reservation may hold or have used anything. A job that was
+    /// never claimed must have no reservation at all.
+    /// </summary>
+    private static string OnlyReleasedClaims(string job) => $"""
+        {job}.claims=(SELECT count(DISTINCT own.lease_epoch) FROM accounting.resource_reservations own WHERE own.job_id={job}.job_id)
+            AND NOT EXISTS (SELECT FROM accounting.resource_reservations own WHERE own.job_id={job}.job_id
+                AND (own.held_amount<>0 OR own.actual_amount IS DISTINCT FROM 0))
+        """;
+
+    /// <summary>A governed Build run job that `run cancel` cancelled and confirmed, claimed at most for local checks.</summary>
     private static string CancelledRunJob(string job) => $"""
-        ({job}.state={(int)ScheduledState.Cancelled} AND {job}.terminal_confirmed AND {job}.governed AND {job}.claims=0
+        ({job}.state={(int)ScheduledState.Cancelled} AND {job}.terminal_confirmed AND {job}.governed AND {OnlyReleasedClaims(job)}
             AND {job}.dispatch_id IS NULL AND {job}.lease_token IS NULL
             AND {job}.work_reference NOT LIKE 'v02-stage:%')
         """;
 
-    /// <summary>A never-claimed Build run job that its Failed lifecycle rejected.</summary>
+    /// <summary>A Build run job, claimed at most for local checks, that its Failed lifecycle rejected.</summary>
     private static string FailedRunJob(string job) => $"""
-        ({job}.state={(int)ScheduledState.Rejected} AND NOT {job}.terminal_confirmed AND {job}.governed AND {job}.claims=0
+        ({job}.state={(int)ScheduledState.Rejected} AND NOT {job}.terminal_confirmed AND {job}.governed AND {OnlyReleasedClaims(job)}
             AND {job}.dispatch_id IS NULL AND {job}.lease_token IS NULL
             AND {job}.work_reference NOT LIKE 'v02-stage:%'
             AND EXISTS (SELECT FROM orchestration.engineering_runs failed WHERE failed.run_id={job}.job_id
@@ -539,7 +549,7 @@ internal static class MacLocalPostgreSql
     private static string WaitingRevisionRun(string job, string provider, Guid owner, Guid workspace,
         PersonalOutputAdmission policy) => $$"""
         ({{job}}.work_reference NOT LIKE 'v02-stage:%' AND {{job}}.state={{(int)ScheduledState.Queued}}
-            AND {{job}}.governed AND {{job}}.claims=0 AND {{job}}.dispatch_id IS NULL AND {{job}}.lease_token IS NULL
+            AND {{job}}.governed AND {{OnlyReleasedClaims(job)}} AND {{job}}.dispatch_id IS NULL AND {{job}}.lease_token IS NULL
             AND NOT {{job}}.terminal_confirmed
             AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
                 JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
@@ -575,7 +585,6 @@ internal static class MacLocalPostgreSql
                                 AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
                                     WHERE held.job_id=stage.job_id AND held.held_amount<>0))
                               AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))))
-            AND NOT EXISTS (SELECT FROM accounting.resource_reservations own WHERE own.job_id={{job}}.job_id)
             AND NOT EXISTS (SELECT FROM accounting.settlement_events own WHERE own.job_id={{job}}.job_id)
             AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents own WHERE own.job_id={{job}}.job_id))
         """;
@@ -592,7 +601,7 @@ internal static class MacLocalPostgreSql
     /// </summary>
     private static string RecoverableUncertainRun(string job, string provider, Guid owner, Guid workspace,
         PersonalOutputAdmission policy) => $$"""
-        ({{job}}.state={{(int)ScheduledState.Queued}} AND {{job}}.governed AND {{job}}.claims=0
+        ({{job}}.state={{(int)ScheduledState.Queued}} AND {{job}}.governed AND {{OnlyReleasedClaims(job)}}
             AND {{job}}.dispatch_id IS NULL AND {{job}}.lease_token IS NULL AND NOT {{job}}.terminal_confirmed
             AND {{job}}.work_reference NOT LIKE 'v02-stage:%'
             AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
@@ -616,7 +625,6 @@ internal static class MacLocalPostgreSql
                       AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
                           WHERE held.job_id=stage.job_id AND held.held_amount<>0))
                   AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))
-            AND NOT EXISTS (SELECT FROM accounting.resource_reservations own WHERE own.job_id={{job}}.job_id)
             AND NOT EXISTS (SELECT FROM accounting.settlement_events own WHERE own.job_id={{job}}.job_id)
             AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents own WHERE own.job_id={{job}}.job_id))
         """;

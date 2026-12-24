@@ -828,6 +828,12 @@ uses the only sealed round first, so a failed check still ends that run. A trial
 edit that sealed no round there failed and was reverted. The `schema` check did not
 run (exit 77): its pinned PGlite assets are not on this host.
 
+A failed check leaves the run job claimed once with a released, zero-use local
+reservation. The sender rebind guard refused every claimed run job, so a credential
+rotation after a failed check would have been blocked. The guard now accepts a claim
+only when it has its own released reservation and no reservation of the run job
+holds or used anything. Independent review found this gap (finding VF-1).
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`
