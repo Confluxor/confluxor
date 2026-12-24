@@ -508,7 +508,10 @@ certificate with the same key and the same name, and replace `listener.pem` and
 and pin the new settings in the engineering selection. The Worker requires the
 retained certificate to match the enrolled digest, the new one to match the
 selected digest, an identical subject, issuer and public key, and a later end.
-A listener with a new key needs a new enrollment. Refresh catalogue visibility
+A listener with a new key needs a new enrollment. The handoff credential names the
+certificate it was issued for. After a verified renewal the Worker keeps using that
+credential, and TLS accepts only the renewed certificate. Do not edit the credential
+inventory. Refresh catalogue visibility
 and rebind the disabled sender afterwards, as for an ingress upgrade.
 
 The subscription request leaves upstream generation under provider control.

@@ -364,7 +364,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
 
     internal static Credential? ReadReceiverCredential(QualifiedGateway gateway, string? raw) =>
         raw is { Length: > 0 and <= 8192 } && JsonSerializer.Deserialize<Credential>(raw, QualifiedGateway.Json) is { } auth &&
-        auth.Endpoint == gateway.Endpoint.AbsoluteUri && auth.CertificateSha256 == gateway.Evidence.CertificateSha256 &&
+        auth.Endpoint == gateway.Endpoint.AbsoluteUri && auth.CertificateSha256 == gateway.CredentialCertificateSha256 &&
         auth.Provider == gateway.Route.ProviderId && ValidToken(auth.Token) ? auth : null;
 
     internal SocketsHttpHandler CreateTransport(Func<bool>? current = null) => CreatePinnedTransport(gateway, current);

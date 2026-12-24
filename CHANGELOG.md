@@ -4,7 +4,8 @@
   receiver. The certificate must keep the enrolled key and name and end later, and
   the enrolled certificate is retained as `listener.enrolled.pem`. Previously the
   Worker refused every receiver change except the ingress, so an expiring
-  certificate could not be replaced. No migration is needed.
+  certificate could not be replaced. The enrolled handoff credential stays valid
+  after the renewal, while TLS pins the renewed certificate. No migration is needed.
 - Let a Build run be sealed with `compactRevisions` in its `buildPolicy`. Every
   revision round then states the response limit and may answer with exact
   replacements. A policy without the field keeps its bytes and digest.

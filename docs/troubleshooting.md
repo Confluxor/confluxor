@@ -1295,7 +1295,9 @@ certificate digest. The Worker accepts a new certificate only as a renewal.
 
 **Resolution.** Keep the enrolled certificate as `listener.enrolled.pem` and issue
 the new one with the same key and name and a later end. Older runtimes accept only
-an ingress change. See [listener certificate renewal](deployment/dedicated-provider-sender.md).
+an ingress change. Runtime 1.0.0-private.1060.7 accepts the renewed settings but still
+refuses the enrolled handoff credential, and stops at startup stage `engineering`
+with `configuration`. Install a later runtime; the enrollment needs no change. See [listener certificate renewal](deployment/dedicated-provider-sender.md).
 
 ## A closed recovery start refuses at personal-execution-provisioning
 

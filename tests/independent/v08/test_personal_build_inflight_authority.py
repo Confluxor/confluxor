@@ -553,9 +553,60 @@ if (action == "recover-uncertain-stage")
 '''
 
 
+def renewed_listener_composition(composition):
+    """An enrolled installation whose listener certificate was renewed with the enrolled key: the enrollment, its
+    settings and the handoff credential still name the enrolled certificate, and TLS presents the renewed one."""
+    composition = _replace_once(composition, 'var providerCustody = Env("FIXTURE_CUSTODY_DIR");',
+        'var providerCustody = Path.Combine(identityDirectory, "engineering", PersonalProviderEnrollment.RelativeRoot);\n'
+        'var providerVersions = Path.Combine(providerCustody, "versions");')
+    composition = _replace_once(composition,
+        '    var receiverSettingsBytes = JsonSerializer.SerializeToUtf8Bytes(receiverSettings, QualifiedGateway.Json);',
+        r'''    var enrolledPem = File.ReadAllBytes(Env("FIXTURE_ENROLLED_LISTENER_PEM"));
+    using var enrolledCertificate = X509Certificate2.CreateFromPem(Encoding.ASCII.GetString(enrolledPem));
+    var enrolledListener = DedicatedProviderSender.Digest(enrolledCertificate.RawData);
+    Require(enrolledListener != receiverSettings.ListenerCertificateSha256, "the fixture renews its listener certificate");
+    WritePrivate(receiverDirectory, PersonalCatalogueSelection.EnrolledListenerFile, enrolledPem);
+    var enrolledSettings = JsonSerializer.SerializeToUtf8Bytes(
+        receiverSettings with { ListenerCertificateSha256 = enrolledListener }, QualifiedGateway.Json);
+    WritePrivate(receiverDirectory, PersonalCatalogueSelection.IngressPredecessorFile, enrolledSettings);
+    var enrolledPin = DedicatedProviderSender.Digest(enrolledSettings);
+    var ingress = Path.Combine(personalRoot, "ingress");
+    File.Copy("/usr/bin/true", ingress);
+    File.SetUnixFileMode(ingress, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+    receiverSettings = receiverSettings with { MacTlsIngressPath = ingress,
+        MacTlsIngressSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ingress))) };
+    var receiverSettingsBytes = JsonSerializer.SerializeToUtf8Bytes(receiverSettings, QualifiedGateway.Json);''')
+    composition = _replace_once(composition, 'var listenerSha256 = verified.Evidence.ListenerCertificateSha256;',
+        'var listenerSha256 = enrolledListener;\n'
+        '    foreach (var directory in new[] { providerCustody, providerVersions }) Directory.CreateDirectory(directory, PrivateDirectory);')
+    composition = _replace_once(composition, 'ProviderCredentialVersion.Stage(providerCustody,',
+                                'ProviderCredentialVersion.Stage(providerVersions,')
+    composition = _replace_once(composition, 'WritePrivate(providerCustody, "versions.json", versionBytes);',
+                                'WritePrivate(providerCustody, "provider-inventory.json", versionBytes);')
+    start = composition.index('    WritePrivate(providerCustody, "credential-epoch.json"')
+    end = composition.index('    Console.WriteLine(JsonSerializer.Serialize(new { epoch', start)
+    composition = composition[:start] + r'''    var enrollmentBytes = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, phase = "active", generation = 1,
+        artifacts = new { provider = Digest(versionBytes) }, approval = (string?)null, proof = (string?)null,
+        personalEnrollment = new PersonalProviderEnrollment.Evidence(PersonalProviderEnrollment.Kind, installation.Deployment,
+            installation.Profile!, enrolledPin, personalRoute.Id, personalRoute.Model,
+            QualifiedGateway.CredentialBinding(personalRoute.Id, recipient, listenerSha256), verified.EpochSha256, receiverPin) },
+        QualifiedGateway.Json);
+    WritePrivate(providerCustody, "personal-enrollment.json", enrollmentBytes);
+    WritePrivate(providerCustody, PersonalProviderEnrollment.Marker, enrollmentBytes);
+''' + composition[end:]
+    composition = _replace_once(composition, 'settingsPin = receiverPin, receiverDirectory,',
+                                'settingsPin = receiverPin, predecessorPin = enrolledPin, receiverDirectory,')
+    composition = _replace_once(composition, 'Digest(File.ReadAllBytes(credentialMarker)));',
+                                'Digest(File.ReadAllBytes(credentialMarker)), personalSelection);')
+    return _replace_once(composition, 'Path.Combine(providerCustody, "versions.json"), providerCustody);',
+                         'Path.Combine(providerCustody, "provider-inventory.json"), providerVersions);')
+
+
 def personal_catalogue_driver(typed=False, large_native=False, composite=False, oversized=False, long_author=False,
-                              outcome_lookup=False, carry=False, f_limits=False, compact=False):
+                              outcome_lookup=False, carry=False, f_limits=False, compact=False, renewed_listener=False):
     composition = PERSONAL_COMPOSITION
+    if renewed_listener:
+        composition = renewed_listener_composition(composition)
     fixture_types = FIXTURE_TYPES
     if typed:
         composition = _replace_once(composition,
@@ -711,7 +762,8 @@ class InflightRuntime(funded.FundedRuntime):
                                                                      outcome_lookup=case.refuse_author,
                                                                      carry=case.carry_author,
                                                                      f_limits=bool(case.f_author),
-                                                                     compact=case.compact is not None)):
+                                                                     compact=case.compact is not None,
+                                                                     renewed_listener=case.renewed_listener)):
             super().prepare(case)
 
     @classmethod
@@ -789,6 +841,8 @@ class InflightScenario(funded.FundedImportedBuild):
     compact = None
     # Quoted source makes every request after the first author exceed the route limit as compact JSON.
     sectioned = False
+    # The installation enrolled an earlier listener certificate; the served one was renewed with the same key.
+    renewed_listener = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -844,6 +898,12 @@ class InflightScenario(funded.FundedImportedBuild):
         runtime.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
                         "-addext", "subjectAltName=DNS:localhost", "-addext", "extendedKeyUsage=serverAuth",
                         "-keyout", str(key), "-out", str(cert))
+        if self.renewed_listener:
+            enrolled = self.local / "listener.enrolled.pem"
+            cert.rename(enrolled)
+            runtime.openssl("req", "-x509", "-key", str(key), "-days", "2", "-subj", "/CN=localhost",
+                            "-addext", "subjectAltName=DNS:localhost", "-addext", "extendedKeyUsage=serverAuth",
+                            "-out", str(cert))
         custody = self.local / "provider-custody"
         custody.mkdir(mode=0o700)
         t0_file, clock_signal = self.local / "t0", self.local / "clock-offset"
@@ -857,6 +917,8 @@ class InflightScenario(funded.FundedImportedBuild):
         personal = dict(FIXTURE_INSTALLATION=str(uuid.uuid4()), FIXTURE_PROFILE="cx-inflight-" + uuid.uuid4().hex[:8],
                         FIXTURE_CUSTODY_DIR=str(custody), FIXTURE_PROVIDER=PROVIDER, FIXTURE_MODEL=MODEL,
                         FIXTURE_LISTENER_PEM=str(cert), FIXTURE_RECEIVER_PORT=str(port))
+        if self.renewed_listener:
+            personal["FIXTURE_ENROLLED_LISTENER_PEM"] = str(enrolled)
         observed = invoke("observe", {**base, **personal})
         self.assertEqual(0, observed.returncode, self.stages(observed.stdout))
         selection = json.loads(next(line for line in reversed(observed.stdout.splitlines()) if line.startswith("{")))
@@ -968,6 +1030,8 @@ class InflightScenario(funded.FundedImportedBuild):
             WORK_SOURCES=json.dumps([source]), LOCAL_PERSONAL_CATALOGUE_DIRECTORY=selection["receiverDirectory"],
             LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256=selection["settingsPin"],
             LOCAL_IDENTITY_DIRECTORY=selection["identityDirectory"]).items()})
+        if self.renewed_listener:
+            env[prefix + "LOCAL_PERSONAL_CATALOGUE_INGRESS_PREDECESSOR_SHA256"] = selection["predecessorPin"]
         env.update(FIXTURE_FUNDING="Subscription", FIXTURE_PROJECT=project, FIXTURE_POLICY=policy["id"],
                    FIXTURE_OPERATION=str(uuid.uuid4()),
                    FIXTURE_DEPLOYMENT=personal["FIXTURE_INSTALLATION"] if native_sender else str(uuid.uuid4()),
@@ -2707,6 +2771,11 @@ class TypedNativeS7Build(InflightScenario):
                 self.assertGreaterEqual(call["replied"] - call["arrived"], 120)
                 self.assertGreaterEqual(call["outputBytes"], 75 * 1024)
                 self.assertEqual(32000, call["outputTokens"])
+
+
+class TypedNativeRenewedListener(TypedNativeS7Build):
+    """The enrolled handoff credential must serve all four stages after a listener certificate renewal."""
+    renewed_listener = True
 
 
 class TypedNativeLongAuthor(InflightScenario):

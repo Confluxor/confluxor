@@ -41,7 +41,15 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
     internal bool MatchesEnrolledReceiver(string enrolledPin)
     {
         if (IngressPredecessorPin is null) return enrolledPin == SettingsPin;
-        if (IngressPredecessorPin != enrolledPin || enrolledPin == SettingsPin) return false;
+        return IngressPredecessorPin == enrolledPin && EnrolledCertificate(enrolledPin) is not null;
+    }
+
+    // The listener certificate of the enrolled settings, when the selected settings differ from them only by an
+    // ingress change or a certificate renewal. The enrolled handoff credential names this certificate.
+    [SupportedOSPlatform("macos")]
+    private string? EnrolledCertificate(string enrolledPin)
+    {
+        if (enrolledPin == SettingsPin) return null;
         using var receiver = PosixPrivateStorage.OpenDirectory(Directory);
         PosixPrivateStorage.RequireExclusiveAcl(receiver);
         var enrolled = Read(IngressPredecessorFile, enrolledPin);
@@ -53,13 +61,13 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
             enrolled.QualificationMode != PersonalSubscriptionQualification.EvidenceKind || enrolled.MeteredWorkspace is not null ||
             (enrolled with { MacTlsIngressPath = executable, MacTlsIngressSha256 = digest,
                 ListenerCertificateSha256 = selected.ListenerCertificateSha256 }) != selected)
-            return false;
+            return null;
         var renewed = enrolled.ListenerCertificateSha256 != selected.ListenerCertificateSha256;
         if (enrolled.MacTlsIngressSha256 == digest && (!renewed || enrolled.MacTlsIngressPath != executable) ||
             renewed && !RenewsListener(enrolled.ListenerCertificateSha256, selected.ListenerCertificateSha256))
-            return false;
+            return null;
         _ = DedicatedSubscriptionNativeHost.VerifyMacIngressFile(executable, digest);
-        return true;
+        return enrolled.ListenerCertificateSha256;
 
         DedicatedSubscriptionNativeHost.Settings? Read(string file, string pin)
         {
@@ -80,7 +88,7 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
                     after.SubjectName.RawData.AsSpan().SequenceEqual(before.SubjectName.RawData) &&
                     after.IssuerName.RawData.AsSpan().SequenceEqual(before.IssuerName.RawData) &&
                     after.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(before.PublicKey.ExportSubjectPublicKeyInfo()) &&
-                    after.NotAfter > before.NotAfter;
+                    after.NotAfter.ToUniversalTime() > before.NotAfter.ToUniversalTime();
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException)
             {
@@ -112,11 +120,14 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         if (stableBuildRoute
             ? verified.Sender.Route.PersonalBuildBudget is null || verified.StableBuildRoute() != pinnedIdentity
             : verified.EpochSha256 != pinnedIdentity) throw Invalid();
+        string? enrolledCertificate = null;
+        if (IngressPredecessorPin is { } enrolledPin && (enrolledCertificate = EnrolledCertificate(enrolledPin)) is null)
+            throw Invalid();
         // The durable Build pins the route. This process still checks the exact
         // activated credential and receiver epoch on every subsequent use.
         var expectedEpoch = verified.EpochSha256;
         return QualifiedGateway.FromPersonalCatalogue(verified, clock, () => credentialEpoch?.Invoke() != false, Current,
-            verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync, LocalRecoveryOnly);
+            verified.Sender.Route.PersonalBuildBudget is null ? null : RenewAsync, LocalRecoveryOnly, enrolledCertificate);
 
         async Task<bool> RenewAsync(TimeSpan duration, CancellationToken token)
         {

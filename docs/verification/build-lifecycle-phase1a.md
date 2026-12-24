@@ -1264,5 +1264,18 @@ The comparison now also accepts a certificate with the enrolled key and name and
 later end, checked against the retained enrolled certificate. The enrollment checks
 passed (25, exit 0): ten new checks cover the accepted renewal and the refusals for
 a missing, wrong or unreadable retained certificate, another key, another name, an
-earlier end, another changed setting and a different installed certificate. The
-installed cutover is not verified yet.
+earlier end, another changed setting and a different installed certificate.
+
+The first installed start with a renewed certificate then failed on 24 December 2026,
+before any run was sealed or any request was sent. The handoff credential's binding
+and its stored certificate digest name the enrolled certificate, and two later checks
+compared them with the renewed one. The enrollment checks did not reach those checks.
+The Worker now compares both with the enrolled certificate once the renewal is
+verified. TLS still pins the renewed certificate.
+
+`TypedNativeRenewedListener` enrolls one certificate, renews it with the same key and
+completes all four Build stages through the signed sender over TLS with the enrolled
+credential (exit 0). It failed as expected without the correction, and with only the binding
+corrected. A read-only check of the pilot's own files refused the binding with
+runtime 1060.7 and accepted the binding and credential with the correction. The
+corrected installed start is not verified yet.

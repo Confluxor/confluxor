@@ -83,7 +83,11 @@ public sealed class QualifiedGateway
     public ExecutionFunding Funding { get; }
     public InferenceLocation Location { get; }
     public string Recipient => Evidence.Recipient;
-    public string CredentialVariable => CredentialBinding(Route.ProviderId, Endpoint.AbsoluteUri, Evidence.CertificateSha256);
+    // The certificate that the receiver credential was issued for. A certificate renewed with the enrolled key keeps that
+    // credential; TLS always pins the current certificate in Evidence.
+    internal string CredentialCertificateSha256 => enrolledCertificateSha256 ?? Evidence.CertificateSha256;
+    private string? enrolledCertificateSha256;
+    public string CredentialVariable => CredentialBinding(Route.ProviderId, Endpoint.AbsoluteUri, CredentialCertificateSha256);
     internal static string CredentialBinding(string provider,string endpoint,string certificate) =>
         "CONFLUXOR_GATEWAY_TOKEN_" + Convert.ToHexString(SHA256.HashData(
             Encoding.UTF8.GetBytes(provider + "\n" + endpoint + "\n" + certificate)));
@@ -224,7 +228,7 @@ public sealed class QualifiedGateway
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
         TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null,
-        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null, bool localRecoveryOnly = false)
+        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null, bool localRecoveryOnly = false, string? enrolledCertificate = null)
     {
         var proof = local.Evidence;
         var sender = local.Sender;
@@ -241,6 +245,7 @@ public sealed class QualifiedGateway
         return new(document, local.EpochSha256, ExecutionFunding.Subscription, InferenceLocation.OutsideDeployment,
             new Uri(proof.Recipient), clock)
         {
+            enrolledCertificateSha256 = enrolledCertificate,
             CredentialEpoch = current, InstallationCatalogueQualification = true, CatalogueRefresh = refresh, RenewCatalogue = renew,
             PersonalCatalogueRoute = sender.Route, PersonalCatalogueDeployment = proof.Installation.Deployment,
             StableBuildRoute = sender.Route.PersonalBuildBudget is null ? null : local.StableBuildRoute(),
