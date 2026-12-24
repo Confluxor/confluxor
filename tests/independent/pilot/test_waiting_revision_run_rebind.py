@@ -149,7 +149,7 @@ try:
         return [f"INSERT INTO {reservations} SELECT '{run}', 1, account_id, reserved_amount, {held}, {actual}, "
                 f"reservation_class, settlement_basis, released_at FROM {reservations} {on(reviewed)} "
                 f"AND reserved_amount>0 LIMIT 1",
-                f"UPDATE {jobs} SET claims={claims} {on(run)}"]
+                f"UPDATE {jobs} SET claims={claims}, maximum_claims=greatest(maximum_claims, {claims}) {on(run)}"]
 
     accepted = {
         "waiting-after-a-failed-check": [*waiting(), *returned(settled)],
