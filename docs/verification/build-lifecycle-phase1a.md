@@ -800,11 +800,12 @@ rounds. Verified offline on the working tree on `e08830f6`, 24 December 2026:
 | Persistence suite, before the optional-dispatch renewal was added | exit 0 |
 | Six sender rebind guard regressions on private copies of pilot histories | exit 0 each |
 
-Not yet passed: the T05 PostgreSQL suite on this tree and the three installed
-journeys `TypedNativeLaterRoundRecovery`, `TypedNativeLapsedRound` and
-`TypedNativeExhaustedRevisions`. The first run of the last one failed because its
-fixture repeated the original candidate as its first revision, which the product
-correctly refuses. The fixture now changes the candidate in every round.
+The T05 PostgreSQL suite and the installed journey `TypedNativeExhaustedRevisions`
+passed later the same day on the tree with migration 1060 (exit 0 each). The first
+runs of that journey failed on its fixture: it repeated the original candidate,
+which the product correctly refuses, and then read the wrong reason column. The
+journeys `TypedNativeLaterRoundRecovery` and `TypedNativeLapsedRound` had no
+result when this section was written.
 
 ## Failed checks as a revision round
 
@@ -818,10 +819,14 @@ author while a sealed round is left. Verified offline, 24 December 2026:
 | `RevisedImportedBuildChecks` | 20 passed |
 | Persistence harness | 94 passed |
 
-`DurableVerificationFailure` now seals no revision round for its failed check, so
-it keeps testing the terminal outcome. The installed journeys
-`TypedNativeFailedChecks` and `TypedNativeFailedChecksExhausted` cover the new
-path and its end. They had not run when this section was written.
+The installed journey `TypedNativeFailedChecks` passed (exit 0): a failed check
+returned the run to its author, and the corrected candidate was verified.
+`TypedNativeFailedChecksExhausted` failed on its fixture, which repeated an
+identical candidate; the fixture is corrected and its rerun was pending when this
+section was written. `DurableVerificationFailure` is unchanged: its scripted review
+uses the only sealed round first, so a failed check still ends that run. A trial
+edit that sealed no round there failed and was reverted. The `schema` check did not
+run (exit 77): its pinned PGlite assets are not on this host.
 
 ## Legacy author adoption
 
