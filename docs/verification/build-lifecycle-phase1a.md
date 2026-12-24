@@ -929,6 +929,24 @@ policy, the stage request, the permit, the sender authority and the transport.
 `subscription_timed_transfer_fixture.py` sends exactly 524,288 bytes through the real
 bridge and refuses one byte more.
 
+Offline verification at commit c51f61e0 from clean clones, 24 December 2026. No live
+inference was used.
+
+| Check | Result |
+| --- | --- |
+| Solution build; workflow suite | exit 0; exit 0 |
+| `V093CompactStageRequest` | 45 passed |
+| `subscription_timed_transfer_fixture.py` with the version 2 bridge (7b4990c9) | 12 passed |
+| `TypedNativeCompactRevisions`: partial, unchanged and complete rounds | exit 0 |
+| `TypedNativeCompactExhausted`: partial last round, no review or verification | exit 0 |
+| `TypedNativeCompactLapsedRound`: partial round rebuilt after a renewal | exit 0 |
+| `TypedNativeRetiredOutput`, t05 | exit 0 |
+| Input-limit, preventive, sender, output-limit, persistence and CLI checks | exit 0 |
+| Six sender rebind guard fixtures; development integrity check | exit 0 |
+
+In the journeys a loopback server stands in for the provider. The PGlite schema check
+was not run.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`
