@@ -15,6 +15,14 @@ public sealed record SourceReviewFinding(string Severity, string Path, string Fi
 
 public sealed record SourceProposalReview(string Disposition, IReadOnlyList<SourceReviewFinding> Findings)
 {
+    private const int MaximumFindings = 8;
+    // A qualified personal reviewer is told 1,000 characters. A model cannot count exactly, so a somewhat longer text
+    // is still read; the response as a whole keeps its sealed byte limit.
+    private const int MaximumTextCharacters = 8192;
+    internal const string LimitsContract = " List at most 8 findings, the most severe first. Each finding and each requestedChange " +
+        "is nonempty plain text of at most 1000 characters. The path is one of the writable paths. A review outside these rules " +
+        "may be discarded, which ends the run.";
+
     /// <summary>The engine's revision request for a candidate it must not approve. It always carries an error finding.</summary>
     public SourceProposalReview WithholdApproval(string path) => new("revise", [.. Findings.Take(7),
         new("error", path, "The candidate cannot be approved in this round.", "Restate the change that was not applied.")]);
@@ -40,7 +48,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     }
 
     internal static JsonObject WorkspaceRequest(GeneratedBuildPolicy policy, string diff, JsonArray writable, JsonArray edits,
-        bool structured)
+        bool structured, bool statesLimits = false)
     {
         var request = new JsonObject { ["stage"] = "review-v3", ["policy"] = policy.Digest(),
             ["baseRevision"] = policy.Baseline.BaseRevisions.Single().Value, ["diff"] = diff,
@@ -51,7 +59,8 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
             request["responseContract"] = "Return only one JSON object with version (number 3), policy and diff copied " +
                 "from this request, disposition (accept, revise or reject), and findings. Each finding has severity " +
                 "(info, warning or error), a changed path, finding and requestedChange strings. " +
-                "A revise or reject decision requires a finding. An error requires revise or reject.";
+                "A revise or reject decision requires a finding. An error requires revise or reject." +
+                (statesLimits ? LimitsContract : "");
         }
         return request;
     }
@@ -63,11 +72,12 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
         IReadOnlyCollection<string> changedPaths) => Parse(response, policy, diff, changedPaths, null);
 
     internal static SourceProposalReview? ParseWorkspace(string response, GeneratedBuildPolicy policy, string diff,
-        IReadOnlyCollection<string> changedPaths) => Parse(response, policy.Digest(), diff, changedPaths, null,
-            policy.EffectiveSubscriptionInputLimits is null ? 16384 : policy.MaximumResponseBytes);
+        IReadOnlyCollection<string> changedPaths) => policy.EffectiveSubscriptionInputLimits is null
+            ? Parse(response, policy.Digest(), diff, changedPaths, null)
+            : Parse(response, policy.Digest(), diff, [.. changedPaths, .. policy.WritablePaths], null, policy.MaximumResponseBytes, detailed: true);
 
     private static SourceProposalReview? Parse(string response, string policy, string diff,
-        IReadOnlyCollection<string> changedPaths, string? report, int maximumBytes = 16384)
+        IReadOnlyCollection<string> changedPaths, string? report, int maximumBytes = 16384, bool detailed = false)
     {
         if (Encoding.UTF8.GetByteCount(response) > maximumBytes) return null;
         try
@@ -84,7 +94,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
                 (report is not null && root.GetProperty("report").GetString() != report)) return null;
             var disposition = root.GetProperty("disposition").GetString();
             var entries = root.GetProperty("findings");
-            if (disposition is not ("accept" or "revise" or "reject") || entries.GetArrayLength() > 8) return null;
+            if (disposition is not ("accept" or "revise" or "reject") || !detailed && entries.GetArrayLength() > MaximumFindings) return null;
             var findings = new List<SourceReviewFinding>();
             foreach (var entry in entries.EnumerateArray())
             {
@@ -95,13 +105,19 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
                     return null;
                 findings.Add(new(entry.GetProperty("severity").GetString()!, path, finding, change));
             }
+            // The decision keeps the most severe findings; the next author still receives the complete stored response.
+            if (findings.Count > MaximumFindings)
+                findings = [.. findings.OrderBy(f => f.Severity switch { "error" => 0, "warning" => 1, _ => 2 }).Take(MaximumFindings)];
+            // An acceptance that reports an error is never an approval. A detailed review continues as a revision request.
+            if (detailed && disposition == "accept" && findings.Any(f => f.Severity == "error")) disposition = "revise";
             if (disposition == "accept" ? findings.Any(f => f.Severity == "error") : findings.Count == 0)
                 return null;
             return new(disposition, findings);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException) { return null; }
 
-        static string? Text(JsonElement obj, string key) => obj.GetProperty(key).GetString() is { Length: > 0 and <= 512 } s &&
-            !string.IsNullOrWhiteSpace(s) && !s.Any(char.IsControl) ? s : null;
+        string? Text(JsonElement obj, string key) => obj.GetProperty(key).GetString() is { Length: > 0 } s &&
+            s.Length <= (detailed ? MaximumTextCharacters : 512) && !string.IsNullOrWhiteSpace(s) &&
+            !s.Any(c => char.IsControl(c) && !(detailed && c is ('\r' or '\n' or '\t'))) ? s : null;
     }
 }

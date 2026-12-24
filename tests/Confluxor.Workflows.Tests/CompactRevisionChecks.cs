@@ -16,6 +16,7 @@ internal static class CompactRevisionChecks
         CheckPartialRevisions();
         CheckDescription();
         CheckWithheldApproval();
+        CheckDetailedReviews();
     }
 
     private static BuildExecutionPolicy Policy()
@@ -195,6 +196,60 @@ internal static class CompactRevisionChecks
             new SourceProposalReview("accept", []).WithholdApproval("x").Findings.Count == 1,
             "an approval the engine withholds is recorded as a revision request with a finding");
         Console.WriteLine("PASS withheld approvals");
+    }
+
+    // Run H ended because one finding of a revision request had 518 characters, a limit its reviewer was never told.
+    private static void CheckDetailedReviews()
+    {
+        const string changed = "src/Code.cs", unchanged = "src/Other.cs";
+        ImmutableArray<byte> bytes = [.. "base\n"u8];
+        var files = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add(changed, bytes).Add(unchanged, bytes);
+        var qualified = new GeneratedBuildPolicy(new(Guid.Parse("11111111-2222-3333-4444-555555555555"), "revision",
+            ImmutableDictionary<string, string>.Empty.Add("66666666-7777-8888-9999-aaaaaaaaaaaa", new string('a', 64)), files, files,
+            ["fixture-check"], TimeSpan.FromSeconds(30)), [changed, unchanged])
+        {
+            ProposalVersion = 3, RemoteWorkspacePaths = true, VerificationPolicyDigest = new string('b', 64),
+            MaximumResponseBytes = 262144, EffectiveSubscriptionInputLimits = new(65536, 524288)
+        };
+        var ordinary = qualified with { MaximumResponseBytes = GeneratedBuildPolicy.DefaultResponseBytes, EffectiveSubscriptionInputLimits = null };
+        Require(qualified.Valid && ordinary.Valid, "the review fixtures are valid policies");
+        var diff = new string('D', 64);
+        static JsonObject Finding(string severity = "error", string path = changed, string text = "wrong", string change = "correct it") =>
+            new() { ["severity"] = severity, ["path"] = path, ["finding"] = text, ["requestedChange"] = change };
+        SourceProposalReview? Read(GeneratedBuildPolicy policy, string disposition, params JsonObject[] findings) =>
+            SourceProposalReview.ParseWorkspace(new JsonObject { ["version"] = 3, ["policy"] = policy.Digest(), ["diff"] = diff,
+                ["disposition"] = disposition, ["findings"] = new JsonArray([.. findings]) }.ToJsonString(), policy, diff, [changed]);
+        bool Kept(string disposition, params JsonObject[] findings) => Read(qualified, disposition, findings) is { } review &&
+            review.Disposition == disposition && review.Findings.Count == findings.Length;
+
+        Require(Kept("accept") && Kept("revise", Finding()) && Kept("reject", Finding()) && Kept("revise", Finding(text: new string('x', 512))),
+            "answers that were read before keep their meaning");
+        foreach (var (reason, finding) in new (string, JsonObject)[]
+                 {
+                     ("a text of 518 characters", Finding(text: new string('x', 518))), ("a long request", Finding(change: new string('x', 8192))),
+                     ("lines and tabs", Finding(text: "first\r\n\tsecond")), ("a writable file the candidate left alone", Finding(path: unchanged))
+                 })
+            Require(Kept("revise", finding) && Read(ordinary, "revise", finding) is null, "only a qualified personal review may contain " + reason);
+        foreach (var (reason, finding) in new (string, JsonObject)[]
+                 {
+                     ("an empty text", Finding(text: " ")), ("a text above the bound", Finding(text: new string('x', 8193))),
+                     ("another control character", Finding(text: "a\u0007b")), ("a file outside the grant", Finding(path: "src/Elsewhere.cs")),
+                     ("another severity", Finding("fatal"))
+                 })
+            Require(Read(qualified, "revise", finding) is null, "a qualified personal review still refuses " + reason);
+
+        var many = Read(qualified, "revise", [.. Enumerable.Range(0, 9).Select(n => Finding("info", text: "note " + n)), Finding(text: "last")])!;
+        Require(many.Findings.Count == 8 && many.Findings[0] is { Severity: "error", Finding: "last" } &&
+            many.Findings[1].Finding == "note 0" && Read(ordinary, "revise", [.. Enumerable.Repeat(0, 9).Select(_ => Finding())]) is null,
+            "the most severe eight findings stand for a longer list");
+        Require(Read(qualified, "accept", Finding()) is { Disposition: "revise", Findings.Count: 1 } && Read(ordinary, "accept", Finding()) is null &&
+            Read(qualified, "accept", [.. Enumerable.Range(0, 9).Select(_ => Finding("info")), Finding()]) is { Disposition: "revise" } &&
+            Kept("accept", Finding("warning")) && Read(qualified, "revise") is null, "an acceptance that reports an error is never an approval");
+
+        string Contract(bool stated) => SourceProposalReview.WorkspaceRequest(qualified, diff, [], [], true, stated)["responseContract"]!.GetValue<string>();
+        Require(Sha(Contract(false)) == "8d91f4e9016a7cf2aafb025de2539b98538b8c4fc927342320667db25be1f329" && Contract(true) == Contract(false) + SourceProposalReview.LimitsContract,
+            "the limits are stated only in a run sealed with compact revisions: " + Sha(Contract(false)));
+        Console.WriteLine("PASS detailed reviews");
     }
 
     private static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

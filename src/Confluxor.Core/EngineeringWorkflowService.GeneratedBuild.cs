@@ -170,7 +170,7 @@ public sealed partial class EngineeringWorkflowService
             }
             else if (policy.ProposalVersion == 3)
                 reviewerInput = SourceProposalReview.WorkspaceRequest(policy, candidateDigest, writable, edits,
-                    structuredWorkspaceReview);
+                    structuredWorkspaceReview, checkpoint.Inputs.CompactRevisions);
             else reviewerInput = new JsonObject { ["stage"] = "review-v1", ["policy"] = policy.Digest(),
                 ["diff"] = candidateDigest, ["edits"] = edits };
 

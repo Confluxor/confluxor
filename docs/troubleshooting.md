@@ -78,6 +78,10 @@ When it happens in the last sealed round, the run ends with
 earlier candidate without any unapplied replacement ends `ReviewRejected`. Start a
 replacement run with more revision rounds or a smaller change.
 
+A runtime before 24 December 2026 also ended `ReviewRejected` when a review answered
+`revise` with a finding above 512 characters. The run cannot be reopened. Read the
+stored review, update the runtime and start a replacement run.
+
 ## A Build run returns from Verify to AuthorRevision
 
 Cause: the reviewer accepted the candidate, but a required check failed and a

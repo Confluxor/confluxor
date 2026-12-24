@@ -1779,8 +1779,11 @@ class InflightScenario(funded.FundedImportedBuild):
             self.assertIn("previousReview", prompt["unchangedCandidate"])
         # The engine must continue after an accept of a partial candidate and a reject of an unchanged one.
         disposition = {None: "revise", "partial": "accept", "missing": "reject", "final": "accept"}[answer]
+        # Longer than the former undisclosed limit of 512 characters, and on several lines, as real reviewers write.
+        self.assertIn("at most 1000 characters", prompt["responseContract"])
         return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
-            finding="Upper endpoint included.", requestedChange="Exclude the upper endpoint.")]
+            finding="Upper endpoint included.\n" + "The interval must exclude it. " * 30,
+            requestedChange="Exclude the upper endpoint.\n" + "Keep the lower endpoint. " * 30)]
 
     def assert_unapplied(self, state, prompt):
         expected = state.get("unapplied") or []

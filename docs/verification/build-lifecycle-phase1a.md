@@ -1278,4 +1278,19 @@ completes all four Build stages through the signed sender over TLS with the enro
 credential (exit 0). It failed as expected without the correction, and with only the binding
 corrected. A read-only check of the pilot's own files refused the binding with
 runtime 1060.7 and accepted the binding and credential with the correction. The
-corrected installed start is not verified yet.
+corrected installed start then worked: on 24 December 2026 the pilot sealed a run and
+completed four inference stages through the renewed listener.
+
+# Detailed reviews (24 December 2026)
+
+That run then ended `ReviewRejected` with seven revision rounds left. Its second
+review had answered `revise`, but one of its four findings had 518 characters. The
+parser refused any text above 512, a limit the request never stated, and the decision
+was recorded as invalid. The run stays as recorded.
+
+A qualified personal review may now contain longer texts, line breaks, more than eight
+findings and a finding about a writable file that the candidate left alone. The
+decision keeps the eight most severe findings, and the next author receives the
+complete review. `CompactRevisionChecks` covers each accepted and refused form and the
+unchanged rules of other routes. `TypedNativeCompactRevisions` uses findings above the
+former limit.

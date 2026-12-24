@@ -1,5 +1,12 @@
 # Changelog
 
+- Read normally worded reviews in a qualified personal Build. A finding longer than
+  512 characters, one with line breaks, or a ninth finding made the whole review
+  invalid and ended the run as `ReviewRejected`, although the reviewer was never told
+  these limits. Such a review now keeps its decision. An `accept` that reports an
+  error is recorded as a revision request, never as an approval. Runs sealed with
+  `compactRevisions` state the limits to the reviewer. Other review routes keep their
+  exact rules and requests. No migration is needed.
 - Accept a renewed listener certificate on an enrolled personal subscription
   receiver. The certificate must keep the enrolled key and name and end later, and
   the enrolled certificate is retained as `listener.enrolled.pem`. Previously the
