@@ -2047,7 +2047,7 @@ class InflightScenario(funded.FundedImportedBuild):
                 # Every round changes the candidate: an unchanged one is refused before its review.
                 code += f"\n# revision round {ordinal // 2}\n"
             # Quotation marks cost four bytes in the compact JSON form of a request and two in its sectioned form.
-            filler = '"' * 57500 if self.sectioned else "fixture " * 9600
+            filler = '"' * 40000 if self.sectioned else "fixture " * 9600
             text = "# " + filler + "\n" + local.document(code)
             result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
                           edits=[dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"], utf8=text)])
