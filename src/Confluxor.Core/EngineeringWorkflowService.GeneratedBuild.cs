@@ -95,6 +95,9 @@ public sealed partial class EngineeringWorkflowService
         var revisionRounds = Math.Max(1, intent?.Intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 1);
         var round = 0;
         var rejectedDiffs = new HashSet<string>(StringComparer.Ordinal);
+        var failures = durableQualifiedBuild && localVerification && structuredWorkspaceReview
+            ? storage as IBuildVerificationFailureStore : null;
+        BuildVerificationFailure? failedChecks = null;
         ReviewedBuild? preview = null;
         EngineeringBuildJob candidate;
         string candidateDigest;
@@ -154,6 +157,7 @@ public sealed partial class EngineeringWorkflowService
                 ["diff"] = candidateDigest, ["edits"] = edits };
 
             if (OperatorReviewEvidence() is { } reviewEvidence) reviewerInput["operatorEvidence"] = reviewEvidence;
+            if (failedChecks is not null) reviewerInput["failedChecks"] = failedChecks.Evidence();
             var reviewer = await RunStageAsync(reviewRole, reviewerInput, token);
             if (reviewer.Response is null) return reviewer.Status;
             reviewDispatch = reviewer.Dispatch;
@@ -177,8 +181,16 @@ public sealed partial class EngineeringWorkflowService
                     "revise" => BuildRunEventKind.RevisionRequested,
                     _ => BuildRunEventKind.ReviewRejected
                 }) is { } reviewPause) return reviewPause;
-            if (decision?.Disposition == "accept") break;
-            if (decision?.Disposition != "revise" || round >= revisionRounds) return await RejectParentAsync();
+            if (decision?.Disposition == "accept")
+            {
+                // A recorded failure of this round's checks continues as a revision; otherwise the checks run next.
+                if (failures is null || await failures.ReadBuildVerificationFailureAsync(intent!, round, token) is not { } recorded) break;
+                if (!recorded.Valid || !string.Equals(recorded.CandidateDigest, candidateDigest, StringComparison.OrdinalIgnoreCase) ||
+                    recorded.AuthorDispatch != authorDispatch || recorded.ReviewDispatch != reviewDispatch || round >= revisionRounds)
+                    return Unavailable();
+                failedChecks = recorded;
+            }
+            else if (decision?.Disposition != "revise" || round >= revisionRounds) return await RejectParentAsync();
             rejectedDiffs.Add(candidateDigest);
             round++;
             authorRole = BuildStageRole.AuthorRevision(round);
@@ -186,6 +198,7 @@ public sealed partial class EngineeringWorkflowService
             authorInput["previousEdits"] = edits.DeepClone();
             authorInput["review"] = JsonNode.Parse(reviewer.Response);
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
+            if (failedChecks is not null) authorInput["failedChecks"] = failedChecks.Evidence();
         }
 
         // Bounded evidence the authenticated operator recorded when renewing a carried author's review. It reports
@@ -271,8 +284,10 @@ public sealed partial class EngineeringWorkflowService
         using var finish = remaining is { } budget ? new CancellationTokenSource(budget, clock) : null;
         using var verificationLifetime = finish is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, finish.Token);
         var verificationToken = verificationLifetime?.Token ?? token;
+        var checkOutput = new Dictionary<string, string>(StringComparer.Ordinal);
         var verificationJob = verificationFinishBy is null ? candidate : candidate with
-            { Timeout = verificationDuration, VerificationLeaseEpoch = leased.Lease!.Epoch };
+            { Timeout = verificationDuration, VerificationLeaseEpoch = leased.Lease!.Epoch,
+              FailedCheckOutput = failures is null ? null : (name, text) => checkOutput[name] = text };
         try
         {
             var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, verificationJob, CurrentAsync, verificationToken);
@@ -307,9 +322,18 @@ public sealed partial class EngineeringWorkflowService
             if (reference is null || !await CurrentAsync(verificationToken)) return Unavailable();
             bool passed = reviewed.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks);
             if (intent is not null)
-                return await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
+            {
+                // A run sealed without another verification claim ends here instead of opening a round it cannot verify.
+                var failure = !passed && failures is not null && leased.Claims < leased.Work.MaximumClaims &&
+                    round < (intent.Intent.Policy.BuildPolicy?.MaximumRevisionRounds ?? 0)
+                    ? new BuildVerificationFailure(round, candidateDigest, authorDispatch, reviewDispatch,
+                        BuildVerificationFailure.Describe(accepted.Checks, checkOutput)) : null;
+                var completed = await scheduler.ApplyAsync(new SchedulingMutation.CompleteIntentBuild(leased, checkpoint.Id,
                     reference, authorDispatch, reviewDispatch, coauthorDispatch, passed, intent, VerificationAuthorityCurrent)
-                    { Revised = accepted.Revised, RevisionRound = accepted.RevisionRound }, verificationToken);
+                    { Revised = accepted.Revised, RevisionRound = accepted.RevisionRound, RevisionRequest = failure }, verificationToken);
+                return failure is not null && completed.Status == SchedulingStatus.Applied
+                    ? completed with { Status = SchedulingStatus.Deferred } : completed;
+            }
             return await storage.TransactAsync(tx => MayDispatch(work.ProviderId)
                 ? tx.CompleteGeneratedVerification(leased, checkpoint.Id, reference,
                     authorDispatch, reviewDispatch, passed, accepted.Revised, coauthorDispatch) : Unavailable(), verificationToken);

@@ -115,6 +115,13 @@ Check(!Export(candidate, previousAuthor, previousReviewer, null) &&
     "export requires a durable revision request from the original reviewer");
 Check(!Export(candidate, previousAuthor, previousReviewer, request with { CandidateDigest = candidate.DiffDigest }),
     "a revision must change the reviewed diff");
+var checksFailed = request with { Disposition = "accept", Errors = 0, ChecksFailed = true };
+Check(Export(candidate, previousAuthor, previousReviewer, checksFailed) &&
+      !Export(candidate, previousAuthor, previousReviewer, checksFailed with { ChecksFailed = false }) &&
+      !Export(candidate, previousAuthor, previousReviewer, checksFailed with { Disposition = "reject" }) &&
+      !Export(candidate, previousAuthor, previousReviewer, checksFailed with { CandidateDigest = candidate.DiffDigest }) &&
+      !JsonSerializer.SerializeToElement(checksFailed).TryGetProperty("ChecksFailed", out _),
+    "export accepts a round opened by recorded failed checks and never by an acceptance alone");
 Check(!Export(candidate with { Revised = false }, previousAuthor, previousReviewer, request) &&
       !accepted.MatchesAcceptedImportedReview(binding, complete.Artifact, candidate,
           decision with { Dispatch = request.Dispatch }),

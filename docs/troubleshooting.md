@@ -38,6 +38,13 @@ Cause: the admitted grant ended before the stage was registered.
 Remedy: renew without a dispatch, as described in [Continuing a run whose grant
 lapsed between stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 
+## A Build run returns from Verify to AuthorRevision
+
+Cause: the reviewer accepted the candidate, but a required check failed and a
+sealed revision round was left. This is normal. The report is in
+`orchestration.engineering_verification_failures` for that run and round. The run
+ends `RequiredChecksFailed` when no round is left.
+
 ## A Build run blocked at Review with a review that was never dispatched
 
 Symptom: the lifecycle shows `Blocked` at `Review` (resumable to `Reviewing`),

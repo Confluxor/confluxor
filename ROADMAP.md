@@ -3,7 +3,8 @@
 Replacement F ended `ReviewRejected` after its only sealed revision round. The
 next pilot run needs several rounds: configurable revision rounds (migration
 1059), renewal of a stage that was never registered and two more rebind guard
-histories are implemented. Installed journeys, packaging, independent
+histories are implemented. Failed required checks also use a revision round
+(migration 1060). Installed journeys, packaging, independent
 verification and the live run remain. The paragraphs below describe the earlier
 recovery of F.
 

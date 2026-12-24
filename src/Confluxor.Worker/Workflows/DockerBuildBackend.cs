@@ -119,7 +119,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                     {
                         var args = LaunchArguments(image, attempt, (int)job.Timeout.TotalSeconds, command);
                         return await QueryAsync([.. args.Take(5), "--label=" + OwnershipLabel + "=" + label, .. args.Skip(5)], ct);
-                    }, (id, ct) => StartAsync(id, job, ct), checkpoint, deadline.Token);
+                    }, (id, ct) => StartAsync(id, job, name, ct), checkpoint, deadline.Token);
                     results.Add(new(name, exit));
                     if (exit is null) break;
                 }
@@ -215,14 +215,17 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
          seconds.ToString(CultureInfo.InvariantCulture) + "s", "/bin/sh", "-ec", Bootstrap,
          "confluxor-check", .. command];
 
-    private async Task<int?> StartAsync(string id, EngineeringBuildJob job, CancellationToken token)
+    private async Task<int?> StartAsync(string id, EngineeringBuildJob job, string check, CancellationToken token)
     {
         using var process = Create(["container", "start", "--attach", "--interactive", id], stdin: true);
         using var outputBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
         token.ThrowIfCancellationRequested();
         if (!process.Start()) throw new IOException("Docker start helper unavailable.");
-        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget),
-            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget));
+        // Only the end of each stream is kept, and only for a caller that can return a failed candidate for revision.
+        var output = job.FailedCheckOutput is null ? null : new OutputTail(3072);
+        var errors = job.FailedCheckOutput is null ? null : new OutputTail(3072);
+        var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget, output),
+            DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget, errors));
         try
         {
             await using (var input = process.StandardInput.BaseStream)
@@ -236,7 +239,9 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                 }
             }
             await process.WaitForExitAsync(outputBudget.Token);
-            return (await drain).All(complete => complete) && process.ExitCode is >= 0 and < 124 ? process.ExitCode : null;
+            int? exit = (await drain).All(complete => complete) && process.ExitCode is >= 0 and < 124 ? process.ExitCode : null;
+            if (exit is > 0) job.FailedCheckOutput?.Invoke(check, output!.Text() + "\n" + errors!.Text());
+            return exit;
         }
         catch (Exception error) when (IsUnavailable(error)) { return null; }
         finally
@@ -247,7 +252,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         }
     }
 
-    private static async Task<bool> DiscardBoundedAsync(Stream stream, CancellationTokenSource limit)
+    private static async Task<bool> DiscardBoundedAsync(Stream stream, CancellationTokenSource limit, OutputTail? tail = null)
     {
         var buffer = new byte[8192];
         var remaining = 1024 * 1024;
@@ -257,6 +262,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             while ((count = await stream.ReadAsync(buffer.AsMemory(), limit.Token)) != 0)
             {
                 remaining -= count;
+                tail?.Append(buffer.AsSpan(0, count));
                 if (remaining >= 0) continue;
                 await limit.CancelAsync();
                 return false;
@@ -267,6 +273,19 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         {
             return false;
         }
+    }
+
+    private sealed class OutputTail(int limit)
+    {
+        private readonly List<byte> bytes = [];
+
+        internal void Append(ReadOnlySpan<byte> chunk)
+        {
+            bytes.AddRange(chunk);
+            if (bytes.Count > 2 * limit) bytes.RemoveRange(0, bytes.Count - limit);
+        }
+
+        internal string Text() => Encoding.UTF8.GetString(bytes.Skip(Math.Max(0, bytes.Count - limit)).ToArray());
     }
 
     private async Task<bool> ImageHasNoVolumesAsync(CancellationToken token) =>

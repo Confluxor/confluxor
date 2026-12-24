@@ -1,5 +1,19 @@
 # Changelog
 
+- Return a Build candidate that fails its required checks to its author while a
+  sealed revision round is left. Previously the run ended `RequiredChecksFailed`
+  and the author never saw the output.
+  - The next author revision and its reviewers receive a `failedChecks` report:
+    every check outcome and the end of each failed check's output, at most
+    4,096 bytes. Control sequences are dropped. Output that resembles a
+    credential is withheld. The report is marked as evidence, not instructions.
+  - The failure is recorded once per round in the append-only table
+    `engineering_verification_failures` (forward migration 60/1060). Candidate
+    export accepts the round only with that record.
+  - A failure in the last sealed round, or without a remaining verification
+    claim, still ends `RequiredChecksFailed`. Incomplete checks still defer.
+  - Runs now seal verification claims for every round's candidate. Containment,
+    checks and acceptance criteria are unchanged.
 - Configure the number of Build revision rounds (`maximumRevisionRounds`, 0–8;
   previously at most 1). The value is sealed with the run:
   - Rounds after the first use the stage roles `author-revision-N` and

@@ -145,9 +145,10 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         }
 
         bool RequestsRevision(OperationalReviewEvidence? request) =>
-            request is { Valid: true, Disposition: "revise" } &&
+            request is { Valid: true } &&
+            (request.Disposition == "revise" && request.Info + request.Warnings + request.Errors > 0 ||
+                request is { Disposition: "accept", ChecksFailed: true }) &&
             request.Workspace == intent.Workspace && request.Task == intent.Task && request.Run == intent.Run &&
-            request.Info + request.Warnings + request.Errors > 0 &&
             !string.Equals(request.CandidateDigest, candidate.DiffDigest, StringComparison.OrdinalIgnoreCase);
     }
 

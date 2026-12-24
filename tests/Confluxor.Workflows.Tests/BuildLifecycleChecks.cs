@@ -128,6 +128,16 @@ internal static class BuildLifecycleChecks
         }
         Require(BuildRunMachine.Next(run, new(BuildRunEventKind.RevisionRequested, run.Stage), policy, now, end)?.State ==
             BuildRunState.Failed, "the last sealed round ends the run");
+        for (var round = 0; round <= 3; round++)
+        {
+            var next = BuildRunMachine.Next(new(BuildRunState.Verifying, BuildStage.Verify, round),
+                new(BuildRunEventKind.VerificationRevisionRequested, BuildStage.Verify), policy, now, end);
+            Require(round == 3 ? next is null : next is { State: BuildRunState.Revising, Stage: BuildStage.AuthorRevision } &&
+                next.Value.Ordinal == round + 1, "failed checks open the next sealed round and never one beyond it");
+        }
+        Require(policy.MaximumVerificationClaims() == 4 * policy.Stage(BuildStage.Verify).MaximumAttempts,
+            "every round's candidate can reach the required checks");
+        CheckVerificationReport();
 
         var roles = EngineeringStageGraph.Roles(false, 3);
         Require(roles.SequenceEqual(["author", "review", "author-revision", "review-revision", "author-revision-2",
@@ -155,6 +165,27 @@ internal static class BuildLifecycleChecks
             second.Deadlines(policy, BuildStage.AuthorRevision, ordinal: 1) is null,
             "an earlier round cannot start once a later round is current");
         Console.WriteLine("PASS configurable Build revision rounds");
+    }
+
+    private static void CheckVerificationReport()
+    {
+        ImmutableArray<EngineeringCheckEvidence> checks = [new("first", 0), new("second", 1), new("third", 2), new("fourth", 3)];
+        var report = BuildVerificationFailure.Describe(checks, new Dictionary<string, string>
+        {
+            ["first"] = "unused", ["second"] = new string('x', 9000) + "\u001b[31mred\u001b[0m\0\té last line",
+            ["third"] = "Authorization: " + "Bearer fixture"
+        });
+        var failure = new BuildVerificationFailure(0, new string('a', 64), Guid.NewGuid(), Guid.NewGuid(), report);
+        Require(failure.Valid && report.Contains("check first: Passed (exit 0)") && report.Contains("check second: Failed (exit 1)") &&
+            !report.Contains("unused") && report.Contains("red ? last line") && !report.Contains("Bearer") &&
+            report.Contains("output of third (end):\n(withheld") && report.Contains("output of fourth (end):\n(no output was captured)"),
+            "the report keeps the end of each failed check, drops control sequences and withholds credentials");
+        var many = Enumerable.Range(0, 32).Select(index => new EngineeringCheckEvidence($"check-{index}", 1)).ToImmutableArray();
+        Require((failure with { Report = BuildVerificationFailure.Describe(many, many.ToDictionary(check => check.Name, _ => new string('y', 9000))) }).Valid,
+            "many failed checks stay within the bound");
+        Require(!(failure with { Report = new string('z', BuildVerificationFailure.MaximumReportBytes + 1) }).Valid &&
+            !(failure with { Ordinal = BuildStageRole.MaximumRevisionRounds }).Valid && !(failure with { Report = "a\u001bb" }).Valid,
+            "an oversized, late or unprintable failure is refused");
     }
 
     private static void CheckClosedDispatchAdoptionAdmission(BuildExecutionPolicy execution)
@@ -648,6 +679,31 @@ internal static class BuildLifecycleChecks
         Require(failedResult is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.WorkUnavailable, Job.TerminalConfirmed: true } &&
             failed.Snapshot.Settlements.Any(row => row.Evidence.EvidenceReference == "v02-verification-failed:" + digest),
             "a definite verification failure stays distinct from an accepted candidate");
+        // With a sealed round and a verification claim left, the same failure returns the run to its author.
+        var claims = ready with { Jobs = [parent with { Work = work with { MaximumClaims = execution.MaximumVerificationClaims() } }, author, review] };
+        var failure = new BuildVerificationFailure(0, digest, author.DispatchId.Value, review.DispatchId.Value, "check build: Failed (exit 1)\n");
+        var returned = new SchedulingTransaction(claims, now);
+        var returnedResult = (completion with { Job = Acquire(returned).Job!, Passed = false, RevisionRequest = failure }).Apply(returned);
+        Require(returnedResult is { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Queued, TerminalConfirmed: false,
+                Lease: null, DispatchId: null, Reason: SchedulingReason.None } } &&
+            returned.Snapshot.Reservations.All(row => row.Held == 0) && returned.Snapshot.Accounts.All(row => row.Reserved == 0) &&
+            returned.Snapshot.Settlements.Length == ready.Settlements.Length,
+            "failed checks with a round left release the local slot and record no candidate");
+        var lastClaim = claims with { Jobs = [parent with { Work = work with { MaximumClaims = 1 } }, author, review] };
+        foreach (var (invalid, passed, snapshot) in new[]
+                 {
+                     (failure, true, claims), (failure with { Ordinal = 1 }, false, claims),
+                     (failure with { AuthorDispatch = Guid.NewGuid() }, false, claims),
+                     (failure with { ReviewDispatch = Guid.NewGuid() }, false, claims), (failure with { Report = "" }, false, claims),
+                     (failure, false, lastClaim)
+                 })
+        {
+            var refused = new SchedulingTransaction(snapshot, now);
+            var lease = Acquire(refused).Job!;
+            Require((completion with { Job = lease, Passed = passed, RevisionRequest = invalid }).Apply(refused) is
+                    { Status: SchedulingStatus.Denied } && refused.Snapshot.Jobs.Single(job => job.Work.Id == run).State == ScheduledState.Leased,
+                "a failure of another round, dispatch or claim budget never returns the run");
+        }
         var busyJob = work with { Id = Guid.NewGuid(), WorkReference = "other-verification" };
         var busyLease = new LeaseIdentity(busyJob.Id, "other", Guid.NewGuid(), 1);
         var competing = new SchedulingTransaction(ready with

@@ -14,6 +14,9 @@ public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
     public Guid Workspace { get; init; }
     public string? VerificationPolicyDigest { get; init; }
     public long? VerificationLeaseEpoch { get; init; }
+
+    /// <summary>Receives the bounded end of a failed check's output. It never affects an outcome or a digest.</summary>
+    public Action<string, string>? FailedCheckOutput { get; init; }
 }
 
 public interface IEngineeringBuildBackend

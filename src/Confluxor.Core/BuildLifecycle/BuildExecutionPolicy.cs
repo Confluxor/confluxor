@@ -32,6 +32,10 @@ public sealed record BuildExecutionPolicy(
             Math.Max(Stage(BuildStage.AuthorRevision).StartToCloseSeconds, Stage(BuildStage.ReviewRevision).StartToCloseSeconds));
     }
 
+    /// <summary>Each round's candidate can reach the required checks once, with the sealed attempts per verification.</summary>
+    public int MaximumVerificationClaims() => (int)Math.Min(BuildExecutionPolicyCeilings.MaximumAttemptsPerStage,
+        (long)Stage(BuildStage.Verify).MaximumAttempts * (1 + MaximumRevisionRounds));
+
     public DateTimeOffset SourceCaptureCloseBy(DateTimeOffset admittedAt) =>
         admittedAt.AddSeconds(Math.Min(RunSeconds, Stage(BuildStage.SourceCapture).ScheduleToCloseSeconds));
 

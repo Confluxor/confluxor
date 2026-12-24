@@ -753,6 +753,8 @@ class InflightScenario(funded.FundedImportedBuild):
     uncertain_round = 1
     # Let the admitted grant lapse before the second revision round is registered, then renew without a dispatch.
     lapsed_round = False
+    # The reviewer accepts every candidate; the contained check fails the ones before `accepted_round` (all when None).
+    failed_checks = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -850,6 +852,8 @@ class InflightScenario(funded.FundedImportedBuild):
         checker = journey._BOUNDARY_CHECK.replace(
             'exec(compile(source.read(), path, "exec"), namespace)',
             'exec(compile(source.read().split(bytes([96])*3)[1][7:], path, "exec"), namespace)')
+        if self.failed_checks:
+            checker = checker.replace("sys.exit(1)", 'sys.exit(f"FAIL in_range({value}, 0, 2): expected {expected}, got {result.stdout}")')
         docker_config, ownership = self.docker_config, self.local / "ownership"
         if self.carry_author:
             # An execution renewal needs the personal profile; its verifier storage must lie inside it.
@@ -1040,6 +1044,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 return self.finish_uncertain_revision(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.lapsed_round:
                 return self.finish_lapsed_round(run, env, state, run_id, build, build_pin, grant_expiry, selection)
+            if self.failed_checks:
+                return self.finish_failed_checks(run, state, run_id)
             if self.accepted_round is None:
                 return self.finish_exhausted_revisions(run, state, run_id)
             if self.carry_author:
@@ -1370,6 +1376,52 @@ class InflightScenario(funded.FundedImportedBuild):
         print("A grant that lapsed between revision rounds was renewed and the run finished without repeating a stage.", flush=True)
         trace = dict(scenario="typed-native-lapsed-round", expect=EXPECT, exit=0, revision=self.revision(),
                      calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
+        self.record(trace)
+        return trace
+
+    def finish_failed_checks(self, run, state, run_id):
+        """The review accepts a candidate that fails the contained check. With a sealed round left, the run returns to its
+        author with the captured output; without one it ends with RequiredChecksFailed."""
+        identity = uuid.UUID(run_id)
+        rounds = self.revision_rounds if self.accepted_round is None else self.accepted_round
+        for number in range(rounds + 1):
+            self.assertEqual("Durable checkpoint Verifying/Verify (None)", run("resume", 75))
+            if number < rounds:
+                self.assertEqual("Durable checkpoint Revising/AuthorRevision (None)", run("resume", 75))
+                self.assertEqual("Durable checkpoint Reviewing/ReviewRevision (None)", run("resume", 75))
+        calls = state["calls"]
+        self.assertEqual(2 + 2 * rounds, len(calls))
+        if self.accepted_round is None:
+            final = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                         "resume", str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                         self.runtime.admin, data=self.runtime.password + "\n", env=self.driver_env, expected=None)
+            self.assertNotIn(final.returncode, (0, 75))
+            self.assertEqual([["12", str(rounds), "16"]], self.query(
+                "SELECT run.state, run.stage_ordinal, job.reason_code FROM orchestration.engineering_runs run "
+                f"JOIN orchestration.scheduled_jobs job ON job.job_id=run.run_id WHERE run.run_id='{identity}'"),
+                self.stages(final.stdout))
+        else:
+            verified = json.loads(run("resume", 0))
+            self.assertEqual([calls[-2]["dispatch"], calls[-1]["dispatch"]],
+                             [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+        recorded = self.query("SELECT ordinal, author_dispatch, review_dispatch, report_digest FROM "
+                              f"orchestration.engineering_verification_failures WHERE run_id='{identity}' ORDER BY ordinal")
+        self.assertEqual([[str(number), str(uuid.UUID(calls[2 * number]["dispatch"])), str(uuid.UUID(calls[2 * number + 1]["dispatch"]))]
+                          for number in range(rounds)], [row[:3] for row in recorded])
+        # Each later author and reviewer receives the report of the latest failed round, and nobody receives one earlier.
+        self.assertEqual([None, None] + [recorded[number][3] for number in range(rounds) for _ in range(2)],
+                         [call["failedChecks"] for call in calls])
+        for call in calls[2:]:
+            self.assertIn("FAIL in_range(2, 0, 2): expected b'False\\n', got b'True\\n'", call["failedReport"])
+        self.assertEqual([["accept", str(rounds + 1)]], self.query(
+            "SELECT disposition, count(DISTINCT candidate_digest) FROM observability.review_observations "
+            f"WHERE run_id='{identity}' GROUP BY disposition"))
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM accounting.resource_reservations r "
+                                             "JOIN orchestration.scheduled_jobs j USING (job_id) WHERE r.held_amount > 0 AND "
+                                             f"(j.job_id='{identity}' OR j.work_reference LIKE 'v02-stage:{identity.hex}:%')"))
+        print("Failed contained checks used the sealed revision rounds and reached the author as evidence.", flush=True)
+        trace = dict(scenario="typed-native-failed-checks" + ("" if self.accepted_round else "-exhausted"), expect=EXPECT, exit=0,
+                     revision=self.revision(), calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
 
@@ -1966,7 +2018,7 @@ class InflightScenario(funded.FundedImportedBuild):
             result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
                           edits=[dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"], utf8=text)])
         else:
-            revise = self.accepted_round is None or ordinal < 2 * self.accepted_round + 1
+            revise = not self.failed_checks and (self.accepted_round is None or ordinal < 2 * self.accepted_round + 1)
             findings = [dict(severity="error", path=local.SOURCE_PATH, finding="Upper endpoint included.",
                              requestedChange="Exclude the upper endpoint.")] if revise else []
             result = dict(version=3, policy=prompt["policy"], diff=prompt["diff"],
@@ -1979,6 +2031,8 @@ class InflightScenario(funded.FundedImportedBuild):
                     promptBytes=len(permit["prompt"].encode()),
                     outputBytes=len(output.encode()), diff=prompt.get("diff"), outputTokens=32000 if authored else 160,
                     evidence=(prompt.get("operatorEvidence") or {}).get("sha256"),
+                    failedChecks=(prompt.get("failedChecks") or {}).get("reportSha256"),
+                    failedReport=(prompt.get("failedChecks") or {}).get("report"),
                     rawMarkup="<" in permit["prompt"], escapedMarkup="\\u003c" in permit["prompt"].lower())
         upstream = dict(type="response.completed", response=dict(id="offline-s7", object="response", model=MODEL,
             status="completed", usage=dict(input_tokens=14200, output_tokens=call["outputTokens"],
@@ -2441,6 +2495,24 @@ class TypedNativeExhaustedRevisions(InflightScenario):
 
     def test_the_last_sealed_round_rejects_the_run(self):
         self.scenario("typed-native-exhausted-revisions", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeFailedChecks(InflightScenario):
+    """The reviewer accepts a wrong candidate, the contained check fails it and the next sealed round corrects it."""
+    typed = True
+    large_native = True
+    carry_author = True
+    revision_rounds = 2
+    failed_checks = True
+
+    def test_failed_checks_return_the_run_to_its_author(self):
+        self.scenario("typed-native-failed-checks", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeFailedChecksExhausted(TypedNativeFailedChecks):
+    """Every accepted candidate fails the check: the last sealed round ends the run with RequiredChecksFailed."""
+    revision_rounds = 1
+    accepted_round = None
 
 
 class TypedNativeOversizedAuthor(InflightScenario):

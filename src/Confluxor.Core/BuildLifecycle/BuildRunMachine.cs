@@ -20,7 +20,7 @@ public enum BuildRunEventKind
 {
     SourceCaptured, StartStage, StageSucceeded, ReviewAccepted, RevisionRequested, ReviewRejected,
     VerificationFailed, CommitMaterialized, PublicationApproved, BranchConfirmed, DraftConfirmed,
-    Block, Resume, Cancel, Supersede, AdoptAuthor
+    Block, Resume, Cancel, Supersede, AdoptAuthor, VerificationRevisionRequested
 }
 
 public enum BuildAttemptOutcome : short
@@ -257,6 +257,10 @@ public static class BuildRunMachine
                 new(BuildRunState.CandidateReady, BuildStage.CreateCommit, run.Ordinal),
             (BuildRunState.Verifying, BuildStage.Verify, BuildRunEventKind.VerificationFailed) =>
                 new(BuildRunState.Failed, run.Stage, run.Ordinal, BuildReasonCode.RequiredChecksFailed),
+            // Failed checks consume a revision round exactly as a reviewer's request does.
+            (BuildRunState.Verifying, BuildStage.Verify, BuildRunEventKind.VerificationRevisionRequested)
+                when run.Ordinal < policy.MaximumRevisionRounds =>
+                new(BuildRunState.Revising, BuildStage.AuthorRevision, run.Ordinal + 1),
             (BuildRunState.CandidateReady, BuildStage.CreateCommit, BuildRunEventKind.CommitMaterialized) =>
                 new(BuildRunState.AwaitingApproval, BuildStage.PushBranch, run.Ordinal),
             (BuildRunState.AwaitingApproval, BuildStage.PushBranch, BuildRunEventKind.PublicationApproved) =>

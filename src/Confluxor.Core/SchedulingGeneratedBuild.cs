@@ -48,7 +48,7 @@ public sealed partial class SchedulingTransaction
 
     internal SchedulingResult CompleteGeneratedVerification(ScheduledJob expected, Guid checkpointId, string artifact,
         Guid author, Guid reviewer, bool passed, bool revised = false, Guid? coauthor = null,
-        EngineeringIntentExecution? intent = null, int revisionRound = 0)
+        EngineeringIntentExecution? intent = null, int revisionRound = 0, BuildVerificationFailure? revisionRequest = null)
     {
         const string prefix = "t04-candidate:";
         if (!MayRunBuildChecks(expected) || !artifact.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -69,12 +69,28 @@ public sealed partial class SchedulingTransaction
             !GeneratedStageSettled(expected, checkpoint, authorRole, author) ||
             !GeneratedStageSettled(expected, checkpoint, reviewRole, reviewer))
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+        if (revisionRequest is not null) return ReturnForRevision();
         if (passed) return AcceptBuildCandidate(expected, artifact, verifiedStages: true);
         var failed = AcceptBuildCandidate(expected, "v02-verification-failed:" + artifact[prefix.Length..], verifiedStages: true);
         if (failed is not { Status: SchedulingStatus.Applied, Job: { State: ScheduledState.Completed } job }) return failed;
         // Completed is the existing ledger state for terminal confirmed zero-use local
         // checks. Keep its failure reason and immutable failed artifact in the same commit.
         return Save(job with { Reason = SchedulingReason.WorkUnavailable, Version = job.Version + 1 }, SchedulingStatus.Denied);
+
+        // The candidate failed its checks with a sealed round left. No candidate or terminal evidence is recorded; the
+        // local slot is released and the run queues for its next author revision.
+        SchedulingResult ReturnForRevision()
+        {
+            if (passed || !revisionRequest.Valid || revisionRequest.Ordinal != (revised ? round : 0) ||
+                revisionRequest.AuthorDispatch != author || revisionRequest.ReviewDispatch != reviewer || coauthor.HasValue ||
+                intent?.Intent.Policy.BuildPolicy is not { } policy || revisionRequest.Ordinal >= policy.MaximumRevisionRounds ||
+                !jobs.TryGetValue(expected.Work.Id, out var current) || current.State != ScheduledState.Leased ||
+                current.Claims >= current.Work.MaximumClaims)
+                return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
+            ReleaseBeforeDispatch(current);
+            return Save(current with { State = ScheduledState.Queued, EligibleAt = now, Lease = null, LeaseExpiresAt = null,
+                Reason = SchedulingReason.None, Version = current.Version + 1 }, SchedulingStatus.Applied);
+        }
     }
 
     public IReadOnlyDictionary<Guid, PendingMeteredComputation>? VerifiedHeldComputations { private get; init; }

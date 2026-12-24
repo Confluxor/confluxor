@@ -6,6 +6,10 @@ namespace Confluxor.Core.Observability;
 public sealed record OperationalReviewEvidence(Guid Workspace, Guid Task, Guid Run, Guid Dispatch,
     string CandidateDigest, string Disposition, int Info, int Warnings, int Errors)
 {
+    /// <summary>The required checks later failed on this accepted candidate, which returned the run to a revision round.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ChecksFailed { get; init; }
+
     public bool Valid => Workspace != Guid.Empty && Task != Guid.Empty && Run != Guid.Empty && Dispatch != Guid.Empty &&
         CandidateDigest is { Length: 64 } && CandidateDigest.All(char.IsAsciiHexDigit) &&
         Disposition is "accept" or "reject" or "revise" or "invalid" && Info is >= 0 and <= 8 &&

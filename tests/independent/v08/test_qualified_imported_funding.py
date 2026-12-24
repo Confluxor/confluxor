@@ -530,7 +530,8 @@ class FundedImportedBuild(local.QualifiedImportedRuntime):
                 maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=8192 if interrupt_stage is not None else 4096,
                 maximumFinalOutputBytes=8192,
                 maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
-                maximumRevisionRounds=int(rejection != "no-revision-budget"),
+                # Failed checks end the run only when no sealed revision round is left.
+                maximumRevisionRounds=int(rejection != "no-revision-budget" and verification_failure != "check-failed"),
                 stages=stages)
         profiles = dict(version=1, policies=[policy])
         profile_file = self.local / "qualified-profiles.json"

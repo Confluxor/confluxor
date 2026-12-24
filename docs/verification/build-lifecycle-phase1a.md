@@ -806,6 +806,23 @@ journeys `TypedNativeLaterRoundRecovery`, `TypedNativeLapsedRound` and
 fixture repeated the original candidate as its first revision, which the product
 correctly refuses. The fixture now changes the candidate in every round.
 
+## Failed checks as a revision round
+
+A review-accepted candidate that fails its required checks now returns to its
+author while a sealed round is left. Verified offline, 24 December 2026:
+
+| Check | Result |
+|---|---|
+| `Confluxor.slnx` build | exit 0, 0 errors, 3 warnings |
+| Workflow suite, including the transition, claim, report and completion cases | exit 0 |
+| `RevisedImportedBuildChecks` | 20 passed |
+| Persistence harness | 94 passed |
+
+`DurableVerificationFailure` now seals no revision round for its failed check, so
+it keeps testing the terminal outcome. The installed journeys
+`TypedNativeFailedChecks` and `TypedNativeFailedChecksExhausted` cover the new
+path and its end. They had not run when this section was written.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

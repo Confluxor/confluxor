@@ -165,14 +165,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             initialAuthor = carriedAuthor ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "author", token);
             initialReviewer = carriedReview ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "review", token);
             if (initialReviewer?.Job?.DispatchId is { } initialDispatch)
-                revisionRequest = await ReadReviewDecisionAsync(db, intent, initialDispatch, token);
+                revisionRequest = await ReadRevisionRequestAsync(0, initialDispatch);
             for (var number = 1; number < round; number++)
             {
                 if (await ReadRoundStageAsync(BuildStageRole.AuthorRevision(number)) is not { Stage: { } roundAuthor } revising ||
                     await ReadRoundStageAsync(BuildStageRole.ReviewRevision(number)) is not
                         { Stage: { Job.DispatchId: { } roundDispatch } roundReviewer } reviewing) return false;
                 earlierRounds.Add(new(roundAuthor, revising.Checkpoint, roundReviewer, reviewing.Checkpoint,
-                    await ReadReviewDecisionAsync(db, intent, roundDispatch, token)));
+                    await ReadRevisionRequestAsync(number, roundDispatch)));
             }
         }
         if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
@@ -181,6 +181,17 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             return false;
         var decision = await ReadReviewDecisionAsync(db, intent, dispatch, token);
         return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);
+
+        // A round continues because its reviewer asked for it, or because the checks failed on the candidate it accepted.
+        async Task<OperationalReviewEvidence?> ReadRevisionRequestAsync(int ordinal, Guid review)
+        {
+            var request = await ReadReviewDecisionAsync(db, intent, review, token);
+            return request is { Disposition: "accept" } &&
+                await ReadBuildVerificationFailureAsync(db, intent.Run, ordinal, token) is { } failure &&
+                failure.ReviewDispatch == review &&
+                string.Equals(failure.CandidateDigest, request.CandidateDigest, StringComparison.OrdinalIgnoreCase)
+                ? request with { ChecksFailed = true } : request;
+        }
 
         async Task<(ClarificationEvent? Checkpoint, EngineeringRunEvidence? Stage)> ReadRoundStageAsync(string role) =>
             stageCheckpoint.Inputs.CarriedStage(role) is { } carry
