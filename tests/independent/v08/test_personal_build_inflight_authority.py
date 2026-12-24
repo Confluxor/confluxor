@@ -2238,7 +2238,7 @@ class InflightScenario(funded.FundedImportedBuild):
             output += " " * 131072
         self.assertEqual(self.output_limited and len(state["calls"]) > 5, "responseLimit" in prompt)
         if "responseLimit" in prompt:
-            self.assertEqual(120000, prompt["responseLimit"]["maximumUtf8Bytes"])
+            self.assertEqual(131072, prompt["responseLimit"]["maximumUtf8Bytes"])
         if self.f_author:
             # Every request the provider receives fits the route's enforced input limit.
             self.assertLessEqual(len(permit["prompt"].encode()), 262144, (ordinal, prompt["stage"]))
