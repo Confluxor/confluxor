@@ -655,6 +655,53 @@ strict UTF-8 with no NUL, not blank and free of credential patterns. Any other
 body is refused with 400 and nothing is committed. A deployment that cannot cap
 the request body refuses with 503.
 
+### Recovering a stage that was sent but never resolved
+
+A stage request that the sender received but whose outcome never arrived (for
+example, cancelled in flight or a dropped connection) stays
+`ReconciliationRequired` with reason `UncertainDispatch`. Its reservation stays
+counted at the full assumed output ceiling, and its sender claim refuses a
+second send. If the sealed Build policy allows one attempt per stage, neither
+the scheduler nor an ordinary recovery may retry it. This differs from a request
+the sender attested as never sent: that attempt does not count against the cap.
+
+Recovery takes two explicit owner operations (`workspace:admin`, by the run's
+own principal):
+
+1. `POST …/runs/{run}/renew-admitted-stage?operation={uuid}&dispatch={uuid}`
+   names the unresolved dispatch, which must be the latest attempt of the run's
+   current stage. It needs a valid `executionRenewal` window later than the
+   admitted grant, like the review renewal. Every earlier stage must have exactly
+   one accepted attempt (completed, confirmed, exactly received, terminally
+   settled, holding nothing, with its staged output). The renewal carries those
+   attempts to a new `AuthorityRenewed` checkpoint and never dispatches them
+   again. It records the named dispatch and reopens the run and stage windows. It
+   settles, releases and attests nothing. Replaying the same operation is
+   idempotent. It returns 200 `{"state":"StageReady"}` or 409.
+2. `POST …/continue/recovery` with `uncertain=true` registers exactly one
+   successor (attempt n+1) for that dispatch under the renewed checkpoint. The
+   successor must use the predecessor's exact request digest. It is exempt from
+   the attempt cap only for that one predecessor, which the renewal fenced. A
+   second successor, a retry of the successor, different inputs, a predecessor
+   that the current checkpoint does not name, or an attested-unsent predecessor
+   is refused.
+
+Late results are fenced. Only a stage output confirmed against the current
+checkpoint is accepted, and stage outputs are insert-only, keyed by run, stage
+and ordinal. The predecessor can therefore never supply the stage output. A late
+outcome only settles its own accounting:
+- Before the renewal, it resolves the stage as usual and the renewal is refused.
+- After the renewal and before registration, the recovery still binds the
+  predecessor's exact version. Repeat it with the new version.
+- After registration, it neither withdraws nor blocks the successor.
+- A later stage renewal treats a fenced attempt like an attested non-send. It is
+  superseded and never carried.
+
+A credential refresh can rebind the
+sender while such a run waits, Queued and uncancelled, at its interrupted stage.
+The rebind guard accepts only that shape (see
+`tests/independent/pilot/test_uncertain_stage_run_rebind.py`).
+
 ### Revising stored subscription input limits
 
 The installation provider-configuration input-limits operation uses the current

@@ -35,20 +35,52 @@ public enum BuildSettlementBasis : short { Reported = 1, AssumedCeiling, Reconci
 public sealed record BuildStageRecovery(Guid Approval, Guid Operator, Guid PredecessorJob, Guid PredecessorDispatch,
     long PredecessorVersion, Guid SuccessorJob, int Attempt, DateTimeOffset ExpiresAt)
 {
+    /// <summary>
+    /// The operator's explicit authorization to retry a predecessor that was sent and whose outcome is unresolved.
+    /// </summary>
+    /// <remarks>
+    /// An attempt the sender attested as never sent made no provider attempt and never counts against the sealed
+    /// attempt cap. A sent attempt does count, so a run sealed with one attempt per stage can never retry it. This
+    /// authorization exempts exactly the named predecessor. The predecessor must be fenced: the run's current
+    /// checkpoint is an admitted stage renewal that named its dispatch while it was unresolved (uncertain,
+    /// unconfirmed, without any terminal settlement or receipt). No outcome of the predecessor can then become the
+    /// stage's accepted output, which the successor alone may supply, so a late outcome settles only the
+    /// predecessor's own accounting. The predecessor keeps its uncertain outcome and its assumed-ceiling accounting
+    /// until such an outcome, and its sender claim still refuses a second send. At most one such exemption applies
+    /// to a step, because the successor must be exactly the next attempt and the exempted count is one.
+    /// </remarks>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UncertainPredecessor { get; init; }
+
+    internal Guid SuccessorParent(string reference) =>
+        Scheduling.SchedulingTransaction.TryGeneratedStage(reference, out var parent, out _, out _) ? parent : Guid.Empty;
+
     // unsentAttempts counts the earlier attempts of this step, the predecessor included, that the sender
     // attested as never sent. They made no provider attempt, so the configured cap applies to the others.
+    // predecessorFenced is the caller's evidence that the run's current checkpoint is the admitted stage renewal that
+    // named the predecessor's dispatch, which the renewal admitted only while the predecessor was unresolved. No
+    // outcome of it can then become the stage's output. Before registration the operator's exact predecessor version
+    // still binds the authorization, whether the predecessor is still unresolved or a late outcome resolved it
+    // (completed, or awaiting reconciliation of incompletely reported usage). registered is true when the successor is
+    // already registered under this recovery: a late outcome or version change of the fenced predecessor then no
+    // longer withdraws it.
     public bool Matches(Scheduling.ScheduledJob predecessor, Guid successor, int lastAttempt, int maximumAttempts,
-        DateTimeOffset now, bool senderConfirmedNotSent = false, int? unsentAttempts = null) =>
+        DateTimeOffset now, bool senderConfirmedNotSent = false, int? unsentAttempts = null,
+        bool predecessorFenced = false, bool registered = false) =>
         (unsentAttempts ?? (senderConfirmedNotSent ? 1 : 0)) is var unsent &&
         unsent >= (senderConfirmedNotSent ? 1 : 0) && unsent < Attempt &&
         Approval != Guid.Empty && Operator != Guid.Empty &&
         PredecessorJob == predecessor.Work.Id && PredecessorDispatch != Guid.Empty &&
-        PredecessorDispatch == predecessor.DispatchId && predecessor.Version == PredecessorVersion &&
-        (predecessor is { State: Scheduling.ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
-            senderConfirmedNotSent && predecessor is { State: Scheduling.ScheduledState.Completed, TerminalConfirmed: true }) &&
+        PredecessorDispatch == predecessor.DispatchId &&
+        (predecessor.Version == PredecessorVersion || registered && UncertainPredecessor && predecessorFenced) &&
+        (UncertainPredecessor
+            ? !senderConfirmedNotSent && predecessorFenced && (registered ||
+                predecessor.State is Scheduling.ScheduledState.ReconciliationRequired or Scheduling.ScheduledState.Completed)
+            : predecessor is { State: Scheduling.ScheduledState.ReconciliationRequired, TerminalConfirmed: false } ||
+                senderConfirmedNotSent && predecessor is { State: Scheduling.ScheduledState.Completed, TerminalConfirmed: true }) &&
         SuccessorJob == successor && SuccessorJob != Guid.Empty && SuccessorJob != PredecessorJob &&
         lastAttempt > 0 && Attempt > lastAttempt && Attempt - lastAttempt == 1 &&
-        Attempt - unsent <= maximumAttempts &&
+        Attempt - unsent - (UncertainPredecessor ? 1 : 0) <= maximumAttempts &&
         ExpiresAt.Offset == TimeSpan.Zero && ExpiresAt > now;
 }
 
@@ -98,6 +130,17 @@ public interface IAdmittedBuildReviewRenewalStore
     Task<bool> RenewAdmittedReviewAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding, Guid checkpoint,
         EngineeringStageGraph graph, string policyDigest, Guid operatorId, Guid operation,
         Func<bool> currentIdentity, CancellationToken token, string? reviewEvidence = null);
+}
+
+/// <summary>
+/// Renews an admitted Build run at an inference stage whose latest attempt was sent and remains unresolved, so that an
+/// explicitly authorized recovery may retry exactly that attempt under the renewed checkpoint.
+/// </summary>
+public interface IAdmittedBuildStageRenewalStore
+{
+    Task<string?> RenewAdmittedStageAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding,
+        Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid uncertainDispatch,
+        Guid operatorId, Guid operation, Func<bool> currentIdentity, CancellationToken token);
 }
 
 public interface IBuildRunRevocationStore

@@ -491,6 +491,63 @@ if (action == "renew-carried-review")
     Console.WriteLine("Renewal " + (refused ?? "accepted"));
     return refused is null ? 0 : 86;
 }
+if (action == "renew-uncertain-stage")
+{
+    // The management API's admitted stage renewal: it names the sent, unresolved dispatch the operator will retry.
+    var renewing = acquisition.Intent;
+    var refused = await workflow.RenewAdmittedStageWithReasonAsync(workspaceId, renewing.Task, actor, renewing.Run,
+        Guid.Parse(Env("FIXTURE_RENEWAL_OPERATION")), Guid.Parse(Env("FIXTURE_UNCERTAIN_DISPATCH")), Current, ct);
+    Console.WriteLine("Renewal " + (refused ?? "accepted"));
+    return refused is null ? 0 : 86;
+}
+if (action == "recover-uncertain-stage")
+{
+    // The management API's stage recovery, with or without the explicit uncertain-predecessor authorization.
+    var recovering = acquisition.Intent;
+    var uncertainDispatch = Guid.Parse(Env("FIXTURE_UNCERTAIN_DISPATCH"));
+    var pendingJob = (await store.ReadAsync()).Jobs.Single(job => job.DispatchId == uncertainDispatch);
+    var pendingRead = await store.ReadEngineeringRunAsync(pendingJob.Work.Id, ct);
+    Require(pendingRead.SentOutcomeUnresolved(uncertainDispatch), "retain the sent, unresolved attempt");
+    var pendingAttempt = pendingRead.Current?.Inputs.BuildAttempt ?? throw new InvalidOperationException("read prior attempt");
+    var successorJob = Guid.NewGuid();
+    var recoveryApproval = new BuildStageRecovery(Guid.NewGuid(), actor, pendingJob.Work.Id, uncertainDispatch,
+        pendingJob.Version, successorJob, checked(pendingAttempt.Number + 1), DateTimeOffset.UtcNow.AddSeconds(60))
+        { UncertainPredecessor = Env("FIXTURE_UNCERTAIN") == "1" };
+    var recoveryStarted = DateTimeOffset.UtcNow;
+    var (recovered, _) = await workflow.ContinueAsync(workspaceId, recovering.Task, actor, recovering.Run, ct, Current,
+        recoveryApproval);
+    Console.WriteLine($"Recovery {recovered.Status}/{recovered.Reason}/{recovered.BuildReason}");
+    if (recovered.Status != SchedulingStatus.Applied && recoveryApproval.UncertainPredecessor)
+    {
+        // Diagnostics only: which precondition of the uncertain recovery did not hold.
+        var at = DateTimeOffset.UtcNow;
+        var snapshot = await store.ReadAsync();
+        var parentRead = await store.ReadEngineeringRunAsync(recovering.Run, ct);
+        var now = parentRead.Current;
+        var after = await store.ReadEngineeringRunAsync(pendingJob.Work.Id, ct);
+        string Short(Guid id) => id.ToString("N")[..8];
+        var maximum = now?.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy?.Stage(pendingAttempt.Stage).MaximumAttempts ?? -1;
+        Console.WriteLine($"Recovery elapsed={(at - recoveryStarted).TotalSeconds:F1}s expiresIn={(recoveryApproval.ExpiresAt - at).TotalSeconds:F0}s " +
+            $"parent={parentRead.Job?.State}/{parentRead.Job?.Version}");
+        Console.WriteLine("Recovery checkpoints " + string.Join(" ", snapshot.Clarifications.Where(c => c.JobId == recovering.Run)
+            .Select(c => $"{c.Kind}:{Short(c.Id)}")));
+        Console.WriteLine($"Recovery current={now?.Kind}:{(now is null ? "-" : Short(now.Id))} names={now?.Inputs.RenewedUncertainDispatch == uncertainDispatch} " +
+            $"graph={now?.Inputs.StageGraph is not null} grantIn={(now?.Inputs.StageGraph?.QualifiedGrantExpiresAt - at)?.TotalSeconds:F0}s " +
+            $"grantRevision={now?.Inputs.EngineeringIntent?.GrantRevision == now?.Inputs.StageGraph?.QualifiedIntentGrant} " +
+            $"covered={now?.Inputs.Evaluate(WorkflowBoundary.Dispatch, at).Covered} " +
+            $"carriedAuthor={now?.Inputs.CarriedBuildAuthor?.Valid} carriedReview={now?.Inputs.CarriedStage("review")?.Valid}");
+        Console.WriteLine($"Recovery predecessor={after.Job?.State}/{after.Job?.Version}/{after.Job?.TerminalConfirmed} bound={pendingJob.Version} " +
+            $"unresolved={after.SentOutcomeUnresolved(uncertainDispatch)} notSent={after.SenderConfirmedNotSent(uncertainDispatch)} " +
+            $"checkpoint={pendingJob.Work.WorkReference.Split(':')[2][..8]} max={maximum} " +
+            $"matches={recoveryApproval.Matches(after.Job!, successorJob, pendingAttempt.Number, maximum, at, false, null, true)}");
+        Console.WriteLine("Recovery stages " + string.Join(" ", snapshot.Jobs
+            .Where(job => job.Work.WorkReference.StartsWith($"v02-stage:{recovering.Run:N}:", StringComparison.Ordinal))
+            .Select(job => $"{job.Work.WorkReference.Split(':')[3]}@{job.Work.WorkReference.Split(':')[2][..8]}={job.State}/{job.Version}")) +
+            $" successor={snapshot.Jobs.Any(job => job.Work.Id == successorJob)}");
+    }
+    return recovered is { Status: SchedulingStatus.Applied, Job.State: ScheduledState.Queued } &&
+        recovered.Job.Work.Id == successorJob ? 77 : 88;
+}
 '''
 
 
@@ -685,6 +742,9 @@ class InflightScenario(funded.FundedImportedBuild):
     carry_author = False
     # Replacement F's sealed source, Issue #50 text and actual author edits instead of the synthetic document.
     f_author = False
+    # Sealed with one attempt per stage, drop the revision's connection after it is sent; renew the stage naming that
+    # dispatch and retry it once under an explicit uncertain-predecessor authorization.
+    uncertain_revision = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -817,7 +877,7 @@ class InflightScenario(funded.FundedImportedBuild):
                       principals=[runtime.owner], workSourceConnection=connection, workSourceContainer=container)
         if self.typed:
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=190,
-                         heartbeatSeconds=2, maximumAttempts=2)
+                         heartbeatSeconds=2, maximumAttempts=1 if self.uncertain_revision else 2)
             stages = [stage] * 9
             if self.recover_and_publish:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
@@ -836,7 +896,8 @@ class InflightScenario(funded.FundedImportedBuild):
                     # within 30 s, so the scenario can let it lapse undispatched.
                     author_window = dict(inference, startToCloseSeconds=900, scheduleToCloseSeconds=1020)
                     review_window = dict(inference, startToCloseSeconds=300, scheduleToCloseSeconds=600)
-                    stages[1:5] = [author_window, dict(review_window, scheduleToStartSeconds=30), author_window, review_window]
+                    first_review = review_window if self.uncertain_revision else dict(review_window, scheduleToStartSeconds=30)
+                    stages[1:5] = [author_window, first_review, author_window, review_window]
                 policy["buildPolicy"].update(runSeconds=2400 if self.long_author or self.carry_author else 1500,
                     maximumInputBytes=262144 if self.f_author else 229376, maximumOutputTokensPerAttempt=45056,
                     maximumOutputTokensPerRun=180224, maximumFinalOutputBytes=131072, maximumStreamBytes=12582912)
@@ -869,7 +930,8 @@ class InflightScenario(funded.FundedImportedBuild):
             env.update(FIXTURE_LIFECYCLE="1", FIXTURE_RENEWALS=str(renewals))
         if self.carry_author:
             env["FIXTURE_PERSONAL_PROFILE"] = selection["identityDirectory"]
-        if self.recover_and_publish:
+        if self.recover_and_publish or self.uncertain_revision:
+            # A stage recovery is authorized by the run's own principal as a workspace administrator.
             env["FIXTURE_REVIEW_RECOVERY"] = "1"
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
 
@@ -963,6 +1025,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 # Keep the Worker and PostgreSQL clocks aligned. Only legacy timing
                 # probes use a synthetic Worker-only time jump.
                 time.sleep(review_at - real_elapsed)
+            if self.uncertain_revision:
+                return self.finish_uncertain_revision(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.carry_author:
                 return self.finish_carried_author(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.large_native:
@@ -1092,6 +1156,132 @@ class InflightScenario(funded.FundedImportedBuild):
                      expect=EXPECT, exit=0, revision=self.revision(), calls=calls,
                      evidenceSha256=hashlib.sha256(evidence.encode()).hexdigest(),
                      jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
+        self.record(trace)
+        return trace
+
+    def finish_uncertain_revision(self, run, env, state, run_id, build, build_pin, grant_expiry, selection):
+        """The review asks for a revision; the revision is sent and its connection dropped, so its outcome stays
+        unresolved. The run was sealed with one attempt per stage, so neither the scheduler nor an ordinary recovery
+        may retry it. After an admitted stage renewal names that dispatch, one explicitly authorized successor retries
+        it under the renewed checkpoint with the same inputs; the final review and verification accept the successor's
+        work. The dropped attempt keeps its uncertain outcome and assumed-ceiling accounting throughout."""
+        identity = uuid.UUID(run_id)
+
+        def position():
+            return self.query("SELECT state, coalesce(blocked_reason::text,''), coalesce(resume_to::text,''), stage "
+                              f"FROM orchestration.engineering_runs WHERE run_id='{identity}'")
+
+        def role_jobs(role):
+            return self.query("SELECT count(*) FROM orchestration.scheduled_jobs "
+                              f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%:{role}:%'")
+
+        self.assertEqual("Durable checkpoint Revising/AuthorRevision (None)", run("resume", 75))
+        run("resume", 78)
+        calls = state["calls"]
+        self.assertEqual([0, 1, 2], [call["ordinal"] for call in calls])
+        self.assertTrue(calls[2].get("dropped"))
+        uncertain = str(uuid.UUID(calls[2]["dispatch"]))
+        interrupted = self.stage({"jobs": self.jobs(run_id, 0)}, calls[2]["dispatch"])
+        self.assertEqual("ReconciliationRequired", interrupted["state"])
+        self.assertFalse(any(item["terminal"] for item in interrupted["settlements"]))
+
+        def ledger():
+            return self.query("SELECT r.reservation_class,r.reserved_amount,r.held_amount,"
+                              "coalesce(r.actual_amount::text,''),coalesce(r.settlement_basis::text,'') "
+                              "FROM accounting.resource_reservations r JOIN orchestration.scheduled_jobs j USING(job_id) "
+                              f"WHERE j.dispatch_id='{uncertain}' ORDER BY r.lease_epoch,r.account_id")
+
+        def history():
+            return self.query("SELECT j.job_id,j.state,j.version,j.terminal_confirmed,"
+                              "(SELECT count(*) FROM accounting.settlement_events s WHERE s.job_id=j.job_id) "
+                              f"FROM orchestration.scheduled_jobs j WHERE j.dispatch_id='{uncertain}'")
+
+        reservations, retained = ledger(), history()
+        self.assertTrue(reservations)
+        env.update(FIXTURE_UNCERTAIN_DISPATCH=uncertain, FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()))
+
+        def recover(uncertain_flag):
+            env["FIXTURE_UNCERTAIN"] = "1" if uncertain_flag else "0"
+            return self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                        "recover-uncertain-stage", str(self.runtime.port), self.runtime.workspace,
+                                        self.runtime.owner, self.runtime.admin, data=self.runtime.password + "\n",
+                                        env=env, expected=None)
+
+        def outcome(result):
+            return self.stages(result.stdout) + [line.strip() for line in result.stdout.splitlines()
+                                                 if line.startswith(("Recovery ", "Durable checkpoint "))][:12]
+
+        def renew_stage():
+            result = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                          "renew-uncertain-stage", str(self.runtime.port), self.runtime.workspace,
+                                          self.runtime.owner, self.runtime.admin, data=self.runtime.password + "\n",
+                                          env=env, expected=None)
+            return result.returncode, [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+
+        # The sealed cap refuses an ordinary recovery, and an uncertain one needs a renewal that names the dispatch.
+        for flag in (False, True):
+            refused = recover(flag)
+            self.assertEqual(88, refused.returncode, self.stages(refused.stdout))
+        # Without a later grant the stage renewal is refused and changes nothing.
+        self.assertEqual(86, renew_stage()[0])
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM orchestration.clarification_events "
+                                             f"WHERE job_id='{identity}' AND payload::text LIKE '%RenewedUncertainDispatch%'"))
+        self.assertEqual([["1"]], role_jobs("author-revision"))
+        self.assertEqual(3, len(calls))
+
+        # An execution renewal starts no earlier than the admitted grant's expiry.
+        time.sleep(max(0.0, grant_expiry.timestamp() - time.time() + 1))
+        described = json.loads(run("describe-carried-intent", 0))
+        starts = funded.datetime.now(funded.timezone.utc).replace(microsecond=0)
+        renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
+                                                   "profileRevision", "task", "taskRevision", "requestDigest", "sourceDigest")}
+        renewal.update(executionPolicy=build_pin, qualification=selection["epoch"], startsAt=starts.isoformat(),
+                       admittedGrantRevision=described["grantRevision"],
+                       expiresAt=min(starts + funded.timedelta(minutes=50),
+                                     funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat())
+        inventory = self.local / "qualified-build-inventory-uncertain.json"
+        inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
+            dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=renewal))
+        env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin)
+        run("refresh-catalogue", 0)
+        self.assertEqual((0, ["Renewal accepted"]), renew_stage())
+        self.assertEqual((0, ["Renewal accepted"]), renew_stage(), "The same operation replays idempotently")
+        self.assertEqual("5", position()[0][0], "The renewal keeps the run revising")
+        # An installation's engineering pump keeps continuing the run between the renewal and the recovery. Without
+        # the explicit authorization it can neither send, register a stage nor block the run.
+        pumped = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                      "resume", str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                      self.runtime.admin, data=self.runtime.password + "\n", env=env, expected=None)
+        self.assertEqual((3, [["1"]], "5"), (len(calls), role_jobs("author-revision"), position()[0][0]),
+                         outcome(pumped))
+        self.assertEqual([["1"]], self.query("SELECT count(*) FROM orchestration.clarification_events "
+                                             f"WHERE job_id='{identity}' AND event_kind=8 "
+                                             f"AND payload::text LIKE '%{uncertain}%' AND payload::text LIKE '%arriedBuildReview%'"))
+        refused = recover(False)
+        self.assertEqual(88, refused.returncode, ["Without the explicit authorization the cap still applies"] + outcome(refused))
+        registered = recover(True)
+        self.assertEqual(77, registered.returncode, outcome(registered) + outcome(pumped) + [str(position())])
+        self.assertEqual(88, recover(True).returncode, "One successor only")
+        self.assertEqual(3, len(calls), "Successor registration does not send")
+        for checkpoint in ("Reviewing/ReviewRevision", "Verifying/Verify"):
+            self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
+        verified = json.loads(run("resume", 0))
+        self.assertEqual([0, 1, 2, 3, 4], [call["ordinal"] for call in calls])
+        self.assertEqual([calls[3]["dispatch"], calls[4]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+        self.assertEqual(calls[2]["promptBytes"], calls[3]["promptBytes"], "The successor resends the same request")
+        self.assertEqual(([["1"]], [["2"]], [["1"]]), (role_jobs("review"), role_jobs("author-revision"),
+                                                       role_jobs("review-revision")))
+        self.assertEqual([["2", "1"], ["3", "1"], ["4", "1"], ["5", "1"]], self.query(
+            "SELECT stage, count(*) FROM orchestration.engineering_stage_outputs "
+            f"WHERE run_id='{identity}' GROUP BY stage ORDER BY stage"), "One accepted output per stage")
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM orchestration.engineering_stage_outputs "
+                                             f"WHERE run_id='{identity}' AND artifact_ref='{uuid.UUID(uncertain).hex}'"))
+        self.assertEqual((reservations, retained), (ledger(), history()),
+                         "The dropped revision keeps its uncertain outcome and accounting")
+        print("An explicitly authorized successor retried the unresolved revision once; the final review and "
+              "verification accepted its work.", flush=True)
+        trace = dict(scenario="typed-native-uncertain-revision", expect=EXPECT, exit=0, revision=self.revision(),
+                     calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
 
@@ -1361,7 +1551,8 @@ class InflightScenario(funded.FundedImportedBuild):
                     case.assertEqual("/v1/dedicated-subscription", self.path)
                     case.assertEqual("Bearer qualified-fixture-token", self.headers["Authorization"])
                     raw = self.rfile.read(int(self.headers["Content-Length"]))
-                    if ((case.recover_and_publish or case.refuse_author) and self.headers.get_content_type() ==
+                    if ((case.recover_and_publish or case.refuse_author or case.uncertain_revision) and
+                            self.headers.get_content_type() ==
                             "application/vnd.confluxor.subscription-outcome+json"):
                         binding = json.loads(raw)
                         dispatch = binding["dispatch"]
@@ -1379,13 +1570,16 @@ class InflightScenario(funded.FundedImportedBuild):
                         return
                     permit = json.loads(raw)
                     dispatch = permit["scope"]["dispatch"]
-                    if case.recover_and_publish or case.refuse_author:
+                    if case.recover_and_publish or case.refuse_author or case.uncertain_revision:
                         state["bindings"][dispatch] = permit["dispatchBinding"]
                     prompt = json.loads(permit["prompt"])
                     ordinal = len(state["calls"])
+                    # The dropped revision is retried once; the stages after it shift by one request.
+                    position = ordinal - 1 if case.uncertain_revision and ordinal > 2 else ordinal
                     if case.large_native:
-                        case.assertLess(ordinal, 4)
-                        expected_stage = ("author-v3", "review-v3")[ordinal % 2]
+                        case.assertLess(position, 4)
+                        case.assertLess(ordinal, 5)
+                        expected_stage = ("author-v3", "review-v3")[position % 2]
                         case.assertEqual(45056, permit["outputTokens"])
                     else:
                         expected_stage = "review-v3" if case.typed and ordinal else "author-v3"
@@ -1420,9 +1614,15 @@ class InflightScenario(funded.FundedImportedBuild):
                         state["failures"].append(f"{type(failure).__name__}: oversized native fixture: {failure}")
                         self.send_error(503)
                     return
+                if case.uncertain_revision and ordinal == 2:
+                    # Received, never answered: the Worker cannot learn whether the revision ran.
+                    call.update(ordinal=ordinal, dropped=True, promptBytes=len(permit["prompt"].encode()))
+                    self.close_connection = True
+                    return
                 if case.large_native:
                     try:
-                        body, status, sender_diagnostics = case.large_native_receipt(state, call, raw, permit, prompt, ordinal)
+                        body, status, sender_diagnostics = case.large_native_receipt(state, call, raw, permit, prompt,
+                                                                                     position)
                         call["senderStatus"] = status
                         if status != 0 and not (case.refuse_author and ordinal == 0):
                             state["failures"].append(f"Native sender status {status}, diagnostics {sender_diagnostics}")
@@ -1652,7 +1852,8 @@ class InflightScenario(funded.FundedImportedBuild):
         if self.f_author:
             # Every request the provider receives fits the route's enforced input limit.
             self.assertLessEqual(len(permit["prompt"].encode()), 262144, (ordinal, prompt["stage"]))
-        call.update(ordinal=ordinal, permitBytes=len(raw), promptBytes=len(permit["prompt"].encode()),
+        call.update(ordinal=len(state["calls"]) - 1, position=ordinal, permitBytes=len(raw),
+                    promptBytes=len(permit["prompt"].encode()),
                     outputBytes=len(output.encode()), diff=prompt.get("diff"), outputTokens=32000 if authored else 160,
                     evidence=(prompt.get("operatorEvidence") or {}).get("sha256"),
                     rawMarkup="<" in permit["prompt"], escapedMarkup="\\u003c" in permit["prompt"].lower())
@@ -2068,6 +2269,18 @@ class TypedNativeCarriedFAuthor(TypedNativeCarriedAuthor):
     def test_renewed_review_carries_the_completed_author(self):
         self.f_inputs()
         self.scenario("typed-native-carried-f-author", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeUncertainRevision(InflightScenario):
+    """Sealed with one attempt per stage, a revision is sent and its outcome stays unresolved. An admitted stage renewal
+    names it and one explicitly authorized successor retries it; the dropped attempt keeps its uncertain accounting."""
+    typed = True
+    large_native = True
+    carry_author = True
+    uncertain_revision = True
+
+    def test_explicit_successor_retries_an_unresolved_revision_once(self):
+        self.scenario("typed-native-uncertain-revision", launch=7, reply_at=0, lead_ms=0)
 
 
 class TypedNativeOversizedAuthor(InflightScenario):

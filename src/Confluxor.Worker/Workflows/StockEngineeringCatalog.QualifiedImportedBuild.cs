@@ -212,27 +212,37 @@ public sealed partial class StockEngineeringCatalog
         SelectLocal(binding.Intent, historicalActivity: true) is { Configuration.ReviewImportedBuild: true } selected &&
         MatchesRecordedIntentGrant(selected, binding);
 
-    public async Task<AdmittedReviewRenewal?> PrepareAdmittedReviewRenewalAsync(EngineeringIntentExecution binding,
-        EngineeringStageGraph admitted, CancellationToken token)
+    public Task<AdmittedReviewRenewal?> PrepareAdmittedReviewRenewalAsync(EngineeringIntentExecution binding,
+        EngineeringStageGraph admitted, CancellationToken token) =>
+        PrepareAdmittedStageRenewalAsync(binding, admitted, "review", token);
+
+    /// <summary>
+    /// The renewed binding and stage graph for an admitted Build at <paramref name="role"/>: the operator's execution
+    /// renewal must name the admitted grant revision, and the stage issued now for that role must keep the admitted
+    /// provider, model, funding, output limit, price ceiling, recipient and qualification (or proven continuity).
+    /// </summary>
+    public async Task<AdmittedReviewRenewal?> PrepareAdmittedStageRenewalAsync(EngineeringIntentExecution binding,
+        EngineeringStageGraph admitted, string role, CancellationToken token)
     {
         if (OperatingSystem.IsWindows() || binding.Intent is not { Policy.BuildPolicy: not null } ||
+            role is not ("author" or "review" or "author-revision" or "review-revision") ||
             SelectLocal(binding.Intent, historicalActivity: true) is not { Configuration.ReviewImportedBuild: true } selected ||
             RenewalFor(selected, binding.Intent, binding.Source) is not { AdmittedGrantRevision: { } previous } renewal ||
             previous != binding.GrantRevision || admitted.QualifiedIntentGrant != previous ||
-            admitted.Find("review") is not { } review ||
+            admitted.Find(role) is not { } stage ||
             !ExactIntentSource(binding.Intent, binding.Source) ||
             !await selected.Capture.RemoteRepositoryCurrentAsync(binding, AllowsLoopbackSourceFixture, token, useCallerDeadline: true) ||
             IssueQualifiedImportedStage(selected, binding.Intent, binding.Source, binding.Intent.Run,
-                "review", clock.GetUtcNow()) is not { } issued || issued.Revision != previous ||
+                role, clock.GetUtcNow()) is not { } issued || issued.Revision != previous ||
             issued.Gateway.Grant.ExpiresAt != renewal.ExpiresAt ||
-            issued.Gateway.Service.Route.ProviderId != review.Provider ||
-            issued.Gateway.Service.Route.Model != review.Model ||
-            issued.Gateway.Service.Funding != review.Funding ||
-            issued.Gateway.Service.OutputTokens != review.MaximumOutputTokens ||
-            issued.Gateway.Service.MaximumUsd != review.MaximumUsd ||
-            review.Qualification is not null && issued.Gateway.Service.EvidenceDigest != review.Qualification &&
+            issued.Gateway.Service.Route.ProviderId != stage.Provider ||
+            issued.Gateway.Service.Route.Model != stage.Model ||
+            issued.Gateway.Service.Funding != stage.Funding ||
+            issued.Gateway.Service.OutputTokens != stage.MaximumOutputTokens ||
+            issued.Gateway.Service.MaximumUsd != stage.MaximumUsd ||
+            stage.Qualification is not null && issued.Gateway.Service.EvidenceDigest != stage.Qualification &&
                 renewal.Continuity is null ||
-            review.Recipient is not null && issued.Gateway.Service.Recipient != review.Recipient)
+            stage.Recipient is not null && issued.Gateway.Service.Recipient != stage.Recipient)
             return null;
         return new(binding with
         {

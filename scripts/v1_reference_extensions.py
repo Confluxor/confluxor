@@ -56,7 +56,7 @@ JOURNEYS = {
                                            "TypedReviewPublicationRecovery", "TypedNativeS7Build",
                                            "TypedNativeOversizedAuthor", "TypedNativeComposite",
                                            "TypedNativeLongAuthor", "TypedNativeUnsentAuthorBlocks",
-                                           "TypedNativeCarriedAuthor"), 14),
+                                           "TypedNativeCarriedAuthor", "TypedNativeUncertainRevision"), 15),
     "personal_subscription_generation": (("ManagedPersonalFirstPass",), 1),
     "personal_subscription_workflow": (("PersonalFirstPass", "PersonalRevision", "PersonalDenial"), 3),
     "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild", "DurableReviewerRecovery",

@@ -41,6 +41,25 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BuildAuthorCarryover? CarriedBuildAuthor { get; init; }
 
+    // Written only by an admitted stage renewal that carries the accepted review (and author revision).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildStageCarryover? CarriedBuildReview { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildStageCarryover? CarriedBuildRevision { get; init; }
+
+    // Written only by an admitted stage renewal: the sent, unresolved attempt whose explicit retry it prepared.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? RenewedUncertainDispatch { get; init; }
+
+    /// <summary>The renewal-carried accepted stage for a review or author-revision role, if any.</summary>
+    public BuildStageCarryover? CarriedStage(string role) => role switch
+    {
+        "review" => CarriedBuildReview,
+        "author-revision" => CarriedBuildRevision,
+        _ => null
+    };
+
     public StepInputEvaluation Evaluate(WorkflowBoundary boundary, DateTimeOffset now) =>
         StepInputGate.Evaluate(Definition, Authority,
             new(Definition?.DefinitionRevision ?? "", Definition?.Step ?? "", Definition?.Mode ?? WorkflowMode.Analyze, boundary),
@@ -95,6 +114,29 @@ public sealed record BuildAuthorCarryover(int Version, Guid Checkpoint, Guid Job
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(StrictUtf8.GetBytes(text)));
 
     private static bool LowerHex(string? value) => value is { Length: 64 } && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+}
+
+/// <summary>
+/// An accepted review or author-revision stage carried by an admitted stage renewal to the renewed checkpoint.
+/// </summary>
+/// <remarks>
+/// The renewal store writes this only after proving, inside the renewal transaction, that the stage is the run's single
+/// terminal-confirmed, exactly received attempt of its step with the recorded accepted output, and that it ran under
+/// <see cref="Checkpoint"/>, an earlier checkpoint of the same run with the same intent, source, grant identity and grants.
+/// Later stages and publication confirm it against that checkpoint; it is never registered or dispatched again.
+/// </remarks>
+public sealed record BuildStageCarryover(int Version, string Role, Guid Checkpoint, Guid Job, Guid Dispatch, string OutputDigest)
+{
+    [JsonIgnore]
+    public bool Valid => Version == 1 && Role is "review" or "author-revision" && Checkpoint != Guid.Empty &&
+        Job != Guid.Empty && Dispatch != Guid.Empty &&
+        OutputDigest is { Length: 64 } && OutputDigest.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+
+    [JsonIgnore]
+    public BuildStage Stage => Role == "review" ? BuildStage.Review : BuildStage.AuthorRevision;
+
+    [JsonIgnore]
+    public int Ordinal => Role == "review" ? 0 : 1;
 }
 
 public enum ClarificationEventKind { Opened, FollowUp, Assigned, Answered, Cancelled, Registered, Superseded, Dispatched, AuthorityRenewed }

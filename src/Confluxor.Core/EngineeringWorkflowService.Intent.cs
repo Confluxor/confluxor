@@ -79,6 +79,10 @@ public interface IQualifiedImportedBuildStages : IEngineeringIntentBuildPlans
 {
     Task<AdmittedReviewRenewal?> PrepareAdmittedReviewRenewalAsync(EngineeringIntentExecution binding,
         EngineeringStageGraph admitted, CancellationToken token) => Task.FromResult<AdmittedReviewRenewal?>(null);
+    /// <summary>Prepares a renewal for the given inference role of an admitted Build (as for its review).</summary>
+    Task<AdmittedReviewRenewal?> PrepareAdmittedStageRenewalAsync(EngineeringIntentExecution binding,
+        EngineeringStageGraph admitted, string role, CancellationToken token) =>
+        role == "review" ? PrepareAdmittedReviewRenewalAsync(binding, admitted, token) : Task.FromResult<AdmittedReviewRenewal?>(null);
     bool MatchesAdmittedBuild(EngineeringIntentExecution binding) => IsIntentCurrent(binding);
 
     bool MatchesSealedLocalBuild(EngineeringIntentExecution binding, EngineeringStageGraph graph) => MatchesAdmittedBuild(binding);

@@ -1,5 +1,33 @@
 # Troubleshooting
 
+## A Build stage was sent but its outcome never resolved
+
+Symptom: a stage job (for example `author-revision`) is `ReconciliationRequired`
+with reason `UncertainDispatch`, its reservation counts the assumed output
+ceiling, and the run stays at that stage (`Revising`, or `Blocked` resumable to
+it). Retrying is refused: under a one-attempt stage cap the sent attempt consumes
+the only attempt, and an ordinary `continue/recovery` returns 409.
+
+Cause: the sender received the request, but the Worker never learned its
+outcome (for example, the call was cancelled in flight or the connection
+dropped). Unlike an attempt the sender attested as never sent, it may have run,
+so it keeps its uncertain outcome and conservative accounting.
+
+Remedy: refresh the credential and rebind the sender if needed. Then sync the
+personal catalogue and set an `executionRenewal` window that covers the
+remaining stages. Call `POST …/renew-admitted-stage?operation=&dispatch=`,
+naming the unresolved dispatch, then `POST …/continue/recovery` with
+`uncertain=true` for that predecessor. Both calls must come from the run's own
+principal, who must be an active workspace administrator; otherwise the recovery
+is refused (`Denied`/`PolicyDenied`). Capacity is reserved only for the retried
+stage and the stages after it. The retried attempt's output is the only one
+that can be accepted. See [Recovering a stage that was sent but never
+resolved](deployment/dedicated-provider-sender.md#recovering-a-stage-that-was-sent-but-never-resolved).
+If the predecessor resolves before the renewal, the renewal is refused; continue
+from its outcome. If it resolves after the renewal, its outcome settles only its
+own accounting. Repeat the recovery with the predecessor's current version if the
+successor is not yet registered.
+
 ## A Build run blocked at Review with a review that was never dispatched
 
 Symptom: the lifecycle shows `Blocked` at `Review` (resumable to `Reviewing`),

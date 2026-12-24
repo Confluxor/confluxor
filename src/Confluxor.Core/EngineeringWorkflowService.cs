@@ -84,6 +84,61 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             principal, operation, hasCurrentIdentity, token, reviewEvidence) ? null : "checkpoint";
     }
 
+    /// <summary>
+    /// Renews an admitted Build run whose current inference stage's latest attempt was sent and remains unresolved,
+    /// naming that attempt's dispatch, or returns a scope-only reason code for the refusal. The renewal only prepares
+    /// a retry: the attempt keeps its uncertain outcome and accounting, and a separate recovery with the operator's
+    /// explicit uncertain-predecessor authorization registers the successor.
+    /// </summary>
+    public async Task<string?> RenewAdmittedStageWithReasonAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Guid operation, Guid uncertainDispatch, Func<bool> hasCurrentIdentity, CancellationToken token)
+    {
+        if (operation == Guid.Empty || uncertainDispatch == Guid.Empty || !hasCurrentIdentity()) return "identity";
+        if (plans is not IQualifiedImportedBuildStages qualified || storage is not IAdmittedBuildStageRenewalStore renewals ||
+            storage is not IBuildStageOutputStore lifecycle)
+            return "unsupported";
+        var checkpoint = (await scheduler.ReadCheckpointAsync(run, 0, token)).Current;
+        var parent = (await scheduler.ReadEngineeringRunAsync(run, token)).Job;
+        if (checkpoint?.Inputs is not { EngineeringIntent: { } binding, StageGraph: { } graph } ||
+            binding.Intent is not { Imported: true, Policy.BuildPolicy: not null } intent ||
+            (intent.Workspace, intent.Task, intent.Principal, intent.Run) != (workspace, task, principal, run)) return "run";
+        if (parent is not { State: ScheduledState.Queued }) return "run-state";
+        if (graph.ParallelAuthors) return "parallel";
+        if (await lifecycle.ReadBuildStageClockAsync(intent, token) is not { Revoked: false } clock) return "lifecycle";
+        var role = clock.Stage switch
+        {
+            BuildStage.Author => "author",
+            BuildStage.Review => "review",
+            BuildStage.AuthorRevision => "author-revision",
+            BuildStage.ReviewRevision => "review-revision",
+            _ => null
+        };
+        if (role is null) return "stage";
+        if (!qualified.MatchesSealedLocalBuild(binding, graph)) return "sealed-build";
+        if (storage is not IEngineeringIntentScheduling source ||
+            !await source.IsAdmittedBuildCurrentAsync(intent, binding.Source, token)) return "source-authority";
+        if (await qualified.ReadAdmittedBuildInputsAsync(binding, graph, token) is not { } policy) return "admitted-inputs";
+        if (await qualified.ReadAdmittedBuildPlanAsync(binding, parent, checkpoint, policy, token) is not { } plan)
+            return "admitted-plan";
+        if (await qualified.PrepareAdmittedStageRenewalAsync(binding, graph, role, token) is not { } renewed)
+            return "execution-renewal";
+        if (graph.QualifiedIntentGrant != renewed.Graph.QualifiedIntentGrant ||
+            !graph.Grants.SequenceEqual(renewed.Graph.Grants)) return "grant";
+        // A repeat of the same operation finds its own renewal current: it must prepare exactly that renewal, and the
+        // store then answers it as already renewed without a change. Any other renewal needs a later grant.
+        var replay = checkpoint is { Kind: ClarificationEventKind.AuthorityRenewed } &&
+            checkpoint.ReplacementRevision == operation.ToString("D") &&
+            checkpoint.Inputs.RenewedUncertainDispatch == uncertainDispatch;
+        if (replay ? renewed.Binding != binding || renewed.Graph.QualifiedGrantExpiresAt != graph.QualifiedGrantExpiresAt
+                   : renewed.Graph.QualifiedGrantExpiresAt <= graph.QualifiedGrantExpiresAt) return "grant-not-later";
+        if (await qualified.CheckImportedBuildStageWindowAsync(renewed.Binding, role, token) is var window and
+            not BuildReasonCode.None) return "stage-window:" + window;
+        if (!hasCurrentIdentity()) return "identity";
+        var digest = (plan with { Step = plan.Step with { StageGraph = renewed.Graph } }).ComputePolicyDigest();
+        return await renewals.RenewAdmittedStageAsync(binding, renewed.Binding, checkpoint.Id, renewed.Graph, digest,
+            clock.Stage, uncertainDispatch, principal, operation, hasCurrentIdentity, token);
+    }
+
     public Task<SchedulingResult> SubmitAsync(Guid workspace, Guid task, Guid principal, Guid run,
         WorkflowMode mode, CancellationToken token) =>
         SubmitAsync(workspace, task, principal, run, mode, () => true, token);

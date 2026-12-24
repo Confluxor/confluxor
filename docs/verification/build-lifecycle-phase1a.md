@@ -631,6 +631,144 @@ cannot retry it, however:
 - the revision stage closed at its availability plus 1,020 s;
 - a Revising run has no execution renewal or sender rebind path.
 
+## Recovery of a sent, unresolved stage
+
+The general recovery for a stage that was sent but never resolved needs two
+explicit operator steps. Each is refused unless its exact preconditions hold.
+The procedure is in
+[the sender guide](../deployment/dedicated-provider-sender.md#recovering-a-stage-that-was-sent-but-never-resolved).
+
+1. `renew-admitted-stage` names the unresolved dispatch. Under the later admitted
+   grant it carries every accepted earlier stage to a new `AuthorityRenewed`
+   checkpoint. The checkpoint records `RenewedUncertainDispatch`.
+2. `continue/recovery` with `uncertain=true` registers exactly one successor. The
+   successor has the predecessor's exact request digest.
+
+What stays the same:
+- The predecessor keeps its `ReconciliationRequired` state, its
+  `UncertainDispatch` reason and its assumed-ceiling hold.
+- An attested-unsent attempt can never use the uncertain flag. The ordinary
+  recovery cannot retry a sent attempt.
+- The attempt cap counts an unresolved predecessor:
+  `attempt - unsent - 1 <= MaximumAttempts`.
+- Outputs are accepted only under the current checkpoint, and stage outputs are
+  insert-only per run, stage and ordinal. A late result for the predecessor can
+  therefore never become a second accepted output.
+- The renewal fences the predecessor, so a late outcome settles only the
+  predecessor's own accounting. Before registration, the recovery still binds the
+  predecessor's exact version, whether the predecessor is unresolved, completed
+  late, or awaiting reconciliation of incompletely reported usage. After
+  registration, a late outcome neither withdraws nor blocks the successor
+  (Gemini register §63, BUG-2).
+- A later stage renewal treats a fenced attempt, unresolved or resolved late,
+  like an attested non-send: superseded and never carried (§63, BUG-3). This
+  path is covered by code review only; no installed test renews the same run's
+  stage twice.
+- Replaying the same stage renewal operation returns "already renewed". An
+  earlier build refused the replay with `grant-not-later` before reaching the
+  store's idempotent branch.
+
+No migration is added.
+
+**Unit** (`Confluxor.Workflows.Tests --build-lifecycle`,
+`CheckUncertainPredecessorRecovery`): PASS, exit 0. The checks cover:
+- authorized and unflagged recoveries;
+- the fence is required; a fenced predecessor that resolved late (completed, or
+  awaiting usage reconciliation) registers at its exact version only; other
+  predecessor states are refused; an unsent attestation never combines with the
+  flag;
+- a registered successor stays current through a late outcome or version change,
+  but still needs the fence, dispatch, successor, attempt and unexpired
+  authorization; an ordinary unsent recovery keeps its exact version;
+- attempt 3 refused, with earlier unsent attempts counted;
+- binding to the version, dispatch, successor and expiry;
+- JSON durability (the flag is omitted when false);
+- `BuildStageCarryover` validity.
+
+**Replica of the stopped pilot** (cold copy `issue50-fb-replica-source-20261224`,
+private replica driver, runtime from the working tree at `ece20176` plus these
+changes): `failures=0`, 46 checks.
+- 58 migrations validate with nothing pending, and the plans load at their pins
+  (output limit 448,247).
+- Run `8c5a8283` is as recorded: the revision is sent and unresolved, not
+  attested unsent, and the policy allows one attempt.
+- 7 stage-renewal refusals (unknown, review or author dispatch; grant not later;
+  another operator; another stage; stale checkpoint). The refusals change
+  nothing.
+- The renewal is accepted. It carries the same author and the exact review,
+  names the dispatch, replays idempotently and refuses a superseded renewal.
+- 6 registration refusals: no recovery, no flag, stale version, other dispatch,
+  attempt 3, different inputs.
+- The successor registers as attempt 2. A second successor and an attempt-3
+  retry are refused.
+- The successor leases 45,056 on both output accounts. 59,751 stays free, which
+  covers the final review.
+- The predecessor's output is refused under the renewed checkpoint. History,
+  outputs, observations, the original review `26c02b78` and other runs are
+  unchanged.
+
+Four late-outcome modes apply a late *successful* provider outcome with retained
+output to the dropped revision, the most adversarial case. Each mode passes 49
+checks with `failures=0`. The modes vary when the outcome arrives (after the
+renewal and before registration, or after registration and before the lease) and
+what usage it reports:
+- *Partial* (output tokens only): the revision becomes `ReconciliationRequired`
+  with `UnknownConsumption`.
+- *Full* (input, output, total, one attempt): the revision becomes `Completed`.
+  It is labelled `ResourceOverrun` because the aggregate check compares the stored
+  account definition; the pinned personal increment applies only to a current
+  lease. This label is pre-existing and was not changed.
+
+In every mode:
+- the outcome settles only the revision's own reservations;
+- no stage output is added;
+- the author, the review and F1 are unchanged;
+- recovery at the version from before the outcome is refused;
+- recovery at the current version registers, and the successor leases one stage.
+
+The only change outside F is one deferred `CapacityExhausted` job of another
+run, woken by the released capacity (version 25 to 26, state unchanged). Logs:
+`issue50-resume/replacement-f/fb-replica-20261224`. For `557ebd3d` itself no late
+outcome can arrive: the sender journals an outcome only with attributable usage,
+and the cancelled stream had none.
+
+**Host rebind guard** (`tests/independent/pilot/test_uncertain_stage_run_rebind.py`
+on the same cold copy): accepted in 4 shapes; 21 negative cases refused; pilot
+unchanged. The 4 accepted shapes are current history and three blocked reasons:
+`UncertainDispatch`, `ExecutionDeadlineExceeded` and `RunDeadlineExceeded`.
+Removing the new exemption refuses the run, so the exemption is required.
+
+**Installed journey** (`test_personal_build_inflight_authority.py
+TypedNativeUncertainRevision`, disposable PostgreSQL and Docker):
+1. The run's principal is a workspace administrator, as the recovery requires.
+   The receiver drops the first revision connection after reading the request,
+   so it stays `ReconciliationRequired`.
+2. Before the stage renewal, both recovery forms and a renewal without a later
+   grant are refused.
+3. After grant expiry, the renewal is accepted and replays idempotently.
+4. A pump continuation between renewal and recovery neither sends nor registers.
+5. The unflagged recovery is refused, the flagged one registers, and a repeat is
+   refused.
+6. The run then revises, reviews, verifies and creates its candidate.
+
+It passed on 24 December 2026 (1 test, exit 0, 1,246.9 s):
+- 5 calls;
+- the successor resent the dropped request's exact 194,338 bytes;
+- one accepted output per stage;
+- the ledger history is unchanged.
+
+Earlier runs:
+- run 1 found the replay refusal;
+- runs 2–5 found that the fixture's run principal was an Engineer. The store
+  correctly refused that principal as recovery operator; tagged temporary probes
+  located the refusal and were removed.
+
+**Run `8c5a8283`.** The live recovery is
+`issue50-replacement-f-uncertain-recovery.py` (offline procedure test 36 passed,
+0 failed). It needs 2 subscription calls, the revision successor and the final
+review, at 45,056 output tokens each. 104,807 is free at the unchanged 448,247
+ceiling, so no capacity increase is needed.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

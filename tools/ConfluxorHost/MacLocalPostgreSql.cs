@@ -435,14 +435,19 @@ internal static class MacLocalPostgreSql
                         AND NOT EXISTS (SELECT FROM accounting.resource_reservations r WHERE r.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM accounting.settlement_events s WHERE s.job_id=j.job_id)
                         AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents d WHERE d.job_id=j.job_id))
+                    /* A Build run whose stage attempt was sent and remains unresolved is likewise inert while it
+                       waits, uncancelled, for an explicit admitted stage renewal and an explicitly authorized recovery
+                       (RecoverableUncertainRun below). */
+                    AND NOT ({{RecoverableUncertainRun("j", provider, owner, workspace, policy)}})
                     /* The unresolved request itself is listed here only while its own run job is a confirmed
-                       cancellation; that run job is checked by the exemption above, so any other stage, holding
-                       or reporting attempt, or reservation of the run still blocks. */
+                       cancellation or such a waiting run; that run job is checked by the exemptions above, so any
+                       other stage, holding or reporting attempt, or reservation of the run still blocks. */
                     AND NOT ({{UnresolvedSubscriptionStage("j", provider, owner, workspace, policy)}}
                         AND EXISTS (SELECT FROM orchestration.scheduled_jobs parent
                             WHERE split_part(j.work_reference, ':', 2)=replace(parent.job_id::text, '-', '')
                               AND parent.provider_id=j.provider_id AND parent.task_key=j.task_key
-                              AND parent.work_version=j.work_version AND {{CancelledRunJob("parent")}}))
+                              AND parent.work_version=j.work_version AND ({{CancelledRunJob("parent")}}
+                                  OR {{RecoverableUncertainRun("parent", provider, owner, workspace, policy)}})))
                     /* A finished Build run is inert only when its job and its lifecycle are both terminal,
                        it was never claimed, it holds, settles and publishes nothing itself, and every one
                        of its stage attempts is Completed, governed, confirmed and terminally settled for
@@ -505,6 +510,47 @@ internal static class MacLocalPostgreSql
         ({job}.state={(int)ScheduledState.Cancelled} AND {job}.terminal_confirmed AND {job}.governed AND {job}.claims=0
             AND {job}.dispatch_id IS NULL AND {job}.lease_token IS NULL
             AND {job}.work_reference NOT LIKE 'v02-stage:%')
+        """;
+
+    /// <summary>
+    /// A Build run waiting, uncancelled, to retry a sent stage attempt whose outcome is unresolved. Its job is Queued,
+    /// governed and never claimed, dispatched or leased; its lifecycle is at or before a provider stage; it holds,
+    /// settles and publishes nothing itself; each stage attempt is either Completed, confirmed and terminally settled
+    /// for this provider with nothing held, or an unresolved personal subscription request, and at least one is
+    /// unresolved. The scheduler cannot retry that request without an explicitly authorized recovery, which follows an
+    /// admitted stage renewal proving continuity under the new qualification, and no later stage can start before it
+    /// settles. The request stays uncertain, counted at its full assumed ceiling, and its sender claim still refuses a
+    /// second send.
+    /// </summary>
+    private static string RecoverableUncertainRun(string job, string provider, Guid owner, Guid workspace,
+        PersonalOutputAdmission policy) => $$"""
+        ({{job}}.state={{(int)ScheduledState.Queued}} AND {{job}}.governed AND {{job}}.claims=0
+            AND {{job}}.dispatch_id IS NULL AND {{job}}.lease_token IS NULL AND NOT {{job}}.terminal_confirmed
+            AND {{job}}.work_reference NOT LIKE 'v02-stage:%'
+            AND EXISTS (SELECT FROM orchestration.engineering_run_intents i
+                JOIN orchestration.engineering_source_baselines b USING(workspace_id,run_id)
+                JOIN orchestration.engineering_runs run ON run.run_id=i.run_id
+                WHERE i.run_id={{job}}.job_id
+                  AND i.workspace_id='{{workspace:D}}' AND i.principal_id='{{owner:D}}'
+                  AND i.mode={{(int)Confluxor.Core.Workflows.WorkflowMode.Build}}
+                  AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
+                  AND {{InterruptedLifecycle("run")}})
+            AND EXISTS (SELECT FROM orchestration.scheduled_jobs unresolved
+                WHERE starts_with(unresolved.work_reference, 'v02-stage:' || replace({{job}}.job_id::text, '-', '') || ':')
+                  AND {{UnresolvedSubscriptionStage("unresolved", provider, owner, workspace, policy)}})
+            AND NOT EXISTS (SELECT FROM orchestration.scheduled_jobs stage
+                WHERE starts_with(stage.work_reference, 'v02-stage:' || replace({{job}}.job_id::text, '-', '') || ':')
+                  AND NOT (stage.provider_id={{job}}.provider_id AND stage.governed
+                      AND stage.state={{(int)ScheduledState.Completed}} AND stage.terminal_confirmed
+                      AND stage.dispatch_id IS NOT NULL
+                      AND EXISTS (SELECT FROM accounting.settlement_events settled
+                          WHERE settled.job_id=stage.job_id AND settled.terminal_confirmed)
+                      AND NOT EXISTS (SELECT FROM accounting.resource_reservations held
+                          WHERE held.job_id=stage.job_id AND held.held_amount<>0))
+                  AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))
+            AND NOT EXISTS (SELECT FROM accounting.resource_reservations own WHERE own.job_id={{job}}.job_id)
+            AND NOT EXISTS (SELECT FROM accounting.settlement_events own WHERE own.job_id={{job}}.job_id)
+            AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents own WHERE own.job_id={{job}}.job_id))
         """;
 
     /// <summary>A lifecycle stopped at or before a provider stage, directly or through a non-integrity block.</summary>

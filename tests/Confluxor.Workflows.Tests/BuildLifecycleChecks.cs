@@ -413,6 +413,81 @@ internal static class BuildLifecycleChecks
         Require((recovery with { Attempt = 3 }).Matches(uncertain, successor, 2, 2, DateTimeOffset.UtcNow, unsentAttempts: 1) &&
             !(recovery with { Attempt = 3 }).Matches(uncertain, successor, 2, 2, DateTimeOffset.UtcNow),
             "an earlier unsent attempt frees its slot for an uncertain predecessor's successor");
+        CheckUncertainPredecessorRecovery(uncertain, successor);
+    }
+
+    // The explicit uncertain-predecessor authorization exempts exactly one sent, unresolved predecessor from the cap.
+    private static void CheckUncertainPredecessorRecovery(ScheduledJob uncertain, Guid successor)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var authorized = new BuildStageRecovery(Guid.NewGuid(), Guid.NewGuid(), uncertain.Work.Id, uncertain.DispatchId!.Value,
+            uncertain.Version, successor, 2, now.AddMinutes(5)) { UncertainPredecessor = true };
+        // Registration: the current checkpoint's stage renewal must have fenced the predecessor (named its dispatch).
+        bool Registers(BuildStageRecovery recovery, ScheduledJob predecessor, int lastAttempt = 1, Guid? to = null,
+            bool notSent = false, int? unsent = null, bool fenced = true) =>
+            recovery.Matches(predecessor, to ?? successor, lastAttempt, 1, now, notSent, unsent, fenced);
+        Require(Registers(authorized, uncertain),
+            "an authorized successor retries a sent, unresolved predecessor once under a one-attempt cap");
+        Require(!Registers(authorized with { UncertainPredecessor = false }, uncertain),
+            "without the explicit authorization the sent attempt still consumes the cap");
+        Require(!Registers(authorized, uncertain, fenced: false),
+            "the authorization needs the renewal that fenced the predecessor");
+        var settled = uncertain with { State = ScheduledState.Completed, TerminalConfirmed = true };
+        var unknownUsage = uncertain with { TerminalConfirmed = true, Reason = SchedulingReason.UnknownConsumption };
+        Require(Registers(authorized, settled) && Registers(authorized, unknownUsage) &&
+            !Registers(authorized, settled, fenced: false) && !Registers(authorized, unknownUsage, fenced: false),
+            "a predecessor that resolved late after the fencing renewal (completed, or awaiting reconciliation of its " +
+            "reported usage) may still be retried at its exact version; an unfenced resolved predecessor never is");
+        Require(!Registers(authorized, uncertain with { State = ScheduledState.Queued }) &&
+            !Registers(authorized, uncertain with { State = ScheduledState.Leased }) &&
+            !Registers(authorized, uncertain with { State = ScheduledState.Dispatching }) &&
+            !Registers(authorized, uncertain with { State = ScheduledState.Cancelled }),
+            "a fenced predecessor must be awaiting reconciliation or completed");
+        Require(!Registers(authorized, settled, notSent: true) &&
+            !Registers(authorized, uncertain, notSent: true),
+            "an attested unsent predecessor is not an uncertain one: the two recoveries never combine");
+        Require(!Registers(authorized with { Attempt = 3 }, uncertain, lastAttempt: 2) &&
+            !Registers(authorized with { Attempt = 3 }, uncertain),
+            "the exemption is one attempt: a successor's own uncertain retry exceeds the cap again");
+        Require(Registers(authorized with { Attempt = 3 }, uncertain, lastAttempt: 2, unsent: 1) &&
+            !Registers(authorized with { Attempt = 4 }, uncertain, lastAttempt: 3, unsent: 1),
+            "earlier attested unsent attempts still count as free; only one sent attempt is exempted");
+        Require(!Registers(authorized, uncertain with { Version = uncertain.Version + 1 }) &&
+            !Registers(authorized, settled with { Version = uncertain.Version + 1 }) &&
+            !Registers(authorized, uncertain with { DispatchId = Guid.NewGuid() }) &&
+            !Registers(authorized, uncertain, to: Guid.NewGuid()) &&
+            !Registers(authorized with { ExpiresAt = now.AddSeconds(-1) }, uncertain),
+            "registration binds the exact predecessor version, dispatch, successor and expiry");
+        // After registration: a late outcome of the fenced predecessor (a new version, resolved) does not withdraw the
+        // successor, which still needs the fence, the exact dispatch, successor, attempt and an unexpired authorization.
+        bool Current(BuildStageRecovery recovery, ScheduledJob predecessor, bool fenced = true, Guid? to = null) =>
+            recovery.Matches(predecessor, to ?? successor, 1, 1, now, false, null, fenced, registered: true);
+        var late = settled with { Version = uncertain.Version + 2 };
+        Require(Current(authorized, uncertain) && Current(authorized, late) &&
+            Current(authorized, uncertain with { Version = uncertain.Version + 1 }),
+            "a registered successor stays current when its fenced predecessor resolves late or changes version");
+        Require(!Current(authorized, late, fenced: false) && !Current(authorized, uncertain, fenced: false) &&
+            !Current(authorized, late with { DispatchId = Guid.NewGuid() }) && !Current(authorized, late, to: Guid.NewGuid()) &&
+            !Current(authorized with { ExpiresAt = now.AddSeconds(-1) }, late) &&
+            !Current(authorized with { Attempt = 3 }, late),
+            "a registered successor needs the fence, the exact dispatch, successor, attempt and an unexpired authorization");
+        var ordinary = authorized with { UncertainPredecessor = false };
+        Require(!ordinary.Matches(settled with { Version = uncertain.Version + 1 }, successor, 1, 1, now, true, 1,
+                true, registered: true) &&
+            ordinary.Matches(settled, successor, 1, 1, now, true, 1, false, registered: true),
+            "an ordinary unsent recovery keeps its exact predecessor version after registration");
+        var serialized = System.Text.Json.JsonSerializer.Serialize(authorized);
+        Require(serialized.Contains("\"UncertainPredecessor\":true", StringComparison.Ordinal) &&
+            !System.Text.Json.JsonSerializer.Serialize(authorized with { UncertainPredecessor = false })
+                .Contains("UncertainPredecessor", StringComparison.Ordinal) &&
+            System.Text.Json.JsonSerializer.Deserialize<BuildStageRecovery>(serialized) == authorized,
+            "the authorization is durable, and an ordinary recovery keeps its earlier serialized form");
+        var carry = new BuildStageCarryover(1, "review", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('a', 64));
+        Require(carry.Valid && carry.Stage == BuildStage.Review && carry.Ordinal == 0 &&
+            (carry with { Role = "author-revision" }) is { Valid: true, Stage: BuildStage.AuthorRevision, Ordinal: 1 } &&
+            !(carry with { Role = "author" }).Valid && !(carry with { Version = 2 }).Valid &&
+            !(carry with { OutputDigest = new string('A', 64) }).Valid && !(carry with { Job = Guid.Empty }).Valid,
+            "a carried review or revision names one exact accepted attempt");
     }
 
     private static void CheckVerificationSlot(BuildExecutionPolicy execution, DateTimeOffset now)

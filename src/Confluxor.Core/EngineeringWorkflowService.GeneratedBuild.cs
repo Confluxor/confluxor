@@ -437,6 +437,13 @@ public sealed partial class EngineeringWorkflowService
                         await scheduler.ReadEngineeringCheckpointAsync(work.Id, carried.Checkpoint, ct) is { } carriedFrom &&
                         carriedFrom.Id == carried.Checkpoint && SchedulingTransaction.CarriedAuthorCheckpointMatches(checkpoint, carriedFrom)
                         ? carriedFrom : null;
+                // So is a renewal-carried review or author revision.
+                if (checkpoint.Inputs.CarriedStage(role) is { } carriedStage)
+                    outputCheckpoint = carriedStage.Valid && carriedStage.Job == acceptedOutput.Job &&
+                        carriedStage.Dispatch == acceptedOutput.Dispatch && carriedStage.OutputDigest == acceptedOutput.Digest &&
+                        await scheduler.ReadEngineeringCheckpointAsync(work.Id, carriedStage.Checkpoint, ct) is { } stageFrom &&
+                        stageFrom.Id == carriedStage.Checkpoint && SchedulingTransaction.CarriedStageCheckpointMatches(checkpoint, stageFrom)
+                        ? stageFrom : null;
                 var priorResponse = outputCheckpoint is not null &&
                     priorEvidence.HasExactReceipt && priorEvidence.Current?.Inputs.BuildAttempt == acceptedOutput.Attempt &&
                     priorEvidence.ConfirmsGeneratedStage(parent, outputCheckpoint, role, acceptedOutput.Dispatch) && hasCurrentIdentity?.Invoke() != false
@@ -490,7 +497,9 @@ public sealed partial class EngineeringWorkflowService
                 if (settled.Job is { } pending && (senderConfirmedNotSent ||
                     pending.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
                 {
-                    if (stageRecovery is null || intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
+                    // A sent, unresolved predecessor is retried only under the renewal that names it (below).
+                    if (stageRecovery is null || stageRecovery.UncertainPredecessor ||
+                        intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
                         !stageRecovery.Matches(pending, stageRecovery.SuccessorJob, recorded.Number,
                             lifecycle.Stage(recorded.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent,
                             await CountUnsentAttemptsAsync(recorded, senderConfirmedNotSent, ct)))
@@ -508,22 +517,38 @@ public sealed partial class EngineeringWorkflowService
                     registeringSuccessor = true;
                 }
             }
-            // After an admitted review renewal the current checkpoint has no stage yet. An approved recovery
-            // may retry the stage that the sender attested as never sent under an earlier checkpoint of this run.
+            // After an admitted renewal the current checkpoint has no stage yet. An approved recovery may retry the
+            // stage that the sender attested as never sent under an earlier checkpoint of this run. With the operator's
+            // explicit uncertain-predecessor authorization it may instead retry the sent, unresolved attempt that the
+            // admitted stage renewal named; that attempt keeps its uncertain outcome and its accounting.
             string? unsentInputs = null;
             if (stageOutputs is not null && prior is null && stageRecovery is not null &&
                 intent?.Intent.Policy.BuildPolicy is { } renewedLifecycle)
             {
                 var unsent = await scheduler.ReadEngineeringRunAsync(stageRecovery.PredecessorJob, ct);
-                if (unsent.Job is { DispatchId: { } unsentDispatch } earlierStage && unsent.SenderConfirmedNotSent(unsentDispatch) &&
+                // A retained late outcome is reconciled first. It settles only the predecessor's own accounting; the
+                // recovery must then name the predecessor's new version (Matches binds it until registration).
+                if (stageRecovery.UncertainPredecessor && unsent.Job is { State: ScheduledState.ReconciliationRequired } uncertain &&
+                    hasCurrentIdentity?.Invoke() != false &&
+                    await scheduler.ReconcileRetainedEngineeringOutcomeAsync(workspace, uncertain, registry, ct)
+                        is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)
+                    unsent = await scheduler.ReadEngineeringRunAsync(stageRecovery.PredecessorJob, ct);
+                var notSent = unsent.Job?.DispatchId is { } attestedDispatch && unsent.SenderConfirmedNotSent(attestedDispatch);
+                // The renewal that named the sent attempt fenced it: it was unresolved then, and no outcome of it can
+                // become this checkpoint's output. A late outcome after the renewal settles only its own accounting.
+                var fenced = stageRecovery.UncertainPredecessor && !notSent && unsent.Job?.DispatchId is { } sentDispatch &&
+                    checkpoint.Kind == ClarificationEventKind.AuthorityRenewed &&
+                    checkpoint.Inputs.RenewedUncertainDispatch == sentDispatch;
+                if (unsent.Job is { DispatchId: not null } earlierStage &&
+                    (stageRecovery.UncertainPredecessor ? fenced : notSent) &&
                     SchedulingTransaction.TryGeneratedStage(earlierStage.Work.WorkReference, out var unsentRun,
                         out var unsentCheckpoint, out var unsentRole) &&
                     unsentRun == work.Id && unsentRole == role && unsentCheckpoint != checkpoint.Id &&
                     unsent.Current?.Inputs.BuildAttempt is { } unsentAttempt &&
                     unsentAttempt.MatchesReference(work.Id, role, earlierStage.Work.WorkReference[^64..]) &&
                     stageRecovery.Matches(earlierStage, stageRecovery.SuccessorJob, unsentAttempt.Number,
-                        renewedLifecycle.Stage(unsentAttempt.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent: true,
-                        await CountUnsentAttemptsAsync(unsentAttempt, true, ct)) &&
+                        renewedLifecycle.Stage(unsentAttempt.Stage).MaximumAttempts, clock.GetUtcNow(), senderConfirmedNotSent: notSent,
+                        await CountUnsentAttemptsAsync(unsentAttempt, notSent, ct), fenced) &&
                     hasCurrentIdentity?.Invoke() != false)
                 {
                     priorRecovery = stageRecovery;

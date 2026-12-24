@@ -28,7 +28,18 @@ run and no larger input limit:
   stays ReconciliationRequired with its 45,056-token hold. The race is corrected
   in the working tree (see Phase 1A verification). F itself cannot resume: its
   sealed policy allows one attempt per stage, and the revision stage window has
-  closed. The owner decides how delivery continues.
+  closed. The race correction is commit `ece20176`.
+- Option B (owner decision, 2026-12-24 07:55Z): a general recovery for a stage
+  that was sent but never resolved. An explicit `renew-admitted-stage` names the
+  unresolved dispatch and carries the accepted author and review. One explicitly
+  authorized `uncertain=true` successor then retries the revision with identical
+  inputs. The original attempt keeps its uncertain outcome and its 45,056-token
+  assumed-ceiling hold, and late results are fenced. F needs two more
+  subscription calls (revision retry and final review). These stay within the
+  four approved recovery calls. The 448,247 ceiling leaves 104,807 free per
+  output account, which covers the 2 × 45,056 needed, so no capacity increase is
+  required. Implemented and verified offline: see Phase 1A, "Recovery of a sent,
+  unresolved stage".
 
 Recovery needs capacity only for the three remaining stages (3 × 45,056 tokens
 against 151,420 free under the 448,247 ceiling). Two limits remain under the

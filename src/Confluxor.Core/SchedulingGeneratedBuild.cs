@@ -79,6 +79,9 @@ public sealed partial class SchedulingTransaction
         // A renewal-carried author settled under its original checkpoint and is never registered again.
         if (role == "author" && checkpoint.Inputs.CarriedBuildAuthor is { } carried)
             return CarriedAuthorSettled(parent, checkpoint, carried, dispatch);
+        // A renewal-carried review or author revision likewise settled under its original checkpoint.
+        if (checkpoint.Inputs.CarriedStage(role) is { } carriedStage)
+            return CarriedStageSettled(parent, checkpoint, carriedStage, dispatch);
         if (role == "author" && adoptedBuildAuthors.TryGetValue(parent.Work.Id, out var adoption) &&
             adoption.SuccessorRun == parent.Work.Id && adoption.SourceDigest == checkpoint.Inputs.EngineeringIntent?.Source.Digest &&
             checkpoint.Inputs.EngineeringIntent?.Intent.Supersedes == adoption.PredecessorRun &&
@@ -108,6 +111,39 @@ public sealed partial class SchedulingTransaction
         var evidence = EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id));
         return evidence.HasExactReceipt && evidence.ConfirmsGeneratedStage(parent, original, "author", carried.Dispatch);
     }
+
+    private bool CarriedStageSettled(ScheduledJob parent, ClarificationEvent checkpoint, BuildStageCarryover carried,
+        Guid? dispatch)
+    {
+        if (!carried.Valid || dispatch is { } expected && expected != carried.Dispatch ||
+            clarifications.FirstOrDefault(c => c.JobId == parent.Work.Id && c.Id == carried.Checkpoint) is not { } original ||
+            !CarriedStageCheckpointMatches(checkpoint, original) ||
+            !jobs.TryGetValue(carried.Job, out var stage) || stage.DispatchId != carried.Dispatch ||
+            !acceptedBuildStageJobs.Contains(carried.Job))
+            return false;
+        var current = clarifications.LastOrDefault(c => c.JobId == stage.Work.Id);
+        var evidence = EngineeringRunEvidence.FromRecords(stage, current, settlements.Values.Where(s => s.Evidence.JobId == stage.Work.Id));
+        return evidence.HasExactReceipt && evidence.ConfirmsGeneratedStage(parent, original, carried.Role, carried.Dispatch);
+    }
+
+    /// <summary>
+    /// A renewed checkpoint may carry a review or author revision accepted under an earlier checkpoint of the run. As for
+    /// the carried author, both keep the intent, source, grant identity, grants and authority. The earlier checkpoint may
+    /// itself be a renewal: then it carried exactly the author (and review) that the renewed checkpoint still carries.
+    /// </summary>
+    public static bool CarriedStageCheckpointMatches(ClarificationEvent renewed, ClarificationEvent original) =>
+        original.JobId == renewed.JobId && original.Id != renewed.Id && original.Version < renewed.Version &&
+        original.Kind != ClarificationEventKind.Dispatched &&
+        renewed.Inputs.EngineeringIntent is { } binding && original.Inputs.EngineeringIntent is { } admitted &&
+        admitted.Intent == binding.Intent && admitted.Source == binding.Source && admitted.GrantRevision == binding.GrantRevision &&
+        renewed.Inputs.StageGraph is { } graph && original.Inputs.StageGraph is { } originalGraph &&
+        originalGraph.QualifiedIntentGrant == graph.QualifiedIntentGrant && originalGraph.ParallelAuthors == graph.ParallelAuthors &&
+        originalGraph.Grants.SequenceEqual(graph.Grants) &&
+        original.Inputs.Authority.Scope == renewed.Inputs.Authority.Scope &&
+        original.Inputs.Authority.Requester == renewed.Inputs.Authority.Requester &&
+        (original.Inputs.CarriedBuildAuthor is null || original.Inputs.CarriedBuildAuthor == renewed.Inputs.CarriedBuildAuthor) &&
+        (original.Inputs.CarriedBuildReview is null || original.Inputs.CarriedBuildReview == renewed.Inputs.CarriedBuildReview) &&
+        original.Inputs.CarriedBuildRevision is null;
 
     /// <summary>The renewed checkpoint keeps the original intent, source, grant identity, grants and authority.</summary>
     public static bool CarriedAuthorCheckpointMatches(ClarificationEvent renewed, ClarificationEvent original) =>
@@ -184,16 +220,18 @@ public sealed partial class SchedulingTransaction
         {
             var predecessor = roleJobs.FirstOrDefault(job => job.Work.Id == recovery.PredecessorJob);
             var previous = predecessor is null ? null : RegisteredInputs(predecessor)?.BuildAttempt;
+            var fenced = recovery.UncertainPredecessor && predecessor is not null &&
+                RecoverableStageReference(predecessor, work.WorkReference, recovery);
             if (bound.Inputs.EngineeringIntent?.Intent.Policy.BuildPolicy is not { } policy ||
                 !Guid.TryParseExact(bound.Inputs.Authority.Scope.Workspace, "D", out var workspace) ||
                 !IsWorkspaceAdministrator(workspace, recovery.Operator) || predecessor is null || previous is null ||
-                !RecoverableStageReference(predecessor, work.WorkReference) || previous.StepKey != attempt.StepKey ||
+                !RecoverableStageReference(predecessor, work.WorkReference, recovery) || previous.StepKey != attempt.StepKey ||
                 !recovery.Matches(predecessor, work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now,
-                    SenderConfirmedNotSent(predecessor), UnsentStepAttempts(roleJobs, attempt.StepKey, work.Id)) ||
+                    SenderConfirmedNotSent(predecessor), UnsentStepAttempts(roleJobs, attempt.StepKey, work.Id), fenced) ||
                 roleJobs.Where(job => job.Work.Id != work.Id).Any(job =>
                     RegisteredInputs(job)?.BuildAttempt is not { } registered || registered.StepKey != attempt.StepKey ||
                     registered.Number >= attempt.Number || job.State != ScheduledState.ReconciliationRequired &&
-                    !SenderConfirmedNotSent(job)))
+                    !SenderConfirmedNotSent(job) && !RenewalFenced(job)))
                 return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
             return null;
         }
@@ -230,12 +268,17 @@ public sealed partial class SchedulingTransaction
             GeneratedStageIntent(child.Work.WorkReference)?.Intent is not { Policy.BuildPolicy: { } policy } intent ||
             !TryGeneratedStage(child.Work.WorkReference, out var parentId, out _, out var role))
             return false;
+        // The successor of a sent, unresolved predecessor stays current only under the renewal that fenced it. A late
+        // outcome of the fenced predecessor settles its own accounting and does not withdraw the registered successor.
+        var fenced = recovery.UncertainPredecessor && RecoverableStageReference(predecessor, child.Work.WorkReference, recovery);
+        if (recovery.UncertainPredecessor && !fenced) return false;
         var parentPrefix = $"v02-stage:{parentId:N}:";
         var roleJobs = jobs.Values.Where(job => job.Work.WorkReference.StartsWith(parentPrefix, StringComparison.Ordinal) &&
             TryGeneratedStage(job.Work.WorkReference, out _, out _, out var earlierRole) && earlierRole == role);
         return IsWorkspaceAdministrator(intent.Workspace, recovery.Operator) &&
             recovery.Matches(predecessor, child.Work.Id, previous.Number, policy.Stage(attempt.Stage).MaximumAttempts, now,
-                SenderConfirmedNotSent(predecessor), UnsentStepAttempts(roleJobs, attempt.StepKey, child.Work.Id));
+                SenderConfirmedNotSent(predecessor), UnsentStepAttempts(roleJobs, attempt.StepKey, child.Work.Id), fenced,
+                registered: true);
     }
 
     // Earlier attempts of one step that the sender attested as never sent made no provider effect.
@@ -243,18 +286,38 @@ public sealed partial class SchedulingTransaction
         roleJobs.Count(job => job.Work.Id != excluding && RegisteredInputs(job)?.BuildAttempt?.StepKey == stepKey &&
             SenderConfirmedNotSent(job));
 
-    // A recovery replaces exactly its predecessor stage. An admitted review renewal gives the run a new
-    // checkpoint, so a predecessor the sender attested as never sent may be retried under the current
-    // checkpoint for the same run, role and inputs. Its own checkpoint must be an earlier one of this run.
-    private bool RecoverableStageReference(ScheduledJob predecessor, string reference) =>
-        predecessor.Work.WorkReference == reference ||
-        SenderConfirmedNotSent(predecessor) &&
+    // A recovery replaces exactly its predecessor stage. An admitted renewal gives the run a new checkpoint, so a
+    // predecessor the sender attested as never sent, or a sent and unresolved one whose retry the operator explicitly
+    // authorized, may be retried under the current checkpoint for the same run, role and inputs. Its own checkpoint
+    // must be an earlier one of this run.
+    // A sent and unresolved predecessor is retried only across that renewal, never within its own checkpoint: the
+    // renewed checkpoint names its dispatch (the store admits that renewal only while the predecessor is unresolved),
+    // and no output of an earlier checkpoint can become the stage's output, so a late outcome of the predecessor can
+    // only settle its own accounting.
+    private bool RecoverableStageReference(ScheduledJob predecessor, string reference, BuildStageRecovery recovery) =>
+        !recovery.UncertainPredecessor && predecessor.Work.WorkReference == reference ||
+        (!recovery.UncertainPredecessor && SenderConfirmedNotSent(predecessor) ||
+            recovery.UncertainPredecessor && !SenderConfirmedNotSent(predecessor) && predecessor.DispatchId is not null &&
+            clarifications.LastOrDefault(item => item.JobId == recovery.SuccessorParent(reference)) is
+                { Kind: ClarificationEventKind.AuthorityRenewed } renewal &&
+            renewal.Inputs.RenewedUncertainDispatch == predecessor.DispatchId) &&
         TryGeneratedStage(predecessor.Work.WorkReference, out var earlierParent, out var earlierCheckpoint, out var earlierRole) &&
         TryGeneratedStage(reference, out var parent, out var checkpoint, out var role) &&
         earlierParent == parent && earlierRole == role && earlierCheckpoint != checkpoint &&
         predecessor.Work.WorkReference[^64..] == reference[^64..] &&
         clarifications.Any(item => item.JobId == parent && item.Id == earlierCheckpoint) &&
         clarifications.LastOrDefault(item => item.JobId == parent)?.Id == checkpoint;
+
+    // A sent attempt that an admitted stage renewal of its run named: no outcome of it can become the stage's output.
+    private bool RenewalFenced(ScheduledJob job) =>
+        job.DispatchId is { } dispatch && TryGeneratedStage(job.Work.WorkReference, out var parent, out var checkpoint, out _) &&
+        clarifications.Any(item => item.JobId == parent && item.Id != checkpoint &&
+            item.Kind == ClarificationEventKind.AuthorityRenewed && item.Inputs.RenewedUncertainDispatch == dispatch);
+
+    private bool SentOutcomeUnresolved(ScheduledJob job) => job is
+        { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false, DispatchId: { } dispatch } &&
+        EngineeringRunEvidence.FromRecords(job, clarifications.LastOrDefault(item => item.JobId == job.Work.Id),
+            settlements.Values.Where(item => item.Evidence.JobId == job.Work.Id)).SentOutcomeUnresolved(dispatch);
 
     private bool SenderConfirmedNotSent(ScheduledJob job) => job is
         { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } dispatch } &&

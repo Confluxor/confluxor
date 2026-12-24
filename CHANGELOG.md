@@ -1,5 +1,46 @@
 # Changelog
 
+- Recover a Build stage that was sent but whose outcome is unresolved
+  (option B for replacement F, run `8c5a8283`, whose author revision `557ebd3d`
+  was cancelled in flight). Before this change, a run sealed with one attempt per
+  stage could never retry such an attempt. This is a general mechanism with no
+  run-specific rule:
+  - `POST …/renew-admitted-stage?operation=&dispatch=` (owner,
+    `workspace:admin`) names the unresolved dispatch, which must be the latest
+    attempt of the run's current stage. It carries every earlier accepted stage
+    to a new `AuthorityRenewed` checkpoint: the author as before, and a review or
+    author revision through the new `BuildStageCarryover`. It records the
+    dispatch (`RenewedUncertainDispatch`) and reopens the run and stage windows
+    under a later grant. It settles, releases and attests nothing.
+  - `POST …/continue/recovery` with `uncertain=true` registers one successor.
+    `BuildStageRecovery.UncertainPredecessor` exempts exactly that predecessor
+    from the attempt cap, only across the renewal that fenced it, and only with
+    the predecessor's request digest. The renewal is admitted only while the
+    predecessor is unresolved (`EngineeringRunEvidence.SentOutcomeUnresolved`). An
+    attested-unsent predecessor keeps its own rule; the two never combine.
+  - The predecessor keeps its uncertain outcome and assumed-ceiling accounting.
+    Only an output confirmed against the current checkpoint is accepted, so a
+    late result can only settle its own accounting. Stage outputs remain
+    insert-only, keyed by run, stage and ordinal.
+  - A late outcome of the fenced predecessor neither withdraws nor blocks a
+    registered successor (`Matches(..., predecessorFenced, registered)`). Before
+    registration the predecessor's exact version still binds the recovery. A
+    later stage renewal treats a fenced attempt like an attested non-send. These
+    corrections follow Gemini's review (register §63, BUG-2 and BUG-3). A repeat
+    of the same stage renewal operation returns "already renewed" instead of
+    `grant-not-later`.
+  - The Host's sender rebind guard accepts a Queued, uncancelled run waiting in
+    that shape (`RecoverableUncertainRun`), together with its unresolved request.
+
+  New coverage, with no new migration:
+  - unit checks `CheckUncertainPredecessorRecovery`;
+  - installed journey `TypedNativeUncertainRevision` (registry 14 → 15 bodies),
+    in which the revision's connection drops after it is sent and one authorized
+    successor completes review, revision and verification;
+  - stopped-pilot guard test `test_uncertain_stage_run_rebind.py`;
+  - a 46-step rehearsal on a cold copy of the pilot database, plus late-outcome
+    modes before and after registration.
+
 - Keep a personal Build call running while its catalogue qualification is
   renewed. Replacement F's author revision (run `8c5a8283`) was cancelled after
   263.8 s, 48 ms after a catalogue observation replaced the qualification

@@ -148,6 +148,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
                 if (!await CarriedAuthorCurrentAsync(db, parentJob, current, carried, token)) return false;
                 continue;
             }
+            // A renewal-carried review or author revision settled under its original checkpoint too.
+            if (current.Inputs.CarriedStage(previous) is { } carriedStage)
+            {
+                if (!await CarriedStageCurrentAsync(db, parentJob, current, carriedStage, token)) return false;
+                continue;
+            }
             if (await ReadGeneratedStageAsync(db, parent, checkpoint, previous, token) is { } child &&
                 child.ConfirmsGeneratedStage(parentJob, current, previous)) continue;
             if (previous != "author" ||
@@ -175,6 +181,27 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISchedulingMuta
         var author = await ReadEngineeringRunAsync(db, carried.Job, token);
         return author.Job?.DispatchId == carried.Dispatch && author.HasExactReceipt && !author.HasConflictingReceipt &&
             author.ConfirmsGeneratedStage(parentJob, original, "author", carried.Dispatch);
+    }
+
+    /// <summary>
+    /// Confirms a renewal-carried review or author revision against its original checkpoint: the exact settled
+    /// dispatch and its single accepted output for that stage, under the renewed checkpoint's unchanged authority.
+    /// </summary>
+    private static async Task<bool> CarriedStageCurrentAsync(Session db, ScheduledJob parentJob,
+        ClarificationEvent current, BuildStageCarryover carried, CancellationToken token)
+    {
+        if (!carried.Valid ||
+            await ReadCheckpointEventByIdAsync(db, parentJob.Work.Id, carried.Checkpoint, token) is not { } original ||
+            !SchedulingTransaction.CarriedStageCheckpointMatches(current, original) ||
+            await db.ScalarAsync("""
+                SELECT count(*) FROM orchestration.engineering_stage_outputs
+                WHERE run_id=$1 AND job_id=$2 AND stage=$3 AND ordinal=$4 AND artifact_ref=$5 AND output_digest=$6
+                """, token, Uuid(parentJob.Work.Id), Uuid(carried.Job), Small((short)carried.Stage), Int(carried.Ordinal),
+                Text(carried.Dispatch.ToString("N")), Text(carried.OutputDigest)) is not 1L)
+            return false;
+        var stage = await ReadEngineeringRunAsync(db, carried.Job, token);
+        return stage.Job?.DispatchId == carried.Dispatch && stage.HasExactReceipt && !stage.HasConflictingReceipt &&
+            stage.ConfirmsGeneratedStage(parentJob, original, carried.Role, carried.Dispatch);
     }
 
     private static async Task<bool> AdoptedAuthorCurrentAsync(Session db, Guid successor,

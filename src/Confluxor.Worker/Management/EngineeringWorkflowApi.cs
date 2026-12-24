@@ -104,6 +104,27 @@ internal static partial class EngineeringWorkflowApi
             return !Current() ? Results.Unauthorized() : refused is null ? Results.Ok(new { state = "ReviewReady" }) : Results.Conflict();
         });
 
+        // Prepares the explicit retry of a sent stage attempt whose outcome is unresolved. The operator names that
+        // attempt's dispatch; nothing is dispatched, settled or released here.
+        app.MapPost(route + "/renew-admitted-stage", async (HttpContext context, Guid workspace, Guid task,
+            Guid run, Guid operation, Guid dispatch) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (Actor(context) is not { } actor) return Results.Unauthorized();
+            bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
+                "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
+            if (!Current()) return Results.Unauthorized();
+            if (HasBody(context) || context.Request.Query.Count != 2 || context.Request.Query.Any(field => field.Value.Count != 1) ||
+                operation == Guid.Empty || dispatch == Guid.Empty)
+                return Results.BadRequest();
+            using var effect = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, effectDrain);
+            var refused = await workflows.RenewAdmittedStageWithReasonAsync(workspace, task, actor.PrincipalId, run,
+                operation, dispatch, Current, effect.Token);
+            if (refused is not null)
+                Console.Error.WriteLine(FormattableString.Invariant($"Admitted stage renewal refused: run={run} reason={refused}"));
+            return !Current() ? Results.Unauthorized() : refused is null ? Results.Ok(new { state = "StageReady" }) : Results.Conflict();
+        });
+
         app.MapPost(route + "/continue/recovery", async (HttpContext context, Guid workspace, Guid task, Guid run,
             Guid approval, Guid predecessor, Guid dispatch, long version, Guid successor, int attempt, DateTimeOffset expiresAt) =>
         {
@@ -112,12 +133,16 @@ internal static partial class EngineeringWorkflowApi
             bool Current() => Actor(context) == actor && identity.Authorize(context.Request.Headers.Authorization,
                 "workspace:admin", ApiIdentityKind.User, transport(context)) == actor;
             if (!Current()) return Results.Unauthorized();
-            if (HasBody(context) || context.Request.Query.Count != 7 || context.Request.Query.Any(field => field.Value.Count != 1) ||
+            // uncertain=true is the explicit authorization to retry a predecessor that was sent and is unresolved.
+            var uncertain = context.Request.Query.TryGetValue("uncertain", out var flag);
+            if (HasBody(context) || context.Request.Query.Count != (uncertain ? 8 : 7) ||
+                context.Request.Query.Any(field => field.Value.Count != 1) || uncertain && flag.ToString() != "true" ||
                 approval == Guid.Empty || predecessor == Guid.Empty || dispatch == Guid.Empty || successor == Guid.Empty ||
                 predecessor == successor || version < 1 || attempt < 2 || expiresAt.Offset != TimeSpan.Zero)
                 return Results.BadRequest();
             // As for /continue, a committed recovery dispatch is stopped only by host drain.
-            var recovery = new BuildStageRecovery(approval, actor.PrincipalId, predecessor, dispatch, version, successor, attempt, expiresAt);
+            var recovery = new BuildStageRecovery(approval, actor.PrincipalId, predecessor, dispatch, version, successor, attempt, expiresAt)
+                { UncertainPredecessor = uncertain };
             var (result, _) = await workflows.ContinueAsync(workspace, task, actor.PrincipalId, run, effectDrain, Current, recovery);
             if (result.Status is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied))
                 Console.Error.WriteLine(FormattableString.Invariant(

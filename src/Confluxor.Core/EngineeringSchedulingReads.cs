@@ -15,6 +15,18 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: { } id } && id == dispatch &&
         !HasExactReceipt && !HasConflictingReceipt && LastTerminalReference == SchedulingTransaction.BuildNotSentReference(dispatch);
 
+    /// <summary>
+    /// A request that was sent and whose outcome is unresolved: uncertain, unconfirmed and claimed once, its latest
+    /// record the exact dispatch binding, with no receipt and no terminal settlement of any kind. Unlike an attested
+    /// non-send it may have had a provider effect, so it keeps its assumed-ceiling accounting.
+    /// </summary>
+    public bool SentOutcomeUnresolved(Guid dispatch) => Job is
+        { State: ScheduledState.ReconciliationRequired, TerminalConfirmed: false, Governed: true, Claims: 1,
+            DispatchId: { } id } job && id == dispatch && job.Lease is not null &&
+        !HasExactReceipt && !HasConflictingReceipt && LastTerminalReference is null &&
+        Current is { Kind: ClarificationEventKind.Dispatched, ProviderDispatch: { } binding } &&
+        binding.Job == job.Work.Id && binding.Dispatch == dispatch && binding.LeaseEpoch == job.Lease.Epoch;
+
     public string? AcceptedIntegratedCandidate =>
         Job is { State: ScheduledState.Completed, Reason: SchedulingReason.None, TerminalConfirmed: true, DispatchId: not null } &&
         Current is { Kind: ClarificationEventKind.Dispatched, Inputs.StageGraph: not null, Inputs.EngineeringIntent: not null } &&
@@ -42,8 +54,26 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         EngineeringRunEvidence? initialAuthor = null, EngineeringRunEvidence? initialReviewer = null,
         OperationalReviewEvidence? revisionRequest = null, LegacyBuildAuthorAdoption? adoption = null,
         EngineeringRunEvidence? predecessor = null, ClarificationEvent? predecessorCheckpoint = null,
-        ClarificationEvent? carriedAuthorCheckpoint = null)
+        ClarificationEvent? carriedAuthorCheckpoint = null, ClarificationEvent? carriedReviewCheckpoint = null,
+        ClarificationEvent? carriedRevisionCheckpoint = null)
     {
+        // A renewal-carried review or author revision is confirmed against the checkpoint it ran under. Only a
+        // revised candidate has either: the renewal that carries them precedes the revision or its review.
+        var carriedReview = stageCheckpoint.Inputs.CarriedBuildReview;
+        var carriedRevision = stageCheckpoint.Inputs.CarriedBuildRevision;
+        if (!CarriedStageMatches(carriedReview, carriedReviewCheckpoint, initialReviewer) ||
+            !CarriedStageMatches(carriedRevision, carriedRevisionCheckpoint, author) ||
+            (carriedReview is not null || carriedRevision is not null) && (!candidate.Revised || adoption is not null) ||
+            carriedRevision is not null && carriedReview is null)
+            return false;
+        var reviewCheckpoint = carriedReview is null ? stageCheckpoint : carriedReviewCheckpoint!;
+        var revisionCheckpoint = carriedRevision is null ? stageCheckpoint : carriedRevisionCheckpoint!;
+
+        bool CarriedStageMatches(BuildStageCarryover? carry, ClarificationEvent? original, EngineeringRunEvidence? evidence) =>
+            carry is null ? original is null : carry.Valid && original is not null && original.Id == carry.Checkpoint &&
+                SchedulingTransaction.CarriedStageCheckpointMatches(stageCheckpoint, original) &&
+                evidence?.Job is { } job && job.Work.Id == carry.Job && job.DispatchId == carry.Dispatch;
+
         // A renewal-carried author is confirmed against the original checkpoint it ran under.
         var carried = stageCheckpoint.Inputs.CarriedBuildAuthor;
         if (carried is not null && (adoption is not null || !carried.Valid || carriedAuthorCheckpoint is null ||
@@ -71,7 +101,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
                 author?.Job?.Work.Id == adoption.AuthorJob && predecessor?.Job is { } oldParent &&
                 predecessorCheckpoint is { } oldStage &&
                 author.ConfirmsGeneratedStage(oldParent, oldStage, "author", candidate.AuthorDispatch) ||
-              adoption is null && author?.ConfirmsGeneratedStage(parent, candidate.Revised ? stageCheckpoint : authorCheckpoint,
+              adoption is null && author?.ConfirmsGeneratedStage(parent, candidate.Revised ? revisionCheckpoint : authorCheckpoint,
                   candidate.Revised ? "author-revision" : "author", candidate.AuthorDispatch) == true) ||
             reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint,
                 candidate.Revised ? "review-revision" : "review", candidate.ReviewDispatch) != true ||
@@ -89,7 +119,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
             revisionRequest.Workspace == intent.Workspace && revisionRequest.Task == intent.Task &&
             revisionRequest.Run == intent.Run && revisionRequest.Info + revisionRequest.Warnings + revisionRequest.Errors > 0 &&
             !string.Equals(revisionRequest.CandidateDigest, candidate.DiffDigest, StringComparison.OrdinalIgnoreCase) &&
-            initialReviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint, "review", revisionRequest.Dispatch) == true;
+            initialReviewer?.ConfirmsGeneratedStage(parent, reviewCheckpoint, "review", revisionRequest.Dispatch) == true;
     }
 
     public bool ConfirmsGeneratedStage(ScheduledJob parent, ClarificationEvent parentCheckpoint, string role,
