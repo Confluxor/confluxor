@@ -6,6 +6,12 @@ ReconciliationRequired / UncertainDispatch and counts each token reservation at 
 After `run cancel` confirms the run job, the Host rebind history guard must treat that run as inert
 history without settling, attesting or resuming the request, and must still refuse every other shape.
 
+Option B (2026-12-24) adds a second, separate exemption: a Build run waiting, uncancelled, to retry such a request
+through an explicit admitted stage renewal and recovery (RecoverableUncertainRun; its own negative cases are in
+test_uncertain_stage_run_rebind.py). A live run with an unresolved request is therefore accepted when it has exactly
+that waiting shape. This test keeps its original refusals of live runs against the guard with only that exemption
+disabled, and asserts that the complete guard accepts the same live shapes.
+
 Run only with an authorized stopped pilot whose history holds such a run, and an owner-private
 evidence directory. The pilot database is only read, to make a private copy inside the evidence
 directory. The exact Host rebind history guard is evaluated on that copy in single-user mode (no
@@ -60,6 +66,15 @@ run_marker = "AND NOT ((j.state=6 AND j.terminal_confirmed AND j.governed AND j.
 stage_marker = "AND NOT ((j.provider_id="
 assert guard.count(run_marker) == 1, "cancelled-run exemption missing from the generated guard"
 assert guard.count(stage_marker) == 1, "unresolved-request exemption missing from the generated guard"
+# The waiting-run exemption, for the run job and for the unresolved request's parent; disabled, only the cancelled-run
+# and unresolved-request exemptions above remain.
+waiting_markers = (f"AND NOT ((j.state={QUEUED} AND j.governed AND j.claims=0",
+                   f"OR (parent.state={QUEUED} AND parent.governed AND parent.claims=0")
+assert all(guard.count(m) == 1 for m in waiting_markers), "waiting-run exemption missing from the generated guard"
+without_waiting = guard
+for marker in waiting_markers:
+    without_waiting = without_waiting.replace(marker, marker.replace(f"state={QUEUED}", f"state=-{QUEUED + 1}"))
+assert without_waiting != guard
 pg_bin = Path(json.loads((profile / "local-settings").read_text())[0]).resolve(strict=True)
 
 
@@ -219,16 +234,22 @@ try:
         "stage-exemption-absent": (stage_marker, "AND NOT (false AND (j.provider_id="),
         "assumed-ceiling-excluded": ("r.settlement_basis=2", "r.settlement_basis=-2"),
     }
+    # A live run with an unresolved request: refused without the waiting-run exemption, accepted with it.
+    live_cases = ("run-live-queued", *(f"other-run-{other[:8]}-live" for other in others))
     outcomes = {label: case(label, steps) for label, steps in accepted.items()}
-    outcomes |= {label: case(label, steps) for label, steps in refused.items()}
-    outcomes["current-history"] = case("current-history")
+    outcomes |= {label: case(label, steps, statement=without_waiting if label in live_cases else guard)
+                 for label, steps in refused.items()}
+    outcomes |= {f"{label}-waiting": case(f"{label}-waiting", refused[label]) for label in live_cases}
+    outcomes["current-history"] = case("current-history", statement=without_waiting)
+    outcomes["current-history-waiting"] = case("current-history-waiting")
     for label, (exact, replacement) in tightened.items():
         assert guard.count(exact) >= 1, label
         outcomes[label] = case(label, cancel, statement=guard.replace(exact, replacement))
     live = session(" ".join(f"SELECT state AS id FROM {jobs} {on_run};".split()), "run-state", True).stdout
     run_live = 'id = "0"' in live
     expected = {**{k: "accepted" for k in accepted}, **{k: "refused" for k in refused},
-                **{k: "refused" for k in tightened}, "current-history": "refused" if run_live else "accepted"}
+                **{k: "refused" for k in tightened}, "current-history": "refused" if run_live else "accepted",
+                **{f"{k}-waiting": "accepted" for k in live_cases}, "current-history-waiting": "accepted"}
     (evidence / "unresolved-run-outcomes.json").write_text(json.dumps(
         {"run": run, "stage": stage, "otherCancelledRuns": others, "runLiveBeforeCancel": run_live,
          "outcomes": outcomes}, indent=2) + "\n")

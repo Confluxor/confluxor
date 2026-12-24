@@ -738,6 +738,23 @@ unchanged. The 4 accepted shapes are current history and three blocked reasons:
 `UncertainDispatch`, `ExecutionDeadlineExceeded` and `RunDeadlineExceeded`.
 Removing the new exemption refuses the run, so the exemption is required.
 
+**Contract change in `test_unresolved_run_rebind.py`.** The validate gate of
+the live procedure found that this earlier test failed on the stopped pilot at
+`2b046375`. Before option B it expected every live run with an unresolved
+request to be refused. Its subject is now F, the one live such run, so four
+cases were accepted by the new waiting-run exemption:
+- current history;
+- the run live with lifecycle Authoring;
+- each of the two cancelled runs (`2b0246b1`, `751070f6`) made live again.
+
+The test now evaluates those cases twice:
+- with the waiting-run exemption disabled, which keeps the original refusals;
+- with the complete guard, which accepts them.
+
+Every other expectation is unchanged. Result on the cold copy: exit 0, 9
+accepted, 42 refused, 0 errors. `test_terminal_run_rebind.py` (26 refused) and
+`test_blocked_run_rebind.py` (17 refused) pass unchanged at `2b046375`.
+
 **Installed journey** (`test_personal_build_inflight_authority.py
 TypedNativeUncertainRevision`, disposable PostgreSQL and Docker):
 1. The run's principal is a workspace administrator, as the recovery requires.

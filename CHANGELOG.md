@@ -38,6 +38,9 @@
     in which the revision's connection drops after it is sent and one authorized
     successor completes review, revision and verification;
   - stopped-pilot guard test `test_uncertain_stage_run_rebind.py`;
+  - `test_unresolved_run_rebind.py` updated to the new contract: it still refuses
+    its four live-run cases with the waiting-run exemption disabled, and the
+    complete guard accepts them;
   - a 46-step rehearsal on a cold copy of the pilot database, plus late-outcome
     modes before and after registration.
 
