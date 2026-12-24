@@ -234,22 +234,25 @@ try:
         "stage-exemption-absent": (stage_marker, "AND NOT (false AND (j.provider_id="),
         "assumed-ceiling-excluded": ("r.settlement_basis=2", "r.settlement_basis=-2"),
     }
-    # A live run with an unresolved request: refused without the waiting-run exemption, accepted with it.
+    # A live run with an unresolved request: refused without the waiting-run exemption, accepted with it. Its case
+    # keeps its label for the restricted guard and gains a -waiting twin for the complete guard. current-history stays
+    # the complete guard's verdict on the history as it stands, which the stopped-pilot procedures read.
     live_cases = ("run-live-queued", *(f"other-run-{other[:8]}-live" for other in others))
     outcomes = {label: case(label, steps) for label, steps in accepted.items()}
     outcomes |= {label: case(label, steps, statement=without_waiting if label in live_cases else guard)
                  for label, steps in refused.items()}
     outcomes |= {f"{label}-waiting": case(f"{label}-waiting", refused[label]) for label in live_cases}
-    outcomes["current-history"] = case("current-history", statement=without_waiting)
-    outcomes["current-history-waiting"] = case("current-history-waiting")
+    outcomes["current-history"] = case("current-history")
+    outcomes["current-history-without-waiting"] = case("current-history-without-waiting", statement=without_waiting)
     for label, (exact, replacement) in tightened.items():
         assert guard.count(exact) >= 1, label
         outcomes[label] = case(label, cancel, statement=guard.replace(exact, replacement))
     live = session(" ".join(f"SELECT state AS id FROM {jobs} {on_run};".split()), "run-state", True).stdout
     run_live = 'id = "0"' in live
     expected = {**{k: "accepted" for k in accepted}, **{k: "refused" for k in refused},
-                **{k: "refused" for k in tightened}, "current-history": "refused" if run_live else "accepted",
-                **{f"{k}-waiting": "accepted" for k in live_cases}, "current-history-waiting": "accepted"}
+                **{k: "refused" for k in tightened}, "current-history": "accepted",
+                "current-history-without-waiting": "refused" if run_live else "accepted",
+                **{f"{k}-waiting": "accepted" for k in live_cases}}
     (evidence / "unresolved-run-outcomes.json").write_text(json.dumps(
         {"run": run, "stage": stage, "otherCancelledRuns": others, "runLiveBeforeCancel": run_live,
          "outcomes": outcomes}, indent=2) + "\n")
