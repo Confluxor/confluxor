@@ -364,7 +364,8 @@ if (action == "execute")
     var configured = new WorkspaceSubscriptionInputLimit(personalRoute.Id,
         selectedLimits.MaximumWords, selectedLimits.MaximumSerializedBytes);
     var configPin = new string('a', 64);
-    Require(await store.ChangeSubscriptionInputLimitsAsync(installation.Deployment, admin, configPin,
+    // A route above the range of a stored installation override keeps its own limit.
+    Require(!selectedLimits.ValidStoredOverride || await store.ChangeSubscriptionInputLimitsAsync(installation.Deployment, admin, configPin,
         new(Guid.NewGuid(), 0, personalRoute.Id, selectedLimits), Current, ct) == 200,
         "install the declared synthetic S7 deployment input ceiling");
     var changed = await store.SetWorkspaceProviderPolicyAsync(workspaceId, admin, installation.Deployment, configPin,
@@ -553,7 +554,7 @@ if (action == "recover-uncertain-stage")
 
 
 def personal_catalogue_driver(typed=False, large_native=False, composite=False, oversized=False, long_author=False,
-                              outcome_lookup=False, carry=False, f_limits=False):
+                              outcome_lookup=False, carry=False, f_limits=False, compact=False):
     composition = PERSONAL_COMPOSITION
     fixture_types = FIXTURE_TYPES
     if typed:
@@ -576,15 +577,18 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
     if large_native:
         # A long author uses the whole technical transport bound (PersonalBuildTechnicalBounds.TransportSeconds).
         execution, coordination, validity = (900, 960, 1020) if long_author or carry else (300, 360, 420)
-        request = 262144 if f_limits else 229376      # replacement F's route: PersonalBuildTechnicalBounds.RequestBytes
+        request = 262144 if f_limits else 229376
+        words, final = 32768, 131072
+        if compact:
+            request, words, final = 524288, 65536, 262144     # PersonalBuildTechnicalBounds, exactly
         composition = _replace_once(composition,
             '"registered-oauth", 32768, 1024, 30) { SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768), '
             'PersonalBuildBudget = new(8192, 8192, 131072, 60, 60) };',
             f'''"registered-oauth", 4096, 45056, {execution})
 {{
-    SubscriptionInputLimits = new(32768, {request}),
-    PersonalBuildBudget = new(131072, 120000, 12582912, {coordination}, {validity})
-        {{ Ceilings = new(new(32768, {request}), 45056, {execution}, {coordination}, {validity}, 131072, 120000, 12582912) }}
+    SubscriptionInputLimits = new({words}, {request}),
+    PersonalBuildBudget = new({final}, 120000, 12582912, {coordination}, {validity})
+        {{ Ceilings = new(new({words}, {request}), 45056, {execution}, {coordination}, {validity}, {final}, 120000, 12582912) }}
 }};''')
     if large_native or composite or oversized:
         composition = _replace_once(composition, 'WritePrivate(receiverDirectory, "authorization.der", authorityKey);',
@@ -706,7 +710,8 @@ class InflightRuntime(funded.FundedRuntime):
                                                                      long_author=bool(case.long_author),
                                                                      outcome_lookup=case.refuse_author,
                                                                      carry=case.carry_author,
-                                                                     f_limits=bool(case.f_author))):
+                                                                     f_limits=bool(case.f_author),
+                                                                     compact=case.compact is not None)):
             super().prepare(case)
 
     @classmethod
@@ -778,6 +783,10 @@ class InflightScenario(funded.FundedImportedBuild):
     # The second revision's first answer exceeds the sealed response limit; its renewal retires it and later revisions
     # answer with replacements. Uses the lapsed round's renewal after the admitted grant ends.
     output_limited = False
+    # Sealed with compact revisions at the largest personal limits. Per revision round, the synthetic author's answer:
+    # "partial" misquotes one of two replacements, "missing" misquotes both and "final" applies completely. The reviewer
+    # accepts a partial candidate and rejects an unchanged one, which the engine must not follow.
+    compact = None
     # Quoted source makes every request after the first author exceed the route limit as compact JSON.
     sectioned = False
 
@@ -939,6 +948,8 @@ class InflightScenario(funded.FundedImportedBuild):
                     maximumInputBytes=262144 if self.f_author else 229376, maximumOutputTokensPerAttempt=45056,
                     maximumOutputTokensPerRun=(2 + 2 * self.revision_rounds) * 45056, maximumFinalOutputBytes=131072,
                     maximumStreamBytes=12582912, maximumRevisionRounds=self.revision_rounds)
+                if self.compact is not None:
+                    policy["buildPolicy"].update(maximumInputBytes=524288, maximumFinalOutputBytes=262144, compactRevisions=True)
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, dict(version=1, policies=[policy]))
         fixture_file = self.local / "qualified-source-fixture.json"
@@ -1073,6 +1084,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 return self.finish_lapsed_round(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.failed_checks:
                 return self.finish_failed_checks(run, state, run_id)
+            if self.compact is not None:
+                return self.finish_compact_revisions(run, state, run_id)
             if self.accepted_round is None:
                 return self.finish_exhausted_revisions(run, state, run_id)
             if self.carry_author:
@@ -1614,6 +1627,103 @@ class InflightScenario(funded.FundedImportedBuild):
                      revision=self.revision(), calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
+
+    def finish_compact_revisions(self, run, state, run_id):
+        """Each resume is a new Worker process that rebuilds every earlier candidate and unapplied list from the stored
+        answers. A candidate that lacks part of its revision never reaches verification, whatever its reviewer answers."""
+        identity = uuid.UUID(run_id)
+        completes = self.compact[-1] == "final"
+        rounds = len(self.compact)
+        self.assertEqual("Durable checkpoint Revising/AuthorRevision (None)", run("resume", 75))
+        for number in range(1, rounds + 1 if completes else rounds):
+            self.assertEqual("Durable checkpoint Reviewing/ReviewRevision (None)", run("resume", 75))
+            expected = "Verifying/Verify" if completes and number == rounds else "Revising/AuthorRevision"
+            self.assertEqual(f"Durable checkpoint {expected} (None)", run("resume", 75))
+        calls = state["calls"]
+        history = "SELECT disposition, errors, candidate_digest FROM observability.review_observations " + \
+            f"WHERE run_id='{identity}' AND dispatch_id='%s'"
+        reviews = [self.query(history % uuid.UUID(call["dispatch"]))[0] for call in calls[1::2]]
+        self.assertEqual(["revise"] * (rounds if completes else len(reviews)) + ["accept"] * completes, [row[0] for row in reviews])
+        self.assertTrue(all(int(row[1]) > 0 for row in reviews if row[0] == "revise"), "A withheld approval records its error")
+        if completes:
+            verified = json.loads(run("resume", 0))
+            self.assertEqual(2 + 2 * rounds, len(calls))
+            self.assertEqual([calls[-2]["dispatch"], calls[-1]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+            for number, answer in enumerate(self.compact, 1):
+                same = calls[2 * number - 1]["diff"] == calls[2 * number + 1]["diff"]
+                self.assertEqual(answer == "missing", same, "Only a revision without any match keeps its candidate")
+            position = ["7", str(rounds)]
+        else:
+            final = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                         "resume", str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                         self.runtime.admin, data=self.runtime.password + "\n", env=self.driver_env, expected=None)
+            self.assertNotIn(final.returncode, (0, 75))
+            self.assertEqual(1 + 2 * rounds, len(calls), "No review is requested that could not lead to an approval")
+            position = ["12", str(rounds)]
+        self.assertEqual([position], self.query("SELECT state, stage_ordinal FROM orchestration.engineering_runs "
+                                                f"WHERE run_id='{identity}'"))
+        if not completes:
+            self.assertEqual([["7", "0", "14"]], self.query(
+                "SELECT job.state, job.claims, job.reason_code FROM orchestration.scheduled_jobs job "
+                f"WHERE job.job_id='{identity}'"), "The unsuccessful run never claimed a verification")
+        self.assertGreater(calls[1]["promptBytes"], 262144)
+        self.assertTrue(all(262144 < call["promptBytes"] < 524288 for call in calls[1:]), [call["promptBytes"] for call in calls])
+        self.assertTrue(131072 < calls[0]["outputBytes"] <= 262144, calls[0]["outputBytes"])
+        self.assertTrue(all(call["outputBytes"] < 4096 for call in calls[2::2]), "Every revision answered with replacements")
+        self.assertEqual([["0"]], self.query("SELECT count(*) FROM accounting.resource_reservations r "
+                                             "JOIN orchestration.scheduled_jobs j USING (job_id) WHERE r.held_amount > 0 AND "
+                                             f"(j.job_id='{identity}' OR j.work_reference LIKE 'v02-stage:{identity.hex}:%')"))
+        print("Compact revisions reported their unapplied edits and only a complete candidate could be approved.", flush=True)
+        trace = dict(scenario="typed-native-compact-" + "-".join(self.compact), expect=EXPECT, exit=0, revision=self.revision(),
+                     calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
+        self.record(trace)
+        return trace
+
+    def compact_author(self, state, prompt, ordinal):
+        """The synthetic author of a run sealed with compact revisions, and the unapplied list its next readers must see."""
+        grant, = prompt["writable"]
+        number, base = ordinal // 2, dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"])
+        if number == 0:
+            self.assertNotIn("revisionAnswer", prompt)
+            code = local.BEFORE.replace("lower <", "lower <=").replace("value < upper", "value <= upper")
+            state["candidate"] = "# " + "fixture " * 24000 + "\n" + local.document(code + "\n# revision marker 0\n")
+            return [dict(base, utf8=state["candidate"])]
+        self.assertIn("left out while the others apply", prompt["revisionAnswer"])
+        self.assertEqual(state["candidate"], prompt["previousEdits"][0]["utf8"], "The author continues from the exact partial candidate")
+        self.assert_unapplied(state, prompt)
+        marker = re.search(r"# revision marker \d+", state["candidate"]).group()
+        good = [(marker, f"# revision marker {number}"), ("value <= upper", "value < upper")]
+        bad = [("value  <= upper", "value < upper"), ("# revision markers", "x" * 200)]
+        swaps, left = dict(partial=([bad[0], good[0]], [(0, bad[0])]), missing=(bad, list(enumerate(bad))),
+                           final=(good, []))[self.compact[number - 1]]
+        for swap in swaps:
+            if swap in good:
+                self.assertEqual(1, state["candidate"].count(swap[0]))
+                state["candidate"] = state["candidate"].replace(*swap)
+        state["unapplied"] = [dict(path=local.SOURCE_PATH, index=index, reason="missing", find=find, findCharacters=len(find))
+                              for index, (find, _) in left]
+        return [dict(base, replacements=[dict(find=find, replace=replace) for find, replace in swaps])]
+
+    def compact_review(self, state, prompt, ordinal):
+        number = ordinal // 2
+        self.assertEqual(state["candidate"], prompt["edits"][0]["utf8"], "The reviewer judges the resulting candidate")
+        answer = self.compact[number - 1] if number else None
+        if number:
+            self.assert_unapplied(state, prompt)
+        self.assertEqual(answer == "missing", "unchangedCandidate" in prompt)
+        if answer == "missing":
+            self.assertIn("previousReview", prompt["unchangedCandidate"])
+        # The engine must continue after an accept of a partial candidate and a reject of an unchanged one.
+        disposition = {None: "revise", "partial": "accept", "missing": "reject", "final": "accept"}[answer]
+        return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
+            finding="Upper endpoint included.", requestedChange="Exclude the upper endpoint.")]
+
+    def assert_unapplied(self, state, prompt):
+        expected = state.get("unapplied") or []
+        listed = prompt.get("unappliedEdits")
+        self.assertEqual(bool(expected), listed is not None)
+        if listed:
+            self.assertEqual((len(expected), expected), (listed["total"], listed["edits"]))
 
     def finish_exhausted_revisions(self, run, state, run_id):
         """Every review asks for a revision: the run uses each sealed round once, then ends rejected without verification."""
@@ -2198,6 +2308,12 @@ class InflightScenario(funded.FundedImportedBuild):
         authored = ordinal % 2 == 0
         if self.f_author:
             result = self.f_stage_result(prompt, ordinal)
+        elif self.compact is not None and authored:
+            result = dict(version=3, policy=prompt["policy"], baseRevision=prompt["baseRevision"],
+                          edits=self.compact_author(state, prompt, ordinal))
+        elif self.compact is not None:
+            disposition, findings = self.compact_review(state, prompt, ordinal)
+            result = dict(version=3, policy=prompt["policy"], diff=prompt["diff"], disposition=disposition, findings=findings)
         elif authored:
             grant, = prompt["writable"]
             code = local.BEFORE.replace("lower <", "lower <=")
@@ -2236,9 +2352,10 @@ class InflightScenario(funded.FundedImportedBuild):
         over_limit = self.output_limited and len(state["calls"]) == 5
         if over_limit:
             output += " " * 131072
-        self.assertEqual(self.output_limited and len(state["calls"]) > 5, "responseLimit" in prompt)
+        states_limit = self.compact is not None and ordinal >= 2 or self.output_limited and len(state["calls"]) > 5
+        self.assertEqual(states_limit, "responseLimit" in prompt)
         if "responseLimit" in prompt:
-            self.assertEqual(131072, prompt["responseLimit"]["maximumUtf8Bytes"])
+            self.assertEqual(131072 if self.compact is None else 262144, prompt["responseLimit"]["maximumUtf8Bytes"])
         if self.f_author:
             # Every request the provider receives fits the route's enforced input limit.
             self.assertLessEqual(len(permit["prompt"].encode()), 262144, (ordinal, prompt["stage"]))
@@ -2731,6 +2848,35 @@ class TypedNativeRetiredOutput(InflightScenario):
 
     def test_a_renewal_retires_a_confirmed_output_limited_attempt_once(self):
         self.scenario("typed-native-retired-output", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeCompactRevisions(InflightScenario):
+    """Sealed with compact revisions at the largest personal limits. Round 1 misquotes one of two replacements and its
+    reviewer accepts anyway; round 2 misquotes both and its reviewer rejects; round 3 applies completely. The run uses each
+    sealed round, never verifies an incomplete candidate and completes. Its requests exceed 262,144 bytes."""
+    typed = True
+    large_native = True
+    carry_author = True
+    revision_rounds = 3
+    compact = ("partial", "missing", "final")
+
+    def test_only_a_completely_applied_revision_is_verified(self):
+        self.scenario("typed-native-compact-revisions", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeCompactExhausted(TypedNativeCompactRevisions):
+    """The last sealed round misquotes one replacement: the run ends unsuccessfully without a review or a verification."""
+    revision_rounds = 1
+    compact = ("partial",)
+
+
+class TypedNativeCompactLapsedRound(TypedNativeCompactRevisions):
+    """The admitted grant ends after a partially applied round whose reviewer accepted it. The renewal carries that round,
+    rebuilds the same partial candidate and list from its stored answers, and the next round completes the run."""
+    revision_rounds = 3
+    accepted_round = 2
+    compact = ("partial", "final")
+    lapsed_round = True
 
 
 class TypedNativeExhaustedRevisions(InflightScenario):

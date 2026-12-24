@@ -877,6 +877,58 @@ request forms are pinned in `V093CompactStageRequest`. Attempt numbers, the send
 authority function and the live-step indexes already allow a second attempt after a
 completed one, so there is no migration.
 
+### Compact revisions from the first round
+
+Run G ended when one of 20 replacements in a revision misquoted its text: the whole
+answer was refused with `ArtifactIntegrityError`. A new run can be sealed with
+`"compactRevisions": true` in its `buildPolicy`. The field is optional, is omitted
+when false and is part of the policy digest. It needs at least one revision round.
+
+- Every revision author and reviewer receives `responseLimit`, and every reviser
+  receives `revisionAnswer`, from round 1 on. The initial author and review requests
+  do not change.
+- A replacement applies when its `find` occurs exactly once in the previous text and
+  overlaps no other match. Both sides of an overlap are left out. The others apply.
+- Left-out replacements are listed in `unappliedEdits` for that round's reviewer and
+  the next author: `path`, `index`, `reason` (`missing`, `repeated`, `overlapping`),
+  at most 120 characters of `find`, its full length and the total. At most 16 entries
+  and 3,072 bytes are listed.
+- Unknown paths, wrong preimages, another policy, base or version, malformed JSON,
+  control characters, excerpt limits and the response limit still refuse the answer.
+- The engine withholds approval from a candidate with an unapplied replacement and
+  from one that was already sent back. An `accept`, or a `reject` of an unchanged
+  candidate, is recorded as `revise` with an error finding, so the lifecycle, the
+  carried history and the final candidate evidence cannot treat it as approved. A
+  `reject` of a changed candidate and an invalid review still end the run.
+- Without a sealed round left, the run ends before the review: `ArtifactIntegrityError`
+  with an unapplied replacement, otherwise `ReviewRejected`.
+
+The review call is kept instead of going straight to the next author. The scheduler,
+the sender's database function and the final evidence all require a settled review
+before the next revision, and skipping it would weaken those checks.
+
+Nothing new is stored. The candidate and the list are recomputed from the stored
+answers on every continuation, and the registered stage input digest confirms them.
+
+### Request and response bounds
+
+| Bound | Before | Now | Basis |
+| --- | --- | --- | --- |
+| Request bytes and words (`RequestBytes`) | 262,144 | 524,288 | The native bridge has no body limit. The managed transport applied the constant. |
+| Final response bytes (`ArtifactBytes`) | 262,144 | 262,144 | Already supported. A policy selects its own value. |
+| Stored installation override (`StoredInputBytes`) | 262,144 | 262,144 | Database CHECK of migration 49/1049. An override can only tighten a route. |
+
+The local model catalogue records a 500,000-token context for `gpt-6.2-sol`. Run G's
+largest answer used at least 3.7 bytes per token, so 524,288 bytes are about 141,000
+tokens. The provider's own request-body limit is not documented to us and was not
+tested live. A sealed 45,056-token answer is about 168 KB at that ratio.
+
+Only a personal Build route selects a request above 256 KiB in the strict transport.
+Other callers keep that default. The bound is enforced in the route configuration, the sealed
+policy, the stage request, the permit, the sender authority and the transport.
+`subscription_timed_transfer_fixture.py` sends exactly 524,288 bytes through the real
+bridge and refuses one byte more.
+
 ## Legacy author adoption
 
 The installed Host regression `tests/independent/v08/test_legacy_review_installed_journey.py`

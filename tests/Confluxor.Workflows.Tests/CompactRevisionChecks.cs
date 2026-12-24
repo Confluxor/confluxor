@@ -1,0 +1,206 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Confluxor.Core;
+using Confluxor.Core.Workflows;
+
+/// <summary>Runs sealed with compact revisions, and the unchanged identity of every run sealed without them.</summary>
+internal static class CompactRevisionChecks
+{
+    public static void Run()
+    {
+        CheckSealedPolicy();
+        CheckBounds();
+        CheckPartialRevisions();
+        CheckDescription();
+        CheckWithheldApproval();
+    }
+
+    private static BuildExecutionPolicy Policy()
+    {
+        var limits = new BuildStageLimits(60, 240, 600, 1, 2);
+        return new(1, 3600, 3600, 262144, 45056, 360448, 131072, 12582912, 0, 0, 3,
+            [.. Enumerable.Repeat(limits, Enum.GetValues<BuildStage>().Length)]);
+    }
+
+    private static void CheckSealedPolicy()
+    {
+        var policy = Policy();
+        var stored = Encoding.UTF8.GetString(policy.CanonicalBytes());
+        // Computed with the revision before this field and the larger request bound existed (2a1a14ff).
+        Require(policy.Digest() == "a957cfb576f141c464afac444f1df938ba53241c1e1f3b2b5a2df0fa196f4049" && !stored.Contains("compact", StringComparison.OrdinalIgnoreCase),
+            "a policy sealed without compact revisions keeps its bytes and digest: " + policy.Digest());
+        var compact = policy with { CompactRevisions = true };
+        Require(compact.Validate().IsEmpty && compact != policy && compact.Digest() != policy.Digest() &&
+            Encoding.UTF8.GetString(compact.CanonicalBytes()) == stored[..^1] + ",\"compactRevisions\":true}",
+            "compact revisions are part of the sealed policy identity");
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Require(JsonSerializer.Deserialize<BuildExecutionPolicy>(compact.CanonicalBytes(), options) == compact &&
+            JsonSerializer.Deserialize<BuildExecutionPolicy>(JsonSerializer.Serialize(compact)) == compact &&
+            JsonSerializer.Deserialize<BuildExecutionPolicy>(JsonSerializer.Serialize(policy)) == policy, "the sealed choice is durable");
+        Require((compact with { MaximumRevisionRounds = 0 }).Validate().Contains(nameof(BuildExecutionPolicy.CompactRevisions)),
+            "compact revisions need a sealed revision round");
+        Require(Sha(GeneratedBuildPolicy.RevisionResponseContract) == "fc76857d66277d0e49e123af781cb45a080fdc9ef94d95ba52558730a54eb4de",
+            "the contract of a run without the field keeps its exact text");
+        Console.WriteLine("PASS sealed compact revision policy");
+    }
+
+    private static void CheckBounds()
+    {
+        const int request = 524288, stored = 262144, response = 262144;
+        var policy = Policy();
+        Require((policy with { MaximumInputBytes = request, MaximumFinalOutputBytes = response }).Validate().IsEmpty &&
+            (policy with { MaximumInputBytes = request + 1 }).Validate().Contains("MaximumInputBytes") &&
+            (policy with { MaximumFinalOutputBytes = response + 1 }).Validate().Contains("MaximumFinalOutputBytes"),
+            "the sealed policy accepts each technical bound exactly");
+        Require(new SubscriptionInputLimits(request, request).ValidPersonalWire &&
+            !new SubscriptionInputLimits(request, request + 1).ValidPersonalWire && !new SubscriptionInputLimits(request + 1, request).ValidPersonalWire,
+            "a personal route accepts the request bound exactly");
+        Require(new SubscriptionInputLimits(stored, stored).ValidStoredOverride && !new SubscriptionInputLimits(stored, stored + 1).ValidStoredOverride &&
+            !new SubscriptionInputLimits(stored + 1, stored).ValidStoredOverride && !new SubscriptionInputLimits(0, 1).ValidStoredOverride,
+            "a stored override stays within its database range");
+        var installed = new PersonalBuildLimits(new(65536, request), 45056, 900, 960, 1020, response, 120000, 12582912);
+        Require(installed.Valid && !(installed with { Input = new(65536, request + 1) }).Valid && !(installed with { FinalUtf8Bytes = response + 1 }).Valid,
+            "an installation budget accepts the bounds exactly");
+        // The larger bound belongs to personal Build routes only.
+        Require(SubscriptionInputLimits.MaximumStored == 65536 && SubscriptionInputLimits.Default == new SubscriptionInputLimits(2000, 16384) &&
+            !new SubscriptionInputLimits(1, 65537).Valid && PersonalBuildLimits.Compatibility.Input == SubscriptionInputLimits.Default &&
+            PersonalBuildLimits.Compatibility.FinalUtf8Bytes == 32768 && PersonalBuildLimits.PilotCeilings.Input == new SubscriptionInputLimits(65536, 65536) &&
+            GeneratedBuildPolicy.DefaultResponseBytes == 32768 && PersonalBuildTechnicalBounds.ArtifactBytes == response,
+            "no default or non-personal limit changes");
+        Console.WriteLine("PASS personal Build technical bounds");
+    }
+
+    private static void CheckPartialRevisions()
+    {
+        const string code = "src/Code.cs", other = "src/Other.cs", notes = "README.md";
+        static ImmutableArray<byte> Bytes(string text) => [.. Encoding.UTF8.GetBytes(text)];
+        var files = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add(code, Bytes("base code\n")).Add(other, Bytes("base other\n"))
+            .Add(notes, Bytes("# Title\nkept head\nEXCERPT\nkept tail\n"));
+        var policy = new GeneratedBuildPolicy(new(Guid.Parse("11111111-2222-3333-4444-555555555555"), "revision",
+            ImmutableDictionary<string, string>.Empty.Add("66666666-7777-8888-9999-aaaaaaaaaaaa", new string('a', 64)), files, files,
+            ["fixture-check"], TimeSpan.FromSeconds(30)), [code, other, notes])
+        {
+            ProposalVersion = 3, RemoteWorkspacePaths = true, VerificationPolicyDigest = new string('b', 64), MaximumExcerptBytes = 64,
+            MaximumResponseBytes = 4096, EffectiveSubscriptionInputLimits = new(32768, 262144),
+            WritableExcerpts = ImmutableDictionary<string, BuildTextExcerpt>.Empty
+                .Add(notes, new("# Title\nkept head\n".Length, "EXCERPT\n".Length))
+        };
+        Require(policy.Valid && policy.Digest() == "88CFCEDCC24711F0469CE4C15DC58FA068C9805657FED67A730919ADBEDBDC31", "a proposal policy sealed at the earlier limits keeps its digest: " + policy.Digest());
+        string Response(params JsonObject[] edits) => new JsonObject
+        {
+            ["version"] = 3, ["baseRevision"] = new string('a', 64), ["policy"] = policy.Digest(), ["edits"] = new JsonArray([.. edits])
+        }.ToJsonString();
+        JsonObject Edit(string path, string member, JsonNode? value) => new()
+            { ["path"] = path, ["beforeSha256"] = policy.DescribeWriteGrant(path)["beforeSha256"]?.DeepClone(), [member] = value };
+        JsonObject Full(string path, string? text) => Edit(path, "utf8", text);
+        JsonObject Swap(string path, params (string Find, string Replace)[] list) => Edit(path, "replacements",
+            new JsonArray([.. list.Select(item => (JsonNode)new JsonObject { ["find"] = item.Find, ["replace"] = item.Replace })]));
+        const string first = "one two\nthree \"four\"\naaa\nend\n";
+        var previous = policy.Apply(Response(Full(code, first), Full(notes, "new excerpt\n")))!;
+        string Text(RevisedBuildCandidate? revised, string path) => revised is null ? "<refused>" :
+            Encoding.UTF8.GetString(revised.Candidate.CandidateFiles[path].AsSpan());
+        RevisedBuildCandidate? Revise(params JsonObject[] edits) => policy.ApplyCompactRevision(Response(edits), previous);
+        string Left(RevisedBuildCandidate? revised) => revised is null ? "<refused>" :
+            string.Join(' ', revised.Unapplied.Select(edit => $"{edit.Path}#{edit.Index}:{edit.Reason}"));
+
+        var whole = Response(Swap(code, ("one", "1"), ("end\n", "END")));
+        var strict = policy.ApplyRevision(whole, previous)!;
+        var complete = policy.ApplyCompactRevision(whole, previous)!;
+        Require(complete.Unapplied.IsEmpty && Same(complete.Candidate, strict), "a revision that applies completely gives today's candidate");
+
+        var partial = Response(Swap(code, ("absent", "x"), ("one", "1"), ("two", "2"), ("e", "x"), ("aa", "b")), Swap(notes, ("nwe", "x"), ("new", "newer")));
+        var revised = policy.ApplyCompactRevision(partial, previous)!;
+        Require(Text(revised, code) == "1 2\nthree \"four\"\naaa\nend\n" && Text(revised, notes) == "# Title\nkept head\nnewer excerpt\nkept tail\n" &&
+            Left(revised) == "src/Code.cs#0:missing src/Code.cs#3:repeated src/Code.cs#4:repeated README.md#0:missing" &&
+            policy.ApplyRevision(partial, previous) is null, "each exact match applies, the others are reported and a run without the field still refuses");
+        var replay = policy.ApplyCompactRevision(partial, policy.Apply(Response(Full(code, first), Full(notes, "new excerpt\n")))!)!;
+        Require(Same(revised.Candidate, replay.Candidate) && revised.Unapplied.SequenceEqual(replay.Unapplied) &&
+            CompactJson.Serialize(RevisedBuildCandidate.Describe(revised.Unapplied)!) == CompactJson.Serialize(RevisedBuildCandidate.Describe(replay.Unapplied)!),
+            "a replay from the stored answers gives the same candidate, list and request bytes");
+
+        foreach (var (list, text, left) in new ((string, string)[], string, string)[]
+                 {
+                     ([("one two", "x"), ("two\nthree", "y"), ("end", "END")], "one two\nthree \"four\"\naaa\nEND\n", "src/Code.cs#0:overlapping src/Code.cs#1:overlapping"),
+                     ([("two\nthree", "y"), ("end", "END"), ("one two", "x")], "one two\nthree \"four\"\naaa\nEND\n", "src/Code.cs#0:overlapping src/Code.cs#2:overlapping"),
+                     ([("one two\nthree", "x"), ("one", "y"), ("three", "z"), ("four", "4")], "one two\nthree \"4\"\naaa\nend\n",
+                         "src/Code.cs#0:overlapping src/Code.cs#1:overlapping src/Code.cs#2:overlapping"),
+                     ([("one", "x"), ("one", "y")], first, "src/Code.cs#0:overlapping src/Code.cs#1:overlapping"),
+                     ([("One", "x"), ("one  two", "y"), ("end\r\n", "z")], first, "src/Code.cs#0:missing src/Code.cs#1:missing src/Code.cs#2:missing"),
+                     ([("base code", "x")], first, "src/Code.cs#0:missing"),
+                     ([("one ", "1 "), ("two", "2")], "1 2\nthree \"four\"\naaa\nend\n", ""),
+                     ([("one", "one")], first, "")
+                 })
+        {
+            var result = Revise(Swap(code, list));
+            Require(Text(result, code) == text && Left(result) == left, $"{left}: {Left(result)}");
+        }
+        var untouched = Revise(Swap(other, ("base", "x")));
+        Require(Same(untouched!.Candidate, previous) && Left(untouched) == "src/Other.cs#0:missing",
+            "text that previousEdits did not supply is never matched, and the previous candidate stays");
+
+        var wrongPreimage = Swap(code, ("one", "1")); wrongPreimage["beforeSha256"] = new string('0', 64);
+        var outside = Swap(code, ("one", "1")); outside["path"] = "src/Elsewhere.cs";
+        var mixed = Swap(code, ("one", "1")); mixed["utf8"] = "both";
+        var extra = Edit(code, "replacements", new JsonArray(new JsonObject { ["find"] = "one", ["replace"] = "1", ["all"] = true }));
+        foreach (var (reason, response) in new (string, string)[]
+                 {
+                     ("a wrong preimage", Response(wrongPreimage)), ("an unauthorized path", Response(outside)), ("two edit forms", Response(mixed)),
+                     ("an extra member", Response(extra)), ("an empty find", Response(Swap(code, ("", "x")))), ("no replacement", Response(Swap(code))),
+                     ("a null list", Response(Edit(code, "replacements", null))), ("too many", Response(Swap(code, [.. Enumerable.Range(0, 257).Select(n => ("m" + n, "x"))]))),
+                     ("a control character", Response(Swap(code, ("one", "\u0007")))), ("a control character that would not apply", Response(Swap(code, ("absent", "\u0007")))),
+                     ("two edits of one path", Response(Swap(code, ("one", "1")), Swap(code, ("two", "2")))), ("no edit", Response()),
+                     ("an excerpt above its limit", Response(Swap(notes, ("new", new string('x', 65))))), ("an emptied excerpt", Response(Swap(notes, ("new excerpt\n", "")))),
+                     ("another policy", Response(Swap(code, ("one", "1"))).Replace(policy.Digest(), new string('C', 64), StringComparison.Ordinal)),
+                     ("another base", Response(Swap(code, ("one", "1"))).Replace(new string('a', 64), new string('d', 64), StringComparison.Ordinal)),
+                     ("another version", Response(Swap(code, ("one", "1"))).Replace("\"version\":3", "\"version\":2", StringComparison.Ordinal)),
+                     ("a response above its limit", Response(Swap(code, ("one", "1"))) + new string(' ', 4096)),
+                     ("a lone surrogate", Response(Swap(code, ("one", "1"), ("absent", "Q"))).Replace("\"Q\"", "\"\\ud83d\"", StringComparison.Ordinal)),
+                     ("malformed JSON", Response(Swap(code, ("one", "1")))[..^1]),
+                     ("withdrawing every change", Response(Full(code, "base code\n"), Full(notes, "EXCERPT\n")))
+                 })
+            Require(policy.ApplyCompactRevision(response, previous) is null, "a compact revision still refuses " + reason);
+        Require(policy.ApplyCompactRevision(whole, previous with { BaseFiles = files.Add("src/New.cs", Bytes("n")) }) is null &&
+            Text(Revise(Full(code, "complete\n")), code) == "complete\n", "a revision needs the same source, and complete text stays allowed");
+        Console.WriteLine("PASS partially applied compact revisions");
+
+        bool Same(EngineeringBuildJob left, EngineeringBuildJob right) => EngineeringBuild.EncodeDiff(files, left.CandidateFiles).Bytes.Span
+            .SequenceEqual(EngineeringBuild.EncodeDiff(files, right.CandidateFiles).Bytes.Span);
+    }
+
+    private static void CheckDescription()
+    {
+        Require(RevisedBuildCandidate.Describe([]) is null, "a complete revision adds nothing to a request");
+        var many = Enumerable.Range(0, 300).Select(n => new UnappliedBuildEdit("src/Code.cs", n, "missing", "m" + n)).ToImmutableArray();
+        var listed = RevisedBuildCandidate.Describe(many)!;
+        Require(listed["total"]!.GetValue<int>() == 300 && listed["edits"]!.AsArray().Count == 16 && listed["edits"]![15]!["index"]!.GetValue<int>() == 15,
+            "the list is bounded and states how many were left out");
+        var wide = Enumerable.Range(0, 16).Select(n => new UnappliedBuildEdit(new string('p', 240), n, "overlapping",
+            new string('x', 119) + string.Concat(Enumerable.Repeat("😀", 400)))).ToImmutableArray();
+        var bounded = RevisedBuildCandidate.Describe(wide)!;
+        var entry = bounded["edits"]![0]!;
+        Require(entry["find"]!.GetValue<string>() == new string('x', 119) && entry["findCharacters"]!.GetValue<int>() == 919 &&
+            bounded["edits"]!.AsArray().Count is > 0 and < 16 && CompactJson.SerializeToUtf8Bytes(bounded).Length <= 3072 + 1024,
+            "a long find is shortened without splitting a character, within the reserved size");
+        Console.WriteLine("PASS bounded unapplied edit reports");
+    }
+
+    private static void CheckWithheldApproval()
+    {
+        var accepted = new SourceProposalReview("accept", [.. Enumerable.Repeat(new SourceReviewFinding("info", "a", "b", "c"), 8)]);
+        var withheld = accepted.WithholdApproval("src/Code.cs");
+        Require(withheld is { Disposition: "revise", Findings.Count: 8 } && withheld.Findings[^1] is { Severity: "error", Path: "src/Code.cs" } &&
+            new SourceProposalReview("accept", []).WithholdApproval("x").Findings.Count == 1,
+            "an approval the engine withholds is recorded as a revision request with a finding");
+        Console.WriteLine("PASS withheld approvals");
+    }
+
+    private static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

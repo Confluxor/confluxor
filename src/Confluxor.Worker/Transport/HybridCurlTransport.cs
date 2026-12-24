@@ -23,7 +23,8 @@ internal interface IObservedTransfer
 /// <summary>Operator-provisioned libcurl/OpenSSL transport. The native transfer checks the live TLS session.</summary>
 internal sealed class HybridCurlTransport
 {
-    private const int MaximumRequest = Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes;
+    // The native library has no request limit. Only a personal Build route selects a larger one than this default.
+    internal const int DefaultMaximumRequest = 256 * 1024;
     private const int MaximumHeaders = 16 * 1024;
     private static readonly Lazy<HybridCurlTransport> Configured = new(() => Load(
         Environment.GetEnvironmentVariable("CONFLUXOR_HYBRID_CURL_LIBRARY"),
@@ -83,8 +84,10 @@ internal sealed class HybridCurlTransport
         }
     }
 
-    internal HttpMessageHandler Handler(Func<Uri, bool> permits, byte[]? rootDer = null, string? certificateSha256 = null, int maximumResponse = 256 * 1024)
+    internal HttpMessageHandler Handler(Func<Uri, bool> permits, byte[]? rootDer = null, string? certificateSha256 = null, int maximumResponse = 256 * 1024,
+        int maximumRequest = DefaultMaximumRequest)
     {
+        RequireSupportedRequest(maximumRequest);
         byte[]? rootPem = null;
         if (rootDer is not null)
         {
@@ -92,7 +95,15 @@ internal sealed class HybridCurlTransport
             rootPem = Encoding.ASCII.GetBytes(root.ExportCertificatePem());
         }
         return new HandlerImpl(transfer, permits, rootPem,
-            certificateSha256 is null ? null : Convert.FromHexString(certificateSha256), maximumResponse);
+            certificateSha256 is null ? null : Convert.FromHexString(certificateSha256), maximumResponse, maximumRequest);
+    }
+
+    // The largest body is the permit of the largest personal request.
+    private static void RequireSupportedRequest(int maximumRequest)
+    {
+        if (maximumRequest < 1 || maximumRequest > Confluxor.Core.PersonalBuildTechnicalBounds.PermitBytes(
+            Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes))
+            throw new InvalidOperationException("The configured request bound exceeds the supported size.");
     }
 
     internal void RequireRevocationSupport()
@@ -104,9 +115,10 @@ internal sealed class HybridCurlTransport
     /// <summary>A revocation-checked handler. Without transferSeconds the library's fixed bound applies. A bound above
     /// that fixed bound requires the version 2 transfer and is refused here, before any connection, when it is absent.</summary>
     internal HttpMessageHandler HandlerWithRevocation(Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls, int maximumResponse,
-        int? transferSeconds = null)
+        int? transferSeconds = null, int maximumRequest = DefaultMaximumRequest)
     {
         RequireRevocationSupport();
+        RequireSupportedRequest(maximumRequest);
         if (crls.Length is <= 0 or > 8 * 1024 * 1024)
             throw new InvalidOperationException("The revocation bundle is absent or exceeds its limit.");
         if (transferSeconds is < 1 or > Confluxor.Core.PersonalBuildTechnicalBounds.TransportSeconds ||
@@ -115,7 +127,7 @@ internal sealed class HybridCurlTransport
         var timed = transferSeconds is { } seconds && timedRevocationTransfer is not null ? seconds : (int?)null;
         using var root = X509CertificateLoader.LoadCertificate(trustAnchorDer);
         byte[] rootPem = Encoding.ASCII.GetBytes(root.ExportCertificatePem());
-        return new HandlerImpl(TransferWithRevocation, permits, rootPem, null, maximumResponse);
+        return new HandlerImpl(TransferWithRevocation, permits, rootPem, null, maximumResponse, maximumRequest);
 
         int TransferWithRevocation(string url, string method, byte[] headers, byte[]? body, int bodyLength,
             byte[]? rootBytes, int rootLength, byte[]? pin, Receive receive, Cancel cancel, out int status)
@@ -171,7 +183,8 @@ internal sealed class HybridCurlTransport
         public long ReceivedBytes { get; } = receivedBytes;
     }
 
-    private sealed class HandlerImpl(Transfer transfer, Func<Uri, bool> permits, byte[]? root, byte[]? pin, int maximumResponse) : HttpMessageHandler
+    private sealed class HandlerImpl(Transfer transfer, Func<Uri, bool> permits, byte[]? root, byte[]? pin, int maximumResponse,
+        int maximumRequest) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -188,7 +201,7 @@ internal sealed class HybridCurlTransport
             byte[]? body = null;
             if (request.Content is { } content)
             {
-                await content.LoadIntoBufferAsync(MaximumRequest, token);
+                await content.LoadIntoBufferAsync(maximumRequest, token);
                 body = await content.ReadAsByteArrayAsync(token);
             }
 

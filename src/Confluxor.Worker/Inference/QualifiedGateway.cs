@@ -53,6 +53,10 @@ public sealed class QualifiedGateway
     internal readonly Document Evidence;
     internal readonly TimeProvider Clock;
     internal bool RequiresHybrid => Evidence.TransportPolicy == "hybrid-required";
+    /// <summary>The strict transport's request bound. Only a personal Build route raises it, to hold its largest permit.</summary>
+    internal int MaximumHybridRequestBytes => PersonalBuildBudget is not null && LocalSubscriptionLimits is { } limits
+        ? Math.Max(HybridCurlTransport.DefaultMaximumRequest, PersonalBuildTechnicalBounds.PermitBytes(limits.MaximumSerializedBytes))
+        : HybridCurlTransport.DefaultMaximumRequest;
     internal SslProtocols TlsProtocols => Evidence.TransportPolicy switch
     {
         null or "compatible" => SslProtocols.Tls12 | SslProtocols.Tls13,

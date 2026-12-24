@@ -553,8 +553,9 @@ used without a stored input override.
 
 #### Fixed implementation bounds
 
-- The pinned TLS bridge defines a 256 KiB request buffer. The personal
-  subscription transfer is bounded by the route's `timeoutSeconds`, at most 900
+- The managed transport limits a request body: 256 KiB by default, and up to 512 KiB
+  (524,288 bytes) for a personal Build route that selects it. The pinned TLS bridge
+  has no limit of its own. The personal subscription transfer is bounded by the route's `timeoutSeconds`, at most 900
   seconds, through the bridge's `ox_curl_transfer_revocation_v2`; earlier
   exports keep a fixed 300-second deadline. A route above 300 seconds needs a
   bridge with that export and fails closed at sender startup without it, and
@@ -564,7 +565,7 @@ used without a stored input override.
   technical maximum. Every dispatch still needs that much remaining grant and
   credential validity, and the credential refresh lead grows with the largest
   provider stage (`max(120, stage + 10)` seconds). Serialized personal subscription input remains within
-  that request buffer. A bounded metadata allowance and exact base64 framing
+  that request limit. A bounded metadata allowance and exact base64 framing
   determine the separate signed permit and envelope bounds.
 - The database sender authorization (`orchestration.read_subscription_sender_dispatch`)
   accepts a sealed `ExecutionSeconds` of at most 900 seconds from migration 1057.
@@ -641,10 +642,8 @@ Stage requests and the single-message subscription envelope are serialized with
 compact JSON (`CompactJson`). Every limit check measures the exact bytes that are
 transmitted. The permit handed to this sender escapes its prompt the same way, so
 it stays within the route's request limit plus 8,192 bytes (`PermitBytes`) that
-the Worker, the sender authority and the sender each enforce. A sender reached
-through the hybrid TLS bridge is still limited to a 256 KiB request body, so a
-request within 8 KiB of a 262,144-byte limit cannot cross that leg; the `tls13`
-local sender has no such cap. Requests made only of ASCII text without HTML-sensitive characters
+the Worker, the sender authority and the sender each enforce. For a personal Build
+route the hybrid TLS bridge accepts that permit size too. Requests made only of ASCII text without HTML-sensitive characters
 are byte-identical to earlier releases. A stage request over the effective byte
 or word limit blocks the run with `InputLimitExceeded` before any send.
 
@@ -731,7 +730,8 @@ explicit input ceiling. A deployment change can select a value within that
 route's active input limits. A workspace change can narrow the deployment
 setting. An explicit empty workspace override list removes workspace overrides.
 
-Migration 49/1049 enlarges the stored range to the 256 KiB wire bound. It
+Migration 49/1049 sets the stored range to 256 KiB. A route may have a larger limit
+of its own, up to 512 KiB, but a stored installation override cannot state one. It
 preserves existing deployment events and workspace overrides. After upgrading a
 route, use the authorized operations to revise old explicit restrictions. A
 legacy route still applies its legacy input bound. Both PostgreSQL launch paths

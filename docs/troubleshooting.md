@@ -63,7 +63,20 @@ A revising author may then answer with exact replacements. Refusals:
   replacement run with a larger response limit or a smaller change.
 
 A replacement answer that does not match the previous text exactly once is an
-invalid answer and ends the run, as any other invalid answer does.
+invalid answer and ends the run, as any other invalid answer does. A run sealed
+with `compactRevisions` continues instead, as described next.
+
+## A reviewer accepted a revision but the Build run returned to AuthorRevision
+
+Cause: the run is sealed with `compactRevisions`, and at least one replacement of
+that round did not match its text exactly once, or the round changed nothing. The
+engine records such a review as `revise`, whatever the reviewer answered. The next
+author request lists the replacements in `unappliedEdits`. This is normal.
+
+When it happens in the last sealed round, the run ends with
+`ArtifactIntegrityError` and no review is requested. A last round that repeats an
+earlier candidate without any unapplied replacement ends `ReviewRejected`. Start a
+replacement run with more revision rounds or a smaller change.
 
 ## A Build run returns from Verify to AuthorRevision
 

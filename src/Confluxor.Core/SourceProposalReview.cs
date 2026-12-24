@@ -15,6 +15,10 @@ public sealed record SourceReviewFinding(string Severity, string Path, string Fi
 
 public sealed record SourceProposalReview(string Disposition, IReadOnlyList<SourceReviewFinding> Findings)
 {
+    /// <summary>The engine's revision request for a candidate it must not approve. It always carries an error finding.</summary>
+    public SourceProposalReview WithholdApproval(string path) => new("revise", [.. Findings.Take(7),
+        new("error", path, "The candidate cannot be approved in this round.", "Restate the change that was not applied.")]);
+
     internal static JsonObject Request(GeneratedBuildPolicy policy, ReviewedBuild evidence, JsonArray edits, JsonObject definition)
     {
         var checks = new JsonArray();

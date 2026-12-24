@@ -36,6 +36,17 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         "overlapping find discards the whole response. An edit with complete utf8 still works, and one that restores a file's " +
         "original content withdraws its change. Restate only what changes.";
 
+    /// <summary>The revision contract of a run sealed with compact revisions.</summary>
+    public const string CompactRevisionResponseContract =
+        "For this revision, edits apply to the candidate in previousEdits: a file you omit keeps its previousEdits state. For a " +
+        "file whose previousEdits utf8 is text, prefer an edit with exactly path, beforeSha256 copied from its grant, and " +
+        "replacements: 1 to 256 objects with exactly find and replace. find is exact, nonempty text that occurs exactly once in " +
+        "that previousEdits utf8, whitespace included; add surrounding text until it is unique. Every find is matched against " +
+        "that text as supplied, so matches must not overlap. A replacement whose find is missing, repeated or overlapping is " +
+        "left out while the others apply, and that candidate cannot be approved. unappliedEdits, when present, lists the " +
+        "replacements of your previous revision that were left out; previousEdits is the candidate without them. An edit with " +
+        "complete utf8 still works, and one that restores a file's original content withdraws its change. Restate only what changes.";
+
     public ImmutableHashSet<string> ParallelAuthorPaths { get; init; } = [];
     public int ProposalVersion { get; init; } = 1;
     public string VerificationPolicyDigest { get; init; } = "";
@@ -188,7 +199,21 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         return ProposalVersion == 3 && previous.BaseFiles == Baseline.BaseFiles ? Apply(response, previous) : null;
     }
 
-    private EngineeringBuildJob? Apply(string response, EngineeringBuildJob? previous)
+    /// <summary>
+    /// Apply a revision as <see cref="ApplyRevision"/> does, but leave out each replacement whose find does not occur, occurs
+    /// more than once or overlaps another match, and report it. Nothing is matched approximately, and every other rule still
+    /// refuses the whole response. The candidate equals the previous one when no replacement applies.
+    /// </summary>
+    public RevisedBuildCandidate? ApplyCompactRevision(string response, EngineeringBuildJob previous)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        var unapplied = ImmutableArray.CreateBuilder<UnappliedBuildEdit>();
+        return ProposalVersion == 3 && previous.BaseFiles == Baseline.BaseFiles &&
+            Apply(response, previous, unapplied) is { } candidate ? new(candidate, unapplied.ToImmutable()) : null;
+    }
+
+    private EngineeringBuildJob? Apply(string response, EngineeringBuildJob? previous,
+        ImmutableArray<UnappliedBuildEdit>.Builder? unapplied = null)
     {
         if (!Valid || !AcceptsResponse(response)) return null;
         try
@@ -207,7 +232,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             if (root.GetProperty("policy").GetString() != Digest()) return null;
             var edits = root.GetProperty("edits");
             if (edits.GetArrayLength() is 0 or > 32) return null;
-            if (ProposalVersion == 3) return ApplyWorkspaceEdits(edits, previous);
+            if (ProposalVersion == 3) return ApplyWorkspaceEdits(edits, previous, unapplied);
             var tree = Baseline.BaseFiles.ToBuilder();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var edit in edits.EnumerateArray())
@@ -229,7 +254,8 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException) { return null; }
     }
 
-    private EngineeringBuildJob? ApplyWorkspaceEdits(JsonElement edits, EngineeringBuildJob? previous)
+    private EngineeringBuildJob? ApplyWorkspaceEdits(JsonElement edits, EngineeringBuildJob? previous,
+        ImmutableArray<UnappliedBuildEdit>.Builder? unapplied)
     {
         var tree = (previous?.CandidateFiles ?? Baseline.BaseFiles).ToBuilder();
         var touched = new HashSet<string>(StringComparer.Ordinal);
@@ -258,8 +284,16 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
             string? content;
             if (replaces)
             {
-                if (PreviousText(path) is not { } text || Replace(text, edit.GetProperty("replacements")) is not { } replaced) return null;
-                content = replaced;
+                var text = PreviousText(path);
+                var replacements = edit.GetProperty("replacements");
+                if (unapplied is not null)
+                {
+                    if (ReplaceMatching(path, text, replacements, unapplied) is not { } matched) return null;
+                    if (text is null || matched == text) continue;
+                    content = matched;
+                }
+                else if (text is null || Replace(text, replacements) is not { } replaced) return null;
+                else content = replaced;
             }
             else content = edit.GetProperty("utf8").GetString();
             if (content is null)
@@ -342,6 +376,48 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         }
         var changed = result.Append(text, position, text.Length - position).ToString();
         return changed == text ? null : changed;
+    }
+
+    // Text the author was not shown has no match, so every replacement in such a file is missing.
+    private static string? ReplaceMatching(string path, string? text, JsonElement replacements,
+        ImmutableArray<UnappliedBuildEdit>.Builder unapplied)
+    {
+        if (replacements.ValueKind != JsonValueKind.Array || replacements.GetArrayLength() is 0 or > MaximumReplacements) return null;
+        var source = text ?? "";
+        var found = new List<(int Index, int Start, int End, string Find, string Text)>();
+        var refused = new SortedDictionary<int, UnappliedBuildEdit>();
+        var index = -1;
+        foreach (var replacement in replacements.EnumerateArray())
+        {
+            index++;
+            if (!Exact(replacement, "find", "replace") || replacement.GetProperty("find").GetString() is not { Length: > 0 } find ||
+                replacement.GetProperty("replace").GetString() is not { } replace || HasControl(find) || HasControl(replace)) return null;
+            var start = source.IndexOf(find, StringComparison.Ordinal);
+            if (start < 0) refused.Add(index, new(path, index, "missing", find));
+            else if (source.IndexOf(find, start + 1, StringComparison.Ordinal) >= 0) refused.Add(index, new(path, index, "repeated", find));
+            else found.Add((index, start, start + find.Length, find, replace));
+        }
+        found.Sort((left, right) => (left.Start, left.Index).CompareTo((right.Start, right.Index)));
+        // Neither side of an overlap applies: choosing one would guess what the author meant.
+        var end = -1;
+        for (var item = 0; item < found.Count; item++)
+        {
+            var match = found[item];
+            if (match.Start < end || item + 1 < found.Count && found[item + 1].Start < match.End)
+                refused.Add(match.Index, new(path, match.Index, "overlapping", match.Find));
+            end = Math.Max(end, match.End);
+        }
+        var result = new StringBuilder();
+        var position = 0;
+        foreach (var match in found.Where(match => !refused.ContainsKey(match.Index)))
+        {
+            result.Append(source, position, match.Start - position).Append(match.Text);
+            position = match.End;
+        }
+        unapplied.AddRange(refused.Values);
+        return result.Append(source, position, source.Length - position).ToString();
+
+        static bool HasControl(string value) => value.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'));
     }
 
     private bool ValidExcerpt(KeyValuePair<string, BuildTextExcerpt> entry)

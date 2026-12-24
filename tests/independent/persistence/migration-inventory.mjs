@@ -38,9 +38,9 @@ export function bindSchemaConstants(sql, source, limits) {
         assert(match, 'Missing production portable boundary constant ' + name);
         return match[1];
     });
-    const bytes = limits.match(/const int RequestBytes = ([0-9]+) \* ([0-9]+);/);
-    assert(bytes, 'Missing production request byte bound');
-    sql = sql.replaceAll('{{Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes}}', Number(bytes[1]) * Number(bytes[2]));
+    const bytes = limits.match(/const int StoredInputBytes = ([0-9]+) \* ([0-9]+);/);
+    assert(bytes, 'Missing production stored input bound');
+    sql = sql.replaceAll('{{Confluxor.Core.PersonalBuildTechnicalBounds.StoredInputBytes}}', Number(bytes[1]) * Number(bytes[2]));
     assert(!sql.includes('{{'), 'Unresolved production portable boundary interpolation');
     return sql;
 }

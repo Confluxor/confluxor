@@ -48,7 +48,7 @@ internal sealed partial class InstallationManagementApi
                 !WorkspaceProviderPolicy.ValidProvider(input.Provider))
                 return new(400);
             var limits = new SubscriptionInputLimits(input.MaximumWords, input.MaximumSerializedBytes);
-            if (!limits.ValidPersonalWire) return new(400);
+            if (!limits.ValidStoredOverride) return new(400);
             if (!providers.TryGetValue(input.Provider, out var route)) return new(422);
             if (route.PersonalBuildBudget is not null
                 ? !limits.Within(route.LocalSubscriptionLimits!)

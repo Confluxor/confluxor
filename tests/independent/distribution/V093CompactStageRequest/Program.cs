@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Confluxor.Core;
 using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Workflows;
 
@@ -203,6 +204,14 @@ Check(registeredForms ==
     "5b33c158e54deb3ebb892aab2b060dc7f3ee5a56a4b7ee228f9052738d82d724" +
     "09a555099cec34c50fa8a8a9f80205f8b7c21d955d852b2543a02bb2f2de3f43" +
     "06e25a4d6e2f24f83d90fa7ff87978d32b00042042cf2d797067bf9a79cc6a98", "registered request forms keep their exact bytes: " + registeredForms);
+// A run sealed with compact revisions also reserves room for the replacements that its next revision may leave out.
+var compactRevision = (JsonObject)limited.DeepClone();
+compactRevision["revisionAnswer"] = GeneratedBuildPolicy.CompactRevisionResponseContract;
+var earlierRevision = (JsonObject)limited.DeepClone();
+earlierRevision["revisionAnswer"] = GeneratedBuildPolicy.CompactRevisionResponseContract + " ";
+int Room(JsonObject request) => ReadSections(StockEngineeringCatalog.SectionedStagePrompt(model, request, new(32768, 262144), true)!)
+    ["editRoom"]!["maximumUtf8Bytes"]!.GetValue<int>();
+Check(Room(earlierRevision) - Room(compactRevision) is > 3600 and < 3700, "compact revisions reserve room for unapplied edits");
 
 // 5. Exact byte and word boundaries are measured on the compact transmitted bytes.
 var limits = new SubscriptionInputLimits(2000, 16384);
@@ -243,6 +252,17 @@ var personalLimit = new string('a', 262144 - personalOverhead);
 Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, personalLimit, personal, personalBuild: true) == SubscriptionPayloadFit.Fits &&
     ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, personalLimit + "a", personal, personalBuild: true) ==
         SubscriptionPayloadFit.ExceedsLimit, "the personal 262144-byte wire limit is exact");
+var largest = new SubscriptionInputLimits(65536, 524288);
+var largestInput = new string('a', 524288 - personalOverhead);
+Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, largestInput, largest, personalBuild: true) == SubscriptionPayloadFit.Fits &&
+    ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, largestInput + "a", largest, personalBuild: true) == SubscriptionPayloadFit.ExceedsLimit &&
+    ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, "a", new(65536, 524289), personalBuild: true) == SubscriptionPayloadFit.Invalid &&
+    ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, "a", largest) == SubscriptionPayloadFit.Invalid,
+    "the largest personal request is exactly 524288 bytes, and only a personal Build route may select it");
+var mostWords = string.Join(' ', Enumerable.Repeat("w", 65536));
+Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, mostWords, largest, personalBuild: true) == SubscriptionPayloadFit.Fits &&
+    ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, mostWords + " w", largest, personalBuild: true) == SubscriptionPayloadFit.ExceedsLimit,
+    "exactly 65536 words fit a route with that limit");
 
 // 6. Carried author evidence bounds.
 var evidence = "regression-and-docs exit 1: test_parser_contract_and_coverage failed <mismatch> \"route\"";
@@ -315,6 +335,9 @@ var quotePermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(quotePr
 Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, quotePrompt, routeLimit, personalBuild: true) == SubscriptionPayloadFit.Fits &&
     quotePermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(routeLimit.MaximumSerializedBytes),
     $"a quote-heavy request at the limit has a permit within PermitBytes ({quotePermit.Length} bytes)");
+var largestPermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(new string('<', 524288 - personalOverhead)));
+Check(largestPermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(524288),
+    $"the largest personal request has a permit within PermitBytes ({largestPermit.Length} bytes)");
 // The permit stays strictly escaped where JSON requires it and where the sender's line-oriented logs could be affected.
 var hostile = DedicatedSubscriptionHandoff.SerializePermit(PermitFor("a\u0000b\n\u2028\u2029\"\\😀\ue000"));
 var hostileText = Encoding.UTF8.GetString(hostile);

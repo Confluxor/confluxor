@@ -14,6 +14,11 @@ public sealed record SubscriptionInputLimits(int MaximumWords, int MaximumSerial
     public bool ValidPersonalWire => MaximumWords is > 0 and <= PersonalBuildTechnicalBounds.RequestBytes &&
         MaximumSerializedBytes is > 0 and <= PersonalBuildTechnicalBounds.RequestBytes;
 
+    /// <summary>Whether the limits can be stored as an installation override of a personal route's own limits.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ValidStoredOverride => MaximumWords is > 0 and <= PersonalBuildTechnicalBounds.StoredInputBytes &&
+        MaximumSerializedBytes is > 0 and <= PersonalBuildTechnicalBounds.StoredInputBytes;
+
     public bool Within(SubscriptionInputLimits ceiling) => ValidPersonalWire && ceiling.ValidPersonalWire &&
         MaximumWords <= ceiling.MaximumWords && MaximumSerializedBytes <= ceiling.MaximumSerializedBytes;
 

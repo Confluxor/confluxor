@@ -62,7 +62,9 @@ internal static class DedicatedSubscriptionNativeHost
                     throw new InvalidDataException("Explicit subscription transport requires a personal registered receiver.");
                 subscriptionTransport = PersonalSubscriptionTransport.Load(directory, subscriptionTransportPin,
                     gateway.DedicatedSubscriptionRoute.Endpoint, gateway.DedicatedSubscriptionRoute.MaximumResponseStreamBytes,
-                    gateway.DedicatedSubscriptionRoute.TimeoutSeconds);
+                    gateway.DedicatedSubscriptionRoute.TimeoutSeconds,
+                    gateway.PersonalBuildBudget is not null && gateway.LocalSubscriptionLimits is { } limits
+                        ? limits.MaximumSerializedBytes : Transport.HybridCurlTransport.DefaultMaximumRequest);
             }
             if (checkOnly)
             {

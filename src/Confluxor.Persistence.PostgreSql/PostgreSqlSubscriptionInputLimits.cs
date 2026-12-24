@@ -23,7 +23,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISubscriptionIn
         while (await reader.ReadAsync(token))
         {
             var entry = new SubscriptionInputCeiling(reader.GetString(0), new(reader.GetInt32(1), reader.GetInt32(2)));
-            if (!entry.Limits.ValidPersonalWire || !WorkspaceProviderPolicy.ValidProvider(entry.Provider))
+            if (!entry.Limits.ValidStoredOverride || !WorkspaceProviderPolicy.ValidProvider(entry.Provider))
                 throw new InvalidDataException("Invalid stored subscription input limits.");
             ceilings.Add(entry);
             revision = Math.Max(revision, reader.GetInt64(3));
@@ -49,7 +49,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : ISubscriptionIn
     {
         if (deployment == Guid.Empty || actor == Guid.Empty || change.Operation == Guid.Empty ||
             change.ExpectedRevision is < 0 or long.MaxValue || !WorkspaceProviderPolicy.ValidRevision(grantRevision) ||
-            !WorkspaceProviderPolicy.ValidProvider(change.Provider) || !change.Limits.ValidPersonalWire)
+            !WorkspaceProviderPolicy.ValidProvider(change.Provider) || !change.Limits.ValidStoredOverride)
             throw new ArgumentException("Invalid subscription input limit change.");
         return UseAsync(async (connection, committing, ct) =>
         {

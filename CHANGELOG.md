@@ -1,5 +1,21 @@
 # Changelog
 
+- Let a Build run be sealed with `compactRevisions` in its `buildPolicy`. Every
+  revision round then states the response limit and may answer with exact
+  replacements. A policy without the field keeps its bytes and digest.
+  - A replacement whose `find` is missing, repeated or overlapping no longer ends
+    such a run. It is left out, and the next reviewer and author receive a bounded
+    `unappliedEdits` list. Nothing is matched approximately, and every other rule
+    still refuses the whole answer.
+  - The engine never approves a candidate that lacks part of its revision or that
+    was already sent back. An `accept` for it is recorded as a revision request.
+    Without a sealed round left, the run ends without a review.
+- Raise the technical bounds of a personal Build request from 262,144 to 524,288
+  bytes and words. A final response may use the existing 262,144-byte artifact
+  bound. Installed routes, defaults, sealed runs and other routes keep their
+  limits. A stored installation override stays within 262,144 (migration 49/1049),
+  so there is no migration. The native TLS bridge and the macOS ingress do not
+  change.
 - Continue a Build run that stopped with `BudgetExhausted` because one answer
   exceeded the sealed response limit. An admitted stage renewal that names that
   exact confirmed attempt retires it once per stage round. The attempt keeps its

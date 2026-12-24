@@ -147,7 +147,7 @@ internal static class WindowsRecoveryState
     private static long CandidateLimit(string leaf) => leaf.Split('.') switch
     {
         [var hash, "json"] when Hex(hash, 64) => 1024 * 1024,
-        [var hash, "response"] when Hex(hash, 64) => 131072,
+        [var hash, "response"] when Hex(hash, 64) => Confluxor.Core.PersonalBuildTechnicalBounds.ArtifactBytes,
         [var run, "response-ref"] when Hex(run, 32) => 64,
         [var candidate, "diff" or "head"] when candidate.Split('-') is [var run, var hash] &&
             Hex(run, 32) && Hex(hash, 64) => leaf.EndsWith(".head", StringComparison.Ordinal) ? 64 : ReviewedBuild.MaximumDiffBytes,

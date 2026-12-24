@@ -12,7 +12,7 @@ internal static class PersonalSubscriptionTransport
     /// <summary>Loads the pinned native transport. Each transfer is bounded natively by transferSeconds, the route's
     /// configured timeout, so the managed permit deadline still ends a send first.</summary>
     internal static Func<Uri, string, HttpMessageHandler> Load(string directory, string pin, Uri endpoint, int maximumResponseBytes,
-        int transferSeconds)
+        int transferSeconds, int maximumRequestBytes)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
@@ -38,9 +38,9 @@ internal static class PersonalSubscriptionTransport
         var transport = HybridCurlTransport.Load(Path.Combine(root, "bridge.dylib"), selection.LibrarySha256);
         transport.RequireRevocationSupport();
         // Refuse at load, not at the first send, when the library cannot apply the configured bound.
-        transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds).Dispose();
+        transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes).Dispose();
         return (request, policy) => request == endpoint && policy == "tls13"
-            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds)
+            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes)
             : throw new InvalidOperationException("The request is outside the selected subscription transport.");
     }
 }

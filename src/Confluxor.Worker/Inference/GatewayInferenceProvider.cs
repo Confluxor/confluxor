@@ -53,7 +53,7 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
         Capabilities = capabilities;
         transport = fixtureTransport ?? (gateway.RequiresHybrid
             ? () => HybridCurlTransport.RequireConfigured().Handler(PermitsIssuerInvocation,
-                gateway.Evidence.TlsRootDer, gateway.Evidence.CertificateSha256)
+                gateway.Evidence.TlsRootDer, gateway.Evidence.CertificateSha256, maximumRequest: gateway.MaximumHybridRequestBytes)
             : () => CreateTransport());
         reconciliationTransport = dispatch => fixtureTransport is not null ? fixtureTransport() :
             gateway.RequiresHybrid

@@ -216,6 +216,8 @@ public sealed partial class StockEngineeringCatalog
 
     // Room for a round's review findings and failed-checks report. The next round replaces the ones in this request.
     private const int RevisionEvidenceReserveBytes = 7168;
+    // A compact revision can also leave replacements to report.
+    private const int UnappliedEditsReserveBytes = RevisedBuildCandidate.MaximumListedBytes + 1024;
 
     /// <summary>
     /// The sectioned form of a stage request. The next round must carry the complete edits again, so a revising author
@@ -233,7 +235,10 @@ public sealed partial class StockEngineeringCatalog
         var edited = previous.Sum(edit => edit?["utf8"] is JsonValue text && text.TryGetValue<string>(out var utf8)
             ? Encoding.UTF8.GetByteCount(utf8) : 0);
         var spare = limits.MaximumSerializedBytes - OpenAiResponsesProvider.SubscriptionPayload(model, prompt).Length -
-            Math.Max(0, RevisionEvidenceReserveBytes - Evidence("review") - Evidence("failedChecks"));
+            Math.Max(0, RevisionEvidenceReserveBytes - Evidence("review") - Evidence("failedChecks")) -
+            (request["revisionAnswer"] is JsonValue answer && answer.TryGetValue<string>(out var contract) &&
+                contract == GeneratedBuildPolicy.CompactRevisionResponseContract
+                ? Math.Max(0, UnappliedEditsReserveBytes - Evidence("unappliedEdits")) : 0);
         var room = Math.Max(0, edited + (spare > 0 ? spare * 9 / 10 : spare));
         var bounded = (JsonObject)request.DeepClone();
         bounded["editRoom"] = new JsonObject

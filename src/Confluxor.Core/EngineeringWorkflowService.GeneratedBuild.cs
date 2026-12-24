@@ -107,6 +107,8 @@ public sealed partial class EngineeringWorkflowService
         {
             ScheduledJob? authorStageJob = null;
             string? authorResponse = null;
+            var compactRevision = false;
+            ImmutableArray<UnappliedBuildEdit> unapplied = [];
             if (parallel && round == 0)
             {
                 var first = AuthorRequest(policy.WritablePaths.Except(policy.ParallelAuthorPaths));
@@ -121,13 +123,19 @@ public sealed partial class EngineeringWorkflowService
             }
             else
             {
-                // After a retired output-limited attempt, a revision may state only what it changes in the previous
-                // candidate. The stored response and that candidate always reproduce the same result.
+                // In a run sealed with compact revisions, or after a retired output-limited attempt, a revision may state
+                // only what it changes in the previous candidate. The stored response and that candidate always reproduce
+                // the same result, including the replacements that a compact revision leaves out.
                 var replacements = round > 0 && structuredWorkspaceReview && checkpoint.Inputs.StatesResponseLimit(authorRole);
-                if (replacements) authorInput["revisionAnswer"] = GeneratedBuildPolicy.RevisionResponseContract;
+                compactRevision = replacements && checkpoint.Inputs.CompactRevisions;
+                if (replacements) authorInput["revisionAnswer"] = compactRevision
+                    ? GeneratedBuildPolicy.CompactRevisionResponseContract : GeneratedBuildPolicy.RevisionResponseContract;
                 var author = await RunStageAsync(authorRole, StateResponseLimit(authorRole, authorInput), token);
                 if (author.Response is null) return author.Status;
-                if ((replacements ? policy.ApplyRevision(author.Response, candidate) : policy.Apply(author.Response)) is not { } proposed)
+                var revised = compactRevision ? policy.ApplyCompactRevision(author.Response, candidate) : null;
+                unapplied = revised?.Unapplied ?? [];
+                if ((compactRevision ? revised?.Candidate : replacements ? policy.ApplyRevision(author.Response, candidate)
+                    : policy.Apply(author.Response)) is not { } proposed)
                     return await RejectParentAsync(authorRole, author.Status.Job, author.Dispatch, BuildReasonCode.ArtifactIntegrityError);
                 candidate = proposed;
                 authorDispatch = author.Dispatch;
@@ -136,8 +144,14 @@ public sealed partial class EngineeringWorkflowService
             }
             var (changed, diff) = EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles);
             candidateDigest = Sha(diff.Span);
-            if (rejectedDiffs.Contains(candidateDigest))
-                return await RejectParentAsync(authorRole, authorStageJob, authorDispatch, BuildReasonCode.ReviewRejected);
+            // A candidate that was already sent back, or that lacks part of its compact revision, is never approved. With a
+            // sealed round left its review continues as a revision whatever the reviewer answers; without one no review
+            // could help, so the run ends here.
+            var unchanged = rejectedDiffs.Contains(candidateDigest);
+            var withheld = compactRevision && (unchanged || !unapplied.IsEmpty);
+            if (withheld ? round >= revisionRounds : unchanged)
+                return await RejectParentAsync(authorRole, authorStageJob, authorDispatch,
+                    unapplied.IsEmpty ? BuildReasonCode.ReviewRejected : BuildReasonCode.ArtifactIntegrityError);
             if (stageOutputs is not null && authorResponse is not null &&
                 !(authorRole == "author" && legacyAdoption is not null) &&
                 await AcceptOutputAsync(authorRole, authorStageJob?.Work.Id, authorDispatch, authorResponse,
@@ -162,6 +176,10 @@ public sealed partial class EngineeringWorkflowService
 
             if (OperatorReviewEvidence() is { } reviewEvidence) reviewerInput["operatorEvidence"] = reviewEvidence;
             if (failedChecks is not null) reviewerInput["failedChecks"] = failedChecks.Evidence();
+            if (RevisedBuildCandidate.Describe(unapplied) is { } leftOut) reviewerInput["unappliedEdits"] = leftOut;
+            if (compactRevision && unchanged)
+                reviewerInput["unchangedCandidate"] = new JsonObject
+                    { ["notice"] = RevisedBuildCandidate.UnchangedNotice, ["previousReview"] = authorInput["review"]?.DeepClone() };
             var reviewer = await RunStageAsync(reviewRole, StateResponseLimit(reviewRole, reviewerInput), token);
             if (reviewer.Response is null) return reviewer.Status;
             reviewDispatch = reviewer.Dispatch;
@@ -177,6 +195,10 @@ public sealed partial class EngineeringWorkflowService
             }
             var decision = preview is not null ? SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview)
                 : SourceProposalReview.ParseWorkspace(reviewer.Response, policy, candidateDigest, changed);
+            // The engine decides this, not the reviewer: the recorded decision is a revision request, so neither the
+            // lifecycle nor the final candidate evidence can treat this diff as approved.
+            var overridden = withheld && (decision?.Disposition == "accept" || unchanged && decision?.Disposition == "reject");
+            if (overridden) decision = decision!.WithholdApproval(unapplied.IsEmpty ? changed.First() : unapplied[0].Path);
             if (!await RecordReviewAsync(decision?.Disposition ?? "invalid", decision?.Findings ?? [])) return Unavailable();
             if (stageOutputs is not null && await AcceptOutputAsync(reviewRole, reviewer.Status.Job?.Work.Id, reviewDispatch, reviewer.Response,
                 decision?.Disposition switch
@@ -200,7 +222,10 @@ public sealed partial class EngineeringWorkflowService
             authorRole = BuildStageRole.AuthorRevision(round);
             reviewRole = BuildStageRole.ReviewRevision(round);
             authorInput["previousEdits"] = edits.DeepClone();
-            authorInput["review"] = JsonNode.Parse(reviewer.Response);
+            // An overridden answer about an unchanged candidate keeps the review whose findings are still open.
+            if (!(overridden && unchanged)) authorInput["review"] = JsonNode.Parse(reviewer.Response);
+            authorInput.Remove("unappliedEdits");
+            if (RevisedBuildCandidate.Describe(unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
             if (failedChecks is not null) authorInput["failedChecks"] = failedChecks.Evidence();
         }

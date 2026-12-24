@@ -74,6 +74,11 @@ if (args is ["--subscription-timed-transfer-fixture", var timedUri, var timedRoo
     await SubscriptionTimedTransferChecks.Fixture(timedUri, timedRoot, timedCrls, timedSeconds, timedExpected);
     return;
 }
+if (args is ["--subscription-request-bound-fixture", var boundUri, var boundRoot, var boundCrls, var boundBytes, var boundMaximum, var boundExpected])
+{
+    await SubscriptionTimedTransferChecks.RequestBound(boundUri, boundRoot, boundCrls, int.Parse(boundBytes), int.Parse(boundMaximum), boundExpected);
+    return;
+}
 if (args is ["--chatgpt-oauth-reauthorization"])
 {
     await ChatGptOAuthReauthorizationChecks.RunAsync();
@@ -110,6 +115,7 @@ if (OperatingSystem.IsMacOS()) await LocalManifestDeliveryChecks.RunAsync();
 await DockerContainment.SyntheticLauncherAsync();
 BuildLifecycleChecks.Run();
 RetiredOutputLimitChecks.Run();
+CompactRevisionChecks.Run();
 await BuildDraftLifecycleChecks.RunAsync();
 GeneratedBuildChecks.Run();
 OperationalDriftChecks.Run();

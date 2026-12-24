@@ -91,10 +91,10 @@ RESPONSES = {"delay-3": (3, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection
 receipts = []
 
 
-def fixture(label, library, seconds, expected, peer):
+def fixture(label, library, seconds, expected, peer, request_bound=None):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0)); port = reservation.getsockname()[1]
-    delay, answer = RESPONSES[peer]
+    delay, answer = RESPONSES.get(peer, (0, b""))
     with Path(label + ".server.log").open("xb") as stderr:
         server = subprocess.Popen([openssl, "s_server", "-accept", f"127.0.0.1:{port}", "-cert", "leaf.pem", "-key", "leaf.key",
                                    "-tls1_3", "-groups", "X25519MLKEM768", "-quiet", "-naccept", "1"],
@@ -106,13 +106,21 @@ def fixture(label, library, seconds, expected, peer):
             if not line:
                 return
             request.append(line)
-            while server.stdout.readline() not in (b"", b"\r\n", b"\n"):
-                pass
+            length = 0
+            while (field := server.stdout.readline()) not in (b"", b"\r\n", b"\n"):
+                if field.lower().startswith(b"content-length:"):
+                    length = int(field.split(b":")[1])
+            reply = answer
+            if peer == "digest":
+                # The reply proves that the complete body crossed the native bridge.
+                body = server.stdout.read(length)
+                reply = b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\nConnection: close\r\n\r\n" + \
+                    hashlib.sha256(body).hexdigest().encode()
             if answer is None:
                 return
             time.sleep(delay)
             try:
-                server.stdin.write(answer); server.stdin.flush()
+                server.stdin.write(reply); server.stdin.flush()
             except BrokenPipeError:
                 pass
         thread = threading.Thread(target=responder, daemon=True)
@@ -127,8 +135,11 @@ def fixture(label, library, seconds, expected, peer):
                 time.sleep(.05)
             env = {k: v for k, v in os.environ.items() if k != "SSLKEYLOGFILE"}
             env.update(CONFLUXOR_HYBRID_CURL_LIBRARY=library[0], CONFLUXOR_HYBRID_CURL_SHA256=library[1])
-            command = ["/opt/homebrew/bin/dotnet", test, "--subscription-timed-transfer-fixture", f"https://localhost:{port}/",
+            command = [os.environ.get("CONFLUXOR_TEST_DOTNET", "/opt/homebrew/bin/dotnet"), test, "--subscription-timed-transfer-fixture", f"https://localhost:{port}/",
                        str(root / "ca.der"), str(root / "fresh.pem"), str(seconds), expected]
+            if request_bound is not None:
+                command[2:] = ["--subscription-request-bound-fixture", f"https://localhost:{port}/", str(root / "ca.der"),
+                               str(root / "fresh.pem"), str(request_bound[0]), str(request_bound[1]), expected]
             with Path(label + ".client.log").open("xb") as output:
                 child = subprocess.run(command, env=env, stdout=output, stderr=output, timeout=40)
         finally:
@@ -138,7 +149,7 @@ def fixture(label, library, seconds, expected, peer):
     requests = len(request)
     row = {"case": label, "clientExit": child.returncode, "applicationRequests": requests, "expected": expected}
     receipts.append(row)
-    if child.returncode != 0 or requests != (0 if expected == "refused" else 1):
+    if child.returncode != 0 or requests != (0 if expected in ("refused", "unsupported") else 1):
         raise RuntimeError("fixture did not confirm the expected effect: " + label)
     print("PASS", label, "requests", requests, flush=True)
 
@@ -153,5 +164,14 @@ for args in (
     ("legacy-fixed-bound", legacy, 300, "pass", "prompt"),
 ):
     fixture(*args)
+# A personal route selects its own request bound; every other caller keeps 256 KiB.
+for name, size, maximum, expected in (
+    ("request-default-exact", 262144, 0, "pass"),
+    ("request-default-exceeded", 262145, 0, "refused"),
+    ("request-personal-exact", 524288, 524288, "pass"),
+    ("request-personal-exceeded", 524289, 524288, "refused"),
+    ("request-unsupported-bound", 1, 524288 + 8192 + 1, "unsupported"),
+):
+    fixture(name, timed, 900, expected, "digest", (size, maximum))
 Path("receipt.json").open("x").write(json.dumps(receipts, indent=2) + "\n")
-print(f"PASS configured native transfer bound ({len(receipts)} checks)")
+print(f"PASS configured native transfer and request bounds ({len(receipts)} checks)")

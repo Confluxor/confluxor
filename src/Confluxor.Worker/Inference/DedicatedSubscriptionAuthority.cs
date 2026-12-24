@@ -254,10 +254,11 @@ internal sealed class DedicatedSubscriptionAuthority(
             && intent.Deadline - intent.Issued <= gateway.ProviderDuration;
     }
 
-    private static HttpMessageHandler CreateTransport(Uri endpoint, string policy) => policy switch
+    private HttpMessageHandler CreateTransport(Uri endpoint, string policy) => policy switch
     {
         "tls13" => NativeInferenceRoute.Transport(endpoint, SslProtocols.Tls13),
-        "hybrid-required" => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint),
+        "hybrid-required" => HybridCurlTransport.RequireConfigured().Handler(uri => uri == endpoint,
+            maximumRequest: gateway.MaximumHybridRequestBytes),
         _ => throw new InvalidOperationException("Unsupported dedicated transport policy.")
     };
 }

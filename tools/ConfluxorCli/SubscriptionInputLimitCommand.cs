@@ -6,7 +6,9 @@ namespace Confluxor.Cli;
 internal static class SubscriptionInputLimitCommand
 {
     internal const string InstallationPath = "api/v1/platform/provider-configuration/input-limits";
-    private const int Maximum = 256 * 1024;
+    // A route's own limit may exceed the range of a stored installation override.
+    private const int Maximum = 512 * 1024;
+    private const int MaximumStored = 256 * 1024;
     private const int MaximumRoutes = 64;
     internal sealed record Limit(string Provider, int Words, int Bytes);
 
@@ -14,7 +16,7 @@ internal static class SubscriptionInputLimitCommand
         out Func<JsonElement?, bool> receipt)
     {
         var (id, revision) = Operation(operation, expected);
-        var limit = Parse(provider, words, bytes);
+        var limit = Parse(provider, words, bytes, MaximumStored);
         receipt = payload => InstallationView(payload, revision + 1, limit);
         using var body = new MemoryStream();
         using (var writer = new Utf8JsonWriter(body))
@@ -39,7 +41,7 @@ internal static class SubscriptionInputLimitCommand
             providers.Distinct(StringComparer.Ordinal).Count() != providers.Length ||
             values.Length % 3 != 0 || values.Length / 3 > MaximumRoutes)
             throw new ArgumentException("Invalid workspace subscription input limits.");
-        var limits = values.Chunk(3).Select(item => Parse(item[0], item[1], item[2])).ToArray();
+        var limits = values.Chunk(3).Select(item => Parse(item[0], item[1], item[2], Maximum)).ToArray();
         if (limits.Select(limit => limit.Provider).Distinct(StringComparer.Ordinal).Count() != limits.Length)
             throw new ArgumentException("Duplicate subscription provider references.");
         receipt = payload => payload is { ValueKind: JsonValueKind.Object } row &&
@@ -125,12 +127,12 @@ internal static class SubscriptionInputLimitCommand
         return (id, revision);
     }
 
-    private static Limit Parse(string provider, string words, string bytes)
+    private static Limit Parse(string provider, string words, string bytes, int maximum)
     {
         if (!WorkspaceProviderCommand.QualifiedReference(provider) ||
             !int.TryParse(words, NumberStyles.None, CultureInfo.InvariantCulture, out var maximumWords) ||
             !int.TryParse(bytes, NumberStyles.None, CultureInfo.InvariantCulture, out var maximumBytes) ||
-            maximumWords is < 1 or > Maximum || maximumBytes is < 1 or > Maximum)
+            maximumWords < 1 || maximumWords > maximum || maximumBytes < 1 || maximumBytes > maximum)
             throw new ArgumentException("Invalid subscription input limit.");
         return new(provider, maximumWords, maximumBytes);
     }

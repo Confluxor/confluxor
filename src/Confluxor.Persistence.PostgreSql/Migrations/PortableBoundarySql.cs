@@ -518,7 +518,7 @@ internal static class PortableBoundarySql
                         SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                         WHERE n.nspname='orchestration' AND p.proname='read_subscription_sender_dispatch'
                             AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') IN ('{{SenderAuthorityStoredInputBody}}','{{SenderAuthorityCheckpointFlagBody}}','{{SenderAuthorityBuildLifecycleBody}}','{{SenderAuthorityRefusalReasonBody}}','{{SenderAuthorityExecutionWindowBody}}','{{SenderAuthorityRevisionRoundsBody}}')
-                    ) THEN {{Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes}} ELSE 65536 END AS maximum) input_storage
+                    ) THEN {{Confluxor.Core.PersonalBuildTechnicalBounds.StoredInputBytes}} ELSE 65536 END AS maximum) input_storage
                     WHERE c.conrelid=to_regclass('orchestration.subscription_input_ceiling_events'))
            ))
            AND (to_regclass('orchestration.workspace_provider_policy_events') IS NULL OR (

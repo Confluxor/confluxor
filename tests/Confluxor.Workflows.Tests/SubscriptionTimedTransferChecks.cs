@@ -5,6 +5,43 @@ using Confluxor.Worker.Transport;
 /// <summary>Isolated loopback checks of the configured native transfer bound. Driven by subscription_timed_transfer_fixture.py.</summary>
 internal static class SubscriptionTimedTransferChecks
 {
+    /// <summary>Sends one body of an exact size through the pinned bridge. Zero as the maximum keeps the transport's default.</summary>
+    internal static async Task RequestBound(string address, string root, string crls, int bytes, int maximum, string expected)
+    {
+        var endpoint = new Uri(address);
+        if (endpoint.Scheme != "https" || endpoint.Host != "localhost" || expected is not ("pass" or "refused" or "unsupported"))
+            throw new Exception("Invalid isolated request bound fixture input.");
+        var bridge = HybridCurlTransport.RequireConfigured();
+        HttpMessageHandler handler;
+        try
+        {
+            handler = maximum == 0
+                ? bridge.HandlerWithRevocation(uri => uri == endpoint, File.ReadAllBytes(root), File.ReadAllBytes(crls), 64 * 1024, 900)
+                : bridge.HandlerWithRevocation(uri => uri == endpoint, File.ReadAllBytes(root), File.ReadAllBytes(crls), 64 * 1024, 900, maximum);
+        }
+        catch (InvalidOperationException) when (expected == "unsupported")
+        {
+            Console.WriteLine($"PASS a request bound of {maximum} bytes is refused");
+            return;
+        }
+        if (expected == "unsupported") throw new Exception("An unsupported request bound was accepted.");
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+        var body = new byte[bytes];
+        for (var index = 0; index < bytes; index++) body[index] = (byte)('a' + index % 23);
+        try
+        {
+            using var response = await client.PostAsync(endpoint, new ByteArrayContent(body));
+            var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(body));
+            if (expected != "pass" || response.StatusCode != HttpStatusCode.OK || await response.Content.ReadAsStringAsync() != digest)
+                throw new Exception("The peer did not receive the exact request body.");
+            Console.WriteLine($"PASS the peer received all {bytes} request bytes");
+        }
+        catch (HttpRequestException) when (expected == "refused")
+        {
+            Console.WriteLine($"PASS a {bytes}-byte request is refused before any connection");
+        }
+    }
+
     internal static async Task Fixture(string address, string root, string crls, string seconds, string expected)
     {
         var endpoint = new Uri(address);
