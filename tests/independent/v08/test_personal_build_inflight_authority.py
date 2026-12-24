@@ -1386,7 +1386,9 @@ class InflightScenario(funded.FundedImportedBuild):
             result = driver("renew-uncertain-stage")
             return result.returncode, [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
 
-        self.assertEqual((86, ["Renewal uncertain-attempt"]), renew(str(uuid.UUID(calls[2]["dispatch"]))),
+        # An input-limit block is renewed only without a dispatch, so naming one is refused before the attempt is examined.
+        refusal = "lifecycle" if self.input_blocked else "uncertain-attempt"
+        self.assertEqual((86, [f"Renewal {refusal}"]), renew(str(uuid.UUID(calls[2]["dispatch"]))),
                          "A settled earlier dispatch cannot be named")
         self.assertEqual((0, ["Renewal accepted"]), renew("none"))
         self.assertEqual((0, ["Renewal accepted"]), renew("none"), "The same operation replays idempotently")
