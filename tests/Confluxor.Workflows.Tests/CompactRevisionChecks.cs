@@ -218,7 +218,7 @@ internal static class CompactRevisionChecks
             new() { ["severity"] = severity, ["path"] = path, ["finding"] = text, ["requestedChange"] = change };
         SourceProposalReview? Read(GeneratedBuildPolicy policy, string disposition, params JsonObject[] findings) =>
             SourceProposalReview.ParseWorkspace(new JsonObject { ["version"] = 3, ["policy"] = policy.Digest(), ["diff"] = diff,
-                ["disposition"] = disposition, ["findings"] = new JsonArray([.. findings]) }.ToJsonString(), policy, diff, [changed]);
+                ["disposition"] = disposition, ["findings"] = new JsonArray([.. findings.Select(item => item.DeepClone())]) }.ToJsonString(), policy, diff, [changed]);
         bool Kept(string disposition, params JsonObject[] findings) => Read(qualified, disposition, findings) is { } review &&
             review.Disposition == disposition && review.Findings.Count == findings.Length;
 

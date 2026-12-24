@@ -19,7 +19,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     // A qualified personal reviewer is told 1,000 characters. A model cannot count exactly, so a somewhat longer text
     // is still read; the response as a whole keeps its sealed byte limit.
     private const int MaximumTextCharacters = 8192;
-    internal const string LimitsContract = " List at most 8 findings, the most severe first. Each finding and each requestedChange " +
+    public const string LimitsContract = " List at most 8 findings, the most severe first. Each finding and each requestedChange " +
         "is nonempty plain text of at most 1000 characters. The path is one of the writable paths. A review outside these rules " +
         "may be discarded, which ends the run.";
 
@@ -47,7 +47,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
         };
     }
 
-    internal static JsonObject WorkspaceRequest(GeneratedBuildPolicy policy, string diff, JsonArray writable, JsonArray edits,
+    public static JsonObject WorkspaceRequest(GeneratedBuildPolicy policy, string diff, JsonArray writable, JsonArray edits,
         bool structured, bool statesLimits = false)
     {
         var request = new JsonObject { ["stage"] = "review-v3", ["policy"] = policy.Digest(),
@@ -71,7 +71,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     public static SourceProposalReview? ParseWorkspace(string response, string policy, string diff,
         IReadOnlyCollection<string> changedPaths) => Parse(response, policy, diff, changedPaths, null);
 
-    internal static SourceProposalReview? ParseWorkspace(string response, GeneratedBuildPolicy policy, string diff,
+    public static SourceProposalReview? ParseWorkspace(string response, GeneratedBuildPolicy policy, string diff,
         IReadOnlyCollection<string> changedPaths) => policy.EffectiveSubscriptionInputLimits is null
             ? Parse(response, policy.Digest(), diff, changedPaths, null)
             : Parse(response, policy.Digest(), diff, [.. changedPaths, .. policy.WritablePaths], null, policy.MaximumResponseBytes, detailed: true);
