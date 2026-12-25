@@ -290,7 +290,7 @@ public static class ManagementHost
                     retainExpiredGatewayMetadata: retainExpiredGatewayMetadata);
                 if (rehearsalDatabase && personalCatalogueRehearsal)
                     catalog.EnableIsolatedPersonalSourceFixture();
-                else if (rehearsalDatabase && catalog.HasQualifiedGateway && catalog.AllowsSyntheticPublisher)
+                else if (rehearsalDatabase && catalog.SupportsQualifiedSourceFixture && catalog.AllowsSyntheticPublisher)
                 {
                     catalog.EnableQualifiedSourceFixture();
                 }

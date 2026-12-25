@@ -220,6 +220,7 @@ class LegacyReviewInstalledJourney(qualified.QualifiedImportedRuntime):
                                          data=runtime.password + "\n", expected=None)
         self.assertEqual(0, project_result.returncode)
         project = str(uuid.UUID(project_result.stdout.strip()))
+        runtime.command("dotnet", str(runtime.seed), "global-compute", *runtime.seed_args, data=runtime.password + "\n")
         runtime.command("dotnet", str(runtime.seed), "routes", *runtime.seed_args, runtime.source_task,
                         data=runtime.password + "\n")
         self.prepare_delivery_source()

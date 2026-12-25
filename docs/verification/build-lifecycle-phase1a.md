@@ -10,7 +10,7 @@ authorization.
 
 **Expired-credential local recovery (C7a).** Component checks in
 `tests/independent/v08/PersonalCatalogueWorkerChecks` (registration
-`native-personal-catalogue`, now 55 checks) cover the boundary. With the
+`native-personal-catalogue`, now 60 checks) cover the boundary. With the
 grant expired:
 - the ordinary read, the strict native load and catalogue opening refuse;
 - the local-recovery read returns the exact rotated epoch, and an

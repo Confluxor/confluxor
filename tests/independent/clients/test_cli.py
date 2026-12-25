@@ -15,8 +15,9 @@ class CliTests(unittest.TestCase):
         result = subprocess.run(["dotnet", "run", "--project", str(ROOT / "tests/independent/clients/CliChecks.csproj")],
                                 cwd=ROOT, text=True, capture_output=True, timeout=180)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("CLI checks: 46 passed; 0 failed.", result.stdout)
-        self.assertIn("CLI publication deadline checks: 3 passed; 0 failed.", result.stdout)
+        self.assertIn("CLI checks: 59 passed; 0 failed.", result.stdout)
+        self.assertIn("CLI publication deadline checks: 5 passed; 0 failed.", result.stdout)
+        self.assertIn("CLI subscription input limit checks: 8 passed; 0 failed.", result.stdout)
 
     def test_clean_tool_install(self):
         with tempfile.TemporaryDirectory(prefix="confluxor-cli-") as directory:

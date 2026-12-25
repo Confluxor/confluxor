@@ -97,7 +97,7 @@ export async function checkBuildLifecycleSchema(PGlite, stages, sql, lifecycleBo
         const cases = [
             ['lineage', 'uuid,uuid,text', sql => sql.includes('FROM orchestration.engineering_run_supersessions s')],
             ['pending', 'text,text', sql => sql.includes('work_reference >= $1')],
-            ['hold', 'uuid', sql => sql.includes('settlement_basis=2 AND reserved_amount>0')],
+            ['hold', 'uuid', sql => sql.includes('r.settlement_basis=2 AND r.reserved_amount>0')],
             ['position', 'uuid,text,smallint', sql => sql.startsWith('SELECT state FROM orchestration.engineering_runs')],
             ['insert', 'uuid,uuid,uuid,uuid,uuid,uuid,text,text', sql => sql.startsWith('INSERT INTO orchestration.legacy_build_author_adoptions')],
             ['advance', 'uuid,smallint,smallint,timestamptz,smallint', sql => sql.startsWith('UPDATE orchestration.engineering_runs')]

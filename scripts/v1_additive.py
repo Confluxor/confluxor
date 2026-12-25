@@ -107,6 +107,7 @@ def check_results(output, count, mode, approved_terminal=None):
                   "bindings, incident delivery, scoped membership, snapshot budgets and overlapping job timing contracts.")
         require(lines.count(marker) == 1, "Historical SQL terminal marker differs.")
         expected = {
+            "PASS typed legacy-adoption SQL binding and restricted immutable receipt permissions.",
             "PASS bounded queue SQL: ordered keyset pagination, engineering roots and missing/duplicate registration visibility.",
             "PASS scoped dispatch SQL: current membership, tenant isolation, allowance enrollment, exact hold, source projection and identity collision.",
             "PASS scoped capacity selection, active windows, absent-period witness and historical backing accounts.",
@@ -178,7 +179,8 @@ def postgres_image():
 def execute(row, evidence):
     mode, count = row["mode"], row["count"]
     prepare(row)
-    env = {**os.environ, "LC_ALL": "C", "FORCE_COLOR": "0",
+    # Some runners read any FORCE_COLOR value as a request for color, which hides the plain result line.
+    env = {**{name: value for name, value in os.environ.items() if name != "FORCE_COLOR"}, "LC_ALL": "C", "NO_COLOR": "1",
            "TMPDIR": str(evidence), "NUGET_HTTP_CACHE_PATH": str(evidence / "nuget-http")}
     if row.get("dotnetPrivacy") or mode == "postgres":
         env.update(DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_GENERATE_ASPNET_CERTIFICATE="false")

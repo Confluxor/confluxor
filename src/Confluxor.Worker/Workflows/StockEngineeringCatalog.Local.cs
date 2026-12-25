@@ -30,10 +30,12 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private bool isolatedPersonalSourceFixture;
     internal bool AllowsLoopbackSourceFixture => IsOfflineRehearsal || qualifiedSourceFixture;
 
+    internal bool SupportsQualifiedSourceFixture => settings.Profile == QualifiedProfile &&
+        gateways?.HasOnlyZeroCostLoopbackTransports == true && settings.NativeRoutes is not { Length: > 0 };
+
     internal void EnableQualifiedSourceFixture()
     {
-        if (settings.Profile != QualifiedProfile || gateways?.HasOnlyZeroCostLoopbackTransports != true ||
-            settings.NativeRoutes is { Length: > 0 })
+        if (!SupportsQualifiedSourceFixture)
             throw new InvalidOperationException("Qualified source fixtures require only zero-dollar loopback recipients.");
         qualifiedSourceFixture = true;
     }

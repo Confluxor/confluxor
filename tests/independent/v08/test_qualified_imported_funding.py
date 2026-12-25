@@ -421,6 +421,7 @@ class FundedRuntime(local.DockerDatabase):
                                     'Env("CONFLUXOR_ENGINEERING_GATEWAY_TRUST_KEY"), retainExpiredGatewayMetadata: true);')
         with patch.object(local, "DRIVER_SOURCE", driver):
             super().prepare(case)
+        cls.command("dotnet", str(cls.seed), "global-compute", *cls.seed_args, data=cls.password + "\n")
         cls.command("dotnet", str(cls.seed), "routes", *cls.seed_args, cls.source_task, data=cls.password + "\n")
 
 

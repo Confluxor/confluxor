@@ -155,6 +155,7 @@ catch (PostgreSqlPersistenceException error)
 }
 
 var starts = 0;
+var clock = new AuthorityWatchClock();
 var provider = new FixtureProvider(route, async (request, ct) =>
 {
     var binding = request.DurableProviderDispatch ?? throw new InvalidOperationException("Missing production commitment.");
@@ -216,6 +217,9 @@ var provider = new FixtureProvider(route, async (request, ct) =>
 
         if (engineeringScopeTest)
         {
+            // These checks commit corrupt rows, then restore them. The scheduler's one-second authority watch would
+            // rightly stop this invocation meanwhile, so its next poll waits and reads the restored rows instead.
+            clock.Hold();
             try
             {
                 await EngineeringScopeChecks.RunAsync(() => FixtureConnection("postgres", password),
@@ -225,6 +229,10 @@ var provider = new FixtureProvider(route, async (request, ct) =>
             {
                 Console.Error.WriteLine($"Engineering projection fixture: {error.GetType().Name} ({(error as PostgresException)?.SqlState}). {error.StackTrace}");
                 throw;
+            }
+            finally
+            {
+                clock.Release();
             }
         }
 
@@ -275,7 +283,7 @@ var run = new CoordinatedExecutionRequest(route, work.TaskId, ExecutionRequest.F
     new(ExecutionMode.PureInference), new() { AllowedModes = [ExecutionMode.PureInference] },
     new() { MaximumOutputTokens = 10 }, new() { SubscriptionInference = true, RequireNoUsageCreditConsumption = true },
     new() { OutputTokens = 10 }, TimeSpan.FromSeconds(10));
-var result = await new ScheduledExecution(scheduler, store, registry, new Resolver(run), TimeProvider.System)
+var result = await new ScheduledExecution(scheduler, store, registry, new Resolver(run), clock)
     .RunAsync(work.Id, "fixture", TimeSpan.FromSeconds(35), token);
 Require(starts == 1 && (await store.ReadCheckpointAsync(work.Id, 0, token)).Job?.State == ScheduledState.ReconciliationRequired,
     $"expected one call with unresolved original exposure, actual {starts}/{result.Scheduling.Status}/{result.Execution?.Reason}");
@@ -316,4 +324,27 @@ sealed class FixtureProvider(string id, Func<ExecutionRequest, CancellationToken
     public Task<QuotaSnapshot> ReadQuotaAsync(CancellationToken token) =>
         Task.FromResult(new QuotaSnapshot(true, new(Primary: new(10, 60, now.AddMinutes(40)), Credits: new(0, false, false),
             SpendControlReached: false), ImmutableDictionary<string, RateLimitBucket>.Empty, null) { ObservedAt = now });
+}
+
+sealed class AuthorityWatchClock : TimeProvider
+{
+    private volatile TaskCompletionSource? held;
+
+    public void Hold() => held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release()
+    {
+        var gate = held;
+        held = null;
+        gate?.TrySetResult();
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        System.CreateTimer(value =>
+        {
+            if (dueTime == TimeSpan.FromSeconds(1) && held is { } gate)
+                gate.Task.ContinueWith(_ => callback(value), TaskScheduler.Default);
+            else
+                callback(value);
+        }, state, dueTime, period);
 }

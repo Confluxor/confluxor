@@ -19,7 +19,7 @@ const bindings = {
   WorkspaceProviderDelegations:['workspace.provider-delegation'], DelegationAdmin:['workspace.provider-delegation'],
   TeamWorkspaceCreation:['platform.team-workspace-create'],
   InstallationFundingAllocations:['platform.funding-allocations'], AllocationActions:['platform.funding-allocations'],
-  FundingCeiling:['platform.finance-ceiling'],
+  FundingCeiling:['platform.finance-ceiling'], PersonalBuildCapacity:['platform.installation-finance'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
   ProfileActions:['platform.telemetry-profiles'],

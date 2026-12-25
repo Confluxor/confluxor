@@ -115,12 +115,20 @@ if (args[0] == "initial")
     });
     foreach (var item in tasks) Console.WriteLine(item.Id.ToString("D"));
 }
+else if (args[0] == "global-compute")
+{
+    // Final Build verification needs this account. It is mandatory for all work, so only journeys that need it add it.
+    await store.TransactAsync(tx =>
+    {
+        Applied(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null,
+            new(ResourceKind.LocalComputeSlots), 4)).Status);
+        return true;
+    });
+}
 else if (args[0] == "routes")
 {
     var revision = await store.TransactAsync(tx =>
     {
-        Applied(tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null,
-            new(ResourceKind.LocalComputeSlots), 4)).Status);
         foreach (string provider in new[] { "fixture-subscription", "fixture-metered", "fixture-local" })
         foreach (var kind in new[] { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens, ResourceKind.LocalComputeSlots })
             Applied(tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, provider, new(kind),

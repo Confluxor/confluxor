@@ -1488,10 +1488,33 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "e0c013fa65b2-1",
+      "component": "Run",
+      "source": "pages/engineer.tsx",
+      "line": 208,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => void graph.refetch()}>",
+      "capabilityIds": [
+        "engineer.personal-incidents",
+        "engineer.run-actions",
+        "engineer.stage-evidence",
+        "engineer.review",
+        "engineer.runs"
+      ],
+      "authoredScenarios": [
+        "personal-incidents.unit.tsx and independent production projection, Worker HTTP and CLI fixtures",
+        "continuing and cancelling a run",
+        "graph and timing bind actual retained evidence",
+        "mismatched and stale approvals cannot publish",
+        "assigned task pages remain bounded during repeated navigation"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "4c2187789e0d-1",
       "component": "Clarifications",
       "source": "pages/engineer.tsx",
-      "line": 218,
+      "line": 229,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => setSelected(row)}>",
       "capabilityIds": [
@@ -1506,7 +1529,7 @@
       "id": "f9185942a7ee-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 238,
+      "line": 249,
       "element": "textarea",
       "labelHint": "<textarea name={text(question.key)} maxLength={256} required disabled={attempted}/>",
       "capabilityIds": [
@@ -1521,7 +1544,7 @@
       "id": "5d90ac967816-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 239,
+      "line": 250,
       "element": "button",
       "labelHint": "<button className=\"primary\" disabled={attempted || !questions.length}>",
       "capabilityIds": [
@@ -1536,7 +1559,7 @@
       "id": "1757a19aac73-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 240,
+      "line": 251,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={close}>",
       "capabilityIds": [
@@ -1551,7 +1574,7 @@
       "id": "3ad59b4a1dec-1",
       "component": "ClarificationForm",
       "source": "pages/engineer.tsx",
-      "line": 240,
+      "line": 251,
       "element": "Link",
       "labelHint": "<Link to={link(workspace,'runs',item.task,item.run)}>",
       "capabilityIds": [
@@ -1566,7 +1589,7 @@
       "id": "ea16d4414156-1",
       "component": "TaskList",
       "source": "pages/engineer.tsx",
-      "line": 272,
+      "line": 283,
       "element": "Link",
       "labelHint": "<Link to={admin ? href('admin',workspace,'backlog',row.id) : link(workspace,'tasks',row.id)}>",
       "capabilityIds": [
@@ -1928,7 +1951,7 @@
       "id": "7295dcfe0208-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 94,
+      "line": 92,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={refresh} disabled={review.busy || mutation.busy}>",
       "capabilityIds": [
@@ -1947,7 +1970,7 @@
       "id": "aaf30f0b7ba9-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 96,
+      "line": 94,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1966,7 +1989,7 @@
       "id": "aaf30f0b7ba9-2",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 99,
+      "line": 97,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1985,7 +2008,7 @@
       "id": "aaf30f0b7ba9-3",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 104,
+      "line": 102,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -2004,7 +2027,7 @@
       "id": "b23caf3894ba-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 105,
+      "line": 103,
       "element": "input",
       "labelHint": "<input type=\"checkbox\" checked={checked} onChange={event => setChecked(event.target.checked)} disabled={consumed}/>",
       "capabilityIds": [
@@ -2023,7 +2046,7 @@
       "id": "559a5b946c28-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 107,
+      "line": 105,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={approve} disabled={!checked || consumed || mutation.busy || publicationStarted}>",
       "capabilityIds": [
@@ -2042,7 +2065,7 @@
       "id": "603e18cd9472-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 108,
+      "line": 106,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Publish approved draft\" disabled={approval !== receipt.seal || mutation.busy || publicationStarted} action={publish}>",
       "capabilityIds": [
@@ -2061,7 +2084,7 @@
       "id": "aaf30f0b7ba9-4",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 114,
+      "line": 112,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -2080,7 +2103,7 @@
       "id": "62da6ac8723e-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 119,
+      "line": 117,
       "element": "input",
       "labelHint": "<input value={prior} onChange={event => setPrior(event.target.value)} maxLength={64} spellCheck={false}/>",
       "capabilityIds": [
@@ -2099,7 +2122,7 @@
       "id": "8646529cb15a-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 120,
+      "line": 118,
       "element": "button",
       "labelHint": "<button disabled={!digest(prior) || recovery.busy}>",
       "capabilityIds": [
@@ -2533,6 +2556,36 @@
       "line": 56,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={!next} onClick={() => { if (next) setCursors([...cursors,next]); }}>",
+      "capabilityIds": [
+        "platform.installation-finance"
+      ],
+      "authoredScenarios": [
+        "installation-finance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "b9af1394f0bd-1",
+      "component": "PersonalBuildCapacity",
+      "source": "pages/installation-finance.tsx",
+      "line": 88,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => setVisible(true)}>",
+      "capabilityIds": [
+        "platform.installation-finance"
+      ],
+      "authoredScenarios": [
+        "installation-finance.unit.tsx; test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "1f61d0f077f8-1",
+      "component": "PersonalBuildCapacity",
+      "source": "pages/installation-finance.tsx",
+      "line": 91,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => void view.refetch()}>",
       "capabilityIds": [
         "platform.installation-finance"
       ],

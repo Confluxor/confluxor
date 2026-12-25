@@ -48,7 +48,7 @@ HOST = {
     "RemoteBuildExcerpt": r"PASS Remote Build excerpts \((17) checks\)",
     "RemoteCreationPath": r"Remote creation paths: (13) passed, 0 failed, 0 skipped\.",
     "RemoteWorkspaceProposal": r"PASS Remote workspace proposal \((16) checks\)",
-    "RevisedImportedBuild": r"PASS Revised imported Build \((19) checks\)",
+    "RevisedImportedBuild": r"PASS Revised imported Build \((26) checks\)",
     "StagedSettlementFence": r"PASS Staged settlement fence \((13) checks\)",
 }
 HOST_POSTGRES = {"ImportedCandidatePresentation", "ImportedExportDeliveryFence", "ImportedSourceJourney"}
@@ -124,7 +124,7 @@ def inventory(suite, python):
                 {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
                 "local integration", ("xcrun",))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
-                {"checks": r"Personal catalogue: (55) passed, 0 failed, 0 skipped\."},
+                {"checks": r"Personal catalogue: (60) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))
     yield suite(QUALIFICATION_REFRESH, python + ["scripts/platform/v1-reference-probe.py", QUALIFICATION_REFRESH],
                 {"checks": r"Qualification refresh: (18) passed, 0 failed, 0 skipped\."},

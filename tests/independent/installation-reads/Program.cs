@@ -54,6 +54,7 @@ try
     map.Invoke(null, [app, identity, journal, config, null, ready, transport, registry, (Func<string, string?>)(_ => null)]);
     Console.WriteLine("installation-reads stage=routes");
     var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+        .Where(route => route.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") != false)
         .ToDictionary(route => route.RoutePattern.RawText!);
 
     async Task<string> Read(string path, string? token, int expected, string? query = null, MemoryStream? destination = null)

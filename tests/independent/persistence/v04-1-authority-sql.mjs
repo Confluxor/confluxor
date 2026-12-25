@@ -96,7 +96,7 @@ export async function checkDispatchAuthoritySql(db) {
         assert.deepEqual(await candidates(true), [connection]);
 
         const checkpointSource = read('PostgreSqlSchedulingReads');
-        const base = [...checkpointSource.matchAll(/"""\s*(SELECT event_id,[\s\S]*?)\s*"""/g)][0][1].trim();
+        const base = [...checkpointSource.matchAll(/"""\s*(SELECT event_id,[^"]*?WHERE job_id=\$1)\s*"""\s*\+ predicate/g)][0][1].trim();
         const [,registeredClause,previousClause,latestClause] = checkpointSource.match(/predicate = registered \? "([^"]+)"\s*:\s*previous \? "([^"]+)"\s*:\s*"([^"]+)"/);
         const checkpoints = async (job,clause) => (await db.query(base + clause,[job],{rowMode:'array'})).rows;
         assert.deepEqual(await checkpoints(principal,registeredClause), []);

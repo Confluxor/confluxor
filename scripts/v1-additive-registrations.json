@@ -19,7 +19,7 @@
   },
   {
     "id": "v1-build-lifecycle-policy",
-    "count": 1,
+    "count": 2,
     "mode": "dotnet",
     "platform": "posix64",
     "project": "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj",
@@ -362,7 +362,7 @@
   },
   {
     "id": "v09-portal-delivery-and-activity-presentation",
-    "count": 3,
+    "count": 4,
     "mode": "frontend",
     "command": [
       "npm",
