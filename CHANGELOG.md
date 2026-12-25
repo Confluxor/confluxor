@@ -1,5 +1,12 @@
 # Changelog
 
+- Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
+  itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now
+  also covers `task assign`, `run intent … --supersedes`, `platform maintenance`,
+  `platform finance personal-capacity` and the raised subscription input limits.
+- Accept a retired `codex/backup-v1-<commit>` branch at session initialization only when
+  that exact ref is absent and private `main` contains the commit. The bundle, tree and
+  visibility checks are unchanged.
 - Finish an accepted Build whose final verification could not start. Provisioning now adds
   the global `LocalComputeSlots` account that the verification needs when the approved plan
   names only provider slots. Its limit is the sum of those approved slots. A stage renewal

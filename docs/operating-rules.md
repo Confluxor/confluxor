@@ -291,6 +291,12 @@ During private V1 development the owner authorises automatic local and remote de
 
 Use the [development command reference](development/private-v1.md#milestone-branch-commands). Branch/PR observations and Git reference updates span separate services. Coordinate exclusive ownership of the task branch during cleanup and rerun live checks after interruption. A failed or unavailable check retains the outstanding reference and recovery evidence.
 
+A checkpoint can name a historical `codex/backup-v1-<commit>` branch that this
+cleanup retired. The session initializer then accepts the candidate only if that
+exact ref is absent and private `main` contains the commit. It still verifies the
+independent bundle, the exact tree and repository visibility. Any other missing or
+different backup ref stops initialization.
+
 ### Engineering rules
 
 - Use .NET 10 unless an approved ADR changes this.

@@ -1,5 +1,14 @@
 # Troubleshooting
 
+## `candidate approve` answers `interactive-approval-required`
+
+A one-shot command never offers the approval prompt. Open the interactive shell with
+`confluxor local --profile NAME`, then enter `candidate approve TASK RUN` at the
+`confluxor>` prompt. The complete review is printed before the prompt and can be long.
+
+The local service accepts one sign-in at a time. If a second client signs in at the same
+moment, the shell ends with `Client operation failed`. Start the shell again.
+
 ## A Build stage was sent but its outcome never resolved
 
 Symptom: a stage job (for example `author-revision`) is `ReconciliationRequired`

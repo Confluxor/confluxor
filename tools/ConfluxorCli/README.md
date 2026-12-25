@@ -1,5 +1,42 @@
 # Standalone engineer CLI
 
+## Find commands before signing in
+
+`confluxor --help` and `confluxor help` work offline. Use leading `help` to look up a group or command, for example `confluxor help run intent` or `confluxor help platform stage`. A trailing `--help` works on unambiguous topics such as `confluxor project --help`, but can be a literal operand in a full command. For offline launcher help, use `confluxor help issuer-check` or `confluxor help login`. A marker (`help`, `--help`, or `-h`) in the registration-path slot is treated as a filename, so `confluxor issuer-check --help` attempts to open a file named `--help`. Use leading `help` (before the launcher or command) whenever an operand could be mistaken for a help marker. In provider lists such as those in `platform plan`, `platform stage`, and `workspace restrict-providers`, help-shaped provider operands stay literal even when the list is invalid. A final `--poll N` is parsed as a poll option only when `N` is a valid count (1–20); writes allow only 1. Otherwise the tokens can remain operands in variadic forms. In a stop-policy disabled-provider list, for example, `--poll help` can supply two provider IDs. Use leading `help` for these forms instead of appending a marker to a complete invocation. Leaf help shows the managed form where applicable and whether it requires `--workspace`. For an approved private HTTPS management endpoint on `127.0.0.1`, put `--loopback-ca /absolute/path/to/management-ca.pem` before `--origin` (or before `login` or `local-login`). This CA is for the management endpoint; `--issuer-ca PEM` on `login` or `issuer-check` is for the issuer. Managed `run export-intent` requires both that loopback origin and the approved management CA. Offline help checks the absolute path syntax without opening the CA file. Reads can poll a waiting response; `--poll 1` on a write does not retry it.
+
+```sh
+confluxor local --profile confluxor-production --help
+confluxor project --help
+confluxor run intent --help
+confluxor platform finance --help
+```
+
+At a signed-in `confluxor>` prompt, type `help report outcome` (or `report outcome --help`) to see the command without running it. The prompt splits arguments on spaces and does not interpret quotes. Use a path without spaces, such as `outcome.json` in the session's working directory. Shell quoting for names or paths containing spaces applies to launcher command lines, not the interactive prompt.
+
+You can look up a topic before choosing a workspace, for example `help task show`. For help on a complete workspace-scoped command at the prompt, first run `workspace list` and select an authorized workspace with `workspace WORKSPACE`. Type `help exit` or `exit --help` to read about leaving without closing the session. At the prompt, `exit` clears the in-memory sign-in and closes the session without a command result; `logout` reports `signed-out` and also ends the session.
+
+## First run
+
+1. **Local installation:** use the ordinary macOS account that owns the prepared profile. Confirm the name assigned during installation; `confluxor-production` is only an example. Omit `--profile` for the default installation, or set it explicitly before the command. `confluxor local --profile confluxor-production bootstrap status` reads setup readiness without starting a run. Unlike help, status needs the profile and its running Worker. If the profile is missing or onboarding is blocked, follow the approved installation/onboarding procedure (#42); do not switch to owner mode to bypass it.
+2. **Managed installation:** obtain public client registration from the deployment administrator and use `confluxor login public-registration.json` in a terminal. Start with `bootstrap status` and `workspace list` in the session. For automation use `--origin HTTPS_ORIGIN [--workspace UUID] --token-stdin [--json] COMMAND`; supply the authorized credential on redirected stdin. Never put a credential in the argument list or in a help example.
+3. **Select a workspace and find your work:** in a terminal session, run `workspace list`. If the intended workspace is not already selected, run `workspace WORKSPACE`, substituting its UUID from the list. Then run `project list`, `project profiles PROJECT` and `task list`. The execution profile ID and revision returned by `project profiles` are different from the local installation name used with `--profile`. A local one-shot command uses the default personal workspace when available. For managed one-shot automation, pass `--workspace UUID` before `--token-stdin` on every scoped invocation; a selection in another process does not carry over.
+4. **Submit and review:** `confluxor help run intent` shows both the prompt-file and imported-task forms. Use a new operation UUID for submission and keep it with the intent receipt. Next, see `confluxor help run capture-source`: `run capture-source OPERATION EXPECTED_RUN` reuses the operation UUID from submission and takes `EXPECTED_RUN` from the receipt's `run` field. After source capture succeeds, see `confluxor help run execute-intent`: `run execute-intent OPERATION` uses the same operation UUID. Execution requires separate authority and may consume funded capacity. Use `run review-intent OPERATION` or `candidate show TASK RUN` to review results; the intent receipt supplies the task and run UUIDs. An outcome review, local apply, and publication approval are distinct actions; none substitutes for the others.
+5. **Provider and funding readiness:** read `platform capabilities`, `platform providers`, `platform provider-config` and `platform finance`. If configuration or funding is missing, contact the authorized administrator. Inspect the applicable command's help and current inventory, ledger and approval records before any change. CLI and portal workflows should enforce the same authority and review boundaries (#44).
+
+## Verification
+
+The independent help regression takes the exact candidate CLI DLL via `CONFLUXOR_CLI` and does not require a service or credentials:
+
+```sh
+CONFLUXOR_CLI=/path/to/ConfluxorCli.dll python3 -I -B tests/independent/cli-help/test_cli_help.py
+```
+
+Run the same check with a native arm64 .NET SDK on Apple Silicon to verify the
+Darwin terminal-width path. The suite clears `COLUMNS` for its 44-column PTY
+checks: one attaches stdout and stderr to the PTY, and the other captures stdout
+while attaching only stderr. The suite also checks the 80-column fallback when
+both streams are redirected. A Linux pass does not verify the Darwin ABI.
+
 This optional .NET 10 tool speaks only the versioned management API. It installs
 without the server, database, provider SDKs or web assets. Its assembly links the
 existing public-client PKCE implementation; it does not hold vendor credentials.
@@ -44,10 +81,14 @@ Commands inside the session:
 | Command | Operation |
 | --- | --- |
 | `task list` / `task show TASK` | Scoped assigned/delegated backlog |
+| `task assign TASK REVISION OWNER\|none [DELEGATE]` | Confirm or clear a local assignment against the exact backlog revision; workspace administrators only |
+| `run intent … Build OPERATION task TASK REVISION --supersedes RUN` | Submit a replacement Build that supersedes an earlier run |
+| `platform finance personal-capacity` | Read personal subscription output capacity |
+| `platform maintenance status` / `platform maintenance begin\|end OPERATION EPOCH` | Read or change installation maintenance at the exact epoch |
 | `run start TASK RUN Analyze\|Assist\|Build` | Explicit caller-chosen run UUID and mode |
 | `run graph TASK RUN` | Inspect authorized stage dependencies, dispatches and reservations |
 | `run output TASK RUN` | Read the durable Analyze or Assist result when the engineering profile is enabled |
-| `run export-intent OPERATION` | Read exact reviewed remote Build bytes over a trusted private loopback connection. The client refuses to send the candidate request to other origins. Put `--json` before `run` for machine output. |
+| `run export-intent OPERATION` | Read exact reviewed remote Build bytes over a trusted private loopback connection. The client refuses to send the candidate request to other origins. For JSON output, use a one-shot launcher with `--json` before `run export-intent`; the interactive prompt does not accept `--json`. See `confluxor help run export-intent` for the private loopback and management CA prerequisites. |
 | `source status\|sync\|reconcile CONNECTION CONTAINER` | Read an enrolled issue source checkpoint or import one page with workspace administrator authority |
 | `run show TASK RUN` / `run history TASK` | Current run / task run list |
 | `questions list` | Current scoped questions |
@@ -147,4 +188,4 @@ in the same workspace. [Provider-read delegation](../../docs/frontend/v06.1/work
 An installation financial administrator can use `platform finance` to read global funding accounts. For an account with managed USD ceilings enabled, use `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING`. Use the account UUID and version from the funding page, a fresh operation UUID and an exact decimal amount. After a lost response, retry the same operation and values. The scheduler enforces committed exposure and the operator-declared ceiling.
 
 In a selected workspace, an administrator can register a USD funding allowance with
-`workspace allowance OPERATION FUNDING LIMIT_USD OPENING_CONSUMED_USD`. Use a nonempty operation UUID and either `MeteredMonetary` or `PrepaidMonetaryCredit`. After an uncertain reply, replay the same operation and amounts. The opening consumption must cover the applicable settlement history and fit within the limit. The Worker applies the current workspace authority and scheduler rules.
+`workspace allowance ALLOCATION FUNDING LIMIT_USD OPENING_USD`. Use an existing allocation UUID from the applicable metered or prepaid allocation ledger and either `MeteredMonetary` or `PrepaidMonetaryCredit`. Do not generate a new operation UUID. After an uncertain reply, check the current allowance and settlement history before replaying the same allocation and amounts. The opening consumption must cover the applicable settlement history and fit within the limit. The Worker applies the current workspace authority and scheduler rules.

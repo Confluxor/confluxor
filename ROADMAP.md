@@ -1,5 +1,12 @@
 # Confluxor roadmap
 
+Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
+its contained verification and was published as draft PR #60 after the owner's exact
+interactive approval on 25 December 2026. The owner merged it, and the runtime work behind
+it is consolidated into private `main`. Deferred from its review: three warnings about CLI
+recovery hints and repeated help markers. The V1 strict-governance, acceptance and release
+gates below are unchanged and still open. The next paragraphs are the history of the runs.
+
 Replacement I used all eight sealed revision rounds, and its last review still asked
 for three changes. A replacement run can now be sealed to continue from the last
 candidate of the rejected run it supersedes. Replacement J did so in a live run and also

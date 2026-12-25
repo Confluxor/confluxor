@@ -17,6 +17,8 @@ from engineering_custody import CustodyError, verify, verification_checkout
 
 POLICY = b"DURABLE_ENGINEERING_CUSTODY_V1"
 SHA = re.compile(r"[0-9a-f]{40}")
+INTEGRATED = "refs/heads/main"
+REPOSITORY_API = "repos/mmeshref/confluxor"
 REQUIRED = (
     "milestone", "approvedScope", "candidate", "worktree", "backups", "completedRequirements",
     "outstandingRequirements", "decisions", "verification", "approvals", "limitations",
@@ -164,6 +166,33 @@ def verify_integrated_assurance(repo, custody, context):
     release_check(repo, strict, snapshot=snapshot, remote_required=False)
 
 
+def read_private_head(repo, ref):
+    result = subprocess.run(["git", "ls-remote", "--exit-code", "origin", ref], cwd=repo,
+                            capture_output=True, text=True, timeout=30)
+    if result.returncode == 2 and not result.stdout and not result.stderr:
+        return None
+    result.check_returncode()
+    fields = result.stdout.split()
+    require(len(fields) == 2 and fields[1] == ref and SHA.fullmatch(fields[0]),
+            "Private backup ref returned an invalid remote identity.")
+    return fields[0]
+
+
+def verify_remote_custody(repo, ref, commit):
+    """The exact private ref holds the candidate, or its retired per-commit ref is contained in private main."""
+    head = read_private_head(repo, ref)
+    if head == commit:
+        return
+    require(head is None and ref == f"refs/heads/codex/backup-v1-{commit[:12]}",
+            "Private backup ref does not match the candidate.")
+    head = read_private_head(repo, INTEGRATED)
+    require(head is not None, "Private main is unavailable.")
+    comparison = json.loads(command(repo, "gh", "api", f"{REPOSITORY_API}/compare/{commit}...{head}", "--jq",
+                                    "{status,base:.base_commit.sha,merge_base:.merge_base_commit.sha}"))
+    require(comparison["status"] in ("ahead", "identical") and comparison["base"] == commit
+            and comparison["merge_base"] == commit, "Private main does not contain the retired candidate.")
+
+
 def verify_backup(repo, custody, context):
     backup = context["backups"]
     bundle = Path(backup["bundle"])
@@ -188,8 +217,7 @@ def verify_backup(repo, custody, context):
     require(remote == "https://github.com/mmeshref/confluxor.git", "The backup remote is not the authorized repository.")
     privacy = command(repo, "gh", "api", "repos/mmeshref/confluxor", "--jq", ".private")
     require(privacy == "true", "Private repository visibility was not established.")
-    remote_head = command(repo, "git", "ls-remote", "--exit-code", "origin", ref)
-    require(remote_head.split() == [commit, ref], "Private backup ref does not match the candidate.")
+    verify_remote_custody(repo, ref, commit)
     remote_tree = command(repo, "gh", "api", f"repos/mmeshref/confluxor/git/commits/{commit}", "--jq", ".tree.sha")
     require(remote_tree == context["candidate"]["tree"], "Private backup tree does not match the candidate.")
     if integrated:

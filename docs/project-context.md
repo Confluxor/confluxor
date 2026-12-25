@@ -1,5 +1,22 @@
 # Confluxor project context
 
+Issue #50 is delivered (25 December 2026). Run 2f86c2e6 (replacement M) produced draft
+PR #60 at `5afb7e93` after eight subscription calls, zero review errors, contained
+verification and the owner's exact interactive approval. The owner merged it. Private
+`main` now consolidates the Issue #50 runtime work, PR #60 and its follow-ups, and is the
+only development branch. Superseded branches, stashes and unreachable commits are kept in
+a verified private bundle outside the repository. The pilot is stopped with publication
+disabled. The original uncertain review stays frozen, and its F1 correction remains a
+public-release obligation. Open items:
+
+- three deferred CLI warnings: recovery hints for a blocked session export, recovery hints
+  for a malformed command without a workspace, and repeated help markers;
+- `candidate approve` works only inside the CLI's interactive shell, and the local service
+  accepts one sign-in at a time;
+- the V1 pre-release gate: strict profile, remote enforcement and independent verification.
+
+The paragraphs below are the history that led here.
+
 Replacement F (run 8c5a8283, 23 December 2026) completed its author (dispatch
 afd70ab9, 28,804 output tokens). Its review request then measured 267,697 B,
 over the 262,144 B input limit. The review was never sent, and the run blocked
