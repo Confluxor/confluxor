@@ -12,7 +12,7 @@ T08 source `f5a9bd9e785335dd48d9ae89d8ac249a8fddab32` reported 392 + 6 context +
 
 ## Runner boundaries
 
-Default local command is `bash scripts/verify-milestone-offline.sh`. This builds the solution, runs its test targets through scripts/verify.sh, invokes scripts/postgresql/test_offline.py, checks two immutable SQL resources, and checks whitespace. Dependencies include .NET 10 SDK, Bash, awk, Git, Python and restored packages. No live service is required. On private main CI is disabled. References below to CI describe checked-in workflow definitions, not execution. offline-regression.yml defines a macOS reference job, Linux architecture and independent jobs and six portable target jobs. The independent glob `tests/independent/*/test_*.py` omits deeper reporting folders, browser JS and governance/tests. Neither standalone reporting nor client shell runner is registered as a whole. Its Linux five-minute independent job does not install all underlying database/browser dependencies. Historical hosted success does not establish that this workflow would pass today.
+Default local command is `bash scripts/verify-milestone-offline.sh`. This builds the solution, runs its test targets through scripts/verify.sh, invokes scripts/postgresql/test_offline.py, checks two immutable SQL resources, and checks whitespace. Dependencies include .NET 10 SDK, Bash, awk, Git, Python and restored packages. No live service is required. On private main CI is disabled. References below to CI describe checked-in workflow definitions, not execution. offline-regression.yml defines a macOS reference job, Linux architecture and independent jobs and six portable target jobs. The independent glob `tests/independent/*/test_*.py` omits deeper reporting folders, browser JS and governance/tests. Neither standalone reporting nor client shell runner is registered as a whole. Its Linux independent job builds the exact standalone CLI with the pinned .NET SDK and supplies its DLL to the CLI help regression; the job has a 25-minute timeout and does not install all underlying database/browser dependencies. Historical hosted success does not establish that this workflow would pass today.
 
 ## Protected behavioural contracts
 
@@ -66,6 +66,7 @@ All these files are selected by scripts/check-portable-p2.py via PortableEntryPo
 | --- | --- | --- |
 | `governance/tests/test_first_version_owner_signoff.py` | outside independent CI glob | 2d7be9f, 1 |
 | `tests/independent/clients/test_cli.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
+| `tests/independent/cli-help/test_cli_help.py` | one-level independent CI glob; build CLI first and set `CONFLUXOR_CLI` to its DLL | Issue #50 PR #60; native Apple Silicon exact-candidate result outstanding |
 | `tests/independent/clients/test_t06_journey.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
 | `tests/independent/clients/test_t06_server.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |
 | `tests/independent/clients/test_team_portal.py` | one-level independent CI glob | f5a9bd9, 6 wrappers together |

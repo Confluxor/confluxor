@@ -33,11 +33,20 @@ jobs:
   independent-tests:
     name: Orchestrix independent tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build exact CLI for independent help tests
+        run: |
+          set -euo pipefail
+          dotnet build tools/ConfluxorCli/ConfluxorCli.csproj --configuration Release --output "$RUNNER_TEMP/confluxor-cli" --disable-build-servers -m:1 -p:UseSharedCompilation=false
+          test -f "$RUNNER_TEMP/confluxor-cli/confluxor.dll"
+          test -f "$RUNNER_TEMP/confluxor-cli/confluxor.runtimeconfig.json"
       - name: Run isolated test files
         run: |
           set -euo pipefail
@@ -45,7 +54,11 @@ jobs:
           files=(tests/independent/*/test_*.py)
           test "${#files[@]}" -gt 0
           for file in "${files[@]}"; do
-            python3 -I -B "$file"
+            if [[ "$file" == tests/independent/cli-help/test_cli_help.py ]]; then
+              CONFLUXOR_CLI="$RUNNER_TEMP/confluxor-cli/confluxor.dll" DOTNET_CLI_HOME="$RUNNER_TEMP" python3 -I -B "$file"
+            else
+              python3 -I -B "$file"
+            fi
           done
 
   portable-host:
