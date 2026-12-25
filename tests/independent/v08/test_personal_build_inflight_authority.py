@@ -660,7 +660,7 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
         request = 262144 if f_limits else 229376
         words, final = 32768, 131072
         if compact:
-            request, words, final = 524288, 65536, 262144     # PersonalBuildTechnicalBounds, exactly
+            request, words, final = 786432, 131072, 262144    # PersonalBuildTechnicalBounds, exactly
         composition = _replace_once(composition,
             '"registered-oauth", 32768, 1024, 30) { SubscriptionInputLimits = new SubscriptionInputLimits(2000, 32768), '
             'PersonalBuildBudget = new(8192, 8192, 131072, 60, 60) };',
@@ -1048,7 +1048,7 @@ class InflightScenario(funded.FundedImportedBuild):
                     maximumOutputTokensPerRun=(2 + 2 * self.revision_rounds) * 45056, maximumFinalOutputBytes=131072,
                     maximumStreamBytes=12582912, maximumRevisionRounds=self.revision_rounds)
                 if self.compact is not None:
-                    policy["buildPolicy"].update(maximumInputBytes=524288, maximumFinalOutputBytes=262144, compactRevisions=True)
+                    policy["buildPolicy"].update(maximumInputBytes=786432, maximumFinalOutputBytes=262144, compactRevisions=True)
         profile_file = self.local / "qualified-profiles.json"
         profile_pin = journey._local_policy(profile_file, dict(version=1, policies=[policy]))
         fixture_file = self.local / "qualified-source-fixture.json"

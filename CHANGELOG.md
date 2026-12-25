@@ -10,7 +10,8 @@
   `excerptContext`. The surrounding text stays read-only. Previously code outside the
   excerpt was invisible, and tests were written against wrong assumptions about it.
 - Raise the largest personal Build request from 524,288 to 786,432 bytes. Route limits do
-  not change by themselves.
+  not change by themselves. The CLI's `platform provider-config input-limits` reads the
+  same range. It had refused a larger configured limit as an invalid answer.
 
 - Give revisers and reviewers the findings of all earlier reviews. Seal `reviewHistory`
   with `compactRevisions` in the `buildPolicy`. Previously each author saw only the latest

@@ -7,7 +7,8 @@ internal static class SubscriptionInputLimitCommand
 {
     internal const string InstallationPath = "api/v1/platform/provider-configuration/input-limits";
     // A route's own limit may exceed the range of a stored installation override.
-    private const int Maximum = 512 * 1024;
+    // It is the product's request bound, PersonalBuildTechnicalBounds.RequestBytes.
+    private const int Maximum = 768 * 1024;
     private const int MaximumStored = 256 * 1024;
     private const int MaximumRoutes = 64;
     internal sealed record Limit(string Provider, int Words, int Bytes);

@@ -170,6 +170,13 @@ var installation = new string('a', 64);
 handler.Reply = _ => (200, $$"""{"version":1,"revision":0,"routes":[{{routeEntry}}]}""");
 Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits"], true, true) == 0 &&
     handler.Paths.Last() == capsRoute, "installation subscription limits route");
+const int largest = Confluxor.Core.PersonalBuildTechnicalBounds.RequestBytes;
+foreach (var (bound, exit) in new[] { (largest, 0), (largest + 1, 2) })
+{
+    handler.Reply = _ => (200, $$"""{"version":1,"revision":0,"routes":[{"provider":"{{routeRef}}","maximumWords":131072,"maximumSerializedBytes":{{bound}},"source":"route"}]}""");
+    Check(await client.ExecuteAsync(["platform", "provider-config", "input-limits"], true, true) == exit,
+        $"a route limit of {bound} bytes is {(exit == 0 ? "read" : "refused")}");
+}
 handler.Reply = _ => (201, $$"""{"version":1,"revision":1,"routes":[{{routeEntry}}]}""");
 handler.BeforeResponse = async (request, token) =>
 {
