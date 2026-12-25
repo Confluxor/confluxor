@@ -60,6 +60,17 @@ internal static class BuildLifecycleChecks
                 is { FinishBy: var finish, CloseBy: var close } && finish == now.AddSeconds(350) && close == now.AddSeconds(610) &&
             (clock with { ObservedAt = now.AddSeconds(400) }).Deadlines(policy, BuildStage.Review, now.AddSeconds(390)) is null,
             "an authorized successor gets a new queue window without extending the original stage deadline");
+        var commit = new BuildStageClock(BuildRunState.CandidateReady, BuildStage.CreateCommit, now, now.AddSeconds(10), now.AddSeconds(3_000));
+        var commitLimits = policy.Stage(BuildStage.CreateCommit);
+        var runEnds = now.AddSeconds(policy.RunSeconds);
+        Require((commit with { ObservedAt = runEnds.AddSeconds(-commitLimits.StartToCloseSeconds) }).Deadlines(policy, BuildStage.CreateCommit)
+                is { FinishBy: var commitBy } && commitBy == runEnds &&
+            (commit with { ObservedAt = runEnds.AddSeconds(1 - commitLimits.StartToCloseSeconds) }).Deadlines(policy, BuildStage.CreateCommit) is null &&
+            (commit with { Revoked = true, ObservedAt = now.AddSeconds(20) }).Deadlines(policy, BuildStage.CreateCommit) is null &&
+            (commit with { State = BuildRunState.Blocked, ObservedAt = now.AddSeconds(20) }).Deadlines(policy, BuildStage.CreateCommit) is null &&
+            (commit with { ObservedAt = now.AddSeconds(20) }).Deadlines(policy, BuildStage.CreateCommit)?.FinishBy ==
+                now.AddSeconds(20 + commitLimits.StartToCloseSeconds),
+            "a commit attempt starts with the request that creates it and ends before the sealed run deadline");
 
         var run = BuildRunMachine.Initial;
         Advance(BuildRunEventKind.SourceCaptured, BuildRunState.SourceSealed, BuildStage.Author);

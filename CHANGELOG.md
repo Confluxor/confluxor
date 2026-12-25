@@ -6,6 +6,9 @@
   without a dispatch also covers a verification that missed its deadline: it carries every
   accepted stage and repeats no request. Export, approval and publication confirm the
   carried accepting review against its original checkpoint.
+- Create the candidate commit on a late or slow request. The CLI now waits up to 150 seconds
+  for `candidate manifest` and `candidate approve`, which fetch the reviewed source. A commit
+  attempt starts with the request that creates it and is bounded by the sealed run deadline.
 - Let a person decide about open errors. Seal `openErrorsFromRound` with
   `warningsDoNotBlock`. From that round on, a reviewed candidate whose checks passed and
   whose revision applied completely becomes ready for approval even when its review still

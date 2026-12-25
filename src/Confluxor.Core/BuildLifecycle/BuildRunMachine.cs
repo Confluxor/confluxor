@@ -199,6 +199,9 @@ public readonly record struct BuildStageClock(BuildRunState State, BuildStage St
             queuedAt < StageAvailableAt) return null;
         var limits = policy.Stage(requested);
         var runCloseBy = AdmittedAt.AddSeconds(policy.RunSeconds);
+        // No worker schedules the commit: the first manifest request creates it. Its attempt starts with that request and
+        // may start at any time before the sealed run deadline.
+        if (requested == BuildStage.CreateCommit) return BuildAttemptDeadlines.Create(limits, ObservedAt, ObservedAt, runCloseBy);
         var stageCloseBy = StageAvailableAt.AddSeconds(limits.ScheduleToCloseSeconds);
         return BuildAttemptDeadlines.Create(limits, queuedAt ?? StageAvailableAt, ObservedAt,
             runCloseBy < stageCloseBy ? runCloseBy : stageCloseBy);

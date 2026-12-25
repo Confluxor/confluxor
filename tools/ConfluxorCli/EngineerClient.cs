@@ -722,7 +722,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                     if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
                     if (review.Code != 200) return Emit(review.Status, review.Code, review.Data, json);
                     Emit(review.Status, review.Code, review.Data, json);
-                    var manifest = await Send(HttpMethod.Get, Run(root, task, run) + "/candidate/publication", null, cancellationToken);
+                    var manifest = await Send(HttpMethod.Get, Run(root, task, run) + "/candidate/publication", null, cancellationToken, extended: true);
                     if (commandGeneration != Volatile.Read(ref generation)) return Emit("session-changed", 409, null, json);
                     if (manifest.Code != 200) return Emit(manifest.Status, manifest.Code, manifest.Data, json);
                     if (review.Data is not { } reviewedData || manifest.Data is not { } manifestData ||
@@ -747,7 +747,8 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             if (poll > 1 && method != HttpMethod.Get) return Emit("invalid-poll", 400, null, json);
             var privateBuild = privateLoopback && origin.IsLoopback && args is ["run", "execute-intent", _];
             var sourceCapture = args is ["run", "capture-source", _, _];
-            var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _];
+            // The manifest and its approval fetch the reviewed source to create and confirm the exact commit.
+            var publicationCommand = args is ["candidate", "publish" or "reconcile", _, _, _] or ["candidate", "manifest" or "approve", _, _];
             // A continuation runs the next stage inline. The server completes a committed
             // dispatch regardless of this client, but waiting avoids a misleading timeout.
             var stageContinuation = args is ["assist" or "run", "continue", _, _];

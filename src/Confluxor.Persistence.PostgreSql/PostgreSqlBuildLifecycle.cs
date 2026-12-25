@@ -46,9 +46,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                     """, ct, Uuid(intent.Run), Small((short)BuildStage.CreateCommit), Text(seal), Text(manifest.AcceptedEvidence)) is true;
 
             var runDeadline = clock.AdmittedAt.AddSeconds(policy.RunSeconds);
-            var stageDeadline = clock.StageAvailableAt.AddSeconds(policy.Stage(BuildStage.CreateCommit).ScheduleToCloseSeconds);
             if (clock is not { State: BuildRunState.CandidateReady, Stage: BuildStage.CreateCommit } ||
-                clock.ObservedAt >= runDeadline || clock.ObservedAt >= stageDeadline ||
+                clock.ObservedAt >= runDeadline ||
                 await db.ScalarAsync("""
                     SELECT stage_ordinal FROM orchestration.engineering_runs WHERE run_id=$1 FOR UPDATE
                     """, ct, Uuid(intent.Run)) is not int ordinal ||

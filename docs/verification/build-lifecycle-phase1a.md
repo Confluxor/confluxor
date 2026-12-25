@@ -1493,3 +1493,15 @@ missing account, and an approved provisioning plan cannot be changed.
 `TypedNativeLapsedVerification` covers the refusal, the block, the renewal, completion,
 approval and publication with each stage requested exactly once. `RevisedImportedBuildChecks`
 covers rounds 0, 1 and 2 with their refused variants.
+
+# A commit request that was cut off (25 December 2026)
+
+Replacement M then passed its final contained verification. `candidate manifest` creates the
+commit and fetched 42 MB of source for it. The CLI gave up after its ordinary 10 seconds, and
+the 120 second start window of the commit stage passed before another request could be made.
+
+- The CLI uses its extended 150 second deadline for the manifest and for its approval.
+- No worker schedules the commit stage, so its attempt starts with the request. Its own time
+  limit and the sealed run deadline still apply, and only the latter ends the waiting run.
+
+`CliChecks`, `BuildLifecycleChecks` and the `TypedNativeOpenFindings` journey cover this.

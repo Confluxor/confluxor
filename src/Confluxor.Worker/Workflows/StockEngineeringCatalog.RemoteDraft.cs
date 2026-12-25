@@ -84,7 +84,7 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
                 if (clock.Deadlines(buildPolicy, BuildStage.CreateCommit) is not { } deadlines)
                 {
                     if (storage is IBuildRunFaultStore faults)
-                        await faults.RecordBuildRunFaultAsync(intent, BuildReasonCode.ExecutionDeadlineExceeded, token);
+                        await faults.RecordBuildRunFaultAsync(intent, BuildReasonCode.RunDeadlineExceeded, token);
                     return null;
                 }
                 budget = deadlines.FinishBy - clock.ObservedAt;

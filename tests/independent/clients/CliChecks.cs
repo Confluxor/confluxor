@@ -147,7 +147,8 @@ using (var slowOutput = new StringWriter())
     local.SignIn(credential);
     Check(await local.SelectWorkspaceAsync(w), "loopback publication checks current workspace membership");
     slowHandler.BeforeResponse = (request, token) =>
-        request.RequestUri!.AbsolutePath.EndsWith("/publish", StringComparison.Ordinal)
+        request.RequestUri!.AbsolutePath.EndsWith("/publish", StringComparison.Ordinal) ||
+        request.RequestUri.AbsolutePath.EndsWith("/candidate/publication", StringComparison.Ordinal)
             ? Task.Delay(TimeSpan.FromMilliseconds(10_500), token)
             : Task.CompletedTask;
     slowHandler.Reply = _ => (503, "{}");
@@ -158,6 +159,13 @@ using (var slowOutput = new StringWriter())
     Check(outcome.RootElement.GetProperty("status").GetString() == "unavailable" &&
         outcome.RootElement.GetProperty("httpStatus").GetInt32() == 503,
         "publication receives the authoritative response after the ordinary loopback header deadline");
+    slowOutput.GetStringBuilder().Clear();
+    Check(await local.ExecuteAsync(["candidate", "manifest", t.ToString(), r.ToString()], true, true) != 0 &&
+        slowHandler.Paths.Count(path => path.EndsWith("/candidate/publication", StringComparison.Ordinal)) == 1,
+        "a slow manifest sends only one request");
+    using var manifestOutcome = JsonDocument.Parse(slowOutput.ToString());
+    Check(manifestOutcome.RootElement.GetProperty("httpStatus").GetInt32() == 503,
+        "the manifest that creates the commit is awaited past the ordinary loopback header deadline");
 }
 Console.WriteLine($"CLI publication deadline checks: {checks - beforePublicationChecks} passed; 0 failed.");
 

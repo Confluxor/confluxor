@@ -1033,6 +1033,9 @@ class InflightScenario(funded.FundedImportedBuild):
             if self.recover_and_publish or self.warnings_only or self.lapsed_verification:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
                 stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
+            if self.warnings_only:
+                # The owner asks for the manifest after this window: publish_open_findings waits past it.
+                stages[6] = dict(stage, scheduleToStartSeconds=1, startToCloseSeconds=20, scheduleToCloseSeconds=21)
             policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=240 if self.recover_and_publish or self.warnings_only or self.lapsed_verification else 120,
                 maximumInputBytes=32768, maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096,
                 maximumFinalOutputBytes=8192, maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
@@ -2090,6 +2093,7 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertEqual([["revise", *counts], ["accept", *counts]], self.query(
             "SELECT disposition, errors, warnings FROM observability.review_observations "
             f"WHERE run_id='{replacement}' ORDER BY recorded_at"))
+        time.sleep(22)  # past the commit stage's own window, which starts with the request that creates the commit
         expected = f"{self.open_severity}: {local.SOURCE_PATH}: " + " ".join(self.OPEN_FINDING.split()) + " Requested change: Look again."
         manifest = json.loads(run("manifest", 0))
         env["FIXTURE_REVIEWED_DRAFT"] = manifest["Digest"]
