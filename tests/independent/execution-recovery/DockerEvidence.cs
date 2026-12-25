@@ -44,6 +44,11 @@ internal static class DockerEvidence
                 backend.Operation(Engine, job, "check", ["/bin/false"], false),
                 Backend("fixture/candidate@sha256:" + new string('d', 64)).Operation(Engine, job, "check", ["/bin/true"], false)
             };
+            var attempts = Enumerable.Range(0, 2).Select(_ => backend.Operation(Engine,
+                job with { VerificationAttempt = Guid.NewGuid() }, "check", ["/bin/true"], false)).ToArray();
+            Check(attempts[0] != attempts[1] && !attempts.Contains(operation) &&
+                attempts[0] != backend.Operation(Engine, job with { VerificationLeaseEpoch = 1 }, "check", ["/bin/true"], false),
+                "a named attempt never replays an earlier outcome");
             Check(!distinct.Contains(operation) && distinct.Distinct().Count() == distinct.Length,
                 "different run, workspace, candidate, policy, engine, check, command and image");
 

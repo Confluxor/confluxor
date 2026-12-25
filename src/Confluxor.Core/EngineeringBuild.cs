@@ -15,7 +15,16 @@ public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
     public string? VerificationPolicyDigest { get; init; }
     public long? VerificationLeaseEpoch { get; init; }
 
-    /// <summary>Receives the bounded end of a failed check's output. It never affects an outcome or a digest.</summary>
+    /// <summary>
+    /// Names one execution that replays no earlier outcome, because its caller also needs the output, which is not kept.
+    /// The caller records its own durable result.
+    /// </summary>
+    public Guid? VerificationAttempt { get; init; }
+
+    /// <summary>
+    /// Receives the bounded end of the output of a check that failed or exceeded the output limit. It never affects an
+    /// outcome or a digest.
+    /// </summary>
     public Action<string, string>? FailedCheckOutput { get; init; }
 
     /// <summary>How much of the end of each output stream <see cref="FailedCheckOutput"/> can receive.</summary>

@@ -1415,7 +1415,10 @@ omitted when false and are part of the policy digest.
 - `orchestration.engineering_candidate_checks` (migration 61/1061) keeps the first result
   of each round. The runtime can only add rows. A continuation reads the stored result.
 - If the verifier is unavailable, nothing is recorded and no review is sent. The run is
-  deferred. A check that uses its whole time is recorded as incomplete and not passed.
+  deferred. A check that uses its whole time, or writes more than 1 MiB to one stream, is
+  recorded as incomplete and not passed.
+- Each execution before a review has its own identity in the verifier. The verifier keeps
+  exit codes but no output, so a replayed outcome would have no report.
 - The largest personal request is now 786,432 bytes, because a continued candidate with
   its history already used 504,000 of 524,288. A route must still select its own limit.
 

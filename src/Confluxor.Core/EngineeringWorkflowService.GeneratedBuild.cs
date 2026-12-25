@@ -278,17 +278,29 @@ public sealed partial class EngineeringWorkflowService
         async Task<BuildCandidateChecks?> CheckCandidateAsync()
         {
             var output = new Dictionary<string, string>(StringComparer.Ordinal);
-            var timeout = TimeSpan.FromSeconds(intent!.Intent.Policy.BuildPolicy!.Stage(BuildStage.Verify).StartToCloseSeconds);
+            var lifecycle = intent!.Intent.Policy.BuildPolicy!;
+            var timeout = TimeSpan.FromSeconds(lifecycle.Stage(BuildStage.Verify).StartToCloseSeconds);
+            if (stageOutputs is null || await stageOutputs.ReadBuildStageClockAsync(intent.Intent, token) is not { } runClock) return null;
+            var left = runClock.AdmittedAt.AddSeconds(lifecycle.RunSeconds) - runClock.ObservedAt;
+            if (left < TimeSpan.FromSeconds(BuildExecutionPolicyCeilings.MinimumVerificationSeconds))
+            {
+                // Too late for a check: the deadline of the review that waits for it ends the run once it has passed.
+                await ReadDeadlinesAsync(runClock.Stage, token, ordinal: round);
+                return null;
+            }
+            if (left < timeout) timeout = TimeSpan.FromSeconds(Math.Floor(left.TotalSeconds));
             var started = clock.GetTimestamp();
             var result = await EngineeringBuild.RunWithDiffAsync(verifier, candidate with
             {
-                Timeout = timeout, FailedCheckOutput = (name, text) => output[name] = text,
+                Timeout = timeout, VerificationAttempt = Guid.NewGuid(), FailedCheckOutput = (name, text) => output[name] = text,
                 FailedCheckOutputBytes = BuildCandidateChecks.MaximumReportBytes
             }, async ct => VerificationAuthorityCurrent() && await SourceCurrentAsync(ct), token);
             if (result is null || result.Candidate.DiffDigest != candidateDigest) return null;
-            // A check that used its whole time is a result of this candidate; any other missing outcome is not.
+            // A check that used its whole time or exceeded the output limit is a result of this candidate. Any other missing
+            // outcome is not, and the next continuation runs the checks again.
             if (result.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete) &&
-                clock.GetElapsedTime(started) < timeout) return null;
+                !result.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete && output.ContainsKey(check.Name)) &&
+                clock.GetElapsedTime(started) < timeout - TimeSpan.FromSeconds(1)) return null;
             return new(round, candidateDigest, authorDispatch, result.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks),
                 BuildVerificationFailure.Describe(result.Candidate.Checks, output, BuildCandidateChecks.MaximumReportBytes));
         }

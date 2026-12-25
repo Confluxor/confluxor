@@ -183,7 +183,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         using var input = new MemoryStream();
         using (var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true))
         {
-            writer.Write(legacy ? "orchestrix-docker-check-v1" : job.VerificationLeaseEpoch.HasValue
+            writer.Write(legacy ? "orchestrix-docker-check-v1" : job.VerificationAttempt.HasValue
+                ? "orchestrix-docker-check-v4" : job.VerificationLeaseEpoch.HasValue
                 ? "orchestrix-docker-check-v3" : "orchestrix-docker-check-v2");
             writer.Write(engine);
             if (!legacy)
@@ -194,6 +195,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                 writer.Write(configDirectory);
                 writer.Write(executable);
                 if (job.VerificationLeaseEpoch is { } epoch) writer.Write(epoch);
+                if (job.VerificationAttempt is { } attempt) writer.Write(attempt.ToByteArray());
             }
             writer.Write(EngineeringBuild.InputDigest(job));
             writer.Write(name);
@@ -249,6 +251,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             TerminateHelper(process);
             await outputBudget.CancelAsync();
             await drain;
+            if (output?.Exceeded == true || errors?.Exceeded == true)
+                job.FailedCheckOutput?.Invoke(check, output!.Text() + "\n" + errors!.Text() + "\n(stopped: the output limit was exceeded)");
         }
     }
 
@@ -264,6 +268,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
                 remaining -= count;
                 tail?.Append(buffer.AsSpan(0, count));
                 if (remaining >= 0) continue;
+                if (tail is not null) tail.Exceeded = true;
                 await limit.CancelAsync();
                 return false;
             }
@@ -278,6 +283,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
     private sealed class OutputTail(int limit)
     {
         private readonly List<byte> bytes = [];
+
+        internal bool Exceeded { get; set; }
 
         internal void Append(ReadOnlySpan<byte> chunk)
         {
