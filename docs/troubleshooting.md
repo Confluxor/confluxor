@@ -95,6 +95,13 @@ When it happens in the last sealed round, the run ends with
 earlier candidate without any unapplied replacement ends `ReviewRejected`. Start a
 replacement run with more revision rounds or a smaller change.
 
+To keep the work of a rejected run, seal the replacement with `continuePredecessor`
+as well. Its author then starts from the last reviewed candidate and its open review.
+A replacement that is blocked with `ArtifactIntegrityError` before its first request
+could not rebuild that candidate: the superseded run is not rejected, its last review
+did not ask for changes, a stored answer differs, or the source changed an edited file.
+Nothing was sent. Start a replacement without the field.
+
 A runtime before 24 December 2026 also ended `ReviewRejected` when a review answered
 `revise` with a finding above 512 characters. The run cannot be reopened. Read the
 stored review, update the runtime and start a replacement run.

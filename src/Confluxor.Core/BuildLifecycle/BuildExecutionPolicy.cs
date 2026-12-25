@@ -30,6 +30,14 @@ public sealed record BuildExecutionPolicy(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CompactRevisions { get; init; }
 
+    /// <summary>
+    /// The author starts from the last reviewed candidate and open review of the rejected run that this one supersedes, and
+    /// answers like a compact revision. Its answer is reviewed independently like any other. A policy sealed without it keeps
+    /// its serialized form and digest.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ContinuePredecessor { get; init; }
+
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
     public int MaximumProviderExecutionSeconds()
@@ -57,6 +65,7 @@ public sealed record BuildExecutionPolicy(
         MaximumOutputTokensPerRun == other.MaximumOutputTokensPerRun && MaximumFinalOutputBytes == other.MaximumFinalOutputBytes &&
         MaximumStreamBytes == other.MaximumStreamBytes && MaximumRunUsd == other.MaximumRunUsd &&
         MaximumDailyUsd == other.MaximumDailyUsd && MaximumRevisionRounds == other.MaximumRevisionRounds && CompactRevisions == other.CompactRevisions &&
+        ContinuePredecessor == other.ContinuePredecessor &&
         Stages.IsDefault == other.Stages.IsDefault && (Stages.IsDefault || Stages.SequenceEqual(other.Stages));
 
     public override int GetHashCode() => HashCode.Combine(Version, RunSeconds, ApprovalSeconds,
@@ -78,6 +87,7 @@ public sealed record BuildExecutionPolicy(
         Require(MaximumRunUsd >= 0 && MaximumDailyUsd >= MaximumRunUsd, nameof(MaximumRunUsd) + "/" + nameof(MaximumDailyUsd));
         Require(MaximumRevisionRounds is >= 0 and <= BuildStageRole.MaximumRevisionRounds, nameof(MaximumRevisionRounds));
         Require(!CompactRevisions || MaximumRevisionRounds > 0, nameof(CompactRevisions));
+        Require(!ContinuePredecessor || CompactRevisions, nameof(ContinuePredecessor));
         var stages = Enum.GetValues<BuildStage>();
         Require(!Stages.IsDefault && Stages.Length == stages.Length, nameof(Stages));
         if (Stages.IsDefault || Stages.Length != stages.Length) return violations.ToImmutable();

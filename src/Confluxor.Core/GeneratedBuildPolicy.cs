@@ -177,6 +177,33 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
         }
     }
 
+    /// <summary>
+    /// A stored workspace answer of an earlier run, naming this policy and source instead of its own. The caller applies or
+    /// parses it under every current rule and proves the resulting diff.
+    /// </summary>
+    public string? RebindResponse(string response, string? priorRevision)
+    {
+        if (!Valid || ProposalVersion != 3 || !AcceptsResponse(response)) return null;
+        try
+        {
+            if (JsonNode.Parse(response, null, new() { MaxDepth = 5, AllowDuplicateProperties = false }) is not JsonObject answer ||
+                answer["policy"] is not JsonValue named || !named.TryGetValue<string>(out var prior) ||
+                prior.Length != 64 || !prior.All(char.IsAsciiHexDigit)) return null;
+            answer["policy"] = Digest();
+            if (priorRevision is not null)
+            {
+                if (answer["baseRevision"] is not JsonValue recorded || !recorded.TryGetValue<string>(out var revision) ||
+                    revision != priorRevision) return null;
+                answer["baseRevision"] = Baseline.BaseRevisions.Single().Value;
+            }
+            return CompactJson.Serialize(answer);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public static bool ResponseFits(string? response, int maximumUtf8Bytes)
     {
         if (response is not { Length: > 0 } || response.Length > maximumUtf8Bytes) return false;

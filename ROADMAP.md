@@ -1,5 +1,10 @@
 # Confluxor roadmap
 
+Replacement I used all eight sealed revision rounds, and its last review still asked
+for three changes. A replacement run can now be sealed to continue from the last
+candidate of the rejected run it supersedes. This is implemented and tested offline.
+Packaging, independent verification and the live run remain.
+
 Replacement G ended `ArtifactIntegrityError` because one quoted text in a revision
 did not match. New runs can be sealed with compact revisions that leave such a
 replacement out and never approve the incomplete candidate. Personal Build routes

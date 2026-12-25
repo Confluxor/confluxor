@@ -1,5 +1,17 @@
 # Changelog
 
+- Let a replacement Build run continue from the last candidate of the rejected run it
+  supersedes. Seal `continuePredecessor` with `compactRevisions` in its `buildPolicy`.
+  Its author receives that candidate and the review that is still open, and answers
+  with replacements. Previously a run that used its last revision round lost all its
+  work, because every replacement started again from the source.
+  - The candidate is rebuilt from the stored answers. Each round must reproduce the
+    diff that its recorded review names. Otherwise nothing is sent and the run is
+    blocked with `ArtifactIntegrityError`.
+  - No stage of the rejected run is adopted. The replacement makes its own author and
+    review requests and its own verification, and an unchanged candidate is never
+    approved. A policy without the field keeps its bytes and digest. No migration is
+    needed.
 - Continue a Build run whose current stage was refused before it was sent. When the
   sender attested every attempt of that stage as never sent, an admitted stage renewal
   without a dispatch now reopens the stage. One approved recovery then registers the

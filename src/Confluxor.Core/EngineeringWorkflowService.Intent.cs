@@ -164,6 +164,10 @@ public sealed partial class EngineeringWorkflowService
                 AdmissionRefusalCode = "PendingAdoptionRequiresTypedBuildPolicy"
             };
 
+        // Only a replacement of a sealed run can continue one.
+        if (intent is { Policy.BuildPolicy.ContinuePredecessor: true, Supersedes: null })
+            return new(SchedulingStatus.Denied, SchedulingReason.PolicyDenied);
+
         using var span = EngineTrace.Start(EngineOperation.Admission, intent.Run, intent.Workspace, intent.Task);
         var authorized = await scoped.PrepareIntentAsync(intent, source, authority, token);
         if (authorized?.Plan is not { } plan || !WorkspaceProviderPolicy.ValidRevision(authorized.GrantRevision) ||

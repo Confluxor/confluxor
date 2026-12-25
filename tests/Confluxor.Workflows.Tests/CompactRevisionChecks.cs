@@ -43,6 +43,12 @@ internal static class CompactRevisionChecks
             JsonSerializer.Deserialize<BuildExecutionPolicy>(JsonSerializer.Serialize(policy)) == policy, "the sealed choice is durable");
         Require((compact with { MaximumRevisionRounds = 0 }).Validate().Contains(nameof(BuildExecutionPolicy.CompactRevisions)),
             "compact revisions need a sealed revision round");
+        var continuing = compact with { ContinuePredecessor = true };
+        Require(continuing.Validate().IsEmpty && continuing != compact && continuing.Digest() != compact.Digest() &&
+            Encoding.UTF8.GetString(continuing.CanonicalBytes()) == stored[..^1] + ",\"compactRevisions\":true,\"continuePredecessor\":true}" &&
+            JsonSerializer.Deserialize<BuildExecutionPolicy>(continuing.CanonicalBytes(), options) == continuing &&
+            (continuing with { CompactRevisions = false }).Validate().Contains(nameof(BuildExecutionPolicy.ContinuePredecessor)),
+            "continuing a rejected run is a sealed choice that needs compact revisions, and no other policy changes");
         Require(Sha(GeneratedBuildPolicy.RevisionResponseContract) == "fc76857d66277d0e49e123af781cb45a080fdc9ef94d95ba52558730a54eb4de",
             "the contract of a run without the field keeps its exact text");
         Console.WriteLine("PASS sealed compact revision policy");
@@ -111,6 +117,17 @@ internal static class CompactRevisionChecks
         var strict = policy.ApplyRevision(whole, previous)!;
         var complete = policy.ApplyCompactRevision(whole, previous)!;
         Require(complete.Unapplied.IsEmpty && Same(complete.Candidate, strict), "a revision that applies completely gives today's candidate");
+
+        // An answer stored by an earlier run names that run's policy and source. Only those two members change.
+        var stored = Response(Swap(code, ("one", "\u003c1\u003e"))).Replace(policy.Digest(), new string('C', 64)).Replace(new string('a', 64), new string('d', 64));
+        Require(policy.ApplyCompactRevision(stored, previous) is null &&
+            policy.RebindResponse(stored, new string('d', 64)) is { } rebound &&
+            Text(policy.ApplyCompactRevision(rebound, previous), code) == "<1> two\nthree \"four\"\naaa\nend\n" &&
+            JsonNode.DeepEquals(JsonNode.Parse(rebound), JsonNode.Parse(Response(Swap(code, ("one", "<1>"))))) &&
+            policy.RebindResponse(stored, new string('e', 64)) is null && policy.RebindResponse(stored, "") is null &&
+            policy.RebindResponse(stored.Replace("\"policy\"", "\"other\""), new string('d', 64)) is null &&
+            policy.RebindResponse(stored[..^1], new string('d', 64)) is null,
+            "a stored answer is rebound only from its exact recorded source");
 
         var partial = Response(Swap(code, ("absent", "x"), ("one", "1"), ("two", "2"), ("e", "x"), ("aa", "b")), Swap(notes, ("nwe", "x"), ("new", "newer")));
         var revised = policy.ApplyCompactRevision(partial, previous)!;

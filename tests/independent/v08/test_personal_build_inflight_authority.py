@@ -228,6 +228,34 @@ if (action == "projection-bump")
 }
 '''
 
+# Seal a replacement of the rejected run under the current profile. Its first stage starts with the next "resume".
+SUPERSEDE_ACTION = r'''
+if (action == "supersede")
+{
+    var item = await store.TransactAsync(tx =>
+        tx.ReadBacklog(workspaceId, actor, Guid.Empty, 20)!.Value.Single(entry => entry.Source == scope), ct);
+    var saved = (await store.SaveEngineeringCodeProfileAsync(workspaceId, project, actor, null, Guid.NewGuid(), 0,
+        "Qualified replacement fixture", policyBinding, false, Current, ct)).Profile
+        ?? throw new InvalidOperationException("save replacement profile");
+    var registered = await store.CreateEngineeringRunIntentAsync(workspaceId, actor,
+        new(operation, project, saved.Id, saved.Revision, WorkflowMode.Build, item.Id, item.Revision, null)
+            { Supersedes = Guid.Parse(Env("FIXTURE_SUPERSEDES")) }, Resolve, Current, ct);
+    Require(registered is { Status: SchedulingStatus.Applied, Intent.Imported: true },
+        $"register replacement intent ({registered.Status}/{registered.Reason})");
+    var intent = registered.Intent!;
+    var authority = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject, Current, ct)
+        ?? throw new InvalidOperationException("read replacement source authority");
+    var captured = await capture.CaptureRemoteAsync(intent, allowLoopbackFixture: true, _ => Task.FromResult(true), ct,
+        authority.Instruction) ?? throw new InvalidOperationException("capture replacement source");
+    var source = await store.SealEngineeringSourceAsync(intent, captured, ResolveForProject, Current, ct)
+        ?? throw new InvalidOperationException("seal replacement source");
+    var submission = await workflow.SubmitIntentAsync(intent, source, Resolve, Current, ct);
+    Require(submission.Status == SchedulingStatus.Applied, $"admit replacement Build ({submission.Status}/{submission.Reason})");
+    Console.WriteLine(JsonSerializer.Serialize(new { run = intent.Run }));
+    return 0;
+}
+'''
+
 JOINED_RECOVERY_CHECKS = r'''
 if (action == "drained-maintenance")
 {
@@ -699,7 +727,7 @@ def personal_catalogue_driver(typed=False, large_native=False, composite=False, 
         driver = _replace_once(driver, '\nasync Task<EngineeringSourceBaseline?> CaptureExactAsync', JOINED_RECOVERY_CHECKS +
             '\nasync Task<EngineeringSourceBaseline?> CaptureExactAsync')
         driver = _replace_once(driver, '\nif (action == "execute")\n{',
-            PROJECTION_BUMP + '\nif (action == "execute")\n{')
+            PROJECTION_BUMP + SUPERSEDE_ACTION + '\nif (action == "execute")\n{')
     if carry:
         # The pilot refreshes its token (60 min) right before renewing; this session must outlive the original grant too.
         composition = _replace_once(composition, '"fixture-refresh", DateTimeOffset.UtcNow.AddMinutes(30),',
@@ -844,6 +872,9 @@ class InflightScenario(funded.FundedImportedBuild):
     # "partial" misquotes one of two replacements, "missing" misquotes both and "final" applies completely. The reviewer
     # accepts a partial candidate and rejects an unchanged one, which the engine must not follow.
     compact = None
+    # After the run is rejected, seal a replacement that continues from its last candidate. Per round of the replacement,
+    # its author's answer as in `compact`, or "damaged" when the recorded candidate no longer matches.
+    continuation = None
     # Quoted source makes every request after the first author exceed the route limit as compact JSON.
     sectioned = False
     # The installation enrolled an earlier listener certificate; the served one was renewed with the same key.
@@ -1155,6 +1186,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 return self.finish_lapsed_round(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.failed_checks:
                 return self.finish_failed_checks(run, state, run_id)
+            if self.continuation is not None:
+                return self.finish_continued_run(run, env, state, run_id, policy, profile_file)
             if self.compact is not None:
                 return self.finish_compact_revisions(run, state, run_id)
             if self.accepted_round is None:
@@ -1875,10 +1908,88 @@ class InflightScenario(funded.FundedImportedBuild):
         self.record(trace)
         return trace
 
+    def finish_continued_run(self, run, env, state, run_id, policy, profile_file):
+        """The reviewer rejects the last sealed round. The replacement's author receives that exact candidate and its open
+        review, and answers with replacements. Its own reviews and verification decide; the rejected run never changes."""
+        rejected = uuid.UUID(run_id)
+        self.assertEqual("Durable checkpoint Revising/AuthorRevision (None)", run("resume", 75))
+        self.assertEqual("Durable checkpoint Reviewing/ReviewRevision (None)", run("resume", 75))
+
+        def refused():
+            result = self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                          "resume", str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                          self.runtime.admin, data=self.runtime.password + "\n", env=self.driver_env, expected=None)
+            self.assertNotEqual(0, result.returncode)
+            return self.stages(result.stdout)
+
+        refused()
+        calls = state["calls"]
+        self.assertEqual(4, len(calls))
+
+        def retained():
+            jobs = f"(j.job_id='{rejected}' OR j.work_reference LIKE 'v02-stage:{rejected.hex}:%')"
+            return (self.query(f"SELECT state, stage_ordinal, version FROM orchestration.engineering_runs WHERE run_id='{rejected}'"),
+                    self.query(f"SELECT j.job_id, j.state, j.version FROM orchestration.scheduled_jobs j WHERE {jobs} ORDER BY 1"),
+                    self.query("SELECT r.reservation_class, r.reserved_amount, r.held_amount, r.actual_amount "
+                               "FROM accounting.resource_reservations r JOIN orchestration.scheduled_jobs j USING (job_id) "
+                               f"WHERE {jobs} ORDER BY j.job_id, r.account_id"),
+                    self.query("SELECT stage, ordinal, output_digest FROM orchestration.engineering_stage_outputs "
+                               f"WHERE run_id='{rejected}' ORDER BY 1, 2"))
+
+        before = retained()
+        self.assertEqual(["12", "1"], before[0][0][:2])
+        policy["buildPolicy"]["continuePredecessor"] = True
+        profile_pin = journey._local_policy(profile_file.with_name("qualified-replacement-profiles.json"),
+                                            dict(version=1, policies=[policy]))
+        env.update({"CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE": str(profile_file.with_name("qualified-replacement-profiles.json")),
+                    "CONFLUXOR_MANAGEMENT_PROFILE_POLICY_SHA256": profile_pin,
+                    "FIXTURE_OPERATION": str(uuid.uuid4()), "FIXTURE_SUPERSEDES": str(rejected)})
+        replacement = uuid.UUID(json.loads(run("supersede", 0))["run"])
+        self.assertEqual(4, len(calls), "Sealing a replacement sends nothing")
+        state["replaced"] = 4
+        position = f"SELECT state, stage_ordinal FROM orchestration.engineering_runs WHERE run_id='{replacement}'"
+        if self.continuation == ("damaged",):
+            self.query("BEGIN; ALTER TABLE observability.review_observations DISABLE TRIGGER USER; "
+                       f"UPDATE observability.review_observations SET candidate_digest='{'0' * 64}' WHERE run_id='{rejected}'; "
+                       "ALTER TABLE observability.review_observations ENABLE TRIGGER USER; COMMIT")
+            refused()
+            self.assertEqual(4, len(calls), "A candidate that cannot be proven reaches no provider")
+            self.assertEqual([["11", "0"]], self.query(position))
+            self.assertEqual([["0"]], self.query("SELECT count(*) FROM orchestration.scheduled_jobs "
+                                                 f"WHERE work_reference LIKE 'v02-stage:{replacement.hex}:%'"))
+        else:
+            rounds = len(self.continuation) - 1
+            for number in range(rounds + 1):
+                review = "Reviewing/ReviewRevision" if number else "Reviewing/Review"
+                self.assertEqual(f"Durable checkpoint {review} (None)", run("resume", 75))
+                expected = "Verifying/Verify" if number == rounds else "Revising/AuthorRevision"
+                self.assertEqual(f"Durable checkpoint {expected} (None)", run("resume", 75))
+            verified = json.loads(run("resume", 0))
+            self.assertEqual(4 + 2 * (rounds + 1), len(calls))
+            self.assertEqual([calls[-2]["dispatch"], calls[-1]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+            self.assertEqual([["7", str(rounds)]], self.query(position))
+            self.assertTrue(all(call["outputBytes"] < 4096 for call in calls[4::2]), "The replacement restated only its changes")
+            self.assertEqual(["revise"] * rounds + ["accept"], [self.query(
+                "SELECT disposition FROM observability.review_observations "
+                f"WHERE run_id='{replacement}' AND dispatch_id='{uuid.UUID(call['dispatch'])}'")[0][0] for call in calls[5::2]])
+        self.assertEqual(before, retained(), "The rejected run and its accounting are unchanged")
+        print("A replacement continued from the last candidate of a rejected run.", flush=True)
+        trace = dict(scenario="typed-native-continued-" + "-".join(self.continuation), expect=EXPECT, exit=0,
+                     revision=self.revision(), calls=calls, jobs=self.jobs(str(replacement), 0),
+                     events=self.events(str(replacement), 0))
+        self.record(trace)
+        return trace
+
     def compact_author(self, state, prompt, ordinal):
         """The synthetic author of a run sealed with compact revisions, and the unapplied list its next readers must see."""
         grant, = prompt["writable"]
         number, base = ordinal // 2, dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"])
+        continuing = "replaced" in state
+        if continuing:
+            number += 10
+            # The rejected run's open review first. Later rounds quote their own reviewer, whose accept was withheld.
+            self.assertEqual("revise" if number == 10 else "accept", prompt["review"]["disposition"])
+            self.assertEqual(prompt["policy"], prompt["review"]["policy"])
         if number == 0:
             self.assertNotIn("revisionAnswer", prompt)
             code = local.BEFORE.replace("lower <", "lower <=").replace("value < upper", "value <= upper")
@@ -1891,7 +2002,8 @@ class InflightScenario(funded.FundedImportedBuild):
         good = [(marker, f"# revision marker {number}"), ("value <= upper", "value < upper")]
         bad = [("value  <= upper", "value < upper"), ("# revision markers", "x" * 200)]
         swaps, left = dict(partial=([bad[0], good[0]], [(0, bad[0])]), missing=(bad, list(enumerate(bad))),
-                           final=(good, []))[self.compact[number - 1]]
+                           final=(good, []), short=(good[:1], []))[
+                               self.continuation[number - 10] if continuing else self.compact[number - 1]]
         for swap in swaps:
             if swap in good:
                 self.assertEqual(1, state["candidate"].count(swap[0]))
@@ -1903,14 +2015,15 @@ class InflightScenario(funded.FundedImportedBuild):
     def compact_review(self, state, prompt, ordinal):
         number = ordinal // 2
         self.assertEqual(state["candidate"], prompt["edits"][0]["utf8"], "The reviewer judges the resulting candidate")
-        answer = self.compact[number - 1] if number else None
-        if number:
+        continuing = "replaced" in state
+        answer = self.continuation[number] if continuing else self.compact[number - 1] if number else None
+        if number or continuing:
             self.assert_unapplied(state, prompt)
         self.assertEqual(answer == "missing", "unchangedCandidate" in prompt)
         if answer == "missing":
             self.assertIn("previousReview", prompt["unchangedCandidate"])
         # The engine must continue after an accept of a partial candidate and a reject of an unchanged one.
-        disposition = {None: "revise", "partial": "accept", "missing": "reject", "final": "accept"}[answer]
+        disposition = {None: "revise", "short": "revise", "partial": "accept", "missing": "reject", "final": "accept"}[answer]
         # Longer than the former undisclosed limit of 512 characters, and on several lines, as real reviewers write.
         self.assertIn("at most 1000 characters", prompt["responseContract"])
         return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
@@ -2251,6 +2364,7 @@ class InflightScenario(funded.FundedImportedBuild):
                     position = ordinal - 1 if case.output_limited and ordinal > 4 else position
                     # And the review that was refused before it was sent.
                     position = ordinal - 1 if case.unsent_review and ordinal > case.refused_call else position
+                    position -= state.get("replaced", 0)
                     if case.large_native:
                         case.assertLess(position, 2 + 2 * case.revision_rounds)
                         expected_stage = ("author-v3", "review-v3")[position % 2]
@@ -2553,7 +2667,7 @@ class InflightScenario(funded.FundedImportedBuild):
         over_limit = self.output_limited and len(state["calls"]) == 5
         if over_limit:
             output += " " * 131072
-        states_limit = self.compact is not None and ordinal >= 2 or self.output_limited and len(state["calls"]) > 5
+        states_limit = self.compact is not None and (ordinal >= 2 or authored and "replaced" in state) or self.output_limited and len(state["calls"]) > 5
         self.assertEqual(states_limit, "responseLimit" in prompt)
         if "responseLimit" in prompt:
             self.assertEqual(131072 if self.compact is None else 262144, prompt["responseLimit"]["maximumUtf8Bytes"])
@@ -3090,6 +3204,19 @@ class TypedNativeCompactExhausted(TypedNativeCompactRevisions):
     """The last sealed round misquotes one replacement: the run ends unsuccessfully without a review or a verification."""
     revision_rounds = 1
     compact = ("partial",)
+
+
+class TypedNativeContinuedRun(TypedNativeCompactRevisions):
+    """The last sealed round is reviewed and sent back. The replacement continues from that candidate: its first answer
+    misquotes one replacement, so an accepting reviewer cannot approve it, and its revision completes the run."""
+    revision_rounds = 1
+    compact = ("short",)
+    continuation = ("partial", "final")
+
+
+class TypedNativeContinuedDamaged(TypedNativeContinuedRun):
+    """The recorded digest of the rejected candidate no longer matches: the replacement sends nothing and is blocked."""
+    continuation = ("damaged",)
 
 
 class TypedNativeCompactLapsedRound(TypedNativeCompactRevisions):

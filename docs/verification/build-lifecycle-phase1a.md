@@ -1330,3 +1330,41 @@ because the fixture had not made the requester a workspace administrator.
 Known limitation: a synchronization that starts between the dispatch record and the
 handoff can still cause such a refusal. Nothing is sent, but the retry needs an
 operator. The check before sending is unchanged.
+
+# Continue from a rejected candidate (25 December 2026)
+
+The resumed pilot run sent its eighth later review once. The answer asked for three more
+changes, and no sealed round was left, so the run ended `ReviewRejected`. Its nine
+reviews had 6, 6, 5, 5, 4, 5, 4, 3 and 3 findings. A replacement would have started
+again from the source, without the eight rounds of corrections.
+
+A new run can now be sealed with `"continuePredecessor": true` in its `buildPolicy`. It
+needs `compactRevisions` and a run to supersede. The field is optional, is omitted when
+false and is part of the policy digest.
+
+- The author request carries `previousEdits`, `review` and, when present,
+  `unappliedEdits` of the rejected run, with the compact revision contract and the
+  response limit. The review names the new policy, because its findings are the input.
+- The candidate is rebuilt from the stored answers on every continuation. Each answer
+  needs its accepted digest, exact receipt, attempt, stage reference and recorded source
+  revision. Each round must reproduce the diff that its recorded review names, against
+  the source of the new run.
+- The superseded run must be rejected, its last reviewed round must have asked for
+  changes, and its workspace, task, principal, repository and source policy must match.
+  A later answer that was never reviewed is ignored.
+- If any of this fails, the run is blocked with `ArtifactIntegrityError` before its first
+  request.
+- No earlier stage is adopted. The new run makes its own author and review requests and
+  its own verification, so the final evidence rules are unchanged. The rejected candidate
+  counts as sent back: an author that changes nothing cannot be approved.
+- A run that itself continued another can be continued too.
+
+`TypedNativeContinuedRun` rejects a run in its last round and seals the replacement. The
+first answer misquotes one replacement, so an accepting reviewer cannot approve it. The
+next round completes and verifies. The rejected run and its accounting stay unchanged.
+`TypedNativeContinuedDamaged` alters the recorded digest: nothing is sent.
+
+The same reader was run on a private copy of the stopped pilot database and its stored
+answers (exit 0). It rebuilt the candidate that the last review names, with its three
+findings, and refused four other lineages. That run includes a review whose first attempt
+was never sent.

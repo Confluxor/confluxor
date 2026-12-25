@@ -73,17 +73,21 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
 
     /// <summary>
     /// Whether a stage's request states the response limit, and lets a reviser answer with replacements. Every revision
-    /// round of a run sealed with compact revisions does. In another run only stages at or after the first retired attempt
+    /// round of a run sealed with compact revisions does, and so does an author that continues a rejected run. In another run only stages at or after the first retired attempt
     /// do: nothing after that attempt was registered when it was retired, and every earlier stage precedes it, so no input
     /// that was already registered changes.
     /// </summary>
     public bool StatesResponseLimit(string role) => BuildStageRole.TryParse(role, out var stage, out var ordinal) &&
-        (CompactRevisions && ordinal > 0 || RetiredBuildStages is { IsDefault: false } retired &&
+        (CompactRevisions && (ordinal > 0 || stage == BuildStage.Author && ContinuesPredecessor) || RetiredBuildStages is { IsDefault: false } retired &&
             retired.Any(item => item.Valid && (item.Ordinal, (int)item.Stage).CompareTo((ordinal, (int)stage)) <= 0));
 
     /// <summary>Whether the run was sealed with compact revisions.</summary>
     [JsonIgnore]
     public bool CompactRevisions => EngineeringIntent?.Intent.Policy.BuildPolicy?.CompactRevisions == true;
+
+    /// <summary>Whether the run's author starts from the rejected run that it supersedes.</summary>
+    [JsonIgnore]
+    public bool ContinuesPredecessor => EngineeringIntent?.Intent.Policy.BuildPolicy?.ContinuePredecessor == true;
 
     /// <summary>The renewal-carried accepted stage for a role after the initial author, if any.</summary>
     public BuildStageCarryover? CarriedStage(string role) => role switch

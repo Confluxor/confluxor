@@ -103,6 +103,24 @@ public sealed partial class EngineeringWorkflowService
         string candidateDigest;
         Guid authorDispatch, reviewDispatch;
         Guid? coauthorDispatch = null;
+        var continued = false;
+        if (checkpoint.Inputs.ContinuesPredecessor)
+        {
+            // The rejected run never changes, so its candidate is rebuilt the same way on every continuation.
+            if (!durableQualifiedBuild || !structuredWorkspaceReview || parallel) return Unavailable();
+            if (await ReadPredecessorCandidateAsync(intent!, policy, token) is not { } start)
+            {
+                if (hasCurrentIdentity?.Invoke() != false && storage is IBuildRunFaultStore continuationFaults)
+                    await continuationFaults.RecordBuildRunFaultAsync(intent!.Intent, BuildReasonCode.ArtifactIntegrityError, token);
+                return Unavailable();
+            }
+            continued = true;
+            candidate = start.Candidate;
+            rejectedDiffs.Add(start.DiffDigest);
+            authorInput["previousEdits"] = DescribeEdits(EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles).ChangedFiles);
+            authorInput["review"] = JsonNode.Parse(start.Review);
+            if (RevisedBuildCandidate.Describe(start.Unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
+        }
         while (true)
         {
             ScheduledJob? authorStageJob = null;
@@ -126,7 +144,7 @@ public sealed partial class EngineeringWorkflowService
                 // In a run sealed with compact revisions, or after a retired output-limited attempt, a revision may state
                 // only what it changes in the previous candidate. The stored response and that candidate always reproduce
                 // the same result, including the replacements that a compact revision leaves out.
-                var replacements = round > 0 && structuredWorkspaceReview && checkpoint.Inputs.StatesResponseLimit(authorRole);
+                var replacements = (round > 0 || continued) && structuredWorkspaceReview && checkpoint.Inputs.StatesResponseLimit(authorRole);
                 compactRevision = replacements && checkpoint.Inputs.CompactRevisions;
                 if (replacements) authorInput["revisionAnswer"] = compactRevision
                     ? GeneratedBuildPolicy.CompactRevisionResponseContract : GeneratedBuildPolicy.RevisionResponseContract;
@@ -156,10 +174,7 @@ public sealed partial class EngineeringWorkflowService
                 !(authorRole == "author" && legacyAdoption is not null) &&
                 await AcceptOutputAsync(authorRole, authorStageJob?.Work.Id, authorDispatch, authorResponse,
                     BuildRunEventKind.StageSucceeded) is { } authorPause) return authorPause;
-            var edits = new JsonArray();
-            foreach (var path in changed)
-                edits.Add(new JsonObject { ["path"] = path, ["utf8"] = candidate.CandidateFiles.TryGetValue(path, out var bytes)
-                    ? policy.ReadReviewText(path, bytes) : null });
+            var edits = DescribeEdits(changed);
             JsonObject reviewerInput;
             if (policy.ProposalVersion == 2)
             {
@@ -228,6 +243,15 @@ public sealed partial class EngineeringWorkflowService
             if (RevisedBuildCandidate.Describe(unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
             if (failedChecks is not null) authorInput["failedChecks"] = failedChecks.Evidence();
+        }
+
+        JsonArray DescribeEdits(IEnumerable<string> changed)
+        {
+            var edits = new JsonArray();
+            foreach (var path in changed)
+                edits.Add(new JsonObject { ["path"] = path, ["utf8"] = candidate.CandidateFiles.TryGetValue(path, out var bytes)
+                    ? policy.ReadReviewText(path, bytes) : null });
+            return edits;
         }
 
         JsonObject StateResponseLimit(string role, JsonObject input)
