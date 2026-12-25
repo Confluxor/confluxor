@@ -4,6 +4,8 @@
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now
   also covers `task assign`, `run intent … --supersedes`, `platform maintenance`,
   `platform finance personal-capacity` and the raised subscription input limits.
+- Refuse to replay a publication receipt after the base moved, unless the run has a sealed Build
+  policy. The Issue #50 work had relaxed this check for every run.
 - Register eleven test files that stopped the cumulative runner from listing its suites, and
   add the newer Build journeys. Checks that need a stopped pilot are registered as manual.
 - Accept a retired `codex/backup-v1-<commit>` branch at session initialization only when

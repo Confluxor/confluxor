@@ -74,6 +74,11 @@ Issue #50 work and PR #60 had no registration. All are registered now:
   `scripts/v1_reference_extensions.py` lists each with its reason. They are registered and
   excluded, never counted as passed.
 
+Three suites pin the exact migration list and stopped at migration 52. They now cover 61
+and 1061, and `MilestoneP2` pins the bytes of the forward sender corrections. On macOS, run
+the cumulative suites with a `TMPDIR` that has no symbolic link, and from a custody root
+outside `~/Documents`. The product refuses linked paths and folders with access rules.
+
 PR #60's follow-ups also changed `.github/workflows/offline-regression.yml` to build the CLI
 before the help tests. The strict V1 baseline pins the approved bytes of that file, so the
 consolidation keeps the approved version. The change is retained in commit `5db5a301` and

@@ -664,8 +664,18 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
         }
+        var buildIntent = (await scheduler.ReadEngineeringRunAsync(run, token)).Current?.Inputs.EngineeringIntent?.Intent;
         if (draft.Events.Any(e => e.Digest == digest && e.Receipt is not null))
         {
+            // A sealed Build replays its receipt from the recorded commit. Every other run must still prepare the
+            // same candidate, so a moved base keeps refusing the replay.
+            if (buildIntent?.Policy.BuildPolicy is null &&
+                (await PrepareDraftDetailsAsync(workspace, task, principal, run, token, preparePublication: useScopedChecks))
+                    ?.Manifest.Seal() != digest)
+            {
+                await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
+                return new(DraftPublishState.Conflict);
+            }
             var replay = await DiscloseReceiptAsync(workspace, task, principal, run, digest,
                 () => Controls.PublicationEnabled && hasCurrentIdentity(), token);
             await PublicationDecision(replay.State == DraftPublishState.Published ? DraftGovernanceStage.PublicationReplayed :
@@ -673,7 +683,6 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 replay.State, replay.State == DraftPublishState.Published ? GovernanceOutcome.Replayed : GovernanceOutcome.Denied);
             return replay;
         }
-        var buildIntent = (await scheduler.ReadEngineeringRunAsync(run, token)).Current?.Inputs.EngineeringIntent?.Intent;
         if (buildIntent is { Mode: WorkflowMode.Build, Policy.BuildPolicy: null } legacy &&
             storage is IEngineeringIntentScheduling legacyRuns && await legacyRuns.IsUnclassifiedLegacyBuildAsync(legacy, token))
         {
