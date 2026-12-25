@@ -1938,7 +1938,7 @@ class InflightScenario(funded.FundedImportedBuild):
 
         before = retained()
         self.assertEqual(["12", "1"], before[0][0][:2])
-        policy["buildPolicy"]["continuePredecessor"] = True
+        policy["buildPolicy"]["continuePredecessor"] = policy["buildPolicy"]["reviewHistory"] = True
         profile_pin = journey._local_policy(profile_file.with_name("qualified-replacement-profiles.json"),
                                             dict(version=1, policies=[policy]))
         env.update({"CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE": str(profile_file.with_name("qualified-replacement-profiles.json")),
@@ -1982,6 +1982,7 @@ class InflightScenario(funded.FundedImportedBuild):
 
     def compact_author(self, state, prompt, ordinal):
         """The synthetic author of a run sealed with compact revisions, and the unapplied list its next readers must see."""
+        self.assert_history(state, prompt)
         grant, = prompt["writable"]
         number, base = ordinal // 2, dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"])
         continuing = "replaced" in state
@@ -2012,7 +2013,18 @@ class InflightScenario(funded.FundedImportedBuild):
                               for index, (find, _) in left]
         return [dict(base, replacements=[dict(find=find, replace=replace) for find, replace in swaps])]
 
+    def assert_history(self, state, prompt):
+        """Only the replacement was sealed with it: both reviews of the rejected run, then also its own first review."""
+        listed = prompt.get("reviewHistory")
+        self.assertEqual("replaced" in state, listed is not None)
+        if listed:
+            own = 1 if len(state["calls"]) - state["replaced"] > 2 else 0
+            self.assertEqual((2 + own, list(range(1, 3 + own))), (listed["total"], [entry["review"] for entry in listed["reviews"]]))
+            self.assertEqual(["error", "error"] + ["warning"] * own,
+                             [finding["severity"] for entry in listed["reviews"] for finding in entry["findings"]])
+
     def compact_review(self, state, prompt, ordinal):
+        self.assert_history(state, prompt)
         number = ordinal // 2
         self.assertEqual(state["candidate"], prompt["edits"][0]["utf8"], "The reviewer judges the resulting candidate")
         continuing = "replaced" in state
@@ -2026,6 +2038,8 @@ class InflightScenario(funded.FundedImportedBuild):
         disposition = {None: "revise", "short": "revise", "partial": "accept", "missing": "reject", "final": "accept"}[answer]
         # Longer than the former undisclosed limit of 512 characters, and on several lines, as real reviewers write.
         self.assertIn("at most 1000 characters", prompt["responseContract"])
+        if continuing and answer == "partial":
+            return disposition, [dict(severity="warning", path=local.SOURCE_PATH, finding="Kept for the next round.", requestedChange="Look again.")]
         return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
             finding="Upper endpoint included.\n" + "The interval must exclude it. " * 30,
             requestedChange="Exclude the upper endpoint.\n" + "Keep the lower endpoint. " * 30)]

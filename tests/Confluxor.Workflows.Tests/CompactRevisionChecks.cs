@@ -49,9 +49,35 @@ internal static class CompactRevisionChecks
             JsonSerializer.Deserialize<BuildExecutionPolicy>(continuing.CanonicalBytes(), options) == continuing &&
             (continuing with { CompactRevisions = false }).Validate().Contains(nameof(BuildExecutionPolicy.ContinuePredecessor)),
             "continuing a rejected run is a sealed choice that needs compact revisions, and no other policy changes");
+        var informed = continuing with { ReviewHistory = true };
+        Require(informed.Validate().IsEmpty && informed != continuing && informed.Digest() != continuing.Digest() &&
+            Encoding.UTF8.GetString(informed.CanonicalBytes()) == Encoding.UTF8.GetString(continuing.CanonicalBytes())[..^1] + ",\"reviewHistory\":true}" &&
+            JsonSerializer.Deserialize<BuildExecutionPolicy>(informed.CanonicalBytes(), options) == informed &&
+            (compact with { CompactRevisions = false, ReviewHistory = true }).Validate().Contains(nameof(BuildExecutionPolicy.ReviewHistory)),
+            "the review history is a sealed choice that needs compact revisions");
+        CheckReviewHistory();
         Require(Sha(GeneratedBuildPolicy.RevisionResponseContract) == "fc76857d66277d0e49e123af781cb45a080fdc9ef94d95ba52558730a54eb4de",
             "the contract of a run without the field keeps its exact text");
         Console.WriteLine("PASS sealed compact revision policy");
+    }
+
+    private static void CheckReviewHistory()
+    {
+        static SourceReviewFinding Finding(string text) => new("error", "src/a.cs", text, "change " + text);
+        var none = BuildReviewHistory.Empty;
+        Require(none.Describe("n") is null && none.Add(null) == none && none.Add([]) == none, "no findings, no history");
+        var two = none.Add([Finding("first"), Finding("second")]).Add([Finding("third")]);
+        var shown = two.Describe(BuildReviewHistory.ReviewerNotice)!;
+        var reviews = shown["reviews"]!.AsArray();
+        Require((int)shown["total"]! == 2 && reviews.Count == 2 && (int)reviews[0]!["review"]! == 1 &&
+            (string?)reviews[0]!["findings"]![1]!["finding"] == "second" && (string?)reviews[1]!["findings"]![0]!["requestedChange"] == "change third" &&
+            shown.ToJsonString() == two.Describe(BuildReviewHistory.ReviewerNotice)!.ToJsonString(), "every finding is listed once, oldest first");
+        var large = none;
+        for (var index = 0; index < 20; index++) large = large.Add([Finding(new string('x', 8000) + index)]);
+        var bounded = large.Describe("n")!;
+        var kept = bounded["reviews"]!.AsArray();
+        Require((int)bounded["total"]! == 20 && kept.Count is > 0 and < 20 && (int)kept[^1]!["review"]! == 20 &&
+            Encoding.UTF8.GetByteCount(kept.ToJsonString()) <= BuildReviewHistory.MaximumBytes + 64, "the latest reviews stay within the bound");
     }
 
     private static void CheckBounds()

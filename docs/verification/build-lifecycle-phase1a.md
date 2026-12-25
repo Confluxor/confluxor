@@ -1368,3 +1368,27 @@ The same reader was run on a private copy of the stopped pilot database and its 
 answers (exit 0). It rebuilt the candidate that the last review names, with its three
 findings, and refused four other lineages. That run includes a review whose first attempt
 was never sent.
+
+# Findings of all earlier reviews (25 December 2026)
+
+Replacement J continued from the rejected candidate in a live run. It made 18 requests
+without a technical fault, and its last review again asked for changes. Its nine reviews
+had 3, 3, 3, 2, 2, 3, 3, 2 and 4 findings, most of them other occurrences of a few causes.
+Each author had seen only the latest review and each reviewer none.
+
+A new run can now be sealed with `"reviewHistory": true` in its `buildPolicy`. It needs
+`compactRevisions`, is omitted when false and is part of the policy digest.
+
+- Every reviser and reviewer receives `reviewHistory`: the findings of all earlier
+  reviews, oldest first, with those of the continued runs. A review without findings
+  adds nothing.
+- At most 98,304 bytes are listed. The latest reviews are kept, and `total` states how
+  many there were.
+- The list is rebuilt from the stored answers on every continuation. Nothing new is
+  stored, and the registered stage input digest confirms it.
+- The reviewer is told to verify the findings, to judge independently, not to lower a
+  severity because of earlier reviews and to report every defect it can establish.
+  Dispositions, withheld approvals and the final evidence rules do not change.
+
+`CompactRevisionChecks` covers the policy identity, order and bound.
+`TypedNativeContinuedRun` covers a continued run's findings and the growth within a run.

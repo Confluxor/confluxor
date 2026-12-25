@@ -14,7 +14,7 @@ public sealed partial class EngineeringWorkflowService
 
     /// <summary>The last reviewed candidate of a rejected run, with the review whose findings are still open.</summary>
     private sealed record PredecessorCandidate(EngineeringBuildJob Candidate, string DiffDigest, string Review,
-        ImmutableArray<UnappliedBuildEdit> Unapplied);
+        ImmutableArray<UnappliedBuildEdit> Unapplied, BuildReviewHistory History);
 
     /// <summary>
     /// Rebuilds the last reviewed candidate of the rejected run that this one supersedes. Nothing is dispatched and no
@@ -71,7 +71,8 @@ public sealed partial class EngineeringWorkflowService
             var decision = SourceProposalReview.ParseWorkspace(decisionText, policy, digest, changed);
             var open = latest is not null && sentBack.Contains(digest) && decision?.Disposition != "revise"
                 ? latest.Review : decisionText;
-            latest = new(revised.Candidate, digest, open, revised.Unapplied);
+            latest = new(revised.Candidate, digest, open, revised.Unapplied,
+                (latest?.History ?? BuildReviewHistory.Empty).Add(decision?.Findings));
             sentBack.Add(digest);
             reviewed = observed.Disposition == "revise";
         }

@@ -104,6 +104,7 @@ public sealed partial class EngineeringWorkflowService
         Guid authorDispatch, reviewDispatch;
         Guid? coauthorDispatch = null;
         var continued = false;
+        var history = BuildReviewHistory.Empty;
         if (checkpoint.Inputs.ContinuesPredecessor)
         {
             // The rejected run never changes, so its candidate is rebuilt the same way on every continuation.
@@ -115,11 +116,13 @@ public sealed partial class EngineeringWorkflowService
                 return Unavailable();
             }
             continued = true;
+            history = start.History;
             candidate = start.Candidate;
             rejectedDiffs.Add(start.DiffDigest);
             authorInput["previousEdits"] = DescribeEdits(EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles).ChangedFiles);
             authorInput["review"] = JsonNode.Parse(start.Review);
             if (RevisedBuildCandidate.Describe(start.Unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
+            StateReviewHistory(authorInput, history, BuildReviewHistory.AuthorNotice);
         }
         while (true)
         {
@@ -195,6 +198,7 @@ public sealed partial class EngineeringWorkflowService
             if (compactRevision && unchanged)
                 reviewerInput["unchangedCandidate"] = new JsonObject
                     { ["notice"] = RevisedBuildCandidate.UnchangedNotice, ["previousReview"] = authorInput["review"]?.DeepClone() };
+            StateReviewHistory(reviewerInput, history, BuildReviewHistory.ReviewerNotice);
             var reviewer = await RunStageAsync(reviewRole, StateResponseLimit(reviewRole, reviewerInput), token);
             if (reviewer.Response is null) return reviewer.Status;
             reviewDispatch = reviewer.Dispatch;
@@ -210,6 +214,7 @@ public sealed partial class EngineeringWorkflowService
             }
             var decision = preview is not null ? SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview)
                 : SourceProposalReview.ParseWorkspace(reviewer.Response, policy, candidateDigest, changed);
+            history = history.Add(decision?.Findings);
             // The engine decides this, not the reviewer: the recorded decision is a revision request, so neither the
             // lifecycle nor the final candidate evidence can treat this diff as approved.
             var overridden = withheld && (decision?.Disposition == "accept" || unchanged && decision?.Disposition == "reject");
@@ -243,6 +248,13 @@ public sealed partial class EngineeringWorkflowService
             if (RevisedBuildCandidate.Describe(unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
             if (failedChecks is not null) authorInput["failedChecks"] = failedChecks.Evidence();
+            StateReviewHistory(authorInput, history, BuildReviewHistory.AuthorNotice);
+        }
+
+        void StateReviewHistory(JsonObject input, BuildReviewHistory reviews, string notice)
+        {
+            input.Remove("reviewHistory");
+            if (checkpoint.Inputs.StatesReviewHistory && reviews.Describe(notice) is { } described) input["reviewHistory"] = described;
         }
 
         JsonArray DescribeEdits(IEnumerable<string> changed)

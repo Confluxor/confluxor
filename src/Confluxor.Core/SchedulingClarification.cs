@@ -89,6 +89,10 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore]
     public bool ContinuesPredecessor => EngineeringIntent?.Intent.Policy.BuildPolicy?.ContinuePredecessor == true;
 
+    /// <summary>Whether revisers and reviewers receive the findings of the earlier reviews.</summary>
+    [JsonIgnore]
+    public bool StatesReviewHistory => EngineeringIntent?.Intent.Policy.BuildPolicy?.ReviewHistory == true;
+
     /// <summary>The renewal-carried accepted stage for a role after the initial author, if any.</summary>
     public BuildStageCarryover? CarriedStage(string role) => role switch
     {

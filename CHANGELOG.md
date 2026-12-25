@@ -1,5 +1,13 @@
 # Changelog
 
+- Give revisers and reviewers the findings of all earlier reviews. Seal `reviewHistory`
+  with `compactRevisions` in the `buildPolicy`. Previously each author saw only the latest
+  review and each reviewer saw none, so a cause with many occurrences came back one
+  example at a time. The author is asked to correct a shared cause everywhere, and the
+  reviewer to judge independently and to report every defect it can establish. The list
+  holds at most 98,304 bytes, keeps the latest reviews and includes a continued run's.
+  The review rules do not change. A policy without the field keeps its bytes, digest and
+  requests. No migration is needed.
 - Let a replacement Build run continue from the last candidate of the rejected run it
   supersedes. Seal `continuePredecessor` with `compactRevisions` in its `buildPolicy`.
   Its author receives that candidate and the review that is still open, and answers
