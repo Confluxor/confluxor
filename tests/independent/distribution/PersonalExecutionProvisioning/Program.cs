@@ -27,7 +27,9 @@ const string provider = "synthetic-local";
 var accountDefinitions = new[] { CapacityScope.Global, CapacityScope.Provider }.SelectMany(scope =>
     new[] { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens }.Select(kind => new CapacityDefinition(
         Guid.NewGuid(), scope, scope == CapacityScope.Provider ? provider : null, new(kind),
-        kind == ResourceKind.ConcurrentExecutions ? 1 : 40960))).ToArray();
+        kind == ResourceKind.ConcurrentExecutions ? 1 : 40960)))
+    // The plan approves a provider slot only; the global one that a verification also needs is derived from it.
+    .Append(new(Guid.NewGuid(), CapacityScope.Provider, provider, new(ResourceKind.LocalComputeSlots), 2)).ToArray();
 PersonalExecutionProvisioning plan;
 await using (var source = Connect(PostgreSqlConnectionPurpose.TestRuntime))
 {
@@ -72,12 +74,14 @@ await using (var source = Connect(PostgreSqlConnectionPurpose.TestRuntime))
 {
     var store = new PostgreSqlOrchestrationPersistence(source);
     var snapshot = await store.ReadAsync();
-    Check(snapshot is { Accounts.Length: 5, MemberCreditEvents.Length: 1 } &&
+    Check(snapshot is { Accounts.Length: 7, MemberCreditEvents.Length: 1 } &&
+        snapshot.Accounts.Single(account => account.Definition is { Scope: CapacityScope.Global, Resource.Kind: ResourceKind.LocalComputeSlots })
+            .Definition is { ScopeId: null, Limit: 2, InitialConsumed: 0, StartsAt: null, EndsAt: null } &&
         snapshot.MemberCreditEvents[0].Command.Usd == 0 &&
         snapshot.Accounts.Where(account => account.Definition.Resource.Kind == ResourceKind.MemberAllowanceUsd)
             .All(account => account.Definition.Limit == 0 && account.Reserved == 0 && account.Consumed == 0) &&
         await store.ProvisionPersonalExecutionAsync(plan, () => true, default) == SchedulingStatus.AlreadyApplied,
-        "restart retains exactly the approved four compute limits and one zero-dollar enrollment");
+        "restart retains the approved compute limits, one global slot account within them and one zero-dollar enrollment");
     Check(await store.ProvisionPersonalExecutionAsync(plan with { MemberUsd = 1 }, () => true, default) == SchedulingStatus.Denied,
         "provisioning replay cannot add spending authority");
     var changedProvider = "different-local";
@@ -89,13 +93,14 @@ await using (var source = Connect(PostgreSqlConnectionPurpose.TestRuntime))
     };
     Check(await store.ProvisionPersonalExecutionAsync(extended, () => true, default) == SchedulingStatus.Conflict &&
         await store.ProvisionPersonalExecutionAsync(plan with { Capacity = [.. plan.Capacity.Reverse()] }, () => true, default) ==
-            SchedulingStatus.AlreadyApplied && (await store.ReadAsync()).Accounts.Length == 5,
+            SchedulingStatus.AlreadyApplied && (await store.ReadAsync()).Accounts.Length == 7,
         "reordered exact plan replays while a changed declaration cannot extend the same approval");
     var now = DateTimeOffset.UtcNow;
     now = now.AddTicks(-(now.UtcTicks % TimeSpan.TicksPerMicrosecond));
     ScheduledWork Work(decimal tokens, ExecutionFunding funding = ExecutionFunding.Local) => new(
         Guid.NewGuid(), provider, Guid.NewGuid().ToString("D"), null, "fixture", "v1", funding,
-        [new(new(ResourceKind.OutputTokens), tokens)], now);
+        funding == ExecutionFunding.Local ? [new(new(ResourceKind.OutputTokens), tokens), new(new(ResourceKind.LocalComputeSlots), 1)]
+            : [new(new(ResourceKind.OutputTokens), tokens)], now);
     var schedule = new DurableScheduling(store);
     var first = Work(8192);
     var second = Work(8192);

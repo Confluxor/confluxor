@@ -1,5 +1,10 @@
 # Changelog
 
+- Finish an accepted Build whose final verification could not start. Provisioning now adds
+  the global `LocalComputeSlots` account that the verification needs when the approved plan
+  names only provider slots. Its limit is the sum of those approved slots. A stage renewal
+  without a dispatch also covers a verification that missed its deadline: it carries every
+  accepted stage and repeats no request.
 - Let a person decide about open errors. Seal `openErrorsFromRound` with
   `warningsDoNotBlock`. From that round on, a reviewed candidate whose checks passed and
   whose revision applied completely becomes ready for approval even when its review still

@@ -1472,3 +1472,20 @@ part of the policy digest.
 
 `TypedNativeOpenErrors` covers a failed check with an error, an accepted candidate with
 an open error, its approval and the published draft.
+
+# A verification that could not start (25 December 2026)
+
+Replacement M was accepted by its fourth review. Its final verification was then refused
+for 120 seconds, because the pilot had a provider `LocalComputeSlots` account and no global
+one, and the run was blocked with `ExecutionDeadlineExceeded`. Startup had not reported the
+missing account, and an approved provisioning plan cannot be changed.
+
+- Provisioning adds the global account. Its limit is the sum of the approved provider
+  slots, an existing global account is kept, and the plan's approval digest is unchanged.
+- `renew-admitted-stage` without a dispatch accepts a run blocked on a deadline at its
+  verification. It needs a later grant and an unused claim, and it proves and carries every
+  accepted stage. Naming a dispatch is refused.
+- The startup guard treats such a run like one that waits between revision rounds.
+
+`TypedNativeLapsedVerification` covers the refusal, the block, the renewal and completion
+with each stage requested exactly once.

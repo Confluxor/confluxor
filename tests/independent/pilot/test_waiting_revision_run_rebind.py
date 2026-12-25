@@ -9,7 +9,8 @@ Two shapes the rebind history guard must accept, and only as described:
    Revising or Reviewing) or the scheduler blocked it on a pinned deadline. Every attempt belongs to an earlier stage and is settled (or is such an unresolved request). It sends
    nothing until an admitted stage renewal proves continuity under the new qualification. The waiting stage may itself
    have an attempt only when that attempt is confirmed output-limited, and the run is blocked on it or retired it, or
-   when the sender attested it as never sent and the run is open or blocked on a pinned deadline.
+   when the sender attested it as never sent and the run is open or blocked on a pinned deadline. A run that waits for
+   its final verification, or was blocked there on a pinned deadline, has only finished stages.
 
 Run only with an authorized stopped pilot (or a verified cold copy of one) and an owner-private evidence directory. The
 history must hold a failed run with an unresolved request, and a failed run with settled stages only, which the second
@@ -30,8 +31,8 @@ os.umask(0o077)
 REFUSAL = "Subscription sender history does not match the preserved mixed quarantines"
 QUEUED, LEASED, RECONCILIATION, COMPLETED, REJECTED_JOB = 0, 2, 4, 5, 7      # ScheduledState
 UNCERTAIN = 10                                                               # SchedulingReason.UncertainDispatch
-REVIEW, AUTHOR_REVISION, REVIEW_REVISION = 3, 4, 5                           # BuildStage
-REVIEWING, REVISING, BLOCKED, FAILED = 4, 5, 11, 12                          # BuildRunState
+REVIEW, AUTHOR_REVISION, REVIEW_REVISION, VERIFY = 3, 4, 5, 6                           # BuildStage
+REVIEWING, REVISING, VERIFYING, BLOCKED, FAILED = 4, 5, 6, 11, 12                          # BuildRunState
 RUN_DEADLINE, EXECUTION_DEADLINE, REVIEW_REJECTED, INPUT_LIMIT, OUTPUT_LIMIT = 6, 12, 17, 23, 7                # BuildReasonCode
 parser = argparse.ArgumentParser()
 parser.add_argument("--profile", type=Path, required=True)
@@ -196,6 +197,10 @@ try:
         "waiting-review-of-round-2": [*waiting(stage=REVIEW_REVISION, resume=REVIEWING), role(reviewed, "author-revision-2")],
         "waiting-after-an-unresolved-request": waiting(finished),
         "lapsed-round-2": lapsed(),
+        # Every stage is finished and only the contained local verification is left.
+        "waiting-verification": waiting(stage=VERIFY, ordinal=1, resume=VERIFYING),
+        "waiting-verification-run-deadline": waiting(stage=VERIFY, ordinal=1, resume=VERIFYING, reason=RUN_DEADLINE),
+        "lapsed-verification": lapsed(stage=VERIFY, ordinal=1, state=VERIFYING),
         "lapsed-review-of-round-2": [*lapsed(stage=REVIEW_REVISION, state=REVIEWING), role(reviewed, "author-revision-2")],
         "lapsed-after-an-unresolved-request": lapsed(finished),
     }
@@ -253,6 +258,12 @@ try:
         "lapsed-claim-used": [*lapsed(), *returned(settled, actual="1")],
         "lapsed-claim-unsettled": [*lapsed(), *returned(settled, held="reserved_amount", actual="NULL")],
         "lapsed-claim-without-its-reservation": [*lapsed(), *returned(settled, claims=2)],
+        "waiting-verification-other-reason": waiting(stage=VERIFY, ordinal=1, resume=VERIFYING, reason=REVIEW_REJECTED),
+        "waiting-verification-other-resume-target": waiting(stage=VERIFY, ordinal=1, resume=REVIEWING),
+        "waiting-verification-claimed": [*waiting(stage=VERIFY, ordinal=1, resume=VERIFYING), f"UPDATE {jobs} SET claims=1 {on(settled)}"],
+        "waiting-verification-later-attempt": waiting(stage=VERIFY, ordinal=0, resume=VERIFYING),
+        "waiting-verification-stage-live": [*waiting(stage=VERIFY, ordinal=1, resume=VERIFYING),
+                                            f"UPDATE {jobs} SET state={LEASED}, terminal_confirmed=false {on(reviewed)}"],
         "waiting-claimed": [*waiting(), f"UPDATE {jobs} SET claims=1 {on(settled)}"],
         "waiting-ungoverned": [*waiting(), f"UPDATE {jobs} SET governed=false {on(settled)}"],
         "waiting-other-reason": waiting(reason=REVIEW_REJECTED),

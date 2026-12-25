@@ -861,6 +861,9 @@ class InflightScenario(funded.FundedImportedBuild):
     uncertain_round = 1
     # Let the admitted grant lapse before the second revision round is registered, then renew without a dispatch.
     lapsed_round = False
+    # The final verification finds no global compute slot until its window has passed; provisioning adds the slot and a renewal
+    # without a dispatch reopens only the verification.
+    lapsed_verification = False
     # The reviewer accepts every candidate; the contained check fails the ones before `accepted_round` (all when None).
     failed_checks = False
     checked_candidates = False
@@ -1186,6 +1189,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 return self.finish_uncertain_revision(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.output_limited:
                 return self.finish_retired_output(run, env, state, run_id, build, build_pin, grant_expiry, selection)
+            if self.lapsed_verification:
+                return self.finish_lapsed_verification(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.lapsed_round:
                 return self.finish_lapsed_round(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.failed_checks:
@@ -1528,6 +1533,76 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertEqual(86, renew("none")[0], "A finished run cannot be renewed")
         print("A grant that lapsed between revision rounds was renewed and the run finished without repeating a stage.", flush=True)
         trace = dict(scenario="typed-native-lapsed-round", expect=EXPECT, exit=0, revision=self.revision(),
+                     calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
+        self.record(trace)
+        return trace
+
+    def finish_lapsed_verification(self, run, env, state, run_id, build, build_pin, grant_expiry, selection):
+        """The scheduler refuses the final verification until its window has passed, so the accepted run is blocked. The
+        renewal carries both rounds; the verification then runs once and no stage is requested again."""
+        identity = uuid.UUID(run_id)
+        for checkpoint in ("Revising/AuthorRevision", "Reviewing/ReviewRevision", "Verifying/Verify"):
+            self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
+        calls = state["calls"]
+        self.assertEqual(4, len(calls))
+
+        def driver(action):
+            return self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                        action, str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                        self.runtime.admin, data=self.runtime.password + "\n", env=env, expected=None)
+
+        def position():
+            return self.query("SELECT state, coalesce(blocked_reason::text,''), coalesce(resume_to::text,''), stage, "
+                              f"stage_ordinal FROM orchestration.engineering_runs WHERE run_id='{identity}'")
+
+        def claims():
+            return self.query(f"SELECT state, claims FROM orchestration.scheduled_jobs WHERE job_id='{identity}'")
+
+        # As on an installation whose approved plan names only the provider's slot.
+        slots = ",".join(f"'{row[0]}'" for row in self.query(
+            "SELECT account_id FROM accounting.capacity_accounts WHERE scope=0 AND resource_kind=10"))
+        self.assertTrue(slots)
+        self.query(f"UPDATE accounting.capacity_accounts SET resource_kind=8 WHERE account_id IN ({slots}) RETURNING 1")
+        refused = driver("resume")
+        self.assertNotEqual(0, refused.returncode, self.stages(refused.stdout))
+        self.assertEqual(([["6", "", "", "6", "1"]], [["0", "0"]]), (position(), claims()), "No claim without a global slot")
+        time.sleep(max(0.0, grant_expiry.timestamp() - time.time() + 1))
+        self.assertNotEqual(0, driver("resume").returncode)
+        self.assertEqual(([["11", "12", "6", "6", "1"]], [["0", "0"]]), (position(), claims()))
+        self.query(f"UPDATE accounting.capacity_accounts SET resource_kind=10 WHERE account_id IN ({slots}) RETURNING 1")
+
+        described = json.loads(run("describe-carried-intent", 0))
+        starts = funded.datetime.now(funded.timezone.utc).replace(microsecond=0)
+        renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
+                                                   "profileRevision", "task", "taskRevision", "requestDigest", "sourceDigest")}
+        renewal.update(executionPolicy=build_pin, qualification=selection["epoch"], startsAt=starts.isoformat(),
+                       admittedGrantRevision=described["grantRevision"],
+                       expiresAt=min(starts + funded.timedelta(minutes=50),
+                                     funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat())
+        inventory = self.local / "qualified-build-inventory-verification.json"
+        inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
+            dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=renewal))
+        env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin,
+                   FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()))
+        run("refresh-catalogue", 0)
+
+        def renew(dispatch):
+            env["FIXTURE_UNCERTAIN_DISPATCH"] = dispatch
+            result = driver("renew-uncertain-stage")
+            return result.returncode, [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+
+        self.assertEqual((86, ["Renewal stage"]), renew(str(uuid.UUID(calls[3]["dispatch"]))), "A verification has no dispatch")
+        self.assertEqual((0, ["Renewal accepted"]), renew("none"))
+        self.assertEqual((0, ["Renewal accepted"]), renew("none"), "The same operation replays idempotently")
+        self.assertEqual([["6", "", "", "6", "1"]], position(), "The renewal reopens the verification")
+        verified = json.loads(run("resume", 0))
+        self.assertEqual(4, len(calls), "No stage was requested again")
+        self.assertEqual([calls[2]["dispatch"], calls[3]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+        self.assertEqual([["1"]], self.query(f"SELECT claims FROM orchestration.scheduled_jobs WHERE job_id='{identity}'"))
+        env["FIXTURE_RENEWAL_OPERATION"] = str(uuid.uuid4())
+        self.assertEqual(86, renew("none")[0], "A finished run cannot be renewed")
+        print("A verification that missed its window was renewed and completed without repeating a stage.", flush=True)
+        trace = dict(scenario="typed-native-lapsed-verification", expect=EXPECT, exit=0, revision=self.revision(),
                      calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
@@ -3224,6 +3299,19 @@ class TypedNativeLapsedRound(InflightScenario):
 
     def test_a_renewal_continues_with_the_unregistered_round(self):
         self.scenario("typed-native-lapsed-round", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeLapsedVerification(InflightScenario):
+    """The accepted candidate's verification has no global compute slot before its window ends."""
+    typed = True
+    large_native = True
+    carry_author = True
+    revision_rounds = 2
+    accepted_round = 1
+    lapsed_verification = True
+
+    def test_a_renewal_reopens_only_the_verification(self):
+        self.scenario("typed-native-lapsed-verification", launch=7, reply_at=0, lead_ms=0)
 
 
 class TypedNativeUnsentReview(InflightScenario):

@@ -93,6 +93,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     /// all attested as never sent, an ordinary approved recovery of the latest one must follow. In a run that is
     /// blocked because the named attempt's response was confirmed larger than its limit, the renewal retires that
     /// attempt instead, and the run continues with the same stage as its next attempt, without a separate recovery.
+    /// A run whose final verification did not start in time is renewed without a dispatch: every accepted stage is
+    /// carried, and only the contained local verification runs.
     /// </summary>
     public async Task<string?> RenewAdmittedStageWithReasonAsync(Guid workspace, Guid task, Guid principal, Guid run,
         Guid operation, Guid? uncertainDispatch, Func<bool> hasCurrentIdentity, CancellationToken token)
@@ -109,7 +111,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         if (parent is not { State: ScheduledState.Queued }) return "run-state";
         if (graph.ParallelAuthors) return "parallel";
         if (await lifecycle.ReadBuildStageClockAsync(intent, token) is not { Revoked: false } clock) return "lifecycle";
-        var role = BuildStageRole.For(clock.Stage, clock.Ordinal);
+        // A verification that never started sends nothing. Its renewal proves the route of the review that accepted the candidate.
+        var role = BuildStageRole.For(clock.Stage == BuildStage.Verify && uncertainDispatch is null
+            ? clock.Ordinal == 0 ? BuildStage.Review : BuildStage.ReviewRevision : clock.Stage, clock.Ordinal);
         if (role is null) return "stage";
         if (!qualified.MatchesSealedLocalBuild(binding, graph)) return "sealed-build";
         if (storage is not IEngineeringIntentScheduling source ||

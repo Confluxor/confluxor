@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Confluxor.Core.Scheduling;
 
@@ -62,6 +64,27 @@ internal static class ExecutionComputeProvisioning
              existing.Definition.Scope == desired.Scope && existing.Definition.ScopeId == desired.ScopeId &&
              existing.Definition.Resource == desired.Resource) && existing.Definition != desired));
 
+    /// <summary>
+    /// The final verification of a Build needs a global compute slot besides its provider's. An approved plan cannot change,
+    /// so one that names only provider slots gets the global account here, with their sum as its limit. It allows nothing
+    /// that the approved provider limits do not. An existing global account is kept, and nothing is added while a job
+    /// that uses a slot is in flight.
+    /// </summary>
+    private static CapacityDefinition? GlobalVerificationSlots(SchedulingSnapshot snapshot, ImmutableArray<CapacityDefinition> capacity)
+    {
+        var resource = new ResourceKey(ResourceKind.LocalComputeSlots);
+        var providers = capacity.Where(account => account.Scope == CapacityScope.Provider && account.Resource == resource)
+            .OrderBy(account => account.Id).ToArray();
+        if (providers.Length == 0 ||
+            snapshot.Accounts.Any(account => account.Definition.Scope == CapacityScope.Global && account.Definition.Resource == resource) ||
+            snapshot.Jobs.Any(job => job.Work.Resources.Any(item => item.Resource == resource) &&
+                job.State is ScheduledState.Leased or ScheduledState.Dispatching or ScheduledState.ReconciliationRequired))
+            return null;
+        var seed = SHA256.HashData(Encoding.UTF8.GetBytes("global-local-compute-slots/v1:" + providers[0].Id.ToString("D")));
+        return providers[0] with { Id = new Guid(seed.AsSpan(0, 16)), Scope = CapacityScope.Global, ScopeId = null,
+            Limit = Math.Min(32, providers.Sum(account => account.Limit)) };
+    }
+
     internal static SchedulingStatus Apply(SchedulingTransaction transaction, ImmutableArray<CapacityDefinition> capacity)
     {
         if (Conflicts(transaction.Snapshot, capacity)) return SchedulingStatus.Conflict;
@@ -69,6 +92,12 @@ internal static class ExecutionComputeProvisioning
         foreach (var account in capacity)
         {
             var result = transaction.Configure(account).Status;
+            if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return result;
+            changed |= result == SchedulingStatus.Applied;
+        }
+        if (GlobalVerificationSlots(transaction.Snapshot, capacity) is { } slots)
+        {
+            var result = transaction.Configure(slots).Status;
             if (result is not (SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied)) return result;
             changed |= result == SchedulingStatus.Applied;
         }

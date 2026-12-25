@@ -546,7 +546,8 @@ internal static class MacLocalPostgreSql
     /// terminally settled for this provider with nothing held, or an unresolved personal subscription request. The waiting
     /// stage itself may have only a confirmed output-limited attempt that blocks the run or that a renewal retired, or, while
     /// it is open or blocked on a pinned deadline, attempts that the sender attested as never sent. It sends
-    /// nothing until an admitted stage renewal proves continuity under the new qualification.
+    /// nothing until an admitted stage renewal proves continuity under the new qualification. A run that waits for its final
+    /// verification, or whose verification missed its deadline, has only finished stages and sends nothing.
     /// </summary>
     private static string WaitingRevisionRun(string job, string provider, Guid owner, Guid workspace,
         PersonalOutputAdmission policy) => $$"""
@@ -562,6 +563,11 @@ internal static class MacLocalPostgreSql
                   AND i.source_kind='remote-git' AND run.policy_digest IS NOT NULL
                   AND (run.stage={{(int)BuildStage.AuthorRevision}} AND run.state={{(int)BuildRunState.Revising}}
                       OR run.stage={{(int)BuildStage.ReviewRevision}} AND run.state={{(int)BuildRunState.Reviewing}}
+                      OR run.stage={{(int)BuildStage.Verify}} AND run.state={{(int)BuildRunState.Verifying}}
+                      OR run.state={{(int)BuildRunState.Blocked}} AND run.stage={{(int)BuildStage.Verify}}
+                          AND run.resume_to={{(int)BuildRunState.Verifying}}
+                          AND run.blocked_reason IN ({{(int)BuildReasonCode.ExecutionDeadlineExceeded}},
+                              {{(int)BuildReasonCode.RunDeadlineExceeded}})
                       OR run.state={{(int)BuildRunState.Blocked}}
                           AND (run.stage={{(int)BuildStage.AuthorRevision}} AND run.resume_to={{(int)BuildRunState.Revising}}
                               OR run.stage={{(int)BuildStage.ReviewRevision}} AND run.resume_to={{(int)BuildRunState.Reviewing}})

@@ -32,6 +32,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
     /// terminally settled for exactly that reason, holding nothing and without an accepted output. The renewed
     /// checkpoint then records it as retired, once per stage round, and the round may be registered once more as the
     /// next attempt. Its settlement and history stay unchanged, and no recovery can name it.
+    /// The final verification is no inference stage. When it never completed, the renewal carries every stage of the run,
+    /// the accepting review included, and reopens only the contained local verification.
     /// </remarks>
     public Task<string?> RenewAdmittedStageAsync(EngineeringIntentExecution binding, EngineeringIntentExecution renewedBinding,
         Guid checkpoint, EngineeringStageGraph graph, string policyDigest, BuildStage stage, Guid? uncertainDispatch,
@@ -42,9 +44,11 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
         {
             BuildStage.Author => BuildRunState.Authoring,
             BuildStage.AuthorRevision => BuildRunState.Revising,
+            BuildStage.Verify => BuildRunState.Verifying,
             _ => BuildRunState.Reviewing
         };
-        if (stage is not (BuildStage.Author or BuildStage.Review or BuildStage.AuthorRevision or BuildStage.ReviewRevision) ||
+        if (stage is not (BuildStage.Author or BuildStage.Review or BuildStage.AuthorRevision or BuildStage.ReviewRevision or BuildStage.Verify) ||
+            stage == BuildStage.Verify && uncertainDispatch is not null ||
             intent is not { Imported: true, Policy.BuildPolicy: { } policy } || checkpoint == Guid.Empty ||
             operation == Guid.Empty || uncertainDispatch == Guid.Empty || operatorId != intent.Principal ||
             policyDigest is not { Length: 64 } || !policyDigest.All(char.IsAsciiHexDigit) || graph.ParallelAuthors ||
@@ -91,14 +95,18 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
             if (await db.ScalarAsync("""
                     SELECT stage_ordinal FROM orchestration.engineering_runs WHERE run_id=$1 AND stage=$2 FOR UPDATE
                     """, ct, Uuid(intent.Run), Small((short)stage)) is not int ordinal ||
-                BuildStageRole.For(stage, ordinal) is not { } role)
+                (stage == BuildStage.Verify ? "verify" : BuildStageRole.For(stage, ordinal)) is not { } role)
                 return "lifecycle";
+            // Verification needs one more claim, and none of the run's earlier ones may be active.
+            if (stage == BuildStage.Verify && (parent.Lease is not null || parent.Claims >= parent.Work.MaximumClaims))
+                return "verification-claims";
             // Only a confirmed output limit blocks a run with this reason. It retires the named attempt; every other named
             // attempt must be unresolved.
             var retiring = uncertainDispatch is not null && await db.ScalarAsync("""
                 SELECT state=$2 AND blocked_reason=$3 FROM orchestration.engineering_runs WHERE run_id=$1
                 """, ct, Uuid(intent.Run), Small((short)BuildRunState.Blocked), Small((short)BuildReasonCode.BudgetExhausted)) is true;
-            var earlierRoles = EngineeringStageGraph.Roles(parallel: false, ordinal).TakeWhile(r => r != role).ToArray();
+            var earlierRoles = (ordinal == 0 && stage == BuildStage.Verify ? ["author", "review"] :
+                EngineeringStageGraph.Roles(parallel: false, ordinal)).TakeWhile(r => r != role).ToArray();
             if (await db.ScalarAsync("""
                     SELECT state=$4 OR state=$5 AND resume_to=$4 AND blocked_reason IN ($6,$7,$8,$9)
                     FROM orchestration.engineering_runs
