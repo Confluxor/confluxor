@@ -128,11 +128,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
             carriedAuthor = await ReadEngineeringRunAsync(db, carried.Job, token);
         }
         // A renewal-carried review or author revision retains its original checkpoint as well.
-        var (carriedReviewCheckpoint, carriedReview) = await ReadCarriedStageAsync(db, intent.Run,
-            stageCheckpoint.Inputs.CarriedBuildReview, token);
+        // Round 0 has no separate initial review: a carried one is the accepting review itself.
+        var initialReview = round == 0 ? null : stageCheckpoint.Inputs.CarriedBuildReview;
+        var (carriedReviewCheckpoint, carriedReview) = await ReadCarriedStageAsync(db, intent.Run, initialReview, token);
+        var acceptingReview = stageCheckpoint.Inputs.CarriedStage(reviewRole);
+        var (acceptingReviewCheckpoint, carriedReviewer) = await ReadCarriedStageAsync(db, intent.Run, acceptingReview, token);
         var finalRevision = round == 0 ? stageCheckpoint.Inputs.CarriedBuildRevision : stageCheckpoint.Inputs.CarriedStage(authorRole);
         var (carriedRevisionCheckpoint, carriedRevision) = await ReadCarriedStageAsync(db, intent.Run, finalRevision, token);
-        if (stageCheckpoint.Inputs.CarriedBuildReview is not null && carriedReview is null ||
+        if (initialReview is not null && carriedReview is null || acceptingReview is not null && carriedReviewer is null ||
             finalRevision is not null && carriedRevision is null)
             return false;
         var author = candidate.Revised
@@ -153,8 +156,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
                 predecessorCheckpoint?.Inputs.EngineeringIntent?.Intent.Task != intent.Task)
                 return false;
         }
-        var reviewer = await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id,
-            reviewRole, token);
+        var reviewer = carriedReviewer ?? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, reviewRole, token);
         var coauthor = candidate.CoauthorDispatch.HasValue
             ? await ReadGeneratedStageAsync(db, intent.Run, stageCheckpoint.Id, "coauthor", token) : null;
         EngineeringRunEvidence? initialAuthor = null, initialReviewer = null;
@@ -177,7 +179,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         }
         if (!accepted.MatchesAcceptedImportedSettlements(candidate, stageCheckpoint, author, reviewer, coauthor,
             initialAuthor, initialReviewer, revisionRequest, adoption, predecessor, predecessorCheckpoint, carriedCheckpoint,
-            carriedReviewCheckpoint, carriedRevisionCheckpoint, earlierRounds.ToImmutable()))
+            carriedReviewCheckpoint, carriedRevisionCheckpoint, earlierRounds.ToImmutable(), acceptingReviewCheckpoint))
             return false;
         var decision = await ReadReviewDecisionAsync(db, intent, dispatch, token);
         return accepted.MatchesAcceptedImportedReview(binding, reference, candidate, decision);

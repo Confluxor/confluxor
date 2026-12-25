@@ -1487,5 +1487,9 @@ missing account, and an approved provisioning plan cannot be changed.
   accepted stage. Naming a dispatch is refused.
 - The startup guard treats such a run like one that waits between revision rounds.
 
-`TypedNativeLapsedVerification` covers the refusal, the block, the renewal and completion
-with each stage requested exactly once.
+- Export, approval and publication confirm the carried accepting review against the
+  checkpoint it ran under. Every earlier stage must be carried too, and no later one.
+
+`TypedNativeLapsedVerification` covers the refusal, the block, the renewal, completion,
+approval and publication with each stage requested exactly once. `RevisedImportedBuildChecks`
+covers rounds 0, 1 and 2 with their refused variants.

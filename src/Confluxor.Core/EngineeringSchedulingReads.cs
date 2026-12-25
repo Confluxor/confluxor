@@ -73,21 +73,28 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         OperationalReviewEvidence? revisionRequest = null, LegacyBuildAuthorAdoption? adoption = null,
         EngineeringRunEvidence? predecessor = null, ClarificationEvent? predecessorCheckpoint = null,
         ClarificationEvent? carriedAuthorCheckpoint = null, ClarificationEvent? carriedReviewCheckpoint = null,
-        ClarificationEvent? carriedRevisionCheckpoint = null, ImmutableArray<EarlierRevisionRound> earlierRounds = default)
+        ClarificationEvent? carriedRevisionCheckpoint = null, ImmutableArray<EarlierRevisionRound> earlierRounds = default,
+        ClarificationEvent? acceptingReviewCheckpoint = null)
     {
         if (candidate.AcceptedRound is not { } round) return false;
         var authorRole = round == 0 ? "author" : BuildStageRole.AuthorRevision(round);
         var reviewRole = round == 0 ? "review" : BuildStageRole.ReviewRevision(round);
         // A renewal-carried review or author revision is confirmed against the checkpoint it ran under. Only a
         // revised candidate has either: the renewal that carries them precedes the revision or its review.
-        var carriedReview = stageCheckpoint.Inputs.CarriedBuildReview;
+        // A renewal of the verification itself also carries the accepting review, with every stage before it.
+        var acceptingReview = stageCheckpoint.Inputs.CarriedStage(reviewRole);
+        var carriedReview = round == 0 ? null : stageCheckpoint.Inputs.CarriedBuildReview;
         var carriedRevision = round == 0 ? stageCheckpoint.Inputs.CarriedBuildRevision : stageCheckpoint.Inputs.CarriedStage(authorRole);
         if (!CarriedStageMatches(carriedReview, carriedReviewCheckpoint, initialReviewer) ||
             !CarriedStageMatches(carriedRevision, carriedRevisionCheckpoint, author) ||
+            !CarriedStageMatches(acceptingReview, acceptingReviewCheckpoint, reviewer) ||
+            acceptingReview is not null && (adoption is not null || EngineeringStageGraph.Roles(false, round)
+                .TakeWhile(role => role != reviewRole).Any(role => role == "author"
+                    ? stageCheckpoint.Inputs.CarriedBuildAuthor is null : stageCheckpoint.Inputs.CarriedStage(role) is null)) ||
             (carriedReview is not null || carriedRevision is not null) && (!candidate.Revised || adoption is not null) ||
             carriedRevision is not null && carriedReview is null ||
-            round > 0 && stageCheckpoint.Inputs.CarriedStage(reviewRole) is not null ||
-            round == 0 && stageCheckpoint.Inputs.CarriedBuildRounds is not null)
+            round == 0 && stageCheckpoint.Inputs.CarriedBuildRounds is not null ||
+            stageCheckpoint.Inputs.CarriedBuildRounds is { } rounds && (rounds.IsDefault || rounds.Any(stage => stage.Ordinal > round)))
             return false;
         var reviewCheckpoint = carriedReview is null ? stageCheckpoint : carriedReviewCheckpoint!;
         var revisionCheckpoint = carriedRevision is null ? stageCheckpoint : carriedRevisionCheckpoint!;
@@ -126,7 +133,8 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
                 author.ConfirmsGeneratedStage(oldParent, oldStage, "author", candidate.AuthorDispatch) ||
               adoption is null && author?.ConfirmsGeneratedStage(parent, candidate.Revised ? revisionCheckpoint : authorCheckpoint,
                   authorRole, candidate.AuthorDispatch) == true) ||
-            reviewer?.ConfirmsGeneratedStage(parent, stageCheckpoint, reviewRole, candidate.ReviewDispatch) != true ||
+            reviewer?.ConfirmsGeneratedStage(parent, acceptingReviewCheckpoint ?? stageCheckpoint, reviewRole,
+                candidate.ReviewDispatch) != true ||
             (graph.ParallelAuthors
                 ? coauthor?.ConfirmsGeneratedStage(parent, stageCheckpoint, "coauthor", candidate.CoauthorDispatch) != true
                 : coauthor is not null))

@@ -113,9 +113,12 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
                     WHERE run_id=$1 AND policy_digest=$2 AND stage=$3 FOR UPDATE
                     """, ct, Uuid(intent.Run), Text(policy.Digest()), Small((short)stage), Small((short)running),
                     Small((short)BuildRunState.Blocked), Small((short)BuildReasonCode.ExecutionDeadlineExceeded),
-                    Small((short)BuildReasonCode.RunDeadlineExceeded), Small((short)BuildReasonCode.UncertainDispatch),
+                    Small((short)BuildReasonCode.RunDeadlineExceeded),
+                    // A verification has no dispatch or serialized request, so only a deadline can have blocked it.
+                    Small((short)(stage == BuildStage.Verify ? BuildReasonCode.RunDeadlineExceeded : BuildReasonCode.UncertainDispatch)),
                     // The oversized request of the current stage was never registered, which the history check below requires.
-                    Small((short)(uncertainDispatch is null ? BuildReasonCode.InputLimitExceeded :
+                    Small((short)(stage == BuildStage.Verify ? BuildReasonCode.RunDeadlineExceeded :
+                        uncertainDispatch is null ? BuildReasonCode.InputLimitExceeded :
                         retiring ? BuildReasonCode.BudgetExhausted : BuildReasonCode.UncertainDispatch))) is not true)
                 return "lifecycle";
             if (await db.ScalarAsync("""

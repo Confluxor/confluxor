@@ -170,6 +170,13 @@ Check(!JsonSerializer.SerializeToElement(candidate).TryGetProperty("RevisionRoun
       !JsonSerializer.SerializeToElement(candidate).TryGetProperty("AcceptedRound", out _) &&
       JsonSerializer.Deserialize<EngineeringCandidate>(JsonSerializer.Serialize(laterCandidate))!.AcceptedRound == 2,
     "only a later round adds candidate metadata");
+// A renewal of the verification carries every stage, the accepting review included, for round 0 and for later rounds.
+CheckCarried(accepted, candidate, finalAuthor, finalReviewer, previousAuthor, previousReviewer, request, []);
+CheckCarried(laterAccepted, laterCandidate, EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, secondAuthor.Job.Work.Id),
+    EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, secondReviewer.Job.Work.Id), previousAuthor, previousReviewer, request,
+    [firstRound with { AuthorCheckpoint = checkpoint, ReviewerCheckpoint = checkpoint }]);
+CheckCarried(accepted, candidate with { Revised = false, AuthorDispatch = author.Job.DispatchId, ReviewDispatch = reviewer.Job.DispatchId },
+    previousAuthor, previousReviewer, null, null, null, []);
 Console.WriteLine($"PASS Revised imported Build ({passed} checks)");
 return 0;
 
@@ -184,6 +191,41 @@ bool ExportLater(EngineeringCandidate evidence, params EarlierRevisionRound[] ea
         EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, secondReviewer.Job.Work.Id), null,
         EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, author.Job.Work.Id),
         EngineeringRunEvidence.FromSnapshot(laterTx.Snapshot, reviewer.Job.Work.Id), request, earlierRounds: [.. earlier]);
+
+void CheckCarried(EngineeringRunEvidence completed, EngineeringCandidate evidence, EngineeringRunEvidence last,
+    EngineeringRunEvidence reviewed, EngineeringRunEvidence? firstAuthor, EngineeringRunEvidence? firstReviewer,
+    OperationalReviewEvidence? revise, ImmutableArray<EarlierRevisionRound> earlier)
+{
+    var round = evidence.AcceptedRound!.Value;
+    BuildStageCarryover Carry(string role, EngineeringRunEvidence stage) =>
+        new(1, role, checkpoint.Id, stage.Job!.Work.Id, stage.Job.DispatchId!.Value, contextPin);
+    var reviewRole = round == 0 ? "review" : BuildStageRole.ReviewRevision(round);
+    var first = firstAuthor ?? last;
+    var carriedInputs = inputs with
+    {
+        CarriedBuildAuthor = new BuildAuthorCarryover(1, checkpoint.Id, first.Job!.Work.Id, first.Job.DispatchId!.Value, contextPin, source.Digest),
+        CarriedBuildReview = Carry("review", firstReviewer ?? reviewed),
+        CarriedBuildRevision = round == 0 ? null : Carry("author-revision", round == 1 ? last : earlier[0].Author!),
+        CarriedBuildRounds = round == 0 ? null : round == 1 ? [Carry(reviewRole, reviewed)] :
+            [Carry("review-revision", earlier[0].Reviewer!), Carry("author-revision-2", last), Carry(reviewRole, reviewed)]
+    };
+    bool Exports(ScheduledStepInputs renewed, EngineeringRunEvidence? reviewer = null, bool original = true) =>
+        (completed with { Current = completed.Current! with { Version = 9, Inputs = renewed } }).MatchesAcceptedImportedSettlements(
+            evidence, new(Guid.NewGuid(), run, 8, ClarificationEventKind.AuthorityRenewed, now, actor, renewed, []), last,
+            reviewer ?? reviewed, null, firstAuthor, firstReviewer, revise, carriedAuthorCheckpoint: renewed.CarriedBuildAuthor is null ? null : checkpoint,
+            carriedReviewCheckpoint: round == 0 || renewed.CarriedBuildReview is null ? null : checkpoint,
+            carriedRevisionCheckpoint: round == 0 ? null : checkpoint, earlierRounds: earlier,
+            acceptingReviewCheckpoint: original ? checkpoint : null);
+    Check(Exports(carriedInputs), $"export accepts a renewed verification of round {round}");
+    Check(!Exports(carriedInputs, original: false) && !Exports(carriedInputs, last) &&
+          !Exports(carriedInputs, reviewed with { HasConflictingReceipt = true }) &&
+          !Exports(carriedInputs with { CarriedBuildAuthor = null }) &&
+          (round == 0 || !Exports(carriedInputs with { CarriedBuildReview = null })) &&
+          !Exports(carriedInputs with { CarriedBuildRounds = [.. carriedInputs.CarriedBuildRounds ?? [],
+              Carry(BuildStageRole.AuthorRevision(round + 2), last)] }) &&
+          (round > 0 || !Exports(carriedInputs with { CarriedBuildRevision = Carry("author-revision", last) })),
+        $"export of a renewed round {round} requires its exact review, every earlier stage and no later one");
+}
 
 (ScheduledJob Job, ClarificationEvent Checkpoint, RecordedSettlement Settlement) TerminalStage(string role)
 {

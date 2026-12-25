@@ -985,7 +985,7 @@ class InflightScenario(funded.FundedImportedBuild):
         else:
             config["gateways"]["personalCatalogueEpoch"] = selection["epoch"]
         publication_env = {}
-        if self.recover_and_publish or self.warnings_only:
+        if self.recover_and_publish or self.warnings_only or self.lapsed_verification:
             self.configure_native_publication(config, publication_env)
         catalog_pin = journey._local_policy(catalog, config)
         checker = journey._BOUNDARY_CHECK.replace(
@@ -1030,10 +1030,10 @@ class InflightScenario(funded.FundedImportedBuild):
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=190,
                          heartbeatSeconds=2, maximumAttempts=1 if self.uncertain_revision or self.unsent_review else 2)
             stages = [stage] * 9
-            if self.recover_and_publish or self.warnings_only:
+            if self.recover_and_publish or self.warnings_only or self.lapsed_verification:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
                 stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
-            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=240 if self.recover_and_publish or self.warnings_only else 120,
+            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=240 if self.recover_and_publish or self.warnings_only or self.lapsed_verification else 120,
                 maximumInputBytes=32768, maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096,
                 maximumFinalOutputBytes=8192, maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
                 maximumRevisionRounds=1, stages=stages)
@@ -1601,7 +1601,15 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertEqual([["1"]], self.query(f"SELECT claims FROM orchestration.scheduled_jobs WHERE job_id='{identity}'"))
         env["FIXTURE_RENEWAL_OPERATION"] = str(uuid.uuid4())
         self.assertEqual(86, renew("none")[0], "A finished run cannot be renewed")
-        print("A verification that missed its window was renewed and completed without repeating a stage.", flush=True)
+        # Export, approval and publication confirm every carried stage against the checkpoint it ran under.
+        manifest = json.loads(run("manifest", 0))
+        self.assertEqual(manifest, json.loads(run("manifest", 0)))
+        env["FIXTURE_REVIEWED_DRAFT"] = manifest["Digest"]
+        self.assertEqual("Applied", json.loads(run("approve-draft", 0))["Status"])
+        self.verify_interrupted_native_publication(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll", env,
+                                                   manifest, run, precede_with_refusal=False)
+        self.assertEqual(4, len(calls), "Publication does not send")
+        print("A verification that missed its window was renewed, completed and published without repeating a stage.", flush=True)
         trace = dict(scenario="typed-native-lapsed-verification", expect=EXPECT, exit=0, revision=self.revision(),
                      calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
