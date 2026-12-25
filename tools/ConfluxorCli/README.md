@@ -1,18 +1,6 @@
 # Standalone engineer CLI
 
-> **Allowance syntax correction:** In the workspace allowance example later in
-> this README, replace `OPERATION` with an existing allocation UUID from the
-> applicable metered or prepaid allocation ledger. Do not generate a new
-> operation UUID. Run `confluxor help workspace allowance` for the supported
-> syntax and argument meanings.
-
 ## Find commands before signing in
-
-> **Export output:** The session command table below mentions `--json`, but
-> `--json` is a one-shot launcher flag, not a command at the `confluxor>` prompt.
-> For JSON export, put `--json` before `run export-intent` on the one-shot
-> launcher command line. Run `confluxor help run export-intent` offline for the
-> supported syntax and the private HTTPS loopback and management-CA requirements.
 
 `confluxor --help` and `confluxor help` work offline. Use leading `help` to look up a group or command, for example `confluxor help run intent` or `confluxor help platform stage`. A trailing `--help` works on unambiguous topics such as `confluxor project --help`, but can be a literal operand in a full command. For offline launcher help, use `confluxor help issuer-check` or `confluxor help login`. A marker (`help`, `--help`, or `-h`) in the registration-path slot is treated as a filename, so `confluxor issuer-check --help` attempts to open a file named `--help`. Use leading `help` (before the launcher or command) whenever an operand could be mistaken for a help marker. In provider lists such as those in `platform plan`, `platform stage`, and `workspace restrict-providers`, help-shaped provider operands stay literal even when the list is invalid. A final `--poll N` is parsed as a poll option only when `N` is a valid count (1–20); writes allow only 1. Otherwise the tokens can remain operands in variadic forms. In a stop-policy disabled-provider list, for example, `--poll help` can supply two provider IDs. Use leading `help` for these forms instead of appending a marker to a complete invocation. Leaf help shows the managed form where applicable and whether it requires `--workspace`. For an approved private HTTPS management endpoint on `127.0.0.1`, put `--loopback-ca /absolute/path/to/management-ca.pem` before `--origin` (or before `login` or `local-login`). This CA is for the management endpoint; `--issuer-ca PEM` on `login` or `issuer-check` is for the issuer. Managed `run export-intent` requires both that loopback origin and the approved management CA. Offline help checks the absolute path syntax without opening the CA file. Reads can poll a waiting response; `--poll 1` on a write does not retry it.
 
@@ -96,7 +84,7 @@ Commands inside the session:
 | `run start TASK RUN Analyze\|Assist\|Build` | Explicit caller-chosen run UUID and mode |
 | `run graph TASK RUN` | Inspect authorized stage dependencies, dispatches and reservations |
 | `run output TASK RUN` | Read the durable Analyze or Assist result when the engineering profile is enabled |
-| `run export-intent OPERATION` | Read exact reviewed remote Build bytes over a trusted private loopback connection. The client refuses to send the candidate request to other origins. Put `--json` before `run` for machine output. |
+| `run export-intent OPERATION` | Read exact reviewed remote Build bytes over a trusted private loopback connection. The client refuses to send the candidate request to other origins. For JSON output, use a one-shot launcher with `--json` before `run export-intent`; the interactive prompt does not accept `--json`. See `confluxor help run export-intent` for the private loopback and management CA prerequisites. |
 | `source status\|sync\|reconcile CONNECTION CONTAINER` | Read an enrolled issue source checkpoint or import one page with workspace administrator authority |
 | `run show TASK RUN` / `run history TASK` | Current run / task run list |
 | `questions list` | Current scoped questions |
@@ -196,4 +184,4 @@ in the same workspace. [Provider-read delegation](../../docs/frontend/v06.1/work
 An installation financial administrator can use `platform finance` to read global funding accounts. For an account with managed USD ceilings enabled, use `platform ceiling OPERATION ACCOUNT EXPECTED_VERSION CEILING`. Use the account UUID and version from the funding page, a fresh operation UUID and an exact decimal amount. After a lost response, retry the same operation and values. The scheduler enforces committed exposure and the operator-declared ceiling.
 
 In a selected workspace, an administrator can register a USD funding allowance with
-`workspace allowance OPERATION FUNDING LIMIT_USD OPENING_CONSUMED_USD`. Use a nonempty operation UUID and either `MeteredMonetary` or `PrepaidMonetaryCredit`. After an uncertain reply, replay the same operation and amounts. The opening consumption must cover the applicable settlement history and fit within the limit. The Worker applies the current workspace authority and scheduler rules.
+`workspace allowance ALLOCATION FUNDING LIMIT_USD OPENING_USD`. Use an existing allocation UUID from the applicable metered or prepaid allocation ledger and either `MeteredMonetary` or `PrepaidMonetaryCredit`. Do not generate a new operation UUID. After an uncertain reply, check the current allowance and settlement history before replaying the same allocation and amounts. The opening consumption must cover the applicable settlement history and fit within the limit. The Worker applies the current workspace authority and scheduler rules.
