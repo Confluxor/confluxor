@@ -726,11 +726,17 @@ rebind the sender, sync the personal catalogue and set a later
 
 The renewal carries every accepted earlier stage and reopens the run and stage
 windows, and the run continues normally. It is refused with 409 if any attempt
-of the current stage exists, in any state. Name the dispatch instead when that
+of the current stage may have been sent. Name the dispatch instead when that
 attempt was sent and is unresolved.
 
-The rebind guard accepts such a run only while it is blocked on a deadline at a
-revision stage, with every attempt belonging to an earlier stage. It also accepts
+The same call also serves a stage whose attempts the sender attested as never sent.
+It then only reopens the stage. Register the one successor with
+`POST …/continue/recovery` without `uncertain`, naming the latest unsent attempt.
+That attempt keeps its zero settlement and does not count against the attempt cap.
+
+The rebind guard accepts such a run only while it is open or blocked on a deadline at
+a revision stage. Every attempt must belong to an earlier stage or be attested as
+never sent, with no usage, held capacity or output. It also accepts
 a failed run that retains an unresolved request. See
 `tests/independent/pilot/test_waiting_revision_run_rebind.py`.
 

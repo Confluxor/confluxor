@@ -137,7 +137,8 @@ public interface IAdmittedBuildReviewRenewalStore
 /// <summary>
 /// Renews an admitted Build run at an inference stage whose latest attempt was sent and remains unresolved, so that an
 /// explicitly authorized recovery may retry exactly that attempt under the renewed checkpoint. Without a dispatch, it
-/// renews a run whose current stage was never registered: no request exists, so the stage then runs normally. When the
+/// renews a run whose current stage was never registered: no request exists, so the stage then runs normally. If the
+/// stage has only attempts attested as never sent, it is reopened for an ordinary approved recovery. When the
 /// run is blocked because the latest attempt's response was confirmed larger than its limit, naming that attempt retires
 /// it, and the stage round runs once more as the next attempt.
 /// </summary>

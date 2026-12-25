@@ -1299,3 +1299,34 @@ The same survey found that an author ended a run by repeating an unchanged file 
 listing no replacement for a file. A first proposal of a qualified personal Build and a
 compact revision now ignore such an edit. This replaces one earlier check in
 `CompactRevisionChecks`, which had required an empty replacement list to be refused.
+
+# A stage that was never sent (25 December 2026)
+
+The next pilot run completed its author, eight revisions and seven later reviews. Its
+last review was then refused before it was sent. A source synchronization had stored
+its first page and not yet its second, and the source counts as stale in between. The
+sender attested that nothing was sent, and the run blocked with
+`ExecutionDeadlineExceeded`. After the credential refresh, the Host refused to rebind
+the sender (exit 2), because the waiting stage already had an attempt. The stage
+renewal would have refused it too.
+
+Both now accept attempts that the sender attested as never sent. The scheduler already
+accepted an approved recovery of such an attempt, so it did not change.
+
+| Check | Result |
+| --- | --- |
+| `test_waiting_revision_run_rebind.py`, on a private copy of the stopped pilot | exit 0: 18 shapes accepted, 63 cases refused |
+| The same history with the previous Host guard | refused, as on the pilot |
+| `TypedNativeUnsentReview` | 1 test, exit 0, 1,246.7 s |
+
+`TypedNativeUnsentReview` seals one attempt per stage and refuses the second round's
+review before it is sent. The blocked run is renewed without a dispatch, and one
+recovery registers the successor. The run then finishes with seven requests, one of
+which was refused. The renewal is refused when the settlement names another outcome or
+dispatch, when the attempt is unresolved, and when it has an output. The unsent attempt
+keeps its history and zero settlement. A first execution stopped at the recovery,
+because the fixture had not made the requester a workspace administrator.
+
+Known limitation: a synchronization that starts between the dispatch record and the
+handoff can still cause such a refusal. Nothing is sent, but the retry needs an
+operator. The check before sending is unchanged.

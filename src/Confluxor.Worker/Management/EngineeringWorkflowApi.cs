@@ -106,7 +106,7 @@ internal static partial class EngineeringWorkflowApi
 
         // Prepares the explicit retry of a sent stage attempt whose outcome is unresolved. The operator names that
         // attempt's dispatch; nothing is dispatched, settled or released here. Without a dispatch, renews a run whose
-        // authority lapsed before its current stage was registered.
+        // authority lapsed before its current stage was registered, or whose current stage was never sent.
         app.MapPost(route + "/renew-admitted-stage", async (HttpContext context, Guid workspace, Guid task,
             Guid run, Guid operation, Guid? dispatch) =>
         {

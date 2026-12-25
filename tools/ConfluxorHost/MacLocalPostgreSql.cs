@@ -544,7 +544,8 @@ internal static class MacLocalPostgreSql
     /// Revising or Reviewing), or the scheduler blocked it on a pinned deadline or because its request exceeded an input limit. Its job is Queued, governed and never claimed, dispatched or leased; it holds, settles and publishes
     /// nothing itself; each stage attempt belongs to an earlier stage of the run and is either Completed, confirmed and
     /// terminally settled for this provider with nothing held, or an unresolved personal subscription request. The waiting
-    /// stage itself may have only a confirmed output-limited attempt that blocks the run or that a renewal retired. It sends
+    /// stage itself may have only a confirmed output-limited attempt that blocks the run or that a renewal retired, or, while
+    /// it is open or blocked on a pinned deadline, attempts that the sender attested as never sent. It sends
     /// nothing until an admitted stage renewal proves continuity under the new qualification.
     /// </summary>
     private static string WaitingRevisionRun(string job, string provider, Guid owner, Guid workspace,
@@ -584,7 +585,13 @@ internal static class MacLocalPostgreSql
                                     ELSE CASE WHEN starts_with(role.name, 'author') THEN {{(int)BuildStage.AuthorRevision}}
                                         ELSE {{(int)BuildStage.ReviewRevision}} END END)
                                 >= (run.stage_ordinal, run.stage::integer)
-                              /* The waiting stage itself may have only a confirmed output-limited attempt, which the run is
+                              /* The waiting stage itself may have attempts that the sender attested as never sent: they
+                                 used and hold nothing, and only an approved recovery can register a successor. */
+                              AND NOT (stage.step_key=concat_ws(':', replace({{job}}.job_id::text, '-', ''), run.stage, run.stage_ordinal)
+                                  AND {{UnsentAttempt("stage", job)}}
+                                  AND (run.state<>{{(int)BuildRunState.Blocked}} OR run.blocked_reason IN (
+                                      {{(int)BuildReasonCode.ExecutionDeadlineExceeded}}, {{(int)BuildReasonCode.RunDeadlineExceeded}})))
+                              /* Otherwise it may have only a confirmed output-limited attempt, which the run is
                                  blocked on or which its current checkpoint records as retired. */
                               AND NOT (stage.step_key=concat_ws(':', replace({{job}}.job_id::text, '-', ''), run.stage, run.stage_ordinal)
                                   AND {{OutputLimitedAttempt("stage", job)}}
@@ -603,6 +610,25 @@ internal static class MacLocalPostgreSql
                               AND NOT ({{UnresolvedSubscriptionStage("stage", provider, owner, workspace, policy)}}))))
             AND NOT EXISTS (SELECT FROM accounting.settlement_events own WHERE own.job_id={{job}}.job_id)
             AND NOT EXISTS (SELECT FROM orchestration.draft_publication_intents own WHERE own.job_id={{job}}.job_id))
+        """;
+
+    /// <summary>
+    /// A stage attempt that the sender attested as never sent: that attestation is its only terminal settlement, no
+    /// record of it reports usage, and it holds, used and supplied nothing.
+    /// </summary>
+    private static string UnsentAttempt(string stage, string job) => $$"""
+        ({{stage}}.provider_id={{job}}.provider_id AND {{stage}}.governed AND {{stage}}.state={{(int)ScheduledState.Completed}}
+            AND {{stage}}.terminal_confirmed AND {{stage}}.dispatch_id IS NOT NULL
+            AND EXISTS (SELECT FROM accounting.settlement_events unsent WHERE unsent.job_id={{stage}}.job_id AND unsent.terminal_confirmed
+                AND unsent.evidence_reference='build-not-sent:' || replace({{stage}}.dispatch_id::text, '-', ''))
+            AND NOT EXISTS (SELECT FROM accounting.settlement_events other WHERE other.job_id={{stage}}.job_id
+                AND (other.terminal_confirmed AND other.evidence_reference IS DISTINCT FROM
+                        'build-not-sent:' || replace({{stage}}.dispatch_id::text, '-', '')
+                    OR EXISTS (SELECT FROM jsonb_array_elements(other.observations) observation
+                        WHERE (observation->>'Amount')::numeric<>0)))
+            AND NOT EXISTS (SELECT FROM accounting.resource_reservations used WHERE used.job_id={{stage}}.job_id
+                AND (used.held_amount<>0 OR used.actual_amount IS DISTINCT FROM 0))
+            AND NOT EXISTS (SELECT FROM orchestration.engineering_stage_outputs accepted WHERE accepted.job_id={{stage}}.job_id))
         """;
 
     /// <summary>

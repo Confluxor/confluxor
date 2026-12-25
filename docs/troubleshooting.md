@@ -38,6 +38,23 @@ Cause: the admitted grant ended before the stage was registered.
 Remedy: renew without a dispatch, as described in [Continuing a run whose grant
 lapsed between stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 
+## A Build run is Blocked after a stage that was never sent
+
+Symptom: the lifecycle shows `Blocked` with `ExecutionDeadlineExceeded`. The latest
+attempt of the current stage is `Completed` with a non-success reason, and its
+terminal settlement is `build-not-sent:<dispatch>`.
+
+Cause: a check refused the request after its dispatch was recorded, and the sender
+attested that it was never sent. One known trigger is a source synchronization with
+several pages. The source counts as stale between two pages, so a request that starts
+in that moment is refused. Nothing retries such an attempt automatically.
+
+Remedy: refresh the credential and rebind the sender if needed. Renew the stage
+without a dispatch, then call `POST …/continue/recovery` without `uncertain`, naming
+that attempt. See [Continuing a run whose grant lapsed between
+stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
+To avoid the trigger, do not start a manual synchronization while a stage is being sent.
+
 ## A Build run is Blocked with InputLimitExceeded
 
 Cause: the complete stage request exceeds the enforced input limit in both request

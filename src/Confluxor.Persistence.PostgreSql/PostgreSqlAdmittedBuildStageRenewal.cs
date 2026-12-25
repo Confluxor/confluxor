@@ -24,8 +24,10 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
     /// attested: the unresolved attempts keep their outcome and assumed-ceiling accounting. The renewed checkpoint
     /// names the dispatch, so only an explicitly authorized recovery can retry it, and the renewal resets the run and
     /// stage windows from now under the renewed grant.
-    /// Without a dispatch, no attempt of the current stage may exist in any state, so no request can be repeated; an
+    /// Without a dispatch, no attempt of the current stage may have been sent, so no request can be repeated; an
     /// attempt that was sent always needs the named form. An attempt this run already retired is the one exception.
+    /// When the latest attempt was attested as never sent, the renewal only reopens the stage: an approved recovery
+    /// that names that attempt registers its successor.
     /// In a run blocked with BudgetExhausted the named attempt must instead be confirmed output-limited: Completed,
     /// terminally settled for exactly that reason, holding nothing and without an accepted output. The renewed
     /// checkpoint then records it as retired, once per stage round, and the round may be registered once more as the
@@ -190,7 +192,15 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IAdmittedBuildS
             // the named one is the latest, unresolved and not yet fenced.
             var stageAttempts = attempts.Where(a => a.Role == role).ToArray();
             if (uncertainDispatch is null && stageAttempts.Length != 0 &&
-                !Retired(stageAttempts.MaxBy(a => a.Attempt ?? int.MaxValue).Job)) return "stage-attempted";
+                stageAttempts.MaxBy(a => a.Attempt ?? int.MaxValue).Job is var last && !Retired(last))
+                foreach (var attempt in stageAttempts)
+                {
+                    if (attempt.Dispatch is not { } unsent) return "stage-attempted";
+                    if (attempt.Job != last && (fenced.Contains(unsent) || Retired(attempt.Job))) continue;
+                    if (attempt.OtherTerminal || attempt.Held || attempt.Output is not null ||
+                        !(await ReadEngineeringRunAsync(db, attempt.Job, ct)).SenderConfirmedNotSent(unsent))
+                        return "stage-attempted";
+                }
             var named = uncertainDispatch is null ? default : stageAttempts.SingleOrDefault(a => a.Dispatch == uncertainDispatch);
             if (uncertainDispatch is not null && (named.Job == Guid.Empty || named.Checkpoint != checkpoint || named.Attempt is not { } latest ||
                 stageAttempts.Any(a => a.Job != named.Job && (a.Attempt is not { } number || number >= latest))))

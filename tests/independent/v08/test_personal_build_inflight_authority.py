@@ -509,7 +509,8 @@ if (action == "recover-uncertain-stage")
     var uncertainDispatch = Guid.Parse(Env("FIXTURE_UNCERTAIN_DISPATCH"));
     var pendingJob = (await store.ReadAsync()).Jobs.Single(job => job.DispatchId == uncertainDispatch);
     var pendingRead = await store.ReadEngineeringRunAsync(pendingJob.Work.Id, ct);
-    Require(pendingRead.SentOutcomeUnresolved(uncertainDispatch), "retain the sent, unresolved attempt");
+    Require(Env("FIXTURE_UNCERTAIN") == "unsent" ? pendingRead.SenderConfirmedNotSent(uncertainDispatch) :
+        pendingRead.SentOutcomeUnresolved(uncertainDispatch), "retain the sent, unresolved attempt or the attested non-send");
     var pendingAttempt = pendingRead.Current?.Inputs.BuildAttempt ?? throw new InvalidOperationException("read prior attempt");
     var successorJob = Guid.NewGuid();
     var recoveryApproval = new BuildStageRecovery(Guid.NewGuid(), actor, pendingJob.Work.Id, uncertainDispatch,
@@ -759,7 +760,7 @@ class InflightRuntime(funded.FundedRuntime):
         with patch.object(funded, "DRIVER", personal_catalogue_driver(typed=case.typed, large_native=case.large_native,
                                                                      composite=case.composite, oversized=case.oversized,
                                                                      long_author=bool(case.long_author),
-                                                                     outcome_lookup=case.refuse_author,
+                                                                     outcome_lookup=case.refused_call is not None,
                                                                      carry=case.carry_author,
                                                                      f_limits=bool(case.f_author),
                                                                      compact=case.compact is not None,
@@ -814,6 +815,10 @@ class InflightScenario(funded.FundedImportedBuild):
     long_author = None
     # Withdraw the sender authority row just before the first author send, so the database refuses it.
     refuse_author = False
+    # The request, counted from 0, that is refused this way; every other request is sent.
+    refused_call = None
+    # Refuse the second revision round's review; renew the blocked run and retry that review once under a recovery.
+    unsent_review = False
     # Block the never-dispatched review, renew it with operator evidence and carry the completed author.
     carry_author = False
     # Replacement F's sealed source, Issue #50 text and actual author edits instead of the synthetic document.
@@ -985,7 +990,7 @@ class InflightScenario(funded.FundedImportedBuild):
                       principals=[runtime.owner], workSourceConnection=connection, workSourceContainer=container)
         if self.typed:
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=190,
-                         heartbeatSeconds=2, maximumAttempts=1 if self.uncertain_revision else 2)
+                         heartbeatSeconds=2, maximumAttempts=1 if self.uncertain_revision or self.unsent_review else 2)
             stages = [stage] * 9
             if self.recover_and_publish:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
@@ -1043,7 +1048,7 @@ class InflightScenario(funded.FundedImportedBuild):
             env.update(FIXTURE_LIFECYCLE="1", FIXTURE_RENEWALS=str(renewals))
         if self.carry_author:
             env["FIXTURE_PERSONAL_PROFILE"] = selection["identityDirectory"]
-        if self.recover_and_publish or self.uncertain_revision:
+        if self.recover_and_publish or self.uncertain_revision or self.unsent_review:
             # A stage recovery is authorized by the run's own principal as a workspace administrator.
             env["FIXTURE_REVIEW_RECOVERY"] = "1"
         env[source["credential"]] = Path(peer["workSourceCredential"]).read_text().strip()
@@ -1074,7 +1079,7 @@ class InflightScenario(funded.FundedImportedBuild):
             state["bump_projection"] = lambda: run("projection-bump", 0)
         if self.composite:
             self.configure_composite(state, env, invoke, connection)
-        if self.refuse_author:
+        if self.refused_call is not None:
             def lookup(raw):
                 binding_path = self.local / f"{uuid.uuid4().hex}.fixture-outcome-query"
                 self.publish(binding_path, raw)
@@ -1140,6 +1145,8 @@ class InflightScenario(funded.FundedImportedBuild):
                 # Keep the Worker and PostgreSQL clocks aligned. Only legacy timing
                 # probes use a synthetic Worker-only time jump.
                 time.sleep(review_at - real_elapsed)
+            if self.unsent_review:
+                return self.finish_unsent_review(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.uncertain_revision:
                 return self.finish_uncertain_revision(run, env, state, run_id, build, build_pin, grant_expiry, selection)
             if self.output_limited:
@@ -1484,6 +1491,131 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertEqual(86, renew("none")[0], "A finished run cannot be renewed")
         print("A grant that lapsed between revision rounds was renewed and the run finished without repeating a stage.", flush=True)
         trace = dict(scenario="typed-native-lapsed-round", expect=EXPECT, exit=0, revision=self.revision(),
+                     calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
+        self.record(trace)
+        return trace
+
+    def finish_unsent_review(self, run, env, state, run_id, build, build_pin, grant_expiry, selection):
+        """The second round's review is refused before it is sent, and the sender attests that. Nothing retries it, so the
+        run blocks on its stage deadline. A stage renewal that names no dispatch reopens the stage; only an approved
+        recovery then registers one successor. The refused attempt keeps its zero settlement."""
+        identity = uuid.UUID(run_id)
+        for checkpoint in ("Revising/AuthorRevision", "Reviewing/ReviewRevision", "Revising/AuthorRevision",
+                           "Reviewing/ReviewRevision"):
+            self.assertEqual(f"Durable checkpoint {checkpoint} (None)", run("resume", 75))
+        calls = state["calls"]
+        self.assertEqual(5, len(calls))
+
+        def driver(action):
+            return self.runtime.command("dotnet", str(self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"),
+                                        action, str(self.runtime.port), self.runtime.workspace, self.runtime.owner,
+                                        self.runtime.admin, data=self.runtime.password + "\n", env=env, expected=None)
+
+        def position():
+            return self.query("SELECT state, coalesce(blocked_reason::text,''), coalesce(resume_to::text,''), stage, "
+                              f"stage_ordinal FROM orchestration.engineering_runs WHERE run_id='{identity}'")
+
+        def review_jobs():
+            return self.query("SELECT count(*) FROM orchestration.scheduled_jobs "
+                              f"WHERE work_reference LIKE 'v02-stage:{identity.hex}:%:review-revision-2:%'")
+
+        # The sender refuses the send; the next continuation reconciles its attestation. Neither sends again.
+        for _ in range(2):
+            refused = driver("resume")
+            self.assertNotEqual(0, refused.returncode, self.stages(refused.stdout))
+        epoch = uuid.UUID(state["sender"]["epoch"])
+        self.assertEqual([["t"]], self.query("UPDATE orchestration.subscription_sender_authority SET enabled=true "
+                                             f"WHERE authority_epoch='{epoch}' RETURNING enabled")[:1])
+        self.assertEqual((6, [["1"]]), (len(calls), review_jobs()))
+        self.assertNotEqual(0, calls[5]["senderStatus"])
+        unsent = str(uuid.UUID(calls[5]["dispatch"]))
+        (job, state_id, confirmed), = self.query("SELECT job_id, state, terminal_confirmed FROM orchestration.scheduled_jobs "
+                                                 f"WHERE dispatch_id='{unsent}'")
+        self.assertEqual(("5", "t"), (state_id, confirmed), "The sender attested the refused review as never sent")
+
+        def retained():
+            return (self.query(f"SELECT * FROM orchestration.scheduled_jobs WHERE job_id='{job}'"),
+                    self.query(f"SELECT * FROM accounting.settlement_events WHERE job_id='{job}' ORDER BY event_id"),
+                    self.query(f"SELECT * FROM accounting.resource_reservations WHERE job_id='{job}' ORDER BY lease_epoch, account_id"))
+
+        history = retained()
+        self.assertEqual([[f"build-not-sent:{uuid.UUID(unsent).hex}"]], self.query(
+            f"SELECT evidence_reference FROM accounting.settlement_events WHERE job_id='{job}' AND terminal_confirmed"))
+        self.assertEqual([["0", "0"]], self.query("SELECT coalesce(sum(held_amount),0)::text, coalesce(sum(actual_amount),0)::text "
+                                                  f"FROM accounting.resource_reservations WHERE job_id='{job}'"))
+
+        time.sleep(max(0.0, grant_expiry.timestamp() - time.time() + 1))
+        lapsed = driver("resume")
+        self.assertNotEqual(0, lapsed.returncode)
+        self.assertEqual((6, [["1"]], [["11", "12", "4", "5", "2"]]), (len(calls), review_jobs(), position()),
+                         self.stages(lapsed.stdout))
+        described = json.loads(run("describe-carried-intent", 0))
+        starts = funded.datetime.now(funded.timezone.utc).replace(microsecond=0)
+        renewal = {key: described[key] for key in ("workspace", "principal", "operation", "run", "project", "profile",
+                                                   "profileRevision", "task", "taskRevision", "requestDigest", "sourceDigest")}
+        renewal.update(executionPolicy=build_pin, qualification=selection["epoch"], startsAt=starts.isoformat(),
+                       admittedGrantRevision=described["grantRevision"],
+                       expiresAt=min(starts + funded.timedelta(minutes=50),
+                                     funded.datetime.fromisoformat(selection["grantExpiresUtc"])).isoformat())
+        inventory = self.local / "qualified-build-inventory-unsent.json"
+        inventory_pin = journey._local_policy(inventory, dict(version=1, policies=[
+            dict(file=str(build), sha256=build_pin, workspace=self.runtime.workspace)], executionRenewal=renewal))
+        env.update(CONFLUXOR_MANAGEMENT_LOCAL_BUILD_FILE=str(inventory), CONFLUXOR_MANAGEMENT_LOCAL_BUILD_SHA256=inventory_pin,
+                   FIXTURE_RENEWAL_OPERATION=str(uuid.uuid4()), FIXTURE_UNCERTAIN="unsent")
+        run("refresh-catalogue", 0)
+
+        def renew(dispatch):
+            env["FIXTURE_UNCERTAIN_DISPATCH"] = dispatch
+            result = driver("renew-uncertain-stage")
+            return result.returncode, [line for line in result.stdout.splitlines() if line.startswith("Renewal ")]
+
+        def altered(change, restore, reason):
+            """One differing fact of the same history refuses the renewal; it is then put back."""
+            replica = "SET session_replication_role=replica; "
+            self.query(replica + change)
+            try:
+                self.assertEqual((86, [f"Renewal {reason}"]), renew("none"), change)
+            finally:
+                self.query(replica + restore)
+
+        self.assertEqual((86, ["Renewal uncertain-attempt"]), renew(unsent), "An unsent attempt is never named as sent")
+        jobs, settlements = "orchestration.scheduled_jobs", "accounting.settlement_events"
+        reference = f"UPDATE {settlements} SET evidence_reference='%s' WHERE job_id='{job}' AND terminal_confirmed"
+        exact = reference % f"build-not-sent:{uuid.UUID(unsent).hex}"
+        for other in (f"execution:{uuid.UUID(unsent).hex}", f"v02-invalid-output:{uuid.UUID(unsent).hex}",
+                      f"build-not-sent:{uuid.uuid4().hex}"):
+            altered(reference % other, exact, "stage-attempted")
+        (reason,), = self.query(f"SELECT reason FROM {jobs} WHERE job_id='{job}'")
+        altered(f"UPDATE {settlements} SET terminal_confirmed=false WHERE job_id='{job}' AND evidence_reference LIKE "
+                f"'build-not-sent:%'; UPDATE {jobs} SET state=4, reason=10, terminal_confirmed=false WHERE job_id='{job}'",
+                f"UPDATE {settlements} SET terminal_confirmed=true WHERE job_id='{job}' AND evidence_reference LIKE "
+                f"'build-not-sent:%'; UPDATE {jobs} SET state=5, reason={reason}, terminal_confirmed=true WHERE job_id='{job}'",
+                "stage-attempted")
+        output = (f"INSERT INTO orchestration.engineering_stage_outputs SELECT '{identity}',5,2,1,'{job}',repeat('a',64),"
+                  f"repeat('b',64),'{uuid.UUID(unsent).hex}'")
+        altered(output, f"DELETE FROM orchestration.engineering_stage_outputs WHERE job_id='{job}'", "history")
+        self.assertEqual((history, [["11", "12", "4", "5", "2"]]), (retained(), position()), "Refused renewals change nothing")
+
+        self.assertEqual((0, ["Renewal accepted"]), renew("none"))
+        self.assertEqual((0, ["Renewal accepted"]), renew("none"), "The same operation replays idempotently")
+        self.assertEqual([["4", "", "", "5", "2"]], position(), "The renewal reopens the same round")
+        # The installation's pump keeps continuing the run; without the recovery it neither sends nor registers.
+        pumped = driver("resume")
+        self.assertEqual((6, [["1"]], [["4", "", "", "5", "2"]]), (len(calls), review_jobs(), position()),
+                         self.stages(pumped.stdout))
+        env["FIXTURE_UNCERTAIN_DISPATCH"] = unsent
+        registered = driver("recover-uncertain-stage")
+        self.assertEqual(77, registered.returncode, [line for line in registered.stdout.splitlines() if line.startswith("Recovery ")])
+        self.assertEqual(88, driver("recover-uncertain-stage").returncode, "One successor only")
+        self.assertEqual((6, [["2"]]), (len(calls), review_jobs()), "Successor registration does not send")
+        self.assertEqual("Durable checkpoint Verifying/Verify (None)", run("resume", 75))
+        verified = json.loads(run("resume", 0))
+        self.assertEqual(list(range(7)), [call["ordinal"] for call in calls], "Only the unsent review was requested again")
+        self.assertEqual(calls[5]["promptBytes"], calls[6]["promptBytes"], "The successor sends the same request")
+        self.assertEqual([calls[4]["dispatch"], calls[6]["dispatch"]], [verified["AuthorDispatch"], verified["ReviewDispatch"]])
+        self.assertEqual(history, retained(), "The unsent review keeps its history and zero settlement")
+        print("A later review that was never sent was renewed and retried once, and the run finished.", flush=True)
+        trace = dict(scenario="typed-native-unsent-review", expect=EXPECT, exit=0, revision=self.revision(),
                      calls=calls, jobs=self.jobs(run_id, 0), events=self.events(run_id, 0))
         self.record(trace)
         return trace
@@ -2089,14 +2221,14 @@ class InflightScenario(funded.FundedImportedBuild):
                     case.assertEqual("/v1/dedicated-subscription", self.path)
                     case.assertEqual("Bearer qualified-fixture-token", self.headers["Authorization"])
                     raw = self.rfile.read(int(self.headers["Content-Length"]))
-                    if ((case.recover_and_publish or case.refuse_author or case.uncertain_revision) and
+                    if ((case.recover_and_publish or case.refused_call is not None or case.uncertain_revision) and
                             self.headers.get_content_type() ==
                             "application/vnd.confluxor.subscription-outcome+json"):
                         binding = json.loads(raw)
                         dispatch = binding["dispatch"]
                         case.assertTrue(state["bindings"].get(dispatch) == binding)
                         state["lookups"].append(dispatch)
-                        if case.composite or case.refuse_author:
+                        if case.composite or case.refused_call is not None:
                             outcome = state["lookup_outcome"](raw)
                             state["outcome_results"].append((dispatch, outcome is not None))
                             if outcome is not None:
@@ -2108,7 +2240,7 @@ class InflightScenario(funded.FundedImportedBuild):
                         return
                     permit = json.loads(raw)
                     dispatch = permit["scope"]["dispatch"]
-                    if case.recover_and_publish or case.refuse_author or case.uncertain_revision:
+                    if case.recover_and_publish or case.refused_call is not None or case.uncertain_revision:
                         state["bindings"][dispatch] = permit["dispatchBinding"]
                     prompt = read_stage_request(permit["prompt"])
                     ordinal = len(state["calls"])
@@ -2117,6 +2249,8 @@ class InflightScenario(funded.FundedImportedBuild):
                     position = ordinal - 1 if case.uncertain_revision and ordinal > dropped else ordinal
                     # So is the round whose first answer was larger than its limit.
                     position = ordinal - 1 if case.output_limited and ordinal > 4 else position
+                    # And the review that was refused before it was sent.
+                    position = ordinal - 1 if case.unsent_review and ordinal > case.refused_call else position
                     if case.large_native:
                         case.assertLess(position, 2 + 2 * case.revision_rounds)
                         expected_stage = ("author-v3", "review-v3")[position % 2]
@@ -2164,7 +2298,7 @@ class InflightScenario(funded.FundedImportedBuild):
                         body, status, sender_diagnostics = case.large_native_receipt(state, call, raw, permit, prompt,
                                                                                      position)
                         call["senderStatus"] = status
-                        if status != 0 and not (case.refuse_author and ordinal == 0):
+                        if status != 0 and ordinal != case.refused_call:
                             state["failures"].append(f"Native sender status {status}, diagnostics {sender_diagnostics}")
                         self.reply(call, t0, body)
                     except (AssertionError, KeyError, ValueError, OSError, subprocess.TimeoutExpired) as failure:
@@ -2453,7 +2587,7 @@ class InflightScenario(funded.FundedImportedBuild):
                          content=[dict(type="output_text", text=output)])]))
         event = ("data: " + json.dumps(upstream) + "\n\n").encode()
         delay = 122000 if authored and not self.carry_author else 0
-        if self.refuse_author and ordinal == 0:
+        if len(state["calls"]) - 1 == self.refused_call:
             epoch = uuid.UUID(state["sender"]["epoch"])
             self.query("UPDATE orchestration.subscription_sender_authority SET enabled=false "
                        f"WHERE authority_epoch='{epoch}' RETURNING enabled")
@@ -2828,6 +2962,7 @@ class TypedNativeUnsentAuthorBlocks(InflightScenario):
     typed = True
     large_native = True
     refuse_author = True
+    refused_call = 0
 
     def test_unsent_author_blocks_after_its_recovery_window(self):
         self.scenario("typed-native-unsent-author", launch=7, reply_at=0, lead_ms=0)
@@ -2900,6 +3035,21 @@ class TypedNativeLapsedRound(InflightScenario):
 
     def test_a_renewal_continues_with_the_unregistered_round(self):
         self.scenario("typed-native-lapsed-round", launch=7, reply_at=0, lead_ms=0)
+
+
+class TypedNativeUnsentReview(InflightScenario):
+    """The review of the second revision round is refused before it is sent. The blocked run is renewed without naming a
+    dispatch and one approved recovery retries exactly that review."""
+    typed = True
+    large_native = True
+    carry_author = True
+    revision_rounds = 3
+    accepted_round = 2
+    unsent_review = True
+    refused_call = 5
+
+    def test_a_renewal_and_one_recovery_retry_a_later_review_that_was_never_sent(self):
+        self.scenario("typed-native-unsent-review", launch=7, reply_at=0, lead_ms=0)
 
 
 class TypedNativeInputBlockedRound(TypedNativeLapsedRound):

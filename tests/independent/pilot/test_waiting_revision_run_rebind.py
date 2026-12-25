@@ -8,7 +8,8 @@ Two shapes the rebind history guard must accept, and only as described:
 2. A Build run at a revision stage of any round that was never registered: its grant lapsed first (the lifecycle stays
    Revising or Reviewing) or the scheduler blocked it on a pinned deadline. Every attempt belongs to an earlier stage and is settled (or is such an unresolved request). It sends
    nothing until an admitted stage renewal proves continuity under the new qualification. The waiting stage may itself
-   have an attempt only when that attempt is confirmed output-limited, and the run is blocked on it or retired it.
+   have an attempt only when that attempt is confirmed output-limited, and the run is blocked on it or retired it, or
+   when the sender attested it as never sent and the run is open or blocked on a pinned deadline.
 
 Run only with an authorized stopped pilot (or a verified cold copy of one) and an owner-private evidence directory. The
 history must hold a failed run with an unresolved request, and a failed run with settled stages only, which the second
@@ -168,7 +169,20 @@ try:
                 f"jsonb_build_object('Job',job_id,'Dispatch',dispatch_id)) FROM {jobs} {on(job)})) {on(settled)} AND job_version="
                 f"(SELECT max(job_version) FROM {EVENTS} {on(settled)})"]
 
+    not_sent = f"'build-not-sent:'||replace((SELECT dispatch_id::text FROM {jobs} {on(reviewed)}),'-','')"
+    zero = f"UPDATE {settlements} SET observations='[]'::jsonb {on(reviewed)}"
+
+    def unsent(reference=not_sent, start=None):
+        """The settled run's last review becomes an attested non-send of the stage the run waits at."""
+        return [*(start or waiting(stage=REVIEW_REVISION, ordinal=1, resume=REVIEWING)),
+                f"DELETE FROM {OUTPUTS} {on(reviewed)}", zero,
+                f"UPDATE {reservations} SET held_amount=0, actual_amount=0 {on(reviewed)}",
+                f"UPDATE {settlements} SET evidence_reference={reference} {on(reviewed)} AND terminal_confirmed"]
+
     accepted = {
+        "unsent": unsent(),
+        "unsent-run-deadline": unsent(start=waiting(stage=REVIEW_REVISION, ordinal=1, resume=REVIEWING, reason=RUN_DEADLINE)),
+        "unsent-lapsed": unsent(start=lapsed(stage=REVIEW_REVISION, ordinal=1, state=REVIEWING)),
         "output-limited": limited(),
         "output-limited-retired": retired(),
         "waiting-after-a-failed-check": [*waiting(), *returned(settled)],
@@ -199,6 +213,22 @@ try:
                               f"{on(successor)} AND reservation_class=2 AND reserved_amount>0"],
         "finished-claim-used": returned(finished, actual="1"),
         "finished-claim-without-its-reservation": returned(finished, claims=2),
+        # The attested non-send of the waiting stage.
+        "unsent-input-block": unsent(start=waiting(stage=REVIEW_REVISION, ordinal=1, resume=REVIEWING, reason=INPUT_LIMIT)),
+        "unsent-other-settlement": unsent("'execution:'||replace(gen_random_uuid()::text,'-','')"),
+        "unsent-other-dispatch": unsent("'build-not-sent:'||replace(gen_random_uuid()::text,'-','')"),
+        "unsent-reporting-usage": [*unsent(), f"UPDATE {settlements} SET observations="
+                                   f"'[{{\"Amount\": 1, \"Resource\": {{\"Kind\": 5}}}}]'::jsonb {on(reviewed)}"],
+        "unsent-used": [*unsent(), f"UPDATE {reservations} SET actual_amount=1 {on(reviewed)} AND reserved_amount>1"],
+        "unsent-holding": [*unsent(), f"UPDATE {reservations} SET settlement_basis=3, held_amount=reserved_amount, "
+                           f"actual_amount=NULL {on(reviewed)} AND reservation_class=2 AND reserved_amount>0"],
+        "unsent-unconfirmed": [*unsent(), f"UPDATE {jobs} SET terminal_confirmed=false {on(reviewed)}"],
+        "unsent-unresolved": [*unsent(), f"UPDATE {jobs} SET state={RECONCILIATION}, reason={UNCERTAIN}, "
+                              f"terminal_confirmed=false {on(reviewed)}"],
+        "unsent-foreign-provider": [*unsent(), f"UPDATE {jobs} SET provider_id='independent-foreign-provider' {on(reviewed)}"],
+        "unsent-later-attempt": [*unsent(), f"UPDATE {runs} SET stage={AUTHOR_REVISION}, resume_to={REVISING} "
+                                 f"WHERE run_id='{settled}'"],
+        "unsent-with-output": [step for step in unsent() if not step.startswith("DELETE")],
         # The confirmed output-limited attempt of the waiting stage.
         "output-limited-other-block": limited(reason=EXECUTION_DEADLINE),
         "output-limited-input-block": limited(reason=INPUT_LIMIT),

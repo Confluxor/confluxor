@@ -1,5 +1,12 @@
 # Changelog
 
+- Continue a Build run whose current stage was refused before it was sent. When the
+  sender attested every attempt of that stage as never sent, an admitted stage renewal
+  without a dispatch now reopens the stage. One approved recovery then registers the
+  successor. The Host can rebind the sender to such a run. Previously both refused it,
+  and a run blocked at a revision stage could not continue after a credential refresh.
+  An attempt that was sent, reports usage, holds capacity or has an output is still
+  refused. No migration is needed.
 - Read normally worded reviews in a qualified personal Build. A finding longer than
   512 characters, one with line breaks, or a ninth finding made the whole review
   invalid and ended the run as `ReviewRejected`, although the reviewer was never told

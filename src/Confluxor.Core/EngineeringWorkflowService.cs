@@ -89,7 +89,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
     /// naming that attempt's dispatch, or returns a scope-only reason code for the refusal. The renewal only prepares
     /// a retry: the attempt keeps its uncertain outcome and accounting, and a separate recovery with the operator's
     /// explicit uncertain-predecessor authorization registers the successor. Without a dispatch, the current stage must
-    /// never have been registered (its authority lapsed first), and the run simply continues with it. In a run that is
+    /// never have been registered (its authority lapsed first), and the run simply continues with it. If its attempts were
+    /// all attested as never sent, an ordinary approved recovery of the latest one must follow. In a run that is
     /// blocked because the named attempt's response was confirmed larger than its limit, the renewal retires that
     /// attempt instead, and the run continues with the same stage as its next attempt, without a separate recovery.
     /// </summary>
