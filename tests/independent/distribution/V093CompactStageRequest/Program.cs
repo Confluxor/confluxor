@@ -252,13 +252,13 @@ var personalLimit = new string('a', 262144 - personalOverhead);
 Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, personalLimit, personal, personalBuild: true) == SubscriptionPayloadFit.Fits &&
     ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, personalLimit + "a", personal, personalBuild: true) ==
         SubscriptionPayloadFit.ExceedsLimit, "the personal 262144-byte wire limit is exact");
-var largest = new SubscriptionInputLimits(65536, 524288);
-var largestInput = new string('a', 524288 - personalOverhead);
+var largest = new SubscriptionInputLimits(65536, 786432);
+var largestInput = new string('a', 786432 - personalOverhead);
 Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, largestInput, largest, personalBuild: true) == SubscriptionPayloadFit.Fits &&
     ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, largestInput + "a", largest, personalBuild: true) == SubscriptionPayloadFit.ExceedsLimit &&
-    ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, "a", new(65536, 524289), personalBuild: true) == SubscriptionPayloadFit.Invalid &&
+    ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, "a", new(65536, 786433), personalBuild: true) == SubscriptionPayloadFit.Invalid &&
     ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, "a", largest) == SubscriptionPayloadFit.Invalid,
-    "the largest personal request is exactly 524288 bytes, and only a personal Build route may select it");
+    "the largest personal request is exactly 786432 bytes, and only a personal Build route may select it");
 var mostWords = string.Join(' ', Enumerable.Repeat("w", 65536));
 Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, mostWords, largest, personalBuild: true) == SubscriptionPayloadFit.Fits &&
     ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, mostWords + " w", largest, personalBuild: true) == SubscriptionPayloadFit.ExceedsLimit,
@@ -335,8 +335,8 @@ var quotePermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(quotePr
 Check(ProviderPreventiveLimits.LocalSubscriptionPayloadFit(model, quotePrompt, routeLimit, personalBuild: true) == SubscriptionPayloadFit.Fits &&
     quotePermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(routeLimit.MaximumSerializedBytes),
     $"a quote-heavy request at the limit has a permit within PermitBytes ({quotePermit.Length} bytes)");
-var largestPermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(new string('<', 524288 - personalOverhead)));
-Check(largestPermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(524288),
+var largestPermit = DedicatedSubscriptionHandoff.SerializePermit(PermitFor(new string('<', 786432 - personalOverhead)));
+Check(largestPermit.Length <= PersonalBuildTechnicalBounds.PermitBytes(786432),
     $"the largest personal request has a permit within PermitBytes ({largestPermit.Length} bytes)");
 // The permit stays strictly escaped where JSON requires it and where the sender's line-oriented logs could be affected.
 var hostile = DedicatedSubscriptionHandoff.SerializePermit(PermitFor("a\u0000b\n\u2028\u2029\"\\😀\ue000"));

@@ -222,8 +222,8 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         token.ThrowIfCancellationRequested();
         if (!process.Start()) throw new IOException("Docker start helper unavailable.");
         // Only the end of each stream is kept, and only for a caller that can return a failed candidate for revision.
-        var output = job.FailedCheckOutput is null ? null : new OutputTail(3072);
-        var errors = job.FailedCheckOutput is null ? null : new OutputTail(3072);
+        var output = job.FailedCheckOutput is null ? null : new OutputTail(job.FailedCheckOutputBytes);
+        var errors = job.FailedCheckOutput is null ? null : new OutputTail(job.FailedCheckOutputBytes);
         var drain = Task.WhenAll(DiscardBoundedAsync(process.StandardOutput.BaseStream, outputBudget, output),
             DiscardBoundedAsync(process.StandardError.BaseStream, outputBudget, errors));
         try

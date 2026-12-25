@@ -1392,3 +1392,33 @@ A new run can now be sealed with `"reviewHistory": true` in its `buildPolicy`. I
 
 `CompactRevisionChecks` covers the policy identity, order and bound.
 `TypedNativeContinuedRun` covers a continued run's findings and the growth within a run.
+
+# Checks before the review and text around excerpts (25 December 2026)
+
+Replacement K received all earlier findings. It made 18 requests without a technical
+fault, and its last review again asked for changes. Its last candidate was then rebuilt
+from the stored answers and run in the pinned verifier image, offline. The `offline-help`
+check passed. The `regression-and-docs` check failed: 31 of 79 tests. Most of these tests
+expected output that a function outside the writable excerpt never writes. Authors and
+reviewers could not see that function, and no review had seen a test result.
+
+Two optional fields of the `buildPolicy` correct this. Both need `compactRevisions`, are
+omitted when false and are part of the policy digest.
+
+| Field | Effect |
+| --- | --- |
+| `candidateChecks` | The required checks run on each candidate before its review. The reviewer and the next author receive the result of exactly that candidate. A failed check withholds approval. |
+| `excerptContext` | Every author and reviewer receives the original text before and after each writable excerpt. No grant covers it. |
+
+- The checks run in the same contained verifier, without a verification claim. The checks
+  after an approval, their claims and the final evidence do not change.
+- `orchestration.engineering_candidate_checks` (migration 61/1061) keeps the first result
+  of each round. The runtime can only add rows. A continuation reads the stored result.
+- If the verifier is unavailable, nothing is recorded and no review is sent. The run is
+  deferred. A check that uses its whole time is recorded as incomplete and not passed.
+- The largest personal request is now 786,432 bytes, because a continued candidate with
+  its history already used 504,000 of 524,288. A route must still select its own limit.
+
+`CompactRevisionChecks` covers identity, bounds and the exact surrounding text.
+`TypedNativeCheckedCandidates` covers an accepted candidate with a failed check, its
+correction, and the reuse of stored results across processes.

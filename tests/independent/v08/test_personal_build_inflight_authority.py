@@ -863,6 +863,7 @@ class InflightScenario(funded.FundedImportedBuild):
     lapsed_round = False
     # The reviewer accepts every candidate; the contained check fails the ones before `accepted_round` (all when None).
     failed_checks = False
+    checked_candidates = False
     # The lapsed round is recorded as blocked on an input limit instead of a deadline.
     input_blocked = False
     # The second revision's first answer exceeds the sealed response limit; its renewal retires it and later revisions
@@ -984,7 +985,7 @@ class InflightScenario(funded.FundedImportedBuild):
         checker = journey._BOUNDARY_CHECK.replace(
             'exec(compile(source.read(), path, "exec"), namespace)',
             'exec(compile(source.read().split(bytes([96])*3)[1][7:], path, "exec"), namespace)')
-        if self.failed_checks:
+        if self.failed_checks or self.checked_candidates:
             checker = checker.replace("sys.exit(1)", 'sys.exit(f"FAIL in_range({value}, 0, 2): expected {expected}, got {result.stdout}")')
         docker_config, ownership = self.docker_config, self.local / "ownership"
         if self.carry_author:
@@ -1939,6 +1940,8 @@ class InflightScenario(funded.FundedImportedBuild):
         before = retained()
         self.assertEqual(["12", "1"], before[0][0][:2])
         policy["buildPolicy"]["continuePredecessor"] = policy["buildPolicy"]["reviewHistory"] = True
+        if self.checked_candidates:
+            policy["buildPolicy"].update(candidateChecks=True, excerptContext=True)
         profile_pin = journey._local_policy(profile_file.with_name("qualified-replacement-profiles.json"),
                                             dict(version=1, policies=[policy]))
         env.update({"CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE": str(profile_file.with_name("qualified-replacement-profiles.json")),
@@ -1972,6 +1975,12 @@ class InflightScenario(funded.FundedImportedBuild):
             self.assertEqual(["revise"] * rounds + ["accept"], [self.query(
                 "SELECT disposition FROM observability.review_observations "
                 f"WHERE run_id='{replacement}' AND dispatch_id='{uuid.UUID(call['dispatch'])}'")[0][0] for call in calls[5::2]])
+        checked = "SELECT to_regclass('orchestration.engineering_candidate_checks') IS NOT NULL"
+        self.assertEqual([["t"]], self.query(checked))
+        recorded = self.query("SELECT ordinal, author_dispatch, passed FROM orchestration.engineering_candidate_checks "
+                              f"WHERE run_id IN ('{rejected}', '{replacement}') ORDER BY ordinal")
+        self.assertEqual([[str(number), str(uuid.UUID(calls[4 + 2 * number]["dispatch"])), "t" if answer == "final" else "f"]
+                          for number, answer in enumerate(self.continuation)] if self.checked_candidates else [], recorded)
         self.assertEqual(before, retained(), "The rejected run and its accounting are unchanged")
         print("A replacement continued from the last candidate of a rejected run.", flush=True)
         trace = dict(scenario="typed-native-continued-" + "-".join(self.continuation), expect=EXPECT, exit=0,
@@ -1983,6 +1992,7 @@ class InflightScenario(funded.FundedImportedBuild):
     def compact_author(self, state, prompt, ordinal):
         """The synthetic author of a run sealed with compact revisions, and the unapplied list its next readers must see."""
         self.assert_history(state, prompt)
+        self.assert_checks(state, prompt, None if ordinal == 0 or "replaced" not in state else False)
         grant, = prompt["writable"]
         number, base = ordinal // 2, dict(path=local.SOURCE_PATH, beforeSha256=grant["beforeSha256"])
         continuing = "replaced" in state
@@ -2023,8 +2033,20 @@ class InflightScenario(funded.FundedImportedBuild):
             self.assertEqual(["error", "error"] + ["warning"] * own,
                              [finding["severity"] for entry in listed["reviews"] for finding in entry["findings"]])
 
+    def assert_checks(self, state, prompt, passed):
+        """Only a run sealed with candidate checks states them: the result of exactly the supplied candidate."""
+        checks = prompt.get("candidateChecks")
+        self.assertEqual(self.checked_candidates and passed is not None, checks is not None)
+        if checks:
+            self.assertEqual(passed, checks["passed"])
+            self.assertEqual(hashlib.sha256(checks["report"].encode()).hexdigest(), checks["reportSha256"])
+            self.assertEqual(not passed, "FAIL in_range(2, 0, 2): expected b'False\\n', got b'True\\n'" in checks["report"])
+            if "diff" in prompt:
+                self.assertEqual(prompt["diff"].lower(), checks["candidate"].lower())
+
     def compact_review(self, state, prompt, ordinal):
         self.assert_history(state, prompt)
+        self.assert_checks(state, prompt, self.continuation[ordinal // 2] == "final" if "replaced" in state else None)
         number = ordinal // 2
         self.assertEqual(state["candidate"], prompt["edits"][0]["utf8"], "The reviewer judges the resulting candidate")
         continuing = "replaced" in state
@@ -2036,9 +2058,11 @@ class InflightScenario(funded.FundedImportedBuild):
             self.assertIn("previousReview", prompt["unchangedCandidate"])
         # The engine must continue after an accept of a partial candidate and a reject of an unchanged one.
         disposition = {None: "revise", "short": "revise", "partial": "accept", "missing": "reject", "final": "accept"}[answer]
+        if continuing and self.checked_candidates:
+            disposition = "accept"     # Only the failed check withholds the approval of a completely applied candidate.
         # Longer than the former undisclosed limit of 512 characters, and on several lines, as real reviewers write.
         self.assertIn("at most 1000 characters", prompt["responseContract"])
-        if continuing and answer == "partial":
+        if continuing and answer != "final" and disposition == "accept":
             return disposition, [dict(severity="warning", path=local.SOURCE_PATH, finding="Kept for the next round.", requestedChange="Look again.")]
         return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
             finding="Upper endpoint included.\n" + "The interval must exclude it. " * 30,
@@ -3226,6 +3250,13 @@ class TypedNativeContinuedRun(TypedNativeCompactRevisions):
     revision_rounds = 1
     compact = ("short",)
     continuation = ("partial", "final")
+
+
+class TypedNativeCheckedCandidates(TypedNativeContinuedRun):
+    """The replacement runs its check before each review. The reviewer accepts a wrong candidate; the engine does not, the
+    next author receives the failure, and the corrected candidate passes before its review and again before completion."""
+    continuation = ("short", "final")
+    checked_candidates = True
 
 
 class TypedNativeContinuedDamaged(TypedNativeContinuedRun):

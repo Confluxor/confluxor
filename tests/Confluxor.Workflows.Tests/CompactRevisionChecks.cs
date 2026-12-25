@@ -56,9 +56,40 @@ internal static class CompactRevisionChecks
             (compact with { CompactRevisions = false, ReviewHistory = true }).Validate().Contains(nameof(BuildExecutionPolicy.ReviewHistory)),
             "the review history is a sealed choice that needs compact revisions");
         CheckReviewHistory();
+        foreach (var (extended, name) in new[] { (informed with { CandidateChecks = true }, "candidateChecks"), (informed with { ExcerptContext = true }, "excerptContext") })
+            Require(extended.Validate().IsEmpty && extended != informed && extended.Digest() != informed.Digest() &&
+                Encoding.UTF8.GetString(extended.CanonicalBytes()) == Encoding.UTF8.GetString(informed.CanonicalBytes())[..^1] + $",\"{name}\":true}}" &&
+                JsonSerializer.Deserialize<BuildExecutionPolicy>(extended.CanonicalBytes(), options) == extended &&
+                !(extended with { CompactRevisions = false, ContinuePredecessor = false, ReviewHistory = false }).Validate().IsEmpty,
+                name + " is a sealed choice that needs compact revisions, and no other policy changes");
+        CheckCandidateChecks();
         Require(Sha(GeneratedBuildPolicy.RevisionResponseContract) == "fc76857d66277d0e49e123af781cb45a080fdc9ef94d95ba52558730a54eb4de",
             "the contract of a run without the field keeps its exact text");
         Console.WriteLine("PASS sealed compact revision policy");
+    }
+
+    private static void CheckCandidateChecks()
+    {
+        ImmutableArray<EngineeringCheckEvidence> checks = [new("first", 0), new("second", 1)];
+        var report = BuildVerificationFailure.Describe(checks, new Dictionary<string, string>
+            { ["second"] = new string('x', 90000) + " last line" }, BuildCandidateChecks.MaximumReportBytes);
+        var result = new BuildCandidateChecks(BuildStageRole.MaximumRevisionRounds, new string('a', 64), Guid.NewGuid(), false, report);
+        Require(result.Valid && report.Length > BuildVerificationFailure.MaximumReportBytes && report.EndsWith(" last line", StringComparison.Ordinal) &&
+            report.Contains("check first: Passed (exit 0)"), "the report keeps the end of a failed check within its own bound");
+        Require(!(result with { Ordinal = BuildStageRole.MaximumRevisionRounds + 1 }).Valid && !(result with { AuthorDispatch = Guid.Empty }).Valid &&
+            !(result with { Report = new string('z', BuildCandidateChecks.MaximumReportBytes + 1) }).Valid && !(result with { Report = "" }).Valid,
+            "a late, unbound, oversized or empty result is refused");
+
+        const string path = "src/File.cs";
+        ImmutableArray<byte> source = [.. Encoding.UTF8.GetBytes("before\nEDIT\nafter é")];
+        var files = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add(path, source);
+        var policy = new GeneratedBuildPolicy(new(Guid.NewGuid(), "revision",
+            ImmutableDictionary<string, string>.Empty.Add(Guid.NewGuid().ToString("D"), new string('a', 64)), files, files, ["check"],
+            TimeSpan.FromSeconds(30)), [path]) { ProposalVersion = 3, RemoteWorkspacePaths = true, VerificationPolicyDigest = new string('b', 64) };
+        var shown = (policy with { WritableExcerpts = ImmutableDictionary<string, BuildTextExcerpt>.Empty.Add(path, new(7, 5)) })
+            .DescribeExcerptContext()!["files"]!.AsArray().Single()!;
+        Require((string?)shown["path"] == path && (string?)shown["before"] == "before\n" && (string?)shown["after"] == "after é" &&
+            policy.DescribeExcerptContext() is null, "the context is exactly the text that no grant covers");
     }
 
     private static void CheckReviewHistory()
@@ -82,7 +113,7 @@ internal static class CompactRevisionChecks
 
     private static void CheckBounds()
     {
-        const int request = 524288, stored = 262144, response = 262144;
+        const int request = 786432, stored = 262144, response = 262144;
         var policy = Policy();
         Require((policy with { MaximumInputBytes = request, MaximumFinalOutputBytes = response }).Validate().IsEmpty &&
             (policy with { MaximumInputBytes = request + 1 }).Validate().Contains("MaximumInputBytes") &&

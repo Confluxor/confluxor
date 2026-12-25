@@ -45,6 +45,21 @@ public sealed record BuildExecutionPolicy(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReviewHistory { get; init; }
 
+    /// <summary>
+    /// The required checks run on every candidate before its review. The reviewer and the next author receive the bounded
+    /// result, and a candidate with a failed check is never approved. The checks after an approval still run. A policy
+    /// sealed without it keeps its serialized form and digest.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CandidateChecks { get; init; }
+
+    /// <summary>
+    /// Authors and reviewers also receive the original text around every writable excerpt, which stays read-only. A policy
+    /// sealed without it keeps its serialized form and digest.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExcerptContext { get; init; }
+
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
     public int MaximumProviderExecutionSeconds()
@@ -73,6 +88,7 @@ public sealed record BuildExecutionPolicy(
         MaximumStreamBytes == other.MaximumStreamBytes && MaximumRunUsd == other.MaximumRunUsd &&
         MaximumDailyUsd == other.MaximumDailyUsd && MaximumRevisionRounds == other.MaximumRevisionRounds && CompactRevisions == other.CompactRevisions &&
         ContinuePredecessor == other.ContinuePredecessor && ReviewHistory == other.ReviewHistory &&
+        CandidateChecks == other.CandidateChecks && ExcerptContext == other.ExcerptContext &&
         Stages.IsDefault == other.Stages.IsDefault && (Stages.IsDefault || Stages.SequenceEqual(other.Stages));
 
     public override int GetHashCode() => HashCode.Combine(Version, RunSeconds, ApprovalSeconds,
@@ -96,6 +112,8 @@ public sealed record BuildExecutionPolicy(
         Require(!CompactRevisions || MaximumRevisionRounds > 0, nameof(CompactRevisions));
         Require(!ContinuePredecessor || CompactRevisions, nameof(ContinuePredecessor));
         Require(!ReviewHistory || CompactRevisions, nameof(ReviewHistory));
+        Require(!CandidateChecks || CompactRevisions, nameof(CandidateChecks));
+        Require(!ExcerptContext || CompactRevisions, nameof(ExcerptContext));
         var stages = Enum.GetValues<BuildStage>();
         Require(!Stages.IsDefault && Stages.Length == stages.Length, nameof(Stages));
         if (Stages.IsDefault || Stages.Length != stages.Length) return violations.ToImmutable();

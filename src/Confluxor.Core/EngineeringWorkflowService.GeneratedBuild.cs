@@ -98,6 +98,10 @@ public sealed partial class EngineeringWorkflowService
         var failures = durableQualifiedBuild && localVerification && structuredWorkspaceReview
             ? storage as IBuildVerificationFailureStore : null;
         BuildVerificationFailure? failedChecks = null;
+        // Checks before the review are a sealed choice of a durable imported Build with contained local verification.
+        var candidateChecks = checkpoint.Inputs.ChecksCandidates ? storage as IBuildCandidateCheckStore : null;
+        if (checkpoint.Inputs.ChecksCandidates && (candidateChecks is null || failures is null || parallel)) return Unavailable();
+        if (checkpoint.Inputs.StatesExcerptContext && policy.DescribeExcerptContext() is { } context) authorInput["excerptContext"] = context;
         ReviewedBuild? preview = null;
         EngineeringBuildJob candidate = tree;
         string candidateDigest;
@@ -177,6 +181,18 @@ public sealed partial class EngineeringWorkflowService
                 !(authorRole == "author" && legacyAdoption is not null) &&
                 await AcceptOutputAsync(authorRole, authorStageJob?.Work.Id, authorDispatch, authorResponse,
                     BuildRunEventKind.StageSucceeded) is { } authorPause) return authorPause;
+            BuildCandidateChecks? checkedCandidate = null;
+            if (candidateChecks is not null)
+            {
+                checkedCandidate = await candidateChecks.ReadBuildCandidateChecksAsync(intent!, round, token);
+                if (checkedCandidate is null)
+                {
+                    if (await CheckCandidateAsync() is not { } result) return new(SchedulingStatus.Deferred, Job: parent);
+                    checkedCandidate = await candidateChecks.RecordBuildCandidateChecksAsync(intent!, result, token);
+                }
+                if (checkedCandidate is not { Valid: true } || checkedCandidate.AuthorDispatch != authorDispatch ||
+                    !string.Equals(checkedCandidate.CandidateDigest, candidateDigest, StringComparison.OrdinalIgnoreCase)) return Unavailable();
+            }
             var edits = DescribeEdits(changed);
             JsonObject reviewerInput;
             if (policy.ProposalVersion == 2)
@@ -194,6 +210,9 @@ public sealed partial class EngineeringWorkflowService
 
             if (OperatorReviewEvidence() is { } reviewEvidence) reviewerInput["operatorEvidence"] = reviewEvidence;
             if (failedChecks is not null) reviewerInput["failedChecks"] = failedChecks.Evidence();
+            if (authorInput["excerptContext"] is { } surrounding) reviewerInput["excerptContext"] = surrounding.DeepClone();
+            if (checkedCandidate is not null)
+                reviewerInput["candidateChecks"] = checkedCandidate.Evidence(BuildCandidateChecks.ReviewerNotice);
             if (RevisedBuildCandidate.Describe(unapplied) is { } leftOut) reviewerInput["unappliedEdits"] = leftOut;
             if (compactRevision && unchanged)
                 reviewerInput["unchangedCandidate"] = new JsonObject
@@ -217,7 +236,8 @@ public sealed partial class EngineeringWorkflowService
             history = history.Add(decision?.Findings);
             // The engine decides this, not the reviewer: the recorded decision is a revision request, so neither the
             // lifecycle nor the final candidate evidence can treat this diff as approved.
-            var overridden = withheld && (decision?.Disposition == "accept" || unchanged && decision?.Disposition == "reject");
+            var overridden = withheld && (decision?.Disposition == "accept" || unchanged && decision?.Disposition == "reject") ||
+                checkedCandidate is { Passed: false } && decision?.Disposition == "accept";
             if (overridden) decision = decision!.WithholdApproval(unapplied.IsEmpty ? changed.First() : unapplied[0].Path);
             if (!await RecordReviewAsync(decision?.Disposition ?? "invalid", decision?.Findings ?? [])) return Unavailable();
             if (stageOutputs is not null && await AcceptOutputAsync(reviewRole, reviewer.Status.Job?.Work.Id, reviewDispatch, reviewer.Response,
@@ -248,7 +268,29 @@ public sealed partial class EngineeringWorkflowService
             if (RevisedBuildCandidate.Describe(unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
             if (failedChecks is not null) authorInput["failedChecks"] = failedChecks.Evidence();
+            if (checkedCandidate is not null)
+                authorInput["candidateChecks"] = checkedCandidate.Evidence(BuildCandidateChecks.AuthorNotice);
             StateReviewHistory(authorInput, history, BuildReviewHistory.AuthorNotice);
+        }
+
+        // Contained, offline and without a claim: it proposes evidence for the review and never completes the run. Null when
+        // the authority or the container engine is not available, so that a later continuation tries again.
+        async Task<BuildCandidateChecks?> CheckCandidateAsync()
+        {
+            var output = new Dictionary<string, string>(StringComparer.Ordinal);
+            var timeout = TimeSpan.FromSeconds(intent!.Intent.Policy.BuildPolicy!.Stage(BuildStage.Verify).StartToCloseSeconds);
+            var started = clock.GetTimestamp();
+            var result = await EngineeringBuild.RunWithDiffAsync(verifier, candidate with
+            {
+                Timeout = timeout, FailedCheckOutput = (name, text) => output[name] = text,
+                FailedCheckOutputBytes = BuildCandidateChecks.MaximumReportBytes
+            }, async ct => VerificationAuthorityCurrent() && await SourceCurrentAsync(ct), token);
+            if (result is null || result.Candidate.DiffDigest != candidateDigest) return null;
+            // A check that used its whole time is a result of this candidate; any other missing outcome is not.
+            if (result.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete) &&
+                clock.GetElapsedTime(started) < timeout) return null;
+            return new(round, candidateDigest, authorDispatch, result.Candidate.RequiredChecksPassed(admitted.Step.RequiredChecks),
+                BuildVerificationFailure.Describe(result.Candidate.Checks, output, BuildCandidateChecks.MaximumReportBytes));
         }
 
         void StateReviewHistory(JsonObject input, BuildReviewHistory reviews, string notice)

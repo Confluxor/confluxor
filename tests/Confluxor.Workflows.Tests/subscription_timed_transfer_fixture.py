@@ -168,9 +168,9 @@ for args in (
 for name, size, maximum, expected in (
     ("request-default-exact", 262144, 0, "pass"),
     ("request-default-exceeded", 262145, 0, "refused"),
-    ("request-personal-exact", 524288, 524288, "pass"),
-    ("request-personal-exceeded", 524289, 524288, "refused"),
-    ("request-unsupported-bound", 1, 524288 + 8192 + 1, "unsupported"),
+    ("request-personal-exact", 786432, 786432, "pass"),
+    ("request-personal-exceeded", 786433, 786432, "refused"),
+    ("request-unsupported-bound", 1, 786432 + 8192 + 1, "unsupported"),
 ):
     fixture(name, timed, 900, expected, "digest", (size, maximum))
 Path("receipt.json").open("x").write(json.dumps(receipts, indent=2) + "\n")

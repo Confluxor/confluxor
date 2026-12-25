@@ -567,8 +567,8 @@ used without a stored input override.
 
 #### Fixed implementation bounds
 
-- The managed transport limits a request body: 256 KiB by default, and up to 512 KiB
-  (524,288 bytes) for a personal Build route that selects it. The pinned TLS bridge
+- The managed transport limits a request body: 256 KiB by default, and up to 768 KiB
+  (786,432 bytes) for a personal Build route that selects it. The pinned TLS bridge
   has no limit of its own. The personal subscription transfer is bounded by the route's `timeoutSeconds`, at most 900
   seconds, through the bridge's `ox_curl_transfer_revocation_v2`; earlier
   exports keep a fixed 300-second deadline. A route above 300 seconds needs a
@@ -751,7 +751,7 @@ route's active input limits. A workspace change can narrow the deployment
 setting. An explicit empty workspace override list removes workspace overrides.
 
 Migration 49/1049 sets the stored range to 256 KiB. A route may have a larger limit
-of its own, up to 512 KiB, but a stored installation override cannot state one. It
+of its own, up to 768 KiB, but a stored installation override cannot state one. It
 preserves existing deployment events and workspace overrides. After upgrading a
 route, use the authorized operations to revise old explicit restrictions. A
 legacy route still applies its legacy input bound. Both PostgreSQL launch paths

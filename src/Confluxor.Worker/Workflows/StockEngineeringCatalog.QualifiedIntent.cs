@@ -238,7 +238,8 @@ public sealed partial class StockEngineeringCatalog
             Math.Max(0, RevisionEvidenceReserveBytes - Evidence("review") - Evidence("failedChecks")) -
             (request["revisionAnswer"] is JsonValue answer && answer.TryGetValue<string>(out var contract) &&
                 contract == GeneratedBuildPolicy.CompactRevisionResponseContract
-                ? Math.Max(0, UnappliedEditsReserveBytes - Evidence("unappliedEdits")) : 0);
+                ? Math.Max(0, UnappliedEditsReserveBytes - Evidence("unappliedEdits")) : 0) -
+            (request["candidateChecks"] is null ? 0 : Math.Max(0, BuildCandidateChecks.MaximumReportBytes + 1024 - Evidence("candidateChecks")));
         var room = Math.Max(0, edited + (spare > 0 ? spare * 9 / 10 : spare));
         var bounded = (JsonObject)request.DeepClone();
         bounded["editRoom"] = new JsonObject

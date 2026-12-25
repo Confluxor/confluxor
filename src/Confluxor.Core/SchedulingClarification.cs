@@ -93,6 +93,14 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore]
     public bool StatesReviewHistory => EngineeringIntent?.Intent.Policy.BuildPolicy?.ReviewHistory == true;
 
+    /// <summary>Whether the required checks run on every candidate before its review.</summary>
+    [JsonIgnore]
+    public bool ChecksCandidates => EngineeringIntent?.Intent.Policy.BuildPolicy?.CandidateChecks == true;
+
+    /// <summary>Whether authors and reviewers receive the read-only text around every writable excerpt.</summary>
+    [JsonIgnore]
+    public bool StatesExcerptContext => EngineeringIntent?.Intent.Policy.BuildPolicy?.ExcerptContext == true;
+
     /// <summary>The renewal-carried accepted stage for a role after the initial author, if any.</summary>
     public BuildStageCarryover? CarriedStage(string role) => role switch
     {

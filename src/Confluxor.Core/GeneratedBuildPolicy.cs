@@ -486,6 +486,30 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
 
     private string BeforeSha256(string path) => Convert.ToHexString(SHA256.HashData(AuthorBytes(path)));
 
+    /// <summary>The original text before and after every writable excerpt. No grant covers it. Null without excerpts.</summary>
+    public JsonObject? DescribeExcerptContext()
+    {
+        if (WritableExcerpts.IsEmpty) return null;
+        var files = new JsonArray();
+        foreach (var (path, excerpt) in WritableExcerpts.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var original = Baseline.BaseFiles[path].AsSpan();
+            files.Add(new JsonObject
+            {
+                ["path"] = path,
+                ["before"] = StrictUtf8.GetString(original[..excerpt.ByteOffset]),
+                ["after"] = StrictUtf8.GetString(original[(excerpt.ByteOffset + excerpt.ByteLength)..])
+            });
+        }
+        return new JsonObject
+        {
+            ["notice"] = "The original text directly before and after each writable excerpt. It is read-only and stays in the file " +
+                "unchanged: rely on its actual behavior, never edit or repeat it. Every edit of the path replaces or changes " +
+                "only the excerpt between the two parts.",
+            ["files"] = files
+        };
+    }
+
     public JsonObject DescribeWriteGrant(string path)
     {
         var grant = new JsonObject { ["path"] = path,

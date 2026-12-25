@@ -4,8 +4,11 @@ Replacement I used all eight sealed revision rounds, and its last review still a
 for three changes. A replacement run can now be sealed to continue from the last
 candidate of the rejected run it supersedes. Replacement J did so in a live run and also
 ended after eight rounds, because the reviews kept finding other examples of the same
-causes. New runs can be sealed to give authors and reviewers all earlier findings. This
-is implemented and tested offline. Independent verification and the live run remain.
+causes. Replacement K gave authors and reviewers all earlier findings and also ended after
+eight rounds. Running its last candidate offline showed that 31 of its 79 tests failed.
+No review had seen a test result, and code outside the writable excerpt was hidden. New
+runs can be sealed to run the required checks before each review and to show the
+surrounding source. Independent verification and the live run remain.
 
 Replacement G ended `ArtifactIntegrityError` because one quoted text in a revision
 did not match. New runs can be sealed with compact revisions that leave such a

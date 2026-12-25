@@ -45,7 +45,7 @@ public static class PersonalBuildTechnicalBounds
     // bounded by the configured route timeout through the bridge's version 2 revocation transfer, which accepts at most
     // TransportSeconds. Earlier bridge exports keep their fixed FixedNativeTransferSeconds bound, so a longer route
     // requires version 2.
-    public const int RequestBytes = 512 * 1024;
+    public const int RequestBytes = 768 * 1024;
     // The range of a stored administrator override (migration 1049). An override only tightens a route's own limit.
     public const int StoredInputBytes = 256 * 1024;
     public const int TransportSeconds = 900;

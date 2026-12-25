@@ -24,14 +24,15 @@ public sealed record BuildVerificationFailure(int Ordinal, string CandidateDiges
     public string ReportDigest => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Report)));
 
     /// <summary>Every check outcome, then the end of each failed check's captured output within one shared bound.</summary>
-    public static string Describe(ImmutableArray<EngineeringCheckEvidence> checks, IReadOnlyDictionary<string, string> output)
+    public static string Describe(ImmutableArray<EngineeringCheckEvidence> checks, IReadOnlyDictionary<string, string> output,
+        int maximumBytes = MaximumReportBytes)
     {
         var report = new StringBuilder();
         foreach (var check in checks)
             report.Append("check ").Append(check.Name).Append(": ").Append(check.Outcome)
                 .Append(check.ExitCode is { } exit ? FormattableString.Invariant($" (exit {exit})") : "").Append('\n');
         var failed = checks.Where(check => check.Outcome != EngineeringCheckOutcome.Passed).ToArray();
-        var share = (MaximumReportBytes - report.Length) / Math.Max(1, failed.Length);
+        var share = (maximumBytes - report.Length) / Math.Max(1, failed.Length);
         foreach (var check in failed)
         {
             var heading = $"\noutput of {check.Name} (end):\n";

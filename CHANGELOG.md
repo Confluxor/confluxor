@@ -1,5 +1,17 @@
 # Changelog
 
+- Run the required checks on every candidate before its review. Seal `candidateChecks`
+  with `compactRevisions` in the `buildPolicy`. The checks use the same offline verifier,
+  and the reviewer and the next author receive up to 24,576 bytes of the result. A
+  candidate with a failed check is never approved, whatever the reviewer answers, and the
+  checks after an approval still run. Forward migration 61/1061 stores one result per
+  round, so a continuation repeats neither the checks nor a different request.
+- Show authors and reviewers the original text around each writable excerpt. Seal
+  `excerptContext`. The surrounding text stays read-only. Previously code outside the
+  excerpt was invisible, and tests were written against wrong assumptions about it.
+- Raise the largest personal Build request from 524,288 to 786,432 bytes. Route limits do
+  not change by themselves.
+
 - Give revisers and reviewers the findings of all earlier reviews. Seal `reviewHistory`
   with `compactRevisions` in the `buildPolicy`. Previously each author saw only the latest
   review and each reviewer saw none, so a cause with many occurrences came back one

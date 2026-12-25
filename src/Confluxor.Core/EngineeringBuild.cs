@@ -17,6 +17,9 @@ public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
 
     /// <summary>Receives the bounded end of a failed check's output. It never affects an outcome or a digest.</summary>
     public Action<string, string>? FailedCheckOutput { get; init; }
+
+    /// <summary>How much of the end of each output stream <see cref="FailedCheckOutput"/> can receive.</summary>
+    public int FailedCheckOutputBytes { get; init; } = 3072;
 }
 
 public interface IEngineeringBuildBackend
