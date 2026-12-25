@@ -1,3 +1,4 @@
+using Confluxor.Worker.Workflows;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
@@ -62,10 +63,38 @@ internal static class CompactRevisionChecks
                 JsonSerializer.Deserialize<BuildExecutionPolicy>(extended.CanonicalBytes(), options) == extended &&
                 !(extended with { CompactRevisions = false, ContinuePredecessor = false, ReviewHistory = false }).Validate().IsEmpty,
                 name + " is a sealed choice that needs compact revisions, and no other policy changes");
+        var advisory = informed with { CandidateChecks = true, WarningsDoNotBlock = true };
+        Require(advisory.Validate().IsEmpty && advisory != informed with { CandidateChecks = true } &&
+            Encoding.UTF8.GetString(advisory.CanonicalBytes()).EndsWith(",\"candidateChecks\":true,\"warningsDoNotBlock\":true}", StringComparison.Ordinal) &&
+            JsonSerializer.Deserialize<BuildExecutionPolicy>(advisory.CanonicalBytes(), options) == advisory &&
+            (advisory with { CandidateChecks = false }).Validate().Contains(nameof(BuildExecutionPolicy.WarningsDoNotBlock)),
+            "accepting a candidate without errors is a sealed choice that needs the checks before the review");
         CheckCandidateChecks();
+        CheckOpenFindings();
         Require(Sha(GeneratedBuildPolicy.RevisionResponseContract) == "fc76857d66277d0e49e123af781cb45a080fdc9ef94d95ba52558730a54eb4de",
             "the contract of a run without the field keeps its exact text");
         Console.WriteLine("PASS sealed compact revision policy");
+    }
+
+    private static void CheckOpenFindings()
+    {
+        static SourceProposalReview Review(string disposition, params string[] severities) =>
+            new(disposition, [.. severities.Select(severity => new SourceReviewFinding(severity, "a.cs", "wrong\n\there", "fix it"))]);
+        Require(Review("revise", "warning", "info").AcceptWithoutErrors().Disposition == "accept" &&
+            Review("revise", "warning", "error").AcceptWithoutErrors().Disposition == "revise" &&
+            Review("reject", "warning").AcceptWithoutErrors().Disposition == "reject" &&
+            Review("accept").AcceptWithoutErrors().OutstandingRisks().IsEmpty,
+            "only a revision request without an error is accepted; an explicit rejection stays");
+        var risks = (Review("accept", "warning") with { Omitted = 3 }).OutstandingRisks();
+        Require(risks.Length == 2 && risks[0] == "warning: a.cs: wrong here Requested change: fix it" && risks[1].StartsWith("3 further", StringComparison.Ordinal),
+            "every open finding is one line, and findings beyond the kept ones are counted");
+        var longest = new SourceProposalReview("accept", [new("warning", "a.cs", new string('x', 8192), new string('y', 8192))]).OutstandingRisks()[0];
+        Require(longest.Length == 4000 && longest[^1] == '…', "a long finding is shortened visibly");
+
+        var body = GitHubDraftPublisher.DescribeRisks(["one ~~~~ @someone\n<!-- x -->", new string('z', 300)]);
+        Require(GitHubDraftPublisher.DescribeRisks([]) == "" && body.Contains("\n\n~~~~~text\n1. one ~~~~ @someone <!-- x -->\n2.", StringComparison.Ordinal) &&
+            body.EndsWith("\n~~~~~\n\n", StringComparison.Ordinal) && body.Split("~~~~~").Length == 3, "reviewer text cannot close its code block");
+        Require(GitHubDraftPublisher.DescribeRisks([.. Enumerable.Repeat(longest, 8)]).Length < 60000, "the longest list fits a pull request");
     }
 
     private static void CheckCandidateChecks()

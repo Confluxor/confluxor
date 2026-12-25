@@ -167,17 +167,28 @@ public sealed partial class StockEngineeringCatalog : IIntentDraftPublication
             : await selected.Capture.RemoteRepositoryCurrentAsync(admission.Binding, AllowsLoopbackSourceFixture, token);
     }
 
+    /// <summary>The findings that the approved report digest covers, or null when the exact candidate cannot be read.</summary>
+    internal async Task<ImmutableArray<string>?> ReadOutstandingRisksAsync(DraftPublicationIntent intent, CancellationToken token) =>
+        await ReadApprovedDraftAsync(intent, token) is var (_, review) ? review.Candidate.OutstandingRisks : null;
+
+    private async Task<((EngineeringIntentExecution Binding, ClarificationEvent Checkpoint, string Reference) Admission,
+        ReviewedBuild Review)?> ReadApprovedDraftAsync(DraftPublicationIntent intent, CancellationToken token)
+    {
+        var m = intent.Manifest;
+        return await ReadRemoteDraftAsync(m.Workspace, m.Task, m.Run, m.Reviewer, token) is { } admission &&
+            admission.Reference == m.AcceptedEvidence && m.Seal() == intent.Digest &&
+            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token,
+                expectedReference: m.AcceptedEvidence, forPublication: true) is { } review &&
+            review.Candidate.DiffDigest == m.DiffDigest && DraftReviewManifest.Report(review.Candidate) == m.ReportDigest
+            ? (admission, review) : null;
+    }
+
     internal async Task<bool> UseRemoteDraftObjectsAsync(DraftPublicationIntent intent,
         Func<CancellationToken, Task<bool>> stillAuthorized, Func<string, CancellationToken, Task<bool>> use,
         CancellationToken token)
     {
         var m = intent.Manifest;
-        var accepted = await ReadRemoteDraftAsync(m.Workspace, m.Task, m.Run, m.Reviewer, token);
-        if (accepted is not { } admission || admission.Reference != m.AcceptedEvidence || m.Seal() != intent.Digest ||
-            await ReadIntentVerifiedBuildAsync(admission.Binding.Intent, verifyCurrentRemoteSource: false, token,
-                expectedReference: m.AcceptedEvidence, forPublication: true) is not { } review ||
-            review.Candidate.DiffDigest != m.DiffDigest || DraftReviewManifest.Report(review.Candidate) != m.ReportDigest)
-            return false;
+        if (await ReadApprovedDraftAsync(intent, token) is not var (admission, review)) return false;
         return await WithRemoteDraftAsync(admission.Binding, review, Current, async (git, directory, ct) =>
         {
             if (git != m.Git || !await Current(ct)) return null;

@@ -1425,3 +1425,30 @@ omitted when false and are part of the policy digest.
 `CompactRevisionChecks` covers identity, bounds and the exact surrounding text.
 `TypedNativeCheckedCandidates` covers an accepted candidate with a failed check, its
 correction, and the reuse of stored results across processes.
+
+# Only errors block a checked candidate (25 December 2026)
+
+Replacement L ran with the checks above. Four of its nine candidates passed every check
+and had no error, but each review asked for changes because of new warnings. The run
+used its sealed rounds and was rejected. The owner decided that only errors and failed
+checks block, and that the remaining warnings are listed in the draft pull request.
+
+`"warningsDoNotBlock": true` in the `buildPolicy` applies that rule. It needs
+`candidateChecks`, is omitted when false and is part of the policy digest.
+
+- A `revise` answer without an error is recorded as `accept` when the checks passed and
+  the whole revision applied. Otherwise it stays a revision request. `reject` ends the
+  run as before. The stored answer never changes.
+- The reviewer is told the rule. An unmet requirement or acceptance criterion, incorrect
+  or unsafe behavior and a regression are errors. It must report every finding, and may
+  not change a severity to influence the outcome.
+- The open findings of an accepted review become `OutstandingRisks` of the candidate,
+  also when the reviewer accepted it itself. The report digest and therefore the approved
+  manifest digest cover them.
+- The publisher reads them from exactly the approved candidate before it creates the
+  branch. If it cannot, it creates nothing. It quotes them in a code block, so reviewer
+  text cannot add a link, a mention or a marker to the pull request.
+
+`CompactRevisionChecks` covers the policy, the decision, the bounds and the quoting.
+`TypedNativeOpenFindings` covers a failed check with a warning, an accepted candidate
+with a warning, its approval and the published draft.

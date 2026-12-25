@@ -101,12 +101,14 @@ public sealed partial class EngineeringWorkflowService
         // Checks before the review are a sealed choice of a durable imported Build with contained local verification.
         var candidateChecks = checkpoint.Inputs.ChecksCandidates ? storage as IBuildCandidateCheckStore : null;
         if (checkpoint.Inputs.ChecksCandidates && (candidateChecks is null || failures is null || parallel)) return Unavailable();
+        if (checkpoint.Inputs.WarningsDoNotBlock && (candidateChecks is null || !structuredWorkspaceReview)) return Unavailable();
         if (checkpoint.Inputs.StatesExcerptContext && policy.DescribeExcerptContext() is { } context) authorInput["excerptContext"] = context;
         ReviewedBuild? preview = null;
         EngineeringBuildJob candidate = tree;
         string candidateDigest;
         Guid authorDispatch, reviewDispatch;
         Guid? coauthorDispatch = null;
+        ImmutableArray<string> openFindings = [];
         var continued = false;
         var history = BuildReviewHistory.Empty;
         if (checkpoint.Inputs.ContinuesPredecessor)
@@ -204,7 +206,7 @@ public sealed partial class EngineeringWorkflowService
             }
             else if (policy.ProposalVersion == 3)
                 reviewerInput = SourceProposalReview.WorkspaceRequest(policy, candidateDigest, writable, edits,
-                    structuredWorkspaceReview, checkpoint.Inputs.CompactRevisions);
+                    structuredWorkspaceReview, checkpoint.Inputs.CompactRevisions, checkpoint.Inputs.WarningsDoNotBlock);
             else reviewerInput = new JsonObject { ["stage"] = "review-v1", ["policy"] = policy.Digest(),
                 ["diff"] = candidateDigest, ["edits"] = edits };
 
@@ -234,6 +236,8 @@ public sealed partial class EngineeringWorkflowService
             var decision = preview is not null ? SourceProposalReview.Parse(reviewer.Response, policy.Digest(), preview)
                 : SourceProposalReview.ParseWorkspace(reviewer.Response, policy, candidateDigest, changed);
             history = history.Add(decision?.Findings);
+            if (checkpoint.Inputs.WarningsDoNotBlock && !withheld && checkedCandidate is { Passed: true })
+                decision = decision?.AcceptWithoutErrors();
             // The engine decides this, not the reviewer: the recorded decision is a revision request, so neither the
             // lifecycle nor the final candidate evidence can treat this diff as approved.
             var overridden = withheld && (decision?.Disposition == "accept" || unchanged && decision?.Disposition == "reject") ||
@@ -249,6 +253,7 @@ public sealed partial class EngineeringWorkflowService
                 }) is { } reviewPause) return reviewPause;
             if (decision?.Disposition == "accept")
             {
+                if (checkpoint.Inputs.WarningsDoNotBlock) openFindings = decision.OutstandingRisks();
                 // A recorded failure of this round's checks continues as a revision; otherwise the checks run next.
                 if (failures is null || await failures.ReadBuildVerificationFailureAsync(intent!, round, token) is not { } recorded) break;
                 if (!recorded.Valid || !string.Equals(recorded.CandidateDigest, candidateDigest, StringComparison.OrdinalIgnoreCase) ||
@@ -434,7 +439,8 @@ public sealed partial class EngineeringWorkflowService
                 (preview is not null && reviewed.ReportDigest != preview.ReportDigest)) return Unavailable();
             // The accepted artifact binds the original provider contributions and the independently verified report.
             var accepted = reviewed.Candidate with { AuthorDispatch = authorDispatch, ReviewDispatch = reviewDispatch,
-                CoauthorDispatch = coauthorDispatch, Revised = round > 0, RevisionRound = round > 1 ? round : 0 };
+                CoauthorDispatch = coauthorDispatch, Revised = round > 0, RevisionRound = round > 1 ? round : 0,
+                OutstandingRisks = reviewed.Candidate.OutstandingRisks.AddRange(openFindings) };
             if (supplemental is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
             {
                 using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,6 +23,37 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     public const string LimitsContract = " List at most 8 findings, the most severe first. Each finding and each requestedChange " +
         "is nonempty plain text of at most 1000 characters. A review outside these rules " +
         "may be discarded, which ends the run.";
+
+    public const string SeverityContract = " The severity of the findings decides. An error is a defect that must be " +
+        "corrected: an unmet requirement or acceptance criterion of the task, incorrect or unsafe behavior, or a regression. " +
+        "Use warning or info only for a finding that leaves the task fulfilled. A candidate with an error goes back to its " +
+        "author. A candidate without one is accepted when its checks passed, and its findings are listed for the person who " +
+        "approves the draft. Report every finding. Never lower a severity to let a candidate pass, and never raise one to " +
+        "send it back.";
+    private const int MaximumRiskCharacters = 4000;
+
+    /// <summary>The number of reported findings beyond the most severe ones that <see cref="Findings"/> keeps.</summary>
+    public int Omitted { get; init; }
+
+    /// <summary>The decision of a run in which only errors block. An explicit rejection keeps its meaning.</summary>
+    public SourceProposalReview AcceptWithoutErrors() =>
+        Disposition == "revise" && Findings.All(f => f.Severity != "error") ? this with { Disposition = "accept" } : this;
+
+    /// <summary>The open findings of an accepted review, each on one bounded line.</summary>
+    public ImmutableArray<string> OutstandingRisks()
+    {
+        var risks = Findings.Select(f => Line($"{f.Severity}: {f.Path}: {f.Finding} Requested change: {f.RequestedChange}"));
+        return Omitted == 0 ? [.. risks]
+            : [.. risks, $"{Omitted} further finding(s) of the same or a lower severity are in the stored review."];
+
+        static string Line(string text)
+        {
+            var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (line.Length <= MaximumRiskCharacters) return line;
+            var end = MaximumRiskCharacters - 1;
+            return line[..(char.IsHighSurrogate(line[end - 1]) ? end - 1 : end)] + "…";
+        }
+    }
 
     /// <summary>The engine's revision request for a candidate it must not approve. It always carries an error finding.</summary>
     public SourceProposalReview WithholdApproval(string path) => new("revise", [.. Findings.Take(7),
@@ -48,7 +80,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     }
 
     public static JsonObject WorkspaceRequest(GeneratedBuildPolicy policy, string diff, JsonArray writable, JsonArray edits,
-        bool structured, bool statesLimits = false)
+        bool structured, bool statesLimits = false, bool statesSeverity = false)
     {
         var request = new JsonObject { ["stage"] = "review-v3", ["policy"] = policy.Digest(),
             ["baseRevision"] = policy.Baseline.BaseRevisions.Single().Value, ["diff"] = diff,
@@ -60,7 +92,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
                 "from this request, disposition (accept, revise or reject), and findings. Each finding has severity " +
                 $"(info, warning or error), {(statesLimits ? "a path copied from writable" : "a changed path")}, finding and requestedChange strings. " +
                 "A revise or reject decision requires a finding. An error requires revise or reject." +
-                (statesLimits ? LimitsContract : "");
+                (statesLimits ? LimitsContract : "") + (statesSeverity ? SeverityContract : "");
         }
         return request;
     }
@@ -106,13 +138,14 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
                 findings.Add(new(entry.GetProperty("severity").GetString()!, path, finding, change));
             }
             // The decision keeps the most severe findings; the next author still receives the complete stored response.
-            if (findings.Count > MaximumFindings)
+            var omitted = Math.Max(0, findings.Count - MaximumFindings);
+            if (omitted > 0)
                 findings = [.. findings.OrderBy(f => f.Severity switch { "error" => 0, "warning" => 1, _ => 2 }).Take(MaximumFindings)];
             // An acceptance that reports an error is never an approval. A detailed review continues as a revision request.
             if (detailed && disposition == "accept" && findings.Any(f => f.Severity == "error")) disposition = "revise";
             if (disposition == "accept" ? findings.Any(f => f.Severity == "error") : findings.Count == 0)
                 return null;
-            return new(disposition, findings);
+            return new(disposition, findings) { Omitted = omitted };
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException) { return null; }
 

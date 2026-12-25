@@ -864,6 +864,8 @@ class InflightScenario(funded.FundedImportedBuild):
     # The reviewer accepts every candidate; the contained check fails the ones before `accepted_round` (all when None).
     failed_checks = False
     checked_candidates = False
+    # Only errors block: the last reviewer asks for changes with warnings alone, and the draft lists them.
+    warnings_only = False
     # The lapsed round is recorded as blocked on an input limit instead of a deadline.
     input_blocked = False
     # The second revision's first answer exceeds the sealed response limit; its renewal retires it and later revisions
@@ -979,7 +981,7 @@ class InflightScenario(funded.FundedImportedBuild):
         else:
             config["gateways"]["personalCatalogueEpoch"] = selection["epoch"]
         publication_env = {}
-        if self.recover_and_publish:
+        if self.recover_and_publish or self.warnings_only:
             self.configure_native_publication(config, publication_env)
         catalog_pin = journey._local_policy(catalog, config)
         checker = journey._BOUNDARY_CHECK.replace(
@@ -1024,10 +1026,10 @@ class InflightScenario(funded.FundedImportedBuild):
             stage = dict(scheduleToStartSeconds=90, startToCloseSeconds=30, scheduleToCloseSeconds=190,
                          heartbeatSeconds=2, maximumAttempts=1 if self.uncertain_revision or self.unsent_review else 2)
             stages = [stage] * 9
-            if self.recover_and_publish:
+            if self.recover_and_publish or self.warnings_only:
                 stages[7] = dict(stage, startToCloseSeconds=120, scheduleToCloseSeconds=220)
                 stages[8] = dict(stage, startToCloseSeconds=60, scheduleToCloseSeconds=160)
-            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=240 if self.recover_and_publish else 120,
+            policy["buildPolicy"] = dict(version=1, runSeconds=600, approvalSeconds=240 if self.recover_and_publish or self.warnings_only else 120,
                 maximumInputBytes=32768, maximumOutputTokensPerAttempt=1024, maximumOutputTokensPerRun=4096,
                 maximumFinalOutputBytes=8192, maximumStreamBytes=131072, maximumRunUsd=0, maximumDailyUsd=0,
                 maximumRevisionRounds=1, stages=stages)
@@ -1942,6 +1944,8 @@ class InflightScenario(funded.FundedImportedBuild):
         policy["buildPolicy"]["continuePredecessor"] = policy["buildPolicy"]["reviewHistory"] = True
         if self.checked_candidates:
             policy["buildPolicy"].update(candidateChecks=True, excerptContext=True)
+        if self.warnings_only:
+            policy["buildPolicy"]["warningsDoNotBlock"] = True
         profile_pin = journey._local_policy(profile_file.with_name("qualified-replacement-profiles.json"),
                                             dict(version=1, policies=[policy]))
         env.update({"CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE": str(profile_file.with_name("qualified-replacement-profiles.json")),
@@ -1981,6 +1985,8 @@ class InflightScenario(funded.FundedImportedBuild):
                               f"WHERE run_id IN ('{rejected}', '{replacement}') ORDER BY ordinal")
         self.assertEqual([[str(number), str(uuid.UUID(calls[4 + 2 * number]["dispatch"])), "t" if answer == "final" else "f"]
                           for number, answer in enumerate(self.continuation)] if self.checked_candidates else [], recorded)
+        if self.warnings_only:
+            self.publish_open_findings(env, run, replacement)
         self.assertEqual(before, retained(), "The rejected run and its accounting are unchanged")
         print("A replacement continued from the last candidate of a rejected run.", flush=True)
         trace = dict(scenario="typed-native-continued-" + "-".join(self.continuation), expect=EXPECT, exit=0,
@@ -1988,6 +1994,27 @@ class InflightScenario(funded.FundedImportedBuild):
                      events=self.events(str(replacement), 0))
         self.record(trace)
         return trace
+
+    OPEN_FINDING = "Kept for the reader. @someone <!-- x --> [link](https://example.invalid)\n~~~\nStill quoted."
+
+    def publish_open_findings(self, env, run, replacement):
+        """Neither review reported an error. Only the failed check sent the first candidate back; the second is accepted,
+        and the published draft, read from the approved candidate, lists its open finding."""
+        self.assertEqual([["revise", "0", "1"], ["accept", "0", "1"]], self.query(
+            "SELECT disposition, errors, warnings FROM observability.review_observations "
+            f"WHERE run_id='{replacement}' ORDER BY recorded_at"))
+        expected = f"warning: {local.SOURCE_PATH}: " + " ".join(self.OPEN_FINDING.split()) + " Requested change: Look again."
+        manifest = json.loads(run("manifest", 0))
+        env["FIXTURE_REVIEWED_DRAFT"] = manifest["Digest"]
+        self.assertEqual("Applied", json.loads(run("approve-draft", 0))["Status"])
+        driver = self.runtime.root / "qualified-worker/Confluxor.Workflows.Tests.dll"
+        self.verify_interrupted_native_publication(driver, env, manifest, run, precede_with_refusal=False)
+        pull, = json.loads(Path(self.peer["pulls"]).read_bytes())
+        _, fence, quoted, _ = re.fullmatch(
+            r"(Approved draft for run [0-9a-f-]{36}\.\n\nThe independent review accepted this candidate with these open "
+            r"findings:\n\n)(~{4,})text\n(.*)\n\2\n\n(<!-- orchestrix-draft:[0-9a-f]{64} -->)", pull["body"], re.S).groups()
+        self.assertEqual("1. " + expected, " ".join(quoted.split()))
+        self.assertNotIn(fence, quoted)
 
     def compact_author(self, state, prompt, ordinal):
         """The synthetic author of a run sealed with compact revisions, and the unapplied list its next readers must see."""
@@ -1999,7 +2026,7 @@ class InflightScenario(funded.FundedImportedBuild):
         if continuing:
             number += 10
             # The rejected run's open review first. Later rounds quote their own reviewer, whose accept was withheld.
-            self.assertEqual("revise" if number == 10 else "accept", prompt["review"]["disposition"])
+            self.assertEqual("revise" if number == 10 or self.warnings_only else "accept", prompt["review"]["disposition"])
             self.assertEqual(prompt["policy"], prompt["review"]["policy"])
         if number == 0:
             self.assertNotIn("revisionAnswer", prompt)
@@ -2062,6 +2089,9 @@ class InflightScenario(funded.FundedImportedBuild):
             disposition = "accept"     # Only the failed check withholds the approval of a completely applied candidate.
         # Longer than the former undisclosed limit of 512 characters, and on several lines, as real reviewers write.
         self.assertIn("at most 1000 characters", prompt["responseContract"])
+        self.assertEqual(continuing and self.warnings_only, "Never lower a severity" in prompt["responseContract"])
+        if continuing and self.warnings_only:
+            return "revise", [dict(severity="warning", path=local.SOURCE_PATH, finding=self.OPEN_FINDING, requestedChange="Look again.")]
         if continuing and answer != "final" and disposition == "accept":
             return disposition, [dict(severity="warning", path=local.SOURCE_PATH, finding="Kept for the next round.", requestedChange="Look again.")]
         return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
@@ -3257,6 +3287,12 @@ class TypedNativeCheckedCandidates(TypedNativeContinuedRun):
     next author receives the failure, and the corrected candidate passes before its review and again before completion."""
     continuation = ("short", "final")
     checked_candidates = True
+
+
+class TypedNativeOpenFindings(TypedNativeCheckedCandidates):
+    """Only errors block. Both reviewers ask for changes with a warning alone: the failed check still sends the first
+    candidate back, and the second is accepted, approved by a person and published with the open finding listed."""
+    warnings_only = True
 
 
 class TypedNativeContinuedDamaged(TypedNativeContinuedRun):

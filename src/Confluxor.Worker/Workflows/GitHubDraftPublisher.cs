@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Workflows;
@@ -16,6 +18,8 @@ public sealed record GitHubPublishTarget(LocalGitReviewTarget ReviewTarget, Func
     internal Func<bool>? Current { get; init; }
     internal Func<CancellationToken, Task<string?>>? HttpsBranchCredential { get; init; }
     internal GitHubDraftBranchSource? BranchSource { get; init; }
+    // The outstanding risks of exactly the approved candidate; null when they cannot be proven.
+    internal Func<DraftPublicationIntent, CancellationToken, Task<ImmutableArray<string>?>>? OutstandingRisks { get; init; }
     public bool BranchContinuationApproved { get; init; }
 }
 
@@ -57,6 +61,32 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
     }
 
     public void Dispose() => http.Dispose();
+
+    /// <summary>Reviewer text is quoted in a code block that it cannot close, so it renders no link, mention or markup.</summary>
+    internal static string DescribeRisks(ImmutableArray<string> risks)
+    {
+        if (risks.IsDefaultOrEmpty) return "";
+        const int width = 100;
+        var text = new StringBuilder();
+        for (var index = 0; index < risks.Length; index++)
+        {
+            var line = $"{index + 1}.";
+            foreach (var word in risks[index].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (line.Length + 1 + word.Length > width && line.Trim().Length > 0)
+                {
+                    text.Append(line).Append('\n');
+                    line = "  ";
+                }
+                line += " " + word;
+            }
+            text.Append(line).Append('\n');
+        }
+        var quoted = text.ToString();
+        var fence = "~~~";
+        while (quoted.Contains(fence, StringComparison.Ordinal)) fence += "~";
+        return $"The independent review accepted this candidate with these open findings:\n\n{fence}text\n{quoted}{fence}\n\n";
+    }
 
     public Task<bool> ReconcileExecutionAsync(CancellationToken token)
     {
@@ -150,6 +180,13 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             if (reconcileOnly || hasClaim && !configured.BranchContinuationApproved)
                 return new(DraftPublishState.Retry);
 
+            // The draft must state the findings that its approval covers, so nothing is created without them.
+            var risks = ImmutableArray<string>.Empty;
+            if (configured.OutstandingRisks is { } readRisks)
+            {
+                if (await readRisks(intent, token) is not { } read) return new(DraftPublishState.Unavailable);
+                risks = read;
+            }
             var remote = await Ref(branch);
             if (remote is not null && remote != git.CandidateCommit)
                 return new(DraftPublishState.Conflict);
@@ -212,7 +249,7 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
             }
             using var response = await Send(HttpMethod.Post, root + "/pulls", new GitHubDraftRequest(
                 $"Confluxor draft for run {m.Run:D}", branch, git.TargetBranch,
-                $"Approved draft for run {m.Run:D}.\n\n{marker}", true, false));
+                $"Approved draft for run {m.Run:D}.\n\n{DescribeRisks(risks)}{marker}", true, false));
             if (response.StatusCode == HttpStatusCode.Created)
                 return ValidatePull(await Parse(response), newlyCreated: true);
             // Another caller may have won the create, or GitHub may already have accepted the request.

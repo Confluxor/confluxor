@@ -47,7 +47,8 @@ internal sealed partial class StockDraftPublication
             if ((!catalog.IsOfflineRehearsal && !catalog.HasQualifiedGateway) || target.HttpsBranchCredential is null)
                 throw new InvalidDataException("Remote Build drafts require the approved profile-bound execution and HTTPS publication policies.");
             catalog.ConfigureRemoteDrafts(target.ReviewTarget.RepositoryKey);
-            target = target with { BranchSource = catalog.UseRemoteDraftObjectsAsync };
+            target = target with { BranchSource = catalog.UseRemoteDraftObjectsAsync,
+                OutstandingRisks = catalog.ReadOutstandingRisksAsync };
         }
         if (fixture is not null && !OperatingSystem.IsWindows())
         {

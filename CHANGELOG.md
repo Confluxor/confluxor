@@ -1,5 +1,13 @@
 # Changelog
 
+- Let a sealed Build decide by severity. Seal `warningsDoNotBlock` with `candidateChecks`
+  in the `buildPolicy`. A review that asks for changes without an error then accepts a
+  candidate whose checks passed and whose revision applied completely. Errors, failed
+  checks and an explicit rejection keep their effect. The reviewer is told that an unmet
+  requirement is an error and that it must not lower a severity. The open findings become
+  outstanding risks of the candidate, so the approved digest covers them, and the draft
+  pull request lists them. Previously a reviewer could return small warnings without end.
+  A policy without the field keeps its bytes, digest and requests.
 - Run the required checks on every candidate before its review. Seal `candidateChecks`
   with `compactRevisions` in the `buildPolicy`. The checks use the same offline verifier,
   and the reviewer and the next author receive up to 24,576 bytes of the result. A

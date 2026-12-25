@@ -64,6 +64,8 @@ PUBLICATION_GIT = "disposable-at03-git-write-token"
 DRAFT_BRANCH = re.compile(r"orchestrix/draft/[0-9a-f]{64}\Z")
 OID = re.compile(r"[0-9a-f]{40}\Z")
 MARKER = re.compile(r"<!-- orchestrix-draft:([0-9a-f]{64}|[0-9A-F]{64}) -->\Z")
+# The open findings that an approval covers, quoted in a code block that their text cannot close.
+FINDINGS = r"(?:The independent review accepted this candidate with these open findings:\n\n(~{3,})text\n(?:(?!\1).+\n)+\1\n\n)?"
 LOCK = threading.RLock()
 GATE = threading.Condition()
 HOLD_USED = False
@@ -410,7 +412,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         run_id = str(uuid.UUID(title.removeprefix("Confluxor draft for run ")))
         marker = MARKER.fullmatch(body.split("\n")[-1])
         if title != f"Confluxor draft for run {run_id}" or marker is None or marker[1].lower() != head.rsplit("/", 1)[-1] or \
-                body != f"Approved draft for run {run_id}.\n\n{marker[0]}":
+                not re.fullmatch(re.escape(f"Approved draft for run {run_id}.\n\n") + FINDINGS + re.escape(marker[0]), body):
             self.send_error(422)
             return
         with LOCK:

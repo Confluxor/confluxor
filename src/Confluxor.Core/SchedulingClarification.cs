@@ -101,6 +101,10 @@ public sealed record ScheduledStepInputs(StepInputDefinition? Definition, StepIn
     [JsonIgnore]
     public bool StatesExcerptContext => EngineeringIntent?.Intent.Policy.BuildPolicy?.ExcerptContext == true;
 
+    /// <summary>Whether a review without an error accepts a candidate whose checks passed.</summary>
+    [JsonIgnore]
+    public bool WarningsDoNotBlock => EngineeringIntent?.Intent.Policy.BuildPolicy?.WarningsDoNotBlock == true;
+
     /// <summary>The renewal-carried accepted stage for a role after the initial author, if any.</summary>
     public BuildStageCarryover? CarriedStage(string role) => role switch
     {

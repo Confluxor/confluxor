@@ -60,6 +60,14 @@ public sealed record BuildExecutionPolicy(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExcerptContext { get; init; }
 
+    /// <summary>
+    /// Only errors, failed checks and incomplete revisions send a candidate back. A review that asks for changes without an
+    /// error accepts it, and its findings become outstanding risks of the candidate that the person approves. A policy
+    /// sealed without it keeps its serialized form and digest.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WarningsDoNotBlock { get; init; }
+
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
     public int MaximumProviderExecutionSeconds()
@@ -89,6 +97,7 @@ public sealed record BuildExecutionPolicy(
         MaximumDailyUsd == other.MaximumDailyUsd && MaximumRevisionRounds == other.MaximumRevisionRounds && CompactRevisions == other.CompactRevisions &&
         ContinuePredecessor == other.ContinuePredecessor && ReviewHistory == other.ReviewHistory &&
         CandidateChecks == other.CandidateChecks && ExcerptContext == other.ExcerptContext &&
+        WarningsDoNotBlock == other.WarningsDoNotBlock &&
         Stages.IsDefault == other.Stages.IsDefault && (Stages.IsDefault || Stages.SequenceEqual(other.Stages));
 
     public override int GetHashCode() => HashCode.Combine(Version, RunSeconds, ApprovalSeconds,
@@ -114,6 +123,7 @@ public sealed record BuildExecutionPolicy(
         Require(!ReviewHistory || CompactRevisions, nameof(ReviewHistory));
         Require(!CandidateChecks || CompactRevisions, nameof(CandidateChecks));
         Require(!ExcerptContext || CompactRevisions, nameof(ExcerptContext));
+        Require(!WarningsDoNotBlock || CandidateChecks, nameof(WarningsDoNotBlock));
         var stages = Enum.GetValues<BuildStage>();
         Require(!Stages.IsDefault && Stages.Length == stages.Length, nameof(Stages));
         if (Stages.IsDefault || Stages.Length != stages.Length) return violations.ToImmutable();
