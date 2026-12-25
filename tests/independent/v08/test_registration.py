@@ -85,7 +85,7 @@ class RegistrationContract(unittest.TestCase):
         self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, *LATER_REFERENCE},
                          {s.name for s in default if s.name not in APPROVED} - {s.name for s in old_default})
         self.assertEqual(10, next(s for s in historical if s.name == STAGED_INSTALL).expected_test_bodies)
-        for name, count in (("v1-engineering-custody", 9), ("v1-session-backup-ref", 2)):
+        for name, count in (("v1-engineering-custody", 10), ("v1-session-backup-ref", 3)):
             self.assertEqual(count, next(s for s in default if s.name == name).expected_test_bodies)
         self.assertEqual(1, sum(s.name == V09_ARCHIVE_SUITE for s in historical))
         self.assertEqual(1, sum(s.name == V09_ARCHIVE_SUITE for s in default))
@@ -109,12 +109,15 @@ class RegistrationContract(unittest.TestCase):
         cumulative = current.cumulative_inventory()
         extensions = current.v1_reference_extensions
         added = [suite for suite in cumulative if suite.name.startswith("native-host-")
-                 or suite.name == "v1-cli-export-tls"
+                 or suite.name in {"v1-cli-export-tls", "v1-cli-help", "v1-native-ingress-window"}
                  or suite.name.removeprefix("v08-").replace("-", "_") in extensions.JOURNEYS]
-        self.assertEqual((22, 15), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
-        self.assertEqual(37, len(added))
+        self.assertEqual((22, 26), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
+        self.assertEqual(8, len(extensions.MANUAL))
+        registered = " ".join(word for suite in cumulative for word in suite.command)
+        self.assertTrue(all(reason and Path(path).name not in registered for path, reason in extensions.MANUAL.items()))
+        self.assertEqual(40, len(added))
         self.assertTrue(all(suite.command and not suite.withdrawal and not suite.prerequisite for suite in added))
-        self.assertEqual(25, sum(suite.expected_test_bodies or 0 for suite in added))
+        self.assertEqual(84, sum(suite.expected_test_bodies or 0 for suite in added))
         for name, (classes, count) in extensions.JOURNEYS.items():
             filename = f"test_{name}.py"
             module = load(f"reference_{name}", ROOT / FIXTURES / filename)

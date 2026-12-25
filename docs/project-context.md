@@ -13,6 +13,8 @@ public-release obligation. Open items:
   for a malformed command without a workspace, and repeated help markers;
 - `candidate approve` works only inside the CLI's interactive shell, and the local service
   accepts one sign-in at a time;
+- the CI change of PR #60's follow-ups (`5db5a301`), which builds the CLI before the help
+  tests: the strict baseline pins the earlier workflow, so it needs separate approval;
 - the V1 pre-release gate: strict profile, remote enforcement and independent verification.
 
 The paragraphs below are the history that led here.

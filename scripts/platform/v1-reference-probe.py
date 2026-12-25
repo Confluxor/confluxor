@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -164,7 +165,7 @@ def main():
     if len(sys.argv) != 2:
         return 2
     name = sys.argv[1]
-    if name not in {*registration.HOST, "cli-export-tls", registration.PERSONAL_CATALOGUE, registration.QUALIFICATION_REFRESH}:
+    if name not in {*registration.HOST, "cli-export-tls", "cli-help", registration.PERSONAL_CATALOGUE, registration.QUALIFICATION_REFRESH}:
         return 2
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="confluxor-reference-probe-",
@@ -181,6 +182,21 @@ def main():
             if status:
                 return status
             return run([sys.executable, "-I", "-B", registration.EXPORT_TLS, str(output / "confluxor.dll"), str(scratch)])
+        if name == "cli-help":
+            output = scratch / "cli"
+            status = run(["dotnet", "build", "tools/ConfluxorCli/ConfluxorCli.csproj", "-c", "Release", "-m:1",
+                          "-o", str(output), *BUILD])
+            if status:
+                return status
+            result = subprocess.run([sys.executable, "-I", "-B", registration.CLI_HELP], cwd=ROOT, text=True,
+                                    env=dict(os.environ, CONFLUXOR_CLI=str(output / "confluxor.dll"), DOTNET_CLI_HOME=str(scratch)),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            print(result.stdout, end="")
+            total = re.search(r"^Ran ([1-9][0-9]*) tests in ", result.stdout, re.M)
+            if result.returncode or not total or not result.stdout.rstrip().endswith("\nOK"):
+                return result.returncode or 1
+            print(f"Offline CLI help: {total[1]} passed, 0 failed, 0 skipped.")
+            return 0
         if name in registration.HOST_POSTGRES:
             return postgres(name, scratch)
         if name in registration.HOST_DOCKER:

@@ -10,6 +10,18 @@ import sys
 HOST_DIR = "tools/ConfluxorHost/tests"
 V08 = "tests/independent/v08"
 EXPORT_TLS = "tests/independent/engineering/test_cli_export_tls.py"
+CLI_HELP = "tests/independent/cli-help/test_cli_help.py"
+INGRESS_WINDOW = "tests/independent/native-ingress/test_connection_window.py"
+# Registered manual checks. They need an input that no disposable fixture may supply,
+# so each names that input instead of being an unattended suite.
+STOPPED_PILOT = "Requires an authorized stopped pilot whose private history holds the exact run shape"
+MANUAL = {
+    "tests/independent/crypto/native-curl/test_timed_revocation_transfer.py":
+        "Requires the exact built native curl bridge and its approved digest",
+    **{f"tests/independent/pilot/test_{name}_rebind.py": STOPPED_PILOT for name in (
+        "blocked_run", "mixed_review", "resumable_run", "terminal_run", "uncertain_stage_run", "unresolved_run",
+        "waiting_revision_run")},
+}
 LOCAL_VERIFIER = "mcr.microsoft.com/playwright@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5"
 POSTGRES_IMAGE = "postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
 PERSONAL_CATALOGUE = "native-personal-catalogue"
@@ -49,6 +61,11 @@ JOURNEYS = {
     "held_review_export": (("HeldReviewExport", "HeldRevisionExport"), 2),
     "imported_build_successor_safety": (("ImportedBuildSuccessorSafety",), 1),
     "imported_reviewed_build": (("ImportedReviewedBuild",), 1),
+    "legacy_review_installed_journey": (("LegacyReviewInstalledJourney", "PersonalLegacyReviewInstalledJourney",
+                                         "PersonalNativeUnsentReviewInstalledJourney",
+                                         "PersonalClosedExpiredUnsentReviewInstalledJourney",
+                                         "PersonalSlowReviewInstalledJourney",
+                                         "PersonalSlowPumpReviewInstalledJourney"), 6),
     "mixed_imported_funding": (("MixedImportedBuild", "FirstPassImportedBuild"), 2),
     "pending_metered_graph": (("PendingGraph",), 1),
     "personal_build_inflight_authority": (("AuthorAnsweredAt40", "NewLaunchAt31", "RouteWithdrawnInFlight",
@@ -59,7 +76,14 @@ JOURNEYS = {
                                            "TypedNativeCarriedAuthor", "TypedNativeUncertainRevision",
                                            "TypedNativeLaterRoundRecovery", "TypedNativeLapsedRound",
                                            "TypedNativeExhaustedRevisions", "TypedNativeFailedChecks",
-                                           "TypedNativeFailedChecksExhausted"), 20),
+                                           "TypedNativeFailedChecksExhausted", "TypedNativeRenewedListener",
+                                           "TypedNativeLapsedVerification", "TypedNativeUnsentReview",
+                                           "TypedNativeInputBlockedRound", "TypedNativeRetiredOutput",
+                                           "TypedNativeCompactRevisions", "TypedNativeCompactExhausted",
+                                           "TypedNativeContinuedRun", "TypedNativeCheckedCandidates",
+                                           "TypedNativeOpenFindings", "TypedNativeOpenErrors",
+                                           "TypedNativeContinuedDamaged", "TypedNativeCompactLapsedRound",
+                                           "TypedNativeSectionedRevision"), 34),
     "personal_subscription_generation": (("ManagedPersonalFirstPass",), 1),
     "personal_subscription_workflow": (("PersonalFirstPass", "PersonalRevision", "PersonalDenial"), 3),
     "qualified_imported_funding": (("FundedImportedBuild", "DurableFundedImportedBuild", "DurableReviewerRecovery",
@@ -74,7 +98,7 @@ JOURNEYS = {
 }
 NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
-PYTHON_PATHS = (EXPORT_TLS, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
+PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
 def inventory(suite, python):
@@ -94,6 +118,11 @@ def inventory(suite, python):
     yield suite("v1-cli-export-tls", python + ["scripts/platform/v1-reference-probe.py", "cli-export-tls"],
                 {"checks": r"Pinned CLI export TLS: (5) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet", "openssl"))
+    yield suite("v1-cli-help", python + ["scripts/platform/v1-reference-probe.py", "cli-help"],
+                {"checks": r"Offline CLI help: (103) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))
+    yield suite("v1-native-ingress-window", python + [INGRESS_WINDOW, "."],
+                {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
+                "local integration", ("xcrun",))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
                 {"checks": r"Personal catalogue: (55) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))
@@ -127,7 +156,7 @@ def docker_cli(config, *arguments):
 
 
 def missing_prerequisite(selector):
-    if (selector in {PERSONAL_CATALOGUE, QUALIFICATION_REFRESH} or selector.removeprefix("native-host-") in HOST_MAC) and \
+    if (selector in {PERSONAL_CATALOGUE, QUALIFICATION_REFRESH, "v1-native-ingress-window"} or selector.removeprefix("native-host-") in HOST_MAC) and \
             sys.platform != "darwin":
         return "Requires the macOS native fixture"
     journey = selector.removeprefix("v08-").replace("-", "_")

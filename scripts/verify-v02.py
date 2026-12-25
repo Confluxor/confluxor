@@ -885,7 +885,7 @@ def reference_inventory():
     path = Path(SESSION_BACKUP_REF)
     yield Suite("v1-session-backup-ref", PYTHON + ["scripts/platform/v06-focused-suite.py",
                 path.parent.as_posix(), path.name], {}, tools=("git",), unit="test bodies",
-                expected_test_bodies=2)
+                expected_test_bodies=3)
     for suite in inventory():
         if suite.name not in V1_WITHDRAWALS:
             yield suite
