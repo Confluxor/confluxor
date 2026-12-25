@@ -109,7 +109,8 @@ async Task<(EngineeringRunIntent? Intent, EngineeringSourceBaseline? Seal, strin
     var created = await store.CreateEngineeringRunIntentAsync(workspaceId, actor, request, Resolve, Current, ct);
     if (created is not { Status: SchedulingStatus.Applied, Intent: { } admissible })
         return (null, null, $"{created.Status}/{created.Reason}");
-    var captured = await capture.CaptureRemoteAsync(admissible, allowLoopbackFixture: true, _ => Task.FromResult(true), ct)
+    var captured = await capture.CaptureRemoteAsync(admissible, allowLoopbackFixture: true, _ => Task.FromResult(true), ct,
+        (await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, request.Operation, ResolveForProject, Current, ct))?.Instruction)
         ?? throw new InvalidOperationException("capture competing Build source");
     var sealedSource = await store.SealEngineeringSourceAsync(admissible, captured, ResolveForProject, Current, ct)
         ?? throw new InvalidOperationException("seal competing Build source");
@@ -301,6 +302,9 @@ def successor_driver():
     driver = inflight._replace_once(driver, scope, scope + HELPERS)
     launch = '\n    var (returned, _) = await workflow.ContinueAsync(workspaceId, task.Id, actor, intent.Run, ct, Current);'
     driver = inflight._replace_once(driver, launch, LAUNCH + launch)
+    # Only a Build with a sealed policy may dispatch. Its driver stops before the first dispatch, which the launch replaces.
+    driver = inflight._replace_once(driver,
+        '    if (intent.Policy.BuildPolicy is not null) return 76; // Restart once before the first author dispatch.\n', '')
     export = 'var acquisition = await store.ReadEngineeringSourceAcquisitionAsync(workspaceId, actor, operation, ResolveForProject'
     return inflight._replace_once(driver, export, RESTART + export)
 
@@ -359,7 +363,7 @@ class ImportedBuildSuccessorSafety(funded.FundedImportedBuild):
             raise _Stopped
 
         with patch.object(runtime, "command", launch_then_restart), self.assertRaises(_Stopped):
-            self.run_build("Subscription", "fixture-subscription", 0)
+            self.run_build("Subscription", "fixture-subscription", 0, durable=True)
         stages = inflight.InflightScenario.stages
         self.assertEqual(73, results["launch"].returncode, stages(results["launch"].stdout))
         # The restarted process loads the same gateway qualification, so it must start within its 59 s status.
