@@ -68,6 +68,16 @@ public sealed record BuildExecutionPolicy(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WarningsDoNotBlock { get; init; }
 
+    /// <summary>
+    /// From this round on, 0 being the first candidate, a reviewed candidate whose checks passed is accepted even when its
+    /// review still asks for corrections. Its open errors become outstanding risks that the person approves. Null, which is
+    /// omitted, never accepts an open error.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OpenErrorsFromRound { get; init; }
+
+    public bool AcceptsOpenErrors(int? round) => WarningsDoNotBlock && OpenErrorsFromRound is { } first && round >= first;
+
     public BuildStageLimits Stage(BuildStage stage) => Stages[(int)stage - 1];
 
     public int MaximumProviderExecutionSeconds()
@@ -97,7 +107,7 @@ public sealed record BuildExecutionPolicy(
         MaximumDailyUsd == other.MaximumDailyUsd && MaximumRevisionRounds == other.MaximumRevisionRounds && CompactRevisions == other.CompactRevisions &&
         ContinuePredecessor == other.ContinuePredecessor && ReviewHistory == other.ReviewHistory &&
         CandidateChecks == other.CandidateChecks && ExcerptContext == other.ExcerptContext &&
-        WarningsDoNotBlock == other.WarningsDoNotBlock &&
+        WarningsDoNotBlock == other.WarningsDoNotBlock && OpenErrorsFromRound == other.OpenErrorsFromRound &&
         Stages.IsDefault == other.Stages.IsDefault && (Stages.IsDefault || Stages.SequenceEqual(other.Stages));
 
     public override int GetHashCode() => HashCode.Combine(Version, RunSeconds, ApprovalSeconds,
@@ -124,6 +134,8 @@ public sealed record BuildExecutionPolicy(
         Require(!CandidateChecks || CompactRevisions, nameof(CandidateChecks));
         Require(!ExcerptContext || CompactRevisions, nameof(ExcerptContext));
         Require(!WarningsDoNotBlock || CandidateChecks, nameof(WarningsDoNotBlock));
+        Require(OpenErrorsFromRound is null || WarningsDoNotBlock && OpenErrorsFromRound >= 0 &&
+            OpenErrorsFromRound <= MaximumRevisionRounds, nameof(OpenErrorsFromRound));
         var stages = Enum.GetValues<BuildStage>();
         Require(!Stages.IsDefault && Stages.Length == stages.Length, nameof(Stages));
         if (Stages.IsDefault || Stages.Length != stages.Length) return violations.ToImmutable();

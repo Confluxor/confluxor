@@ -866,6 +866,7 @@ class InflightScenario(funded.FundedImportedBuild):
     checked_candidates = False
     # Only errors block: the last reviewer asks for changes with warnings alone, and the draft lists them.
     warnings_only = False
+    open_severity = "warning"
     # The lapsed round is recorded as blocked on an input limit instead of a deadline.
     input_blocked = False
     # The second revision's first answer exceeds the sealed response limit; its renewal retires it and later revisions
@@ -1946,6 +1947,8 @@ class InflightScenario(funded.FundedImportedBuild):
             policy["buildPolicy"].update(candidateChecks=True, excerptContext=True)
         if self.warnings_only:
             policy["buildPolicy"]["warningsDoNotBlock"] = True
+            if self.open_severity == "error":
+                policy["buildPolicy"]["openErrorsFromRound"] = 0
         profile_pin = journey._local_policy(profile_file.with_name("qualified-replacement-profiles.json"),
                                             dict(version=1, policies=[policy]))
         env.update({"CONFLUXOR_MANAGEMENT_PROFILE_POLICY_FILE": str(profile_file.with_name("qualified-replacement-profiles.json")),
@@ -1998,12 +2001,13 @@ class InflightScenario(funded.FundedImportedBuild):
     OPEN_FINDING = "Kept for the reader. @someone <!-- x --> [link](https://example.invalid)\n~~~\nStill quoted."
 
     def publish_open_findings(self, env, run, replacement):
-        """Neither review reported an error. Only the failed check sent the first candidate back; the second is accepted,
+        """Both reviews ask for changes. Only the failed check sent the first candidate back; the second is accepted,
         and the published draft, read from the approved candidate, lists its open finding."""
-        self.assertEqual([["revise", "0", "1"], ["accept", "0", "1"]], self.query(
+        counts = ["1", "0"] if self.open_severity == "error" else ["0", "1"]
+        self.assertEqual([["revise", *counts], ["accept", *counts]], self.query(
             "SELECT disposition, errors, warnings FROM observability.review_observations "
             f"WHERE run_id='{replacement}' ORDER BY recorded_at"))
-        expected = f"warning: {local.SOURCE_PATH}: " + " ".join(self.OPEN_FINDING.split()) + " Requested change: Look again."
+        expected = f"{self.open_severity}: {local.SOURCE_PATH}: " + " ".join(self.OPEN_FINDING.split()) + " Requested change: Look again."
         manifest = json.loads(run("manifest", 0))
         env["FIXTURE_REVIEWED_DRAFT"] = manifest["Digest"]
         self.assertEqual("Applied", json.loads(run("approve-draft", 0))["Status"])
@@ -2011,7 +2015,9 @@ class InflightScenario(funded.FundedImportedBuild):
         self.verify_interrupted_native_publication(driver, env, manifest, run, precede_with_refusal=False)
         pull, = json.loads(Path(self.peer["pulls"]).read_bytes())
         _, fence, quoted, _ = re.fullmatch(
-            r"(Approved draft for run [0-9a-f-]{36}\.\n\nThe independent review accepted this candidate with these open "
+            r"(Approved draft for run [0-9a-f-]{36}\.\n\n" + ("This candidate passed the required checks, but the independent review "
+            "found errors that are still open. All open " if self.open_severity == "error" else
+            "The independent review accepted this candidate with these open ") +
             r"findings:\n\n)(~{4,})text\n(.*)\n\2\n\n(<!-- orchestrix-draft:[0-9a-f]{64} -->)", pull["body"], re.S).groups()
         self.assertEqual("1. " + expected, " ".join(quoted.split()))
         self.assertNotIn(fence, quoted)
@@ -2057,7 +2063,7 @@ class InflightScenario(funded.FundedImportedBuild):
         if listed:
             own = 1 if len(state["calls"]) - state["replaced"] > 2 else 0
             self.assertEqual((2 + own, list(range(1, 3 + own))), (listed["total"], [entry["review"] for entry in listed["reviews"]]))
-            self.assertEqual(["error", "error"] + ["warning"] * own,
+            self.assertEqual(["error", "error"] + [self.open_severity] * own,
                              [finding["severity"] for entry in listed["reviews"] for finding in entry["findings"]])
 
     def assert_checks(self, state, prompt, passed):
@@ -2091,7 +2097,8 @@ class InflightScenario(funded.FundedImportedBuild):
         self.assertIn("at most 1000 characters", prompt["responseContract"])
         self.assertEqual(continuing and self.warnings_only, "Never lower a severity" in prompt["responseContract"])
         if continuing and self.warnings_only:
-            return "revise", [dict(severity="warning", path=local.SOURCE_PATH, finding=self.OPEN_FINDING, requestedChange="Look again.")]
+            self.assertEqual(self.open_severity == "error", "accepted even with an error" in prompt["responseContract"])
+            return "revise", [dict(severity=self.open_severity, path=local.SOURCE_PATH, finding=self.OPEN_FINDING, requestedChange="Look again.")]
         if continuing and answer != "final" and disposition == "accept":
             return disposition, [dict(severity="warning", path=local.SOURCE_PATH, finding="Kept for the next round.", requestedChange="Look again.")]
         return disposition, [] if disposition == "accept" else [dict(severity="error", path=local.SOURCE_PATH,
@@ -3293,6 +3300,12 @@ class TypedNativeOpenFindings(TypedNativeCheckedCandidates):
     """Only errors block. Both reviewers ask for changes with a warning alone: the failed check still sends the first
     candidate back, and the second is accepted, approved by a person and published with the open finding listed."""
     warnings_only = True
+
+
+class TypedNativeOpenErrors(TypedNativeOpenFindings):
+    """Sealed to list open errors from the first round: a failed check still sends the candidate back, and the next one,
+    whose checks pass, is accepted, approved by a person and published with its open error listed first."""
+    open_severity = "error"
 
 
 class TypedNativeContinuedDamaged(TypedNativeContinuedRun):

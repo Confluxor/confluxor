@@ -206,7 +206,8 @@ public sealed partial class EngineeringWorkflowService
             }
             else if (policy.ProposalVersion == 3)
                 reviewerInput = SourceProposalReview.WorkspaceRequest(policy, candidateDigest, writable, edits,
-                    structuredWorkspaceReview, checkpoint.Inputs.CompactRevisions, checkpoint.Inputs.WarningsDoNotBlock);
+                    structuredWorkspaceReview, checkpoint.Inputs.CompactRevisions, checkpoint.Inputs.WarningsDoNotBlock,
+                    intent?.Intent.Policy.BuildPolicy?.AcceptsOpenErrors(round) == true);
             else reviewerInput = new JsonObject { ["stage"] = "review-v1", ["policy"] = policy.Digest(),
                 ["diff"] = candidateDigest, ["edits"] = edits };
 
@@ -237,7 +238,7 @@ public sealed partial class EngineeringWorkflowService
                 : SourceProposalReview.ParseWorkspace(reviewer.Response, policy, candidateDigest, changed);
             history = history.Add(decision?.Findings);
             if (checkpoint.Inputs.WarningsDoNotBlock && !withheld && checkedCandidate is { Passed: true })
-                decision = decision?.AcceptWithoutErrors();
+                decision = intent!.Intent.Policy.BuildPolicy!.AcceptsOpenErrors(round) ? decision?.AcceptWithOpenErrors() : decision?.AcceptWithoutErrors();
             // The engine decides this, not the reviewer: the recorded decision is a revision request, so neither the
             // lifecycle nor the final candidate evidence can treat this diff as approved.
             var overridden = withheld && (decision?.Disposition == "accept" || unchanged && decision?.Disposition == "reject") ||

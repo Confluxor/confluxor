@@ -70,6 +70,14 @@ internal static class CompactRevisionChecks
             (advisory with { CandidateChecks = false }).Validate().Contains(nameof(BuildExecutionPolicy.WarningsDoNotBlock)),
             "accepting a candidate without errors is a sealed choice that needs the checks before the review");
         CheckCandidateChecks();
+        var listing = advisory with { OpenErrorsFromRound = 0 };
+        Require(listing.Validate().IsEmpty && listing != advisory && listing.AcceptsOpenErrors(0) && !advisory.AcceptsOpenErrors(8) &&
+            Encoding.UTF8.GetString(listing.CanonicalBytes()).EndsWith(",\"warningsDoNotBlock\":true,\"openErrorsFromRound\":0}", StringComparison.Ordinal) &&
+            JsonSerializer.Deserialize<BuildExecutionPolicy>(listing.CanonicalBytes(), options) == listing &&
+            !(listing with { OpenErrorsFromRound = 1 }).AcceptsOpenErrors(0) && !(listing with { OpenErrorsFromRound = 1 }).AcceptsOpenErrors(null) &&
+            new[] { listing with { OpenErrorsFromRound = -1 }, listing with { OpenErrorsFromRound = listing.MaximumRevisionRounds + 1 },
+                listing with { WarningsDoNotBlock = false } }.All(policy => policy.Validate().Contains(nameof(BuildExecutionPolicy.OpenErrorsFromRound))),
+            "listing open errors is a sealed choice of a round, and no other policy accepts one");
         CheckOpenFindings();
         Require(Sha(GeneratedBuildPolicy.RevisionResponseContract) == "fc76857d66277d0e49e123af781cb45a080fdc9ef94d95ba52558730a54eb4de",
             "the contract of a run without the field keeps its exact text");
@@ -83,7 +91,11 @@ internal static class CompactRevisionChecks
         Require(Review("revise", "warning", "info").AcceptWithoutErrors().Disposition == "accept" &&
             Review("revise", "warning", "error").AcceptWithoutErrors().Disposition == "revise" &&
             Review("reject", "warning").AcceptWithoutErrors().Disposition == "reject" &&
-            Review("accept").AcceptWithoutErrors().OutstandingRisks().IsEmpty,
+            Review("accept").AcceptWithoutErrors().OutstandingRisks().IsEmpty &&
+            Review("reject", "error").AcceptWithOpenErrors().Disposition == "reject" &&
+            Review("revise", "warning", "error").AcceptWithOpenErrors() is { Disposition: "accept" } open &&
+            open.OutstandingRisks()[0].StartsWith("error:", StringComparison.Ordinal) &&
+            GitHubDraftPublisher.DescribeRisks(open.OutstandingRisks()).StartsWith("This candidate passed the required checks, but", StringComparison.Ordinal),
             "only a revision request without an error is accepted; an explicit rejection stays");
         var risks = (Review("accept", "warning") with { Omitted = 3 }).OutstandingRisks();
         Require(risks.Length == 2 && risks[0] == "warning: a.cs: wrong here Requested change: fix it" && risks[1].StartsWith("3 further", StringComparison.Ordinal),

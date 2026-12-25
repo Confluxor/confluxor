@@ -85,7 +85,10 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         var quoted = text.ToString();
         var fence = "~~~";
         while (quoted.Contains(fence, StringComparison.Ordinal)) fence += "~";
-        return $"The independent review accepted this candidate with these open findings:\n\n{fence}text\n{quoted}{fence}\n\n";
+        var opening = risks.Any(risk => risk.StartsWith("error:", StringComparison.Ordinal))
+            ? "This candidate passed the required checks, but the independent review found errors that are still open. All open findings:"
+            : "The independent review accepted this candidate with these open findings:";
+        return $"{opening}\n\n{fence}text\n{quoted}{fence}\n\n";
     }
 
     public Task<bool> ReconcileExecutionAsync(CancellationToken token)

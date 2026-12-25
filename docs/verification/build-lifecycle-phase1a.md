@@ -1452,3 +1452,23 @@ checks block, and that the remaining warnings are listed in the draft pull reque
 `CompactRevisionChecks` covers the policy, the decision, the bounds and the quoting.
 `TypedNativeOpenFindings` covers a failed check with a warning, an accepted candidate
 with a warning, its approval and the published draft.
+
+# Open errors listed for the approver (25 December 2026)
+
+Replacement M used the rule above. Its first three reviews reported different new errors
+each time, although the author corrected the earlier ones. The owner then decided that a
+draft does not need zero errors, because a person reviews it before a merge.
+
+`"openErrorsFromRound": N` in the `buildPolicy` applies that decision from round N, where
+0 is the first candidate. It needs `warningsDoNotBlock`, is omitted when absent and is
+part of the policy digest.
+
+- The checks must pass and the whole revision must apply. A `reject` still ends the run.
+- The review is recorded as `accept` with its error count. The final evidence check
+  refuses such a record unless the run was sealed for that round.
+- The reviewer is told the rule of its round. The severity definitions do not change.
+- The candidate, the approved digest and the draft carry the errors, listed first. The
+  draft says that they are open.
+
+`TypedNativeOpenErrors` covers a failed check with an error, an accepted candidate with
+an open error, its approval and the published draft.

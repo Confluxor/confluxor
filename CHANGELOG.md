@@ -1,5 +1,11 @@
 # Changelog
 
+- Let a person decide about open errors. Seal `openErrorsFromRound` with
+  `warningsDoNotBlock`. From that round on, a reviewed candidate whose checks passed and
+  whose revision applied completely becomes ready for approval even when its review still
+  reports errors. The draft states that errors are open and lists them first. Failed
+  checks and an explicit rejection keep their effect, and publication still needs the
+  exact approval. Without the field an open error never completes a run.
 - Let a sealed Build decide by severity. Seal `warningsDoNotBlock` with `candidateChecks`
   in the `buildPolicy`. A review that asks for changes without an error then accepts a
   candidate whose checks passed and whose revision applied completely. Errors, failed

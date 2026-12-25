@@ -24,12 +24,15 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
         "is nonempty plain text of at most 1000 characters. A review outside these rules " +
         "may be discarded, which ends the run.";
 
-    public const string SeverityContract = " The severity of the findings decides. An error is a defect that must be " +
+    private const string SeverityRule = " The severity of the findings decides. An error is a defect that must be " +
         "corrected: an unmet requirement or acceptance criterion of the task, incorrect or unsafe behavior, or a regression. " +
-        "Use warning or info only for a finding that leaves the task fulfilled. A candidate with an error goes back to its " +
-        "author. A candidate without one is accepted when its checks passed, and its findings are listed for the person who " +
-        "approves the draft. Report every finding. Never lower a severity to let a candidate pass, and never raise one to " +
+        "Use warning or info only for a finding that leaves the task fulfilled. {0} Its " +
+        "findings are listed for the person who approves the draft. Report every finding. Never lower a severity to let a candidate pass, and never raise one to " +
         "send it back.";
+    /// <summary>States the rule that applies to exactly this round.</summary>
+    public static string SeverityContract(bool acceptsOpenErrors) => SeverityRule.Replace("{0}", acceptsOpenErrors
+        ? "In this round a candidate whose checks passed is accepted even with an error, which a person then decides about."
+        : "A candidate with an error goes back to its author. A candidate without one is accepted when its checks passed.");
     private const int MaximumRiskCharacters = 4000;
 
     /// <summary>The number of reported findings beyond the most severe ones that <see cref="Findings"/> keeps.</summary>
@@ -39,10 +42,13 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     public SourceProposalReview AcceptWithoutErrors() =>
         Disposition == "revise" && Findings.All(f => f.Severity != "error") ? this with { Disposition = "accept" } : this;
 
+    /// <summary>The decision of a round that lists open errors instead of returning them. A rejection keeps its meaning.</summary>
+    public SourceProposalReview AcceptWithOpenErrors() => Disposition == "revise" ? this with { Disposition = "accept" } : this;
+
     /// <summary>The open findings of an accepted review, each on one bounded line.</summary>
     public ImmutableArray<string> OutstandingRisks()
     {
-        var risks = Findings.Select(f => Line($"{f.Severity}: {f.Path}: {f.Finding} Requested change: {f.RequestedChange}"));
+        var risks = Findings.OrderBy(f => f.Severity switch { "error" => 0, "warning" => 1, _ => 2 }).Select(f => Line($"{f.Severity}: {f.Path}: {f.Finding} Requested change: {f.RequestedChange}"));
         return Omitted == 0 ? [.. risks]
             : [.. risks, $"{Omitted} further finding(s) of the same or a lower severity are in the stored review."];
 
@@ -80,7 +86,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     }
 
     public static JsonObject WorkspaceRequest(GeneratedBuildPolicy policy, string diff, JsonArray writable, JsonArray edits,
-        bool structured, bool statesLimits = false, bool statesSeverity = false)
+        bool structured, bool statesLimits = false, bool statesSeverity = false, bool acceptsOpenErrors = false)
     {
         var request = new JsonObject { ["stage"] = "review-v3", ["policy"] = policy.Digest(),
             ["baseRevision"] = policy.Baseline.BaseRevisions.Single().Value, ["diff"] = diff,
@@ -92,7 +98,7 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
                 "from this request, disposition (accept, revise or reject), and findings. Each finding has severity " +
                 $"(info, warning or error), {(statesLimits ? "a path copied from writable" : "a changed path")}, finding and requestedChange strings. " +
                 "A revise or reject decision requires a finding. An error requires revise or reject." +
-                (statesLimits ? LimitsContract : "") + (statesSeverity ? SeverityContract : "");
+                (statesLimits ? LimitsContract : "") + (statesSeverity ? SeverityContract(acceptsOpenErrors) : "");
         }
         return request;
     }

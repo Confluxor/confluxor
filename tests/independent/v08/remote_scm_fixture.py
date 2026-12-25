@@ -65,7 +65,7 @@ DRAFT_BRANCH = re.compile(r"orchestrix/draft/[0-9a-f]{64}\Z")
 OID = re.compile(r"[0-9a-f]{40}\Z")
 MARKER = re.compile(r"<!-- orchestrix-draft:([0-9a-f]{64}|[0-9A-F]{64}) -->\Z")
 # The open findings that an approval covers, quoted in a code block that their text cannot close.
-FINDINGS = r"(?:The independent review accepted this candidate with these open findings:\n\n(~{3,})text\n(?:(?!\1).+\n)+\1\n\n)?"
+FINDINGS = r"(?:(?:The independent review accepted this candidate with these open findings:|This candidate passed the required checks, but the independent review found errors that are still open. All open findings:)\n\n(~{3,})text\n(?:(?!\1).+\n)+\1\n\n)?"
 LOCK = threading.RLock()
 GATE = threading.Condition()
 HOLD_USED = False

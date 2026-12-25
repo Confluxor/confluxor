@@ -63,6 +63,7 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
         candidate.BaseRevisions.GetValueOrDefault(binding.Source.Repository.ToString("D")) == binding.Source.Digest &&
         candidate.HasSeparateReview() && graph.ParallelAuthors == candidate.CoauthorDispatch.HasValue &&
         decision is { Valid: true, Disposition: "accept" } &&
+        (decision.Errors == 0 || intent.Policy.BuildPolicy?.AcceptsOpenErrors(candidate.AcceptedRound) == true) &&
         decision.Workspace == intent.Workspace && decision.Task == intent.Task && decision.Run == intent.Run &&
         decision.Dispatch == candidate.ReviewDispatch && decision.CandidateDigest == candidate.DiffDigest;
 
