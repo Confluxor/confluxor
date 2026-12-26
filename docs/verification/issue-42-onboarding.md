@@ -66,5 +66,9 @@ Run on the polish commit on top of the first part, 26 December 2026.
 | `tests/Confluxor.Host.Tests` | Passed |
 | `scripts/check-portable.py check` and `tests` | Passed |
 
-`verify.sh` was not rerun: this part changes no .NET project. The layout changes were not
-checked with the browser accessibility suites.
+`verify.sh` was not rerun: this part changes no .NET project.
+
+With the browser suite repairs merged in, the Playwright suite (Chromium, WebKit and mobile
+WebKit, including its accessibility checks) passed 105 of 105, both for the first part and
+with the polish. It was run directly, not through `verify-owner-native.sh`. The visual
+references changed by the polish were regenerated.
