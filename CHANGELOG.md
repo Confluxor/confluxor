@@ -1,5 +1,17 @@
 # Changelog
 
+- Show setup progress on the personal workspace page before engineering execution is configured
+  (issue #42, first part): which steps are done, the next step, and a way to check again. The first
+  project can now be created from that page instead of the CLI. Code, verification check, provider
+  and limit setup for real code still require the CLI and configuration files.
+- Local portal: a practice run can use your own folder. Choose it in a native panel, pick the files under `src` that may
+  receive proposals and enter a check command. The command is tried once, without network, before setup. A failed setup explains why and keeps what was entered. The offline run
+  never writes into your folder.
+- A rehearsal profile without engineering setup offers a practice run from the portal (issue
+  #42): after a native macOS confirmation the host writes fixed offline settings for a built-in
+  sample repository and restarts the service. The page supplies only workspace and project IDs. The host then saves
+  the practice code profile, and the native window gains an Edit menu so keyboard paste works. A practice setup sends a
+  ready-made sample request, so any wording is accepted and nobody types its JSON.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

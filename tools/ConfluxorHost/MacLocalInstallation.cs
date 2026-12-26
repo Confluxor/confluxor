@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Core.Scheduling;
@@ -17,7 +18,7 @@ using System.Text.Json.Serialization;
 
 namespace Confluxor.Host;
 
-internal sealed class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
+internal sealed partial class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
     private const string Launchctl = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -90,6 +91,16 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             try
             {
                 await installation.Run(arguments, interrupted.Token);
+                if (installation.practiceReady is { } practice)
+                {
+                    // The window has closed, so the installation lock is free for an ordinary restart.
+                    Console.WriteLine("Restarting with the practice setup. If it does not start, run local start --engineering-setup.");
+                    await installation.Run(["stop"], interrupted.Token);
+                    await installation.Run(["start", "--engineering-profile", practice.Selection, "--sha256", practice.Pin], interrupted.Token);
+                    installation.practiceReady = null;
+                    await installation.SavePracticeProfile(practice, interrupted.Token);
+                    await installation.Run(["portal"], interrupted.Token);
+                }
                 return 0;
             }
             finally
@@ -404,7 +415,33 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 throw new LocalSetupException("Start Confluxor using your macOS account before opening the personal portal.");
             await WaitForWorker(workerPort, token);
             VerifyPrivateFile(FilePath("management-ca.pem"), 32768);
-            await OpenLocalPortal(workerPort, token);
+            var practising = configuration?.Rehearsal == true;
+            practiceError = null;
+            practiceDraft = null;
+            while (true)
+            {
+                await OpenLocalPortal(workerPort, PracticeOffered(practising), PracticeSample(practising), LocalApplyOff(practising), token);
+                if (practiceRequest is not { } request) break;
+                practiceRequest = null;
+                // Never remove engineering files that were there before this attempt.
+                var held = File.Exists(FilePath("engineering/catalog.json"));
+                try
+                {
+                    practiceReady = await ComposePractice(deployment, request, token);
+                    break;
+                }
+                catch (Exception error) when (error is LocalSetupException or IOException or UnauthorizedAccessException)
+                {
+                    // Show the reason in the window the user came from, and let them correct it.
+                    practiceError = error is LocalSetupException ? error.Message
+                        : "Confluxor could not read your folder or write its settings. Check the folder permissions and try again.";
+                    practiceDraft = request.Folder is null ? null : request;
+                    Console.Error.WriteLine(practiceError);
+                    var partial = FilePath("engineering");
+                    if (!held && !File.Exists(Path.Combine(partial, "selection.json")) && Directory.Exists(partial))
+                        Directory.Delete(partial, true);
+                }
+            }
             return;
         }
         if (arguments[0] == "stop")
@@ -744,7 +781,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         new FileInfo(path) is { Exists: true, LinkTarget: null } &&
         (File.GetUnixFileMode(path) & UnixFileMode.UserExecute) != 0;
 
-    private async Task OpenLocalPortal(int port, CancellationToken token)
+    private async Task OpenLocalPortal(int port, bool practice, string? sample, bool applyOff, CancellationToken token)
     {
         var start = new ProcessStartInfo(Portal) { UseShellExecute = false };
         start.Environment.Clear();
@@ -753,8 +790,35 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         start.ArgumentList.Add(FilePath("management-ca.pem"));
         if (profileName is not null)
             start.ArgumentList.Add(profileName);
+        if (sample is not null)
+        {
+            start.ArgumentList.Add("--sample");
+            start.ArgumentList.Add(sample);
+        }
+        if (applyOff)
+            start.ArgumentList.Add("--no-apply");
+        if (practiceError is not null)
+        {
+            start.ArgumentList.Add("--setup-error");
+            start.ArgumentList.Add(practiceError);
+        }
+        if (practiceDraft is { } draft)
+        {
+            start.ArgumentList.Add("--draft");
+            start.ArgumentList.Add(new JsonObject
+            {
+                ["folder"] = draft.Folder, ["write"] = new JsonArray([.. draft.Write!.Select(path => (JsonNode)path!)]),
+                ["check"] = draft.Check, ["image"] = draft.Image
+            }.ToJsonString());
+        }
+        if (practice)
+        {
+            start.ArgumentList.Add("--practice");
+            start.RedirectStandardOutput = true;
+        }
         using var process = System.Diagnostics.Process.Start(start)
             ?? throw new LocalSetupException("The Confluxor local portal could not open.");
+        var output = practice ? process.StandardOutput.ReadToEndAsync(token) : null;
         try
         {
             await process.WaitForExitAsync(token);
@@ -766,6 +830,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
         if (process.ExitCode != 0)
             throw new LocalSetupException("The Confluxor local portal refused the selected loopback service.");
+        if (output is not null) practiceRequest = ReadPracticeRequest(await output);
     }
 
     [SupportedOSPlatform("macos")]

@@ -5,6 +5,7 @@
 #:include HostComposition.cs
 #:include DatabaseCredentials.cs
 #:include MacLocalInstallation.cs
+#:include MacLocalPractice.cs
 #:include MacLocalPostgreSql.cs
 #:project ../../src/Confluxor.Core/Confluxor.Core.csproj
 #:project ../../src/Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj
