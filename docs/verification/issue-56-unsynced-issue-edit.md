@@ -1,0 +1,70 @@
+# Issue #56: unsynced issue edits, test record
+
+Local checks on the reference Mac, 26 December 2026, on uncommitted changes based on `dev`
+commit `e9a9f64589ed1968411a71a01202e28951325d3f`. The integration tests use the real CLI,
+Worker, PostgreSQL and publisher with a synthetic GitHub and synthetic AI recipients.
+No live inference, no real GitHub effect and no spending.
+
+| Check | Result |
+|---|---|
+| `test_imported_issue_unsynced_edit.py`, before the fix | 3 tests, all failed: edited issues got 202 and 200 |
+| `test_imported_issue_unsynced_edit.py`, after the fix | 6 passed, 0 failed, 0 skipped |
+| `test_imported_issue_read_authority.py` | 2 passed, 0 failed, 0 skipped |
+| `DurableNativeDraftRecovery` and `DurableDraftEffectRefusal` in `test_qualified_imported_funding.py` | 8 passed, 0 failed |
+| `test_imported_issue_isolation.py` from the issue text limit branch | 3 passed, 0 failed |
+| WorkSources and Management test projects | Passed |
+| Workflows test project | Passed from a copy outside `~/Downloads`. See below |
+| GitHub label journey `test_at05_github_trigger_replay` | Passed on the Docker database of the qualified fixture |
+| `RemoteSourceDelivery` in `test_execution_journeys.py` | 2 passed, 0 failed, on the same Docker database |
+| `source-decisions` and `work-source-invocation` | 7 and 12 passed |
+| `T05ExactApprovalChecks` | Passed |
+| Portal unit tests, including 3 in `issue-check.unit.ts` | 916 passed, 0 failed |
+
+Before the fix the file had three tests. A slow part of the first became the fourth test,
+because the fixture lets an approved push start for 90 seconds only. That fourth test shows
+that nothing is blocked needlessly. It was not run alone on the old code.
+The fifth test restarts the Worker without its issue sources. Such a Worker disables the stored
+sources before it serves requests, so approve and publish already answered 409. The test fails
+in a throwaway copy without that step.
+The sixth test adds a second Worker on the same database that does have the sources. It enables
+them again, and the first Worker then approved and published an edited issue with 202 and 200. The
+Worker without sources now answers 503 for imported tasks. Work from a typed prompt is not affected.
+In the portal, the two message tests failed before the change.
+
+The Workflows test project writes its files under the folder it starts from. The product refuses
+Docker files under `~/Downloads`, because a background Worker cannot answer the macOS file
+consent prompt. Unchanged `dev` also fails from such a folder and passes from another one.
+
+## Who may cause the issue read
+
+Before this change every read of a work source needed an active administrator, as the
+[invocation record](v06-work-source-invocation.md) states. That rule and its query are unchanged
+for every whole-source read. The new check has its own rule, for one issue: the requester owns
+the task or is its delegate, and is still a reader of the source. PostgreSQL is asked again
+before each request is sent. That record describes its own revision and is not edited here.
+
+| Who asks | One issue behind the task | Another issue | Whole source |
+|---|---|---|---|
+| Task owner or delegate who is a reader | Allowed | Denied | Denied |
+| Administrator who is not a reader | Denied | Denied | Allowed, as before |
+| Reader whose task it is not | Denied | Denied | Denied |
+| Task owner who is no longer a reader | Denied | Denied | Denied |
+
+Approve and publish answered 409 to each refused person, and no refused request reached the
+synthetic GitHub. The test fails in a throwaway copy that lets anyone read, and in one that lets
+the owner name another issue. It also fails in one that ignores delegates and in one that forgets
+an accepted Build once its synced copy gets old. The routes also refused these people before this
+change. No decision about one issue can authorize an import, not even an administrator's.
+
+## Not run
+
+- `T05DraftPublisherChecks` passes its publication scenarios, then stops at its Git part
+  because this Mac's Git executable cannot be verified. Unchanged `dev` stops there too.
+- The complete cumulative inventory, and any run with a real issue or provider.
+
+## Limits
+
+- An edit in the moment between the last check and the pull request is not noticed.
+- Jira and synthetic sources still rely on their last sync.
+- The two new test files import `test_imported_issue_isolation.py`, which arrives with the issue
+  text limit branch. They are not registered in the cumulative runner yet.

@@ -64,6 +64,26 @@ that attempt. See [Continuing a run whose grant lapsed between
 stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 To avoid the trigger, do not start a manual synchronization while a stage is being sent.
 
+## Approval or publication is refused because the issue changed on GitHub
+
+The CLI reports `issue-changed`, the API answers 409, and the portal shows the same
+explanation. Cause: the issue's title, text, state or assignees differ from the synced copy
+that was built and reviewed, or that copy no longer authorizes the Build. If the edit
+arrived after the draft branch was pushed, the branch exists without a pull request.
+
+Remedy: read the change, synchronize the source, then request a new Build with the new task
+revision. If the edit was a mistake, restore the issue on GitHub before synchronizing and
+repeat the same request.
+
+## Approval or publication is refused because the issue could not be checked
+
+The CLI reports `issue-unavailable` and the API answers 503. Cause: GitHub did not return the
+issue, for example during an outage or rate limit, or because the credential expired or the
+issue was deleted or moved. Confluxor does not guess, so it stops.
+
+Remedy: try again. If it repeats, check the source credential and synchronize the source. The
+time limits of the approved Build keep running while you wait.
+
 ## A Build run is Blocked with InputLimitExceeded
 
 Cause: the complete stage request exceeds the enforced input limit in both request

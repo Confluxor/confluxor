@@ -327,10 +327,27 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
             throw new FormatException("GitHub repository changed during import.");
         return new(issues.ToImmutable(), more ? checked(page + 1).ToString(CultureInfo.InvariantCulture) : null);
     }
-    internal async Task<SourceIssue?> ReadCurrentLabeledIssueAsync(GitHubLabelIssue trigger,
-        WorkSourceInvocation invocation, CancellationToken token)
+    internal Task<SourceIssue?> ReadCurrentLabeledIssueAsync(GitHubLabelIssue trigger,
+        WorkSourceInvocation invocation, CancellationToken token) =>
+        ReportAsync(() => ObserveAsync(trigger, invocation, token));
+
+    /// <summary>Reads one imported issue again, or returns null when GitHub does not answer with it.</summary>
+    internal Task<SourceIssue?> ReadCurrentIssueAsync(SourceIssue imported, WorkSourceInvocation invocation,
+        CancellationToken token) => ReportAsync(async () =>
     {
-        try { return await ObserveAsync(trigger, invocation, token); }
+        var endpoint = "https://api.github.com/repos/" + path;
+        var (repository, _) = await GetAsync(endpoint, false, token, ApiVersion, invocation);
+        if (NumericId(repository.GetProperty("id")) != repositoryIdentity) return null;
+        var (issue, _) = await GetAsync(endpoint + "/issues/" + PositiveId(imported.Key), false, token, ApiVersion, invocation);
+        return issue.TryGetProperty("pull_request", out _) || NumericId(issue.GetProperty("id")) != imported.Id ||
+            NumericId(issue.GetProperty("number")) != imported.Key ||
+            !string.Equals(Required(issue.GetProperty("repository_url")), endpoint, StringComparison.OrdinalIgnoreCase)
+            ? null : ReadIssue(issue);
+    });
+
+    private async Task<SourceIssue?> ReportAsync(Func<Task<SourceIssue?>> read)
+    {
+        try { return await read(); }
         catch (SourceUnavailable)
         {
             ReportFixtureFailure("upstream-status");

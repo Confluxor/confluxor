@@ -638,6 +638,19 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 DraftPublishState.Conflict, GovernanceRule.DraftApproval, GovernanceOutcome.Conflict, principal, request, token);
             return new(SchedulingStatus.Conflict);
         }
+        // The synced copy can be older than the issue, so ask its source before recording a person's approval.
+        var intent = (await scheduler.ReadEngineeringRunAsync(run, token)).Current?.Inputs.EngineeringIntent?.Intent;
+        var source = await CheckTaskSourceAsync(workspace, task, principal, intent, hasCurrentIdentity, token);
+        if (source != TaskSourceState.Current)
+        {
+            var refused = DraftPublishResult.Refused(source);
+            var changed = source == TaskSourceState.Changed;
+            await JournalDraftAsync(DraftGovernanceStage.ApprovalRejected, hasCurrentIdentity() ? manifest : null, refused.State,
+                GovernanceRule.DraftApproval, changed ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied, principal, request, token);
+            return new(changed ? SchedulingStatus.Conflict : SchedulingStatus.Denied,
+                changed ? SchedulingReason.None : SchedulingReason.WorkUnavailable)
+                { BuildReason = refused.BuildReason, TaskSource = source };
+        }
         return await scheduler.ApplyAsync(new SchedulingMutation.ApproveDraft(manifest, reviewedDigest, hasCurrentIdentity, request), token);
     }
 
@@ -699,14 +712,24 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             await PublicationDecision(DraftGovernanceStage.PublicationDenied, null, DraftPublishState.Conflict, GovernanceOutcome.Conflict);
             return new(DraftPublishState.Conflict);
         }
-        await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
         var claimed = !draft.Events.IsEmpty;
+        var taskSource = TaskSourceState.Current;
+        // An earlier request may already have opened the pull request. Finding it again needs no check of the issue.
+        if (!claimed && !await TaskSourceCurrent(token))
+        {
+            var refused = DraftPublishResult.Refused(taskSource);
+            await PublicationDecision(DraftGovernanceStage.PublicationDenied, intent.Manifest, refused.State,
+                taskSource == TaskSourceState.Changed ? GovernanceOutcome.Conflict : GovernanceOutcome.Denied);
+            return refused;
+        }
+        await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
+        var draftIntended = false;
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
         var effect = intent with { ExecutionPolicy = buildIntent?.Policy.BuildPolicy };
         var result = useScopedChecks
             ? await checkedPublisher!.ContinueWithEffectChecksAsync(effect, claimed, stages, StillCurrent,
-                StillApproved, ClaimBranch, Advance, token)
+                VerifyEffect, ClaimBranch, Advance, token)
             : continuation is null ? await publisher.PublishAsync(effect, StillApproved, ClaimBranch, token, claimed) :
                 await continuation.ContinueAsync(effect, claimed, stages, StillApproved, ClaimBranch, Advance, token);
 
@@ -721,14 +744,19 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
 
         async Task<bool> Advance(DraftContinuationStage stage, CancellationToken ct)
         {
-            if (stage == DraftContinuationStage.DraftIntent && !await StillApproved(ct)) return false;
+            // Check the issue before recording the draft intent. After it, a retry only looks for an existing draft.
+            if (stage == DraftContinuationStage.DraftIntent && !await VerifyEffect(ct)) return false;
             using var recording = new CancellationTokenSource(DraftRecordingBudget(effect.ExecutionPolicy));
             var status = (await scheduler.ApplyAsync(new SchedulingMutation.AdvanceDraft(run, digest, stage,
                 () => Controls.PublicationEnabled && hasCurrentIdentity()),
                 stage == DraftContinuationStage.DraftIntent ? ct : recording.Token)).Status;
+            draftIntended |= stage == DraftContinuationStage.DraftIntent && status == SchedulingStatus.Applied;
             return status == SchedulingStatus.Applied ||
                 stage != DraftContinuationStage.DraftIntent && status == SchedulingStatus.AlreadyApplied;
         }
+        if (result is { State: not DraftPublishState.Published, PullRequest: null, BuildReason: null } &&
+            taskSource != TaskSourceState.Current)
+            result = DraftPublishResult.Refused(taskSource);
         if (result.State != DraftPublishState.Published)
         {
             if (result.BuildReason == BuildReasonCode.BaseAdvanced && buildIntent is not null &&
@@ -755,6 +783,12 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Task<bool> StillCurrent(CancellationToken ct) => CheckApproval(ct, useScopedChecks ? prepared : null);
         Task<bool> StillApproved(CancellationToken ct) => prepared?.RemoteIntent == true
             ? CheckRemoteApprovalAsync(ct) : CheckApproval(ct, null);
+
+        async Task<bool> VerifyEffect(CancellationToken ct) =>
+            await StillApproved(ct) && (draftIntended || await TaskSourceCurrent(ct)) && Controls.PublicationEnabled && hasCurrentIdentity();
+
+        async Task<bool> TaskSourceCurrent(CancellationToken ct) => (taskSource = await CheckTaskSourceAsync(
+            workspace, task, principal, buildIntent, hasCurrentIdentity, ct)) == TaskSourceState.Current;
 
         async Task<bool> CheckRemoteApprovalAsync(CancellationToken ct) =>
             await StillCurrent(ct) && plans is IIntentDraftPublication remote &&

@@ -489,6 +489,10 @@ empty request body. The engineer CLI sends the same request with
 `task assign TASK REVISION OWNER [DELEGATE]`, or `task assign TASK REVISION none`
 to clear it. `REVISION` is the backlog item's `version:mappingVersion` revision.
 
+Approving or publishing a draft for an imported GitHub task reads that one issue again with
+the source's credential. The requester must own the task or be its delegate, and still be one of
+the source's `readers`. An administrator role alone is not enough. The read imports nothing. Jira and synthetic sources rely on their last sync.
+
 [T02 implementation and integration checks](implementation/milestone-t02.md)
 
 ### Draft T03 workspace allowances

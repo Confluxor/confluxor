@@ -1,5 +1,9 @@
 # Confluxor roadmap
 
+Issue #56, unsynced edits: approve and publish now check the issue on GitHub and refuse a
+changed one. Jira sources still rely on their last sync.
+[Test record](docs/verification/issue-56-unsynced-issue-edit.md)
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind

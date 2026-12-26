@@ -43,7 +43,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkSourceInvo
                 """, ct);
             // Source enablement, checkpoint, bindings and workspace membership use this same writer fence.
             await CheckSchedulingFormatAsync(db, true, ct);
-            var observed = await ReadWorkSourceCheckpointAsync(db, decision.Key, decision.Actor, decision.Binding, ct);
+            var observed = await ReadDecisionCheckpointAsync(db, decision, ct);
             if (observed == null || observed != expected || observed.Version != decision.Version || !current()) return default!;
 
             var intent = decision.Evidence(GovernanceOutcome.Allowed, SchedulingStatus.Applied, default).Governance!;

@@ -1,5 +1,11 @@
 # Changelog
 
+- Check an imported GitHub issue again at approval and at publication. When its title, text,
+  state or assignees changed after the last sync, Confluxor refuses with 409. When GitHub does
+  not answer, it refuses with 503. Previously both steps trusted the synced copy. A new
+  comment or label alone does not block. The CLI and portal say what to do next.
+- The owner or delegate of an imported task can now cause a read of that one issue. Every other
+  read of a work source, including synchronization, still needs an administrator.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

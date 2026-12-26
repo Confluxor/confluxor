@@ -1,0 +1,167 @@
+"""Refuse a draft whose issue changed on GitHub after the review, even before the next sync."""
+import importlib.util
+import json
+from pathlib import Path
+import socket
+import subprocess
+import threading
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+_SPEC = importlib.util.spec_from_file_location("unsynced_edit_base", HERE / "test_imported_issue_isolation.py")
+isolation = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(isolation)
+
+
+class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
+    runtime_log_directory = "v02/v08-imported-issue-unsynced-edit"
+    test_second_issue_cannot_use_first_issues_changes_or_approval = None
+    test_issue_edited_after_review_cannot_be_approved_or_published = None
+    test_code_altered_after_review_cannot_be_approved_or_published = None
+
+    def reviewed(self, *names):
+        """Build every named issue, and approve all but the first."""
+        self.tasks = self.import_issues(*names)
+        runs = {name: self.build(name, self.tasks[name]) for name in names}
+        first, *others = names
+        digests = {first: self.cli("candidate", "manifest", runs[first]["task"], runs[first]["run"])["digest"]}
+        digests.update({name: self.draft(runs[name], "owner")["digest"] for name in others})
+        self.runs = {name: (runs[name]["task"], runs[name]["run"], digests[name]) for name in names}
+
+    def on_github(self, text=None, **fields):
+        """Change every issue on the fake GitHub, without a sync."""
+        self.state(issues=[self.issue_row(name, text, minute=5) | fields for name in self.names])
+        for name in self.names:
+            self.assertEqual(self.tasks[name]["revision"], self.task(name)["revision"], "the edit is not imported yet")
+
+    def ask(self, name, action):
+        return self.publication(*self.runs[name], action)
+
+    def pulls(self):
+        return json.loads(Path(self.peer["pulls"]).read_bytes())
+
+    def branches(self):
+        return Path(self.peer["gitWrites"]).read_text().splitlines()
+
+    def test_unsynced_edit_cannot_be_approved_or_published(self):
+        self.reviewed("A", "B")
+        for change in (dict(text="Do something else instead."), dict(title="Another title"),
+                       dict(state="closed"), dict(assignees=[{"id": 43}])):
+            self.on_github(**change)
+            # Each request is checked on its own, so a failure of the first does not hide the second.
+            with self.subTest("approve", **change):
+                self.assertEqual(409, self.ask("A", "approve"))
+                self.assertEqual(1, self.approvals(), "an edited issue gains no approval")
+            with self.subTest("publish", **change):
+                self.assertEqual(409, self.ask("B", "publish"))
+                self.assert_nothing_published()
+        status, data, name = self.result("candidate", "publish", *self.runs["B"])
+        self.assertEqual((409, "issue-changed"), (status, name))
+        self.assertIn("sync it", data["message"])
+
+    def test_new_comment_or_label_blocks_nothing_and_an_opened_draft_still_answers(self):
+        # Separate from the refusals above, because the fixture lets an approved push start for 90 seconds only.
+        self.reviewed("A", "B")
+        # A new comment or label only moves the update time, so the reviewed work is still what was asked for.
+        self.on_github(labels=[{"id": 77, "name": "discussed"}])
+        self.assertEqual(202, self.ask("A", "approve"))
+        self.assertEqual(200, self.ask("A", "publish"))
+        status, _, name = self.result("candidate", "publish", *self.runs["B"])
+        self.assertEqual((200, "ok"), (status, name))
+        self.assertEqual(2, len(self.pulls()))
+
+        # A repeated request about an opened pull request still answers after a later edit.
+        self.on_github("Do something else instead.")
+        self.assertEqual(200, self.ask("B", "publish"))
+        self.assertEqual(2, len(self.pulls()))
+
+    def test_unreachable_issue_is_not_reported_as_changed_and_can_be_retried(self):
+        self.reviewed("A", "B")
+        self.state(shortWorkSourceResponse=True)
+        with self.subTest("approve"):
+            self.assertEqual(503, self.ask("A", "approve"))
+            self.assertEqual(1, self.approvals())
+        with self.subTest("publish"):
+            status, data, name = self.result("candidate", "publish", *self.runs["B"])
+            self.assertEqual((503, "issue-unavailable"), (status, name))
+            self.assertIn("try again", data["message"])
+            self.assert_nothing_published()
+        self.state(shortWorkSourceResponse=False)
+        self.assertEqual(202, self.ask("A", "approve"))
+        self.assertEqual(200, self.ask("A", "publish"))
+        self.assertEqual(200, self.ask("B", "publish"))
+
+    def test_edit_after_the_branch_push_opens_no_pull_request(self):
+        self.reviewed("A", "B")
+        self.state(holdBranchAcknowledgement=True)
+        answers = []
+        request = threading.Thread(target=lambda: answers.append(self.ask("B", "publish")))
+        request.start()
+        try:
+            self.wait(Path(self.peer["branchStored"]).exists, "the pushed branch")
+            self.on_github("Do something else instead.")
+        finally:
+            self.state(holdBranchAcknowledgement=False)
+            request.join(90)
+        self.assertEqual([409], answers)
+        self.assertEqual((1, []), (len(self.branches()), self.pulls()), "the branch exists, but no pull request")
+        self.assertEqual(409, self.ask("B", "publish"))
+        self.assertEqual([], self.pulls())
+
+        # Once the issue again asks for the reviewed work, the same request finishes with the same branch.
+        self.on_github()
+        self.assertEqual(200, self.ask("B", "publish"))
+        self.assertEqual((1, 1), (len(self.branches()), len(self.pulls())))
+
+    def restart_without_sources(self):
+        start = subprocess.Popen
+
+        def without_sources(command, *args, env, **options):
+            return start(command, *args, env={key: value for key, value in env.items()
+                         if "WORK_SOURCE" not in key and key != isolation.CREDENTIAL}, **options)
+
+        self.runtime.stop()
+        with patch.object(subprocess, "Popen", without_sources):
+            self.runtime.start_worker(engineering_env=self.config)
+
+    def test_worker_without_the_issue_source_approves_and_publishes_nothing(self):
+        self.reviewed("A", "B")
+        self.restart_without_sources()
+        self.assertEqual(409, self.ask("A", "approve"))
+        self.assertEqual(409, self.ask("B", "publish"))
+        self.assertEqual(1, self.approvals())
+        self.assert_nothing_published()
+
+    def test_second_worker_does_not_let_the_first_one_skip_the_check(self):
+        self.reviewed("A", "B")
+        self.restart_without_sources()
+        f = self.runtime
+        first = f.worker, f.worker_log, f.web_port
+        self.addCleanup(first[0].kill)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            f.web_port = probe.getsockname()[1]
+        # A second Worker that does know the source enables it again in the shared database.
+        state = f.root / "second-state"
+        state.mkdir(mode=0o700)
+        f.start_worker(engineering_env=self.config | {"CONFLUXOR_MANAGEMENT_STATE_DIR": str(state)})
+        self.sync()
+        f.stop()
+        f.worker, f.worker_log, f.web_port = first
+        self.state(issues=[self.issue_row(name, "Do something else instead.", minute=5) for name in self.names])
+        with self.subTest("approve"):
+            self.assertEqual(503, self.ask("A", "approve"))
+            self.assertEqual(1, self.approvals())
+        with self.subTest("publish"):
+            status, _, name = self.result("candidate", "publish", *self.runs["B"])
+            self.assertEqual((503, "issue-unavailable"), (status, name))
+            self.assert_nothing_published()
+
+
+def load_tests(loader, tests, pattern):
+    return loader.loadTestsFromTestCase(ImportedIssueUnsyncedEdit)
+
+
+if __name__ == "__main__":
+    unittest.main()
