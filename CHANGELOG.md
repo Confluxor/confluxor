@@ -10,8 +10,16 @@
 - A rehearsal profile without engineering setup offers a practice run from the portal (issue
   #42): after a native macOS confirmation the host writes fixed offline settings for a built-in
   sample repository and restarts the service. The page supplies only workspace and project IDs. The host then saves
-  the practice code profile, and the native window gains an Edit menu so keyboard paste works. A practice setup sends a
-  ready-made sample request, so any wording is accepted and nobody types its JSON.
+  the practice code profile, and the native window gains an Edit menu so keyboard paste works.
+- Portal layout: form fields stay inside their fieldsets, table headings and buttons no longer break
+  inside words, and project settings open from a labelled gear button with a tooltip.
+- Portal usability: one shared pagination row, shortened identifiers with a copy icon whose confirmation
+  clears itself, icon edit actions, clearer result fields and button rows, and a ready-made sample request
+  in a practice setup so nobody types its JSON: any wording is accepted, the result is always the sample
+  change, and it can be applied to the sample copy.
+- Portal forms: the issue #42 forms show each error under its field once the field is left, own-folder files are
+  chosen from a folder tree, confirmation and result blocks have consistent spacing, and the window has a Confluxor
+  Dock icon.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

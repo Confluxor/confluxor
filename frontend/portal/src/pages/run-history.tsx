@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import { utcTimestamp,ApiError,rows,uuid} from '../api';
 import {useRead} from '../session';
-import {Facts,Feedback,Panel} from '../ui';
+import {Facts,Feedback,Panel, Pager } from '../ui';
 
 const kinds=new Set(['Opened','FollowUp','Assigned','Answered','Cancelled','Registered','Superseded','Dispatched']);
 const pageSize=50;
@@ -34,10 +34,9 @@ export function RunHistory({path}:{path:string}) {
       {events.length===0 && <p>No further run events.</p>}
       {events.map(event=><details key={event.id}><summary>{event.kind} · {event.recordedAt}</summary><Facts data={event}/></details>)}
       {cursor===null && <button type="button" onClick={()=>setCursors([0])}>Read history in pages</button>}
-      {cursor!==null && <div className="actions">
-        {cursor>0 && <button type="button" onClick={()=>setCursors(previous=>previous.slice(0,-1))}>Previous history page</button>}
-        {next!==null && <button type="button" onClick={()=>setCursors(previous=>[...(previous.length?previous:[0]),next])}>Next history page</button>}
-      </div>}
+      {cursor!==null && <Pager
+        previous={cursor>0 ? {label:'Previous history page',go:()=>setCursors(previous=>previous.slice(0,-1))} : undefined}
+        next={next!==null ? {label:'Next history page',go:()=>setCursors(previous=>[...(previous.length?previous:[0]),next])} : undefined}/>}
     </>}
   </Panel>;
 }
