@@ -447,6 +447,30 @@ during the rebind; Hosts before the unresolved-request correction did not. A run
 whose job is still Queued still refuses, as does any other live or holding
 stage or any unrelated unsettled operation.
 
+### Local status codes
+
+`local status` (option 3 in Local Setup) lists each part of the selected profile. It changes
+nothing. Exit 0 means the profile is ready or cleanly stopped. Exit 2 means at least one part
+has a problem. Every problem has a code in brackets and a `Next:` line.
+
+| Code | Meaning |
+| --- | --- |
+| `PROFILE_NOT_FOUND`, `PROFILE_MISMATCH`, `PROFILE_MARKER_UNREADABLE`, `PROFILE_PERMISSIONS` | The selected profile is absent, belongs to another name or is not private. Nothing else is read. |
+| `CONFIGURATION_INCOMPLETE`, `CONFIGURATION_INVALID` | Preparation did not finish, or the settings are damaged. |
+| `FILES_MISSING`, `FILES_PERMISSIONS`, `RUNTIME_MISSING` | A named private file or the installed Worker is unavailable. |
+| `TLS_FILE_MISSING`, `TLS_FILE_PERMISSIONS`, `TLS_INVALID`, `TLS_EXPIRED` | The loopback certificate files cannot be used. |
+| `SESSION_UNAVAILABLE` | launchd cannot be read without a desktop session, so services are unknown. |
+| `POSTGRESQL_NOT_RUNNING`, `POSTGRESQL_CHECK_FAILED`, `POSTGRESQL_UNVERIFIED`, `POSTGRESQL_FOREIGN` | The database is down, refuses the runtime check or cannot be matched to this profile. |
+| `POSTGRESQL_STALE_PID`, `POSTGRESQL_LINGERING` | PostgreSQL ended without cleaning up, or runs outside launchd. Follow the printed `pg_ctl` command. |
+| `WORKER_NOT_RUNNING`, `WORKER_MISSING`, `WORKER_FOREIGN`, `WORKER_STATE_UNREADABLE` | The Worker job is down, absent, from another location or cannot be checked. |
+| `WORKER_LINGERING` | A process still holds the Worker state after its launchd job disappeared. Identify it before asking it to quit. |
+| `SENDER_NOT_RUNNING`, `SENDER_WITHOUT_WORKER`, `SENDER_FOREIGN` | A personal sender job needs attention. |
+| `HTTPS_UNREACHABLE`, `HTTPS_NOT_READY`, `HTTPS_UNTRUSTED` | The port is closed, the Worker is not ready or another certificate answers. |
+| `SERVICE_SETTINGS_UNREADABLE` | The settings of the running Worker cannot be read. |
+
+Engineering eligibility shows only whether admission and dispatch are open. It does not check
+providers or funding.
+
 ## Onboarding
 
 | Symptom | Action |

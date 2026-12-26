@@ -1,0 +1,42 @@
+# Issue #52: local status checks
+
+Base: `dev` at `e9a9f64589ed1968411a71a01202e28951325d3f`. Apple Silicon Mac, .NET SDK 10.0.405, PostgreSQL 17.12.
+
+## Cause
+
+The `portal` command held an exclusive lock on the profile's `installation` file until its window
+closed. `status` and `stop` needed the same lock, so both ended with the general filesystem,
+process or TLS message. Damaged settings and wrong file permissions ended with that message too.
+
+## Change
+
+- `status` takes no lock, writes nothing and reports each part with its own code and next step.
+- `portal` releases the lock before it opens the window.
+- A command that finds the profile in use says so.
+
+## Tests
+
+`tests/independent/distribution/MacLocalStatus` uses temporary profiles, a stand-in for launchctl,
+a stand-in Worker and, with `--native-postgres`, a disposable PostgreSQL cluster.
+Use a scratch directory whose parents are not writable by other accounts.
+
+    dotnet run --project tests/independent/distribution/MacLocalStatus -- ABSOLUTE_SCRATCH_DIRECTORY --native-postgres
+
+| Check | Result |
+| --- | --- |
+| New checks on the old code, without PostgreSQL | exit 1: 1 passed, 20 failed |
+| New checks after the change, with PostgreSQL | exit 0: 22 passed, 0 failed |
+| Portal check with only the lock release removed | exit 1, as expected |
+| `MacLocalNamedProfiles` | exit 0: 10 passed |
+| `MacLocalSetup --offline` | exit 0: 8 groups passed |
+| `scripts/verify.sh` | exit 0, including 231/231 application tests |
+
+## Not verified
+
+- The installed application, the real portal window, real launchd jobs and a real Worker.
+- The original failed check on the owner's `confluxor-production` profile. The open portal window
+  matches that report but does not prove it was the only cause.
+- Why a Worker outlived its launchd job during the 16 December upgrade. Status now reports that
+  state and how to recover from it. `stop` still cannot end such a process itself.
+- The new suite is not in the additive registrations, because that file is protected.
+- The session initialization gate was not run. No milestone checkpoint was available.

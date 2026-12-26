@@ -29,7 +29,7 @@ internal static class MacLocalPostgreSql
     private const string SubscriptionSender = "confluxor_personal_subscription_sender";
     private const UnixFileMode DirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private static readonly PostgreSqlDeploymentIdentity Identity = PostgreSqlDeploymentIdentity.Orchestrix;
-    private static string RuntimeCredential(bool rehearsal) => rehearsal ? "test-runtime" : "production-runtime";
+    internal static string RuntimeCredential(bool rehearsal) => rehearsal ? "test-runtime" : "production-runtime";
     private static string MigrationCredential(bool rehearsal) => rehearsal ? "test-migration" : "production-migration";
 
     [SupportedOSPlatform("macos")]
@@ -1010,7 +1010,7 @@ internal static class MacLocalPostgreSql
         return state is null ? null : ParsePostmasterPid(state, directory, port);
     }
 
-    private static string? ReadPostmasterFile(string directory)
+    internal static string? ReadPostmasterFile(string directory)
     {
         if (!HasPostmasterFile(directory)) return null;
         var path = Path.Combine(directory, "postmaster.pid");

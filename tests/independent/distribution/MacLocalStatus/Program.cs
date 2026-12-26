@@ -150,7 +150,9 @@ await Check("Missing, invalid and expired TLS material are distinct", async () =
     using (var profile = new Fixture(parent))
     {
         profile.ExpireCertificate();
-        Problem(await profile.Run("status"), "TLS_EXPIRED");
+        var status = await profile.Run("status");
+        Problem(status, "TLS_EXPIRED");
+        Require(status.All.Contains("The services are stopped."), status);
     }
 });
 
@@ -423,9 +425,19 @@ internal sealed class Fixture : IDisposable
 
     internal IDisposable ServeCertificateFrom(Fixture other)
     {
-        var start = new ProcessStartInfo("/usr/bin/openssl") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-        foreach (var argument in new[] { "s_server", "-quiet", "-accept", $"127.0.0.1:{WorkerPort}", "-cert",
-            Path.Combine(other.Profile, "management.pem"), "-key", Path.Combine(other.Profile, "management.key") })
+        const string program = """
+            import socket, ssl, sys
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(sys.argv[2], sys.argv[3])
+            with socket.create_server(("127.0.0.1", int(sys.argv[1]))) as server:
+                while True:
+                    client, _ = server.accept()
+                    try: context.wrap_socket(client, server_side=True).close()
+                    except OSError: client.close()
+            """;
+        var start = new ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        foreach (var argument in new[] { "-I", "-c", program, $"{WorkerPort}",
+            Path.Combine(other.Profile, "management.pem"), Path.Combine(other.Profile, "management.key") })
             start.ArgumentList.Add(argument);
         var server = Process.Start(start)!;
         for (var attempt = 0; attempt < 100; attempt++)
