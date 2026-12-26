@@ -1,5 +1,11 @@
 # Confluxor roadmap
 
+Issue #56 (imported Build path) is in progress. A Build of an issue over 8,192 UTF-8
+bytes is now refused before a run exists. Registered tests cover a second issue, a synced
+late edit and altered code. Still open work includes: approve and publish do not notice an
+issue edited on GitHub until the next sync, and a run with a real issue and provider.
+[Test record](docs/verification/issue-56-imported-build-tests.md)
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind

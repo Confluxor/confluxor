@@ -67,8 +67,8 @@ To avoid the trigger, do not start a manual synchronization while a stage is bei
 ## A Build request is refused because the issue text is too long
 
 The CLI reports `issue-text-too-long`, and the portal shows the same explanation. Cause:
-the imported issue's description is over 8,192 UTF-8 bytes. Confluxor measures the title
-when the description is blank. Accented letters and emoji use more than one byte each.
+the imported issue's description is over 8,192 UTF-8 bytes. Accented letters and emoji use
+more than one byte each.
 The API answers 409 with `InputLimitExceeded`. No run was created and nothing was sent.
 
 Remedy: shorten the issue or split it into smaller issues, synchronize the source, then
