@@ -20,6 +20,9 @@
 - Portal forms: the issue #42 forms show each error under its field once the field is left, own-folder files are
   chosen from a folder tree, confirmation and result blocks have consistent spacing, and the window has a Confluxor
   Dock icon.
+- Repair local verification: the portal browser suite signs in again against its synthetic
+  server, its visual references and one locator match the current screens, and the portable
+  .NET suites that declare their own sources and projects build again.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

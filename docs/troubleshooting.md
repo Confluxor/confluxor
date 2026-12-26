@@ -10,6 +10,19 @@ working directory, needs the network, or needs tools missing from the image fail
 Remedy: use a command that only reads and writes inside the working directory, or name a
 container image that already holds the tools. Nothing was written to the chosen folder.
 
+## Codex adapter tests fail with `Codex app-server exited` or `AuthenticationUnavailable` on macOS
+
+Cause: .NET is installed outside `/usr/local/share/dotnet`, for example by Homebrew. The test
+fixtures start the test executable with an empty environment, so `DOTNET_ROOT` is lost and the
+executable exits with code 131 before running.
+
+Remedy: use the official .NET installer, or check the suite as a self-contained build:
+
+```sh
+dotnet publish tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.Tests.csproj -r osx-arm64 --self-contained true -c Debug -o /private/tmp/codex-tests
+/private/tmp/codex-tests/Confluxor.Providers.Codex.Tests
+```
+
 ## `candidate approve` answers `interactive-approval-required`
 
 A one-shot command never offers the approval prompt. Open the interactive shell with
