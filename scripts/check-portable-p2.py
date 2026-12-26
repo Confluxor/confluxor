@@ -28,6 +28,9 @@ def main():
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(("CONFLUXOR_SECRET_", "ORCHESTRIX_SECRET_", "PGPASSWORD"))}
     env.update(DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_CLI_TELEMETRY_OPTOUT="1")
+    if os.name == "posix":
+        # Private storage refuses symbolic links, and the macOS temporary path goes through /var.
+        env["TMPDIR"] = os.path.realpath(tempfile.gettempdir())
     for source in suites:
         with tempfile.TemporaryDirectory(prefix="confluxor-p2-") as directory:
             artifacts = Path(directory).resolve()
@@ -39,7 +42,8 @@ def main():
             ], cwd=root, env=env)
             if built.returncode:
                 return built.returncode
-            dll = artifacts / "bin/PortableEntryPoint/debug" / f"{source.stem}.dll"
+            named = re.search(r"^#:property AssemblyName=(\S+)", source.read_text(encoding="utf-8"), re.MULTILINE)
+            dll = artifacts / "bin/PortableEntryPoint/debug" / f"{named[1] if named else source.stem}.dll"
             result = subprocess.run([dotnet, str(dll)], cwd=root, env=env)
             if result.returncode:
                 return result.returncode
