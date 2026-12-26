@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
+    <ProjectReference Include="../../../tools/ConfluxorCli/ConfluxorCli.csproj" />
+  </ItemGroup>
+</Project>

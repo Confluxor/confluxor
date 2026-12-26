@@ -50,6 +50,8 @@ uses `platform model-qualification PROVIDER`. Both call
 `GET /api/v1/platform/providers/model-qualification?provider=PROVIDER` with
 `installation.providers.read` and `platform:providers:read`. The versioned result reports the
 exact configured model and revision, required qualification, status when checked and signed route
-status expiry. An unavailable independent review is reported as such on a fresh read. A changed
-qualification during a response suppresses that response. This read reveals no proof file,
-private route URL or credential, and has no effect on invocation or spending.
+status expiry. The required qualification is an independent review, the signed route or the installed
+personal subscription catalogue. The catalogue case can have no model revision. An unavailable
+independent review is reported as such on a fresh read. A changed qualification during a response
+suppresses that response. This read reveals no proof file, private route URL or credential, and has
+no effect on invocation or spending.

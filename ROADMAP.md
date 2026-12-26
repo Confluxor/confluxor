@@ -6,6 +6,10 @@ practice run. Still open: a real provider, spending and compute limits, the host
 the unavailable provider and denied operation cases, and an installed-bundle journey.
 [Test record](docs/verification/issue-42-onboarding.md)
 
+Issue #47 (V1-006) adds provider readiness checks to the Worker, portal and CLI. They are implemented
+and tested with synthetic fixtures. Installed grant files are verified on Linux. PostgreSQL delivery and an
+installed portal remain to be verified. [Contract and limits](docs/frontend/v06.1/provider-readiness.md)
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind

@@ -851,5 +851,12 @@
       "CONFLUXOR_PERSONAL_TEST_CLI",
       "CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN"
     ]
+  },
+  {
+    "id": "v1-006-provider-readiness",
+    "count": 86,
+    "mode": "dotnet",
+    "project": "tests/independent/provider-readiness/ProviderReadiness.csproj",
+    "terminal": "Provider readiness checks: {count} passed, 0 failed, 0 skipped."
   }
 ]

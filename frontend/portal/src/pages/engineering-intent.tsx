@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ApiError, digest, id, query, record, rows, runPath, sameId, uuid, version, type Decoder, type Row } from '../api';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
 import { Confirm, Facts, Feedback, Refresh, Field } from '../ui';
+import { ProviderReadinessNotice } from './provider-readiness';
 import { CandidateReview } from './engineering-review';
 
 type Imported = { task: string; revision: string; remoteBuildEligible?: boolean };
@@ -326,6 +327,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   }
 
   return <div className="flow">
+    <ProviderReadinessNotice workspace={scope.workspace}/>
     <fieldset className="stack form" disabled={disabled}>
       <legend>Provisional engineering intent</legend>
       {imported ? <p>Use the displayed source revision <code>{imported.revision}</code>.</p> :

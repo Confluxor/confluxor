@@ -3793,6 +3793,70 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "68e4230e10d5-1",
+      "component": "ReadinessChecks",
+      "source": "pages/provider-readiness.tsx",
+      "line": 150,
+      "element": "Link",
+      "labelHint": "<Link to={target}>",
+      "capabilityIds": [
+        "workspace.provider-readiness"
+      ],
+      "authoredScenarios": [
+        "tests/provider-readiness.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "ee793b22a244-1",
+      "component": "ProviderReadiness",
+      "source": "pages/provider-readiness.tsx",
+      "line": 165,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={opened && view.isFetching} onClick={() => opened ? void view.refetch() : setOpened(true)}>",
+      "capabilityIds": [
+        "workspace.provider-readiness"
+      ],
+      "authoredScenarios": [
+        "tests/provider-readiness.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "00ef99c45d12-1",
+      "component": "ProviderReadinessNotice",
+      "source": "pages/provider-readiness.tsx",
+      "line": 181,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={opened && view.isFetching} onClick={() => opened ? void view.refetch() : setOpened(true)}>",
+      "capabilityIds": [
+        "workspace.provider-readiness",
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/provider-readiness.unit.tsx",
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "cad5484f4f7f-1",
+      "component": "ProviderReadinessNotice",
+      "source": "pages/provider-readiness.tsx",
+      "line": 188,
+      "element": "Link",
+      "labelHint": "<Link to={href('admin', workspace)}>",
+      "capabilityIds": [
+        "workspace.provider-readiness",
+        "engineer.intent-record"
+      ],
+      "authoredScenarios": [
+        "tests/provider-readiness.unit.tsx",
+        "tests/remote-build-intent.unit.tsx; tests/local-build-delivery.unit.tsx; tests/managed-engineering.installed.ts"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "5be3e880d3d6-1",
       "component": "RegistrationActions",
       "source": "pages/provider-registration.tsx",

@@ -929,6 +929,18 @@ public static class ManagementHost
                     WorkspaceProviderPolicyApi.Map(app, identity, scheduling!, providerGrants,
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch,
                         managedPersonal ? personalIdentity!.Principal : null);
+                    ProviderReadinessApi.InstallationFacts? ReadinessFacts() => !infrastructure.Current() ? null :
+                        ProviderReadinessApi.FromInstallation(engineeringProviders,
+                            workflow?.Controls.DispatchEnabled ?? operationConfiguration.DispatchEnabled,
+                            provider => operationConfiguration.DisabledProviders.Contains(provider) || workflow?.Controls.ProviderDisabled(provider) == true,
+                            provider => catalog?.ConfiguredModel(provider), provider => catalog?.RunsInProcess(provider) == true,
+                            provider => catalog?.CredentialRoute(provider));
+                    ProviderReadinessApi.CredentialFacts ReadinessCredential(string provider, bool verify) =>
+                        ProviderReadinessApi.ReadCredential(references, providerCredentials is not null, catalog?.CredentialRoute(provider), provider, verify);
+                    ProviderReadinessApi.Map(app, identity, scheduling!,
+                        ProviderReadinessApi.GrantAuthority.ForInstallation(providerGrants, operationConfiguration.Deployment),
+                        ReadinessFacts, ReadinessCredential, ProviderTransport, TimeProvider.System,
+                        managedPersonal ? personalIdentity!.Principal : null);
                     WorkspaceProviderDelegationApi.Map(app, scheduling!, identity, providerGrants,
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,

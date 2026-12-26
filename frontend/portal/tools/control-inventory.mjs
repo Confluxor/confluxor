@@ -29,6 +29,8 @@ const bindings = {
   ProviderModelQualification:['platform.model-qualification'], ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], InstallationInputLimitEditor:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
   RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],
+  ProviderReadiness:['workspace.provider-readiness'], ReadinessChecks:['workspace.provider-readiness'],
+  ProviderReadinessNotice:['workspace.provider-readiness','engineer.intent-record'],
   WorkspaceProviders:['workspace.provider-eligibility'], ProviderRestriction:['workspace.provider-eligibility'], WorkspaceName:['workspace.name-managed'],
   PersonalProviderEvidence:['engineer.personal-provider-evidence'], PersonalCases:['engineer.personal-unresolved'],
   PersonalGovernance:['engineer.personal-governance'],

@@ -18,6 +18,7 @@ import brandSymbol from '../../../web/brand/symbol-dark.svg?url&no-inline';
 
 const InstallationAdministration = deferredPanel(panels => panels.InstallationAdministration);
 const WorkspaceProviders = deferredPanel(panels => panels.WorkspaceProviders);
+const ProviderReadiness = deferredPanel(panels => panels.ProviderReadiness);
 const WorkspaceDirectory = deferredPanel(panels => panels.WorkspaceDirectory);
 const FirstProject = deferredPanel(panels => panels.FirstProject);
 const WorkspaceSettings = deferredPanel(panels => panels.WorkspaceSettings);
@@ -379,6 +380,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
+    {current.page === 'overview' && current.mode==='admin' && authority.administrator && <ProviderReadiness key={'readiness:' + workspace} workspace={workspace}/>}
     {current.page === 'overview' && current.mode==='admin' && authority.administrator && <WorkspaceProviders key={workspace} workspace={workspace}/>}
     {current.page === 'overview' && <WorkspaceSettings workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
     {current.page === 'overview' && <WorkspaceDelegatedPolicies workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}

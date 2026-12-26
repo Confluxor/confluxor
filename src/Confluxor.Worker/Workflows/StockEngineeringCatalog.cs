@@ -74,6 +74,10 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
     internal QualifiedGateway? CredentialRoute(string provider) => gateways?.FindService(provider);
 
+    /// <summary>The provider that Register adds without a gateway or native route and that runs inside the deployment host.</summary>
+    internal bool RunsInProcess(string provider) => gateways is null && provider == ProviderId &&
+        (IsOfflineRehearsal || provider == AppleFoundationModelsProvider.ProviderId);
+
     internal bool RetainsProviderProvisioningMetadata(string provider) => gateways?.RetainsProvisioningMetadata(provider) == true;
 
     internal bool HasQualifiedGateway => gateways is not null;

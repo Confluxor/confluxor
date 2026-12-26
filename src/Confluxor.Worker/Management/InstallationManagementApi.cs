@@ -20,7 +20,7 @@ internal sealed partial class InstallationManagementApi
     internal const string Audit = "installation.governance.read";
     internal const string DiscoverModels = "installation.providers.discover";
     internal const string Providers = "installation.providers.read";
-    private static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
+    internal static readonly IReadOnlyDictionary<string, string> Scopes = new Dictionary<string, string>
     {
         [EngineeringRead] = "platform:engineering:read", [EngineeringStage] = "platform:engineering:stage",
         [EngineeringActivate] = "platform:engineering:activate", [EngineeringRollback] = "platform:engineering:rollback",

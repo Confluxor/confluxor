@@ -23,6 +23,33 @@ dotnet publish tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.T
 /private/tmp/codex-tests/Confluxor.Providers.Codex.Tests
 ```
 
+## A provider is not ready
+
+Open the workspace overview as an administrator and select **Check provider readiness**, or run
+`workspace provider-readiness`. Correct the first check that is not verified, then recheck.
+
+| Reason | Correction |
+| --- | --- |
+| `no-provider-installed`, `route-unavailable`, `model-not-configured` | Review the installed provider configuration. |
+| `dispatch-stopped`, `provider-stopped` | Review the installation stop controls. |
+| `restricted-by-workspace` | Review the workspace provider allowlist. |
+| `funding-restricted`, `model-restricted` | Review the workspace routing limit. |
+| `route-not-qualified`, `route-expired`, `transport-not-verified` | Install or renew the qualified route for this model and region. |
+| `qualification-missing`, `qualification-expired` | Complete or renew the model qualification. |
+| `credential-not-enrolled`, `credential-expired` | Enroll or renew the provider credential. |
+| `credential-withdrawn`, `custody-check-failed` | Activate a current credential, or enroll it again. |
+| `custody-not-verified` | Read again with the credential custody grants. |
+| `installation-capacity-missing`, `capacity-exhausted` | Configure or review the installation execution slots and output token limit. |
+| `installation-spending-limit-missing`, `workspace-spending-limit-missing`, `spending-limit-exhausted` | Configure or review the spending limits. |
+| `allowance-not-recorded`, `allowance-exhausted` | Record or increase the member allowance. A blank allowance is not zero. |
+| `funding-not-declared` | Declare the provider funding source. |
+| `external-run-required` | No local correction exists. A live run needs separate authorization. |
+
+HTTP 403 means that the session lacks a scope. HTTP 404 means that the grant or membership is missing,
+or the workspace is unknown. Neither ends the session. **Live qualification pending** means that local
+checks passed; it does not show that a live request works. Project and task limits and the exact cost
+of the work are not part of these checks, so a submission can still be refused for them.
+
 ## `candidate approve` answers `interactive-approval-required`
 
 A one-shot command never offers the approval prompt. Open the interactive shell with

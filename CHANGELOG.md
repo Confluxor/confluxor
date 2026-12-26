@@ -23,6 +23,13 @@
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.
+- Show why an installed provider cannot run work (Issue #47). Workspace administrators can check
+  each provider in the portal overview, before they submit an intent, or with
+  `workspace provider-readiness`. Each check gives its status, evidence time and the place to
+  correct it. The read contacts no provider and spends nothing. Complete local evidence is shown
+  as live qualification pending, never as ready.
+- Accept the installed personal subscription catalogue as a model qualification requirement in the
+  portal. The portal previously rejected this valid Worker response.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now
