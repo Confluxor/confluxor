@@ -1,5 +1,8 @@
 # Changelog
 
+- Refuse a Build of an imported issue whose text is over 8,192 UTF-8 bytes when the Build is
+  requested. No run is created, and the CLI and portal say to shorten or split the issue.
+  Previously the request was accepted and a later step failed without naming the length.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now
