@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Confluxor.Worker.Workflows;
 
 namespace Confluxor.Host;
 
@@ -23,6 +24,8 @@ internal sealed partial class MacLocalInstallation
             ("ComposesTheUsersFolderWithoutLocalApply", ComposesOwn),
             ("TellsTheWindowWhenLocalApplyIsOff", ApplyOff),
             ("TriesTheCheckBeforeSettingAnythingUp", FailingCheck),
+            ("RefusesACheckTheBuildContainerWouldFail", ReadOnlyCheck),
+            ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild),
             ("ReplacesAnInterruptedAttempt", Resumes),
             ("PreservesExistingEngineeringFiles", Preserves),
         };
@@ -223,6 +226,27 @@ internal sealed partial class MacLocalInstallation
         Check(!Directory.Exists(installation.FilePath("practice-check")), "The trial copy remained.");
         await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py"), default);
         Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
+    }
+
+    // A Build runs read-only as an unprivileged user, so a check that needs more must be refused at setup.
+    private static async Task ReadOnlyCheck(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        foreach (var check in new[] { "echo x > /tmp/probe", "test \"$(id -u)\" = 0" })
+            await Refused(() => installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], check), default),
+                "The check command failed");
+        await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py && echo x > src/out"), default);
+        Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
+    }
+
+    // Fails when the Build launcher changes a rule and the trial does not follow it.
+    private static Task SameRulesAsBuild(string _)
+    {
+        var build = DockerBuildBackend.LaunchArguments("image", "name", 30, ["/bin/sh", "-eu", "-c", "make test"]);
+        var trial = PracticeCheckArguments("image", "name", "make test");
+        Check(trial.SequenceEqual(["run", "--rm", .. build.Skip(2)]), "The trial differs: " + string.Join(' ', trial));
+        return Task.CompletedTask;
     }
 
     private static async Task Resumes(string directory)

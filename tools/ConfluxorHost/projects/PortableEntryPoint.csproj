@@ -16,7 +16,7 @@
   <ItemGroup>
     <Compile Include="../$(PortableEntryPoint)" />
     <Compile Include="../DeploymentConfiguration.cs;../HostComposition.cs;../DatabaseCredentials.cs" />
-    <Compile Include="../MacLocalInstallation.cs;../MacLocalPostgreSql.cs"
+    <Compile Include="../MacLocalInstallation.cs;../MacLocalPostgreSql.cs;../MacLocalPractice.cs"
              Condition="'$(PortableEntryPoint)' == 'ConfluxorHost.cs'" />
     <Compile Include="../verification/NativeInferenceFixture.cs"
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />

@@ -43,8 +43,10 @@ workspace and project exist. It needs Docker and the check image.
 1. Choose **Set up a practice run** for the built-in sample repository, or
    **Use my own folder** and choose your project folder in the macOS panel.
 2. For your own folder, pick up to 32 files under `src` that may receive
-   proposals, and enter the check command. The command runs in a container
-   without network access. In a Git repository the files must be committed.
+   proposals, and enter the check command. Setup tries it once under the same
+   limits as a Build: a copy of the captured files in a container without
+   network access, as an unprivileged user, on a read-only system, for at most
+   30 seconds. In a Git repository the files must be committed.
 3. Confirm in the macOS dialog. The service restarts and the window reopens.
 4. Open **Projects**, then **Project intent from a prompt**. Record, capture
    source and execute, then read the review.

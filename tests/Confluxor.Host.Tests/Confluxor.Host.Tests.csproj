@@ -9,5 +9,7 @@
   <ItemGroup>
     <!-- The host is a file-based app, so the file under test is compiled beside small stand-ins for its other parts. -->
     <Compile Include="../../tools/ConfluxorHost/MacLocalPractice.cs" />
+    <!-- Only for the Build launcher's container rules, which the trial must match. -->
+    <ProjectReference Include="../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
   </ItemGroup>
 </Project>

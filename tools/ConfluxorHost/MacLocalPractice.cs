@@ -106,6 +106,7 @@ internal sealed partial class MacLocalInstallation
         throw new LocalSetupException("A practice run needs one editable text file smaller than about 6 KiB.");
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
     private async Task<PracticeSetup> ComposePractice(Guid installation, PracticeRequest request, CancellationToken token)
     {
         var (workspace, project) = (request.Workspace, request.Project);
@@ -252,36 +253,91 @@ internal sealed partial class MacLocalInstallation
             : $"Create a code profile in project settings with the policy identifier {practice.Policy:D}.");
     }
 
+    // The Build launcher's limits. The host does not reference the Worker, so a host test keeps the two identical.
+    private const int PracticeCheckSeconds = 30;
+    private const string PracticeBootstrap = """
+        umask 077
+        /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125
+        exec "$@"
+        """;
+
+    private static string[] PracticeCheckArguments(string image, string name, string check) =>
+        ["run", "--rm", "--name", name, "--interactive", "--pull=never", "--network=none", "--read-only",
+         "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65532:65532", "--pids-limit=64",
+         "--memory=512m", "--memory-swap=512m", "--cpus=1", "--no-healthcheck", "--log-driver=none", "--restart=no",
+         "--ipc=none", "--ulimit=core=0", "--env=HOME=/workspace", "--env=TMPDIR=/workspace",
+         "--tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532", "--workdir=/workspace",
+         "--entrypoint=/usr/bin/timeout", image, "--signal=KILL", $"{PracticeCheckSeconds}s", "/bin/sh", "-ec",
+         PracticeBootstrap, "confluxor-check", "/bin/sh", "-eu", "-c", check];
+
     // A check that already fails would refuse every Build, and it cannot be changed after setup, so it is tried first.
-    private async Task TryPracticeCheck(string docker, string image, string folder, string[] files, string check,
+    // As in a Build, the container gets a copy of the files on its input and no folder of this Mac.
+    private static async Task TryPracticeCheck(string docker, string image, string folder, string[] files, string check,
         CancellationToken token)
     {
-        var work = FilePath("practice-check");
         var name = "confluxor-practice-check-" + Guid.NewGuid().ToString("N");
         var environment = new Dictionary<string, string> { ["HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(PracticeCheckSeconds + 30));
+        var start = new System.Diagnostics.ProcessStartInfo(docker)
+        {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        start.Environment.Clear();
+        foreach (var item in environment) start.Environment[item.Key] = item.Value;
+        foreach (var argument in PracticeCheckArguments(image, name, check)) start.ArgumentList.Add(argument);
+        using var process = System.Diagnostics.Process.Start(start) ?? throw new LocalSetupException("Docker is not running. Start it, then try again.");
         try
         {
-            if (Directory.Exists(work)) Directory.Delete(work, true);
-            foreach (var file in files)
+            var output = PracticeOutput(process.StandardOutput, deadline.Token);
+            var errors = PracticeOutput(process.StandardError, deadline.Token);
+            try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(work, file))!);
-                File.Copy(Path.Combine(folder, file), Path.Combine(work, file));
+                await using var input = process.StandardInput.BaseStream;
+                await using var archive = new System.Formats.Tar.TarWriter(input, System.Formats.Tar.TarEntryFormat.Pax, leaveOpen: true);
+                foreach (var file in files.Order(StringComparer.Ordinal))
+                {
+                    using var content = new MemoryStream(await File.ReadAllBytesAsync(Path.Combine(folder, file), deadline.Token));
+                    await archive.WriteEntryAsync(new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, file)
+                    {
+                        DataStream = content
+                    }, deadline.Token);
+                }
             }
-            var (code, output) = await Process(docker, ["run", "--rm", "--name", name, "--network", "none", "--memory", "512m",
-                "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--volume", $"{work}:/work",
-                "--workdir", "/work", image, "/bin/sh", "-c", "/bin/sh -eu -c \"$1\" 2>&1", "sh", check], token,
-                environment: environment);
-            if (code == 0) return;
-            var said = string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            // The container may end before reading everything; its exit code says why.
+            catch (IOException) { }
+            await process.WaitForExitAsync(deadline.Token);
+            var said = string.Join(' ', (await output + " " + await errors).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (process.ExitCode == 0) return;
             throw new LocalSetupException("The check command failed: " +
-                (said.Length == 0 ? $"it ended with exit code {code} and printed nothing." : said[Math.Max(0, said.Length - 300)..]));
+                (said.Length > 0 ? said[Math.Max(0, said.Length - 300)..]
+                    : process.ExitCode == 137 ? $"it did not finish within {PracticeCheckSeconds} seconds."
+                    : $"it ended with exit code {process.ExitCode} and printed nothing."));
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new LocalSetupException($"The check command failed: it did not finish within {PracticeCheckSeconds} seconds.");
         }
         finally
         {
-            if (Directory.Exists(work)) Directory.Delete(work, true);
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
             // Only needed after a timeout; a finished container has already removed itself.
             await Process(docker, ["rm", "--force", name], CancellationToken.None, environment: environment);
         }
+    }
+
+    // Only the end of the output is kept, however much the check prints.
+    private static async Task<string> PracticeOutput(StreamReader reader, CancellationToken token)
+    {
+        var tail = new StringBuilder();
+        var buffer = new char[4096];
+        int count;
+        while ((count = await reader.ReadAsync(buffer.AsMemory(), token)) != 0)
+        {
+            tail.Append(buffer, 0, count);
+            if (tail.Length > 8192) tail.Remove(0, tail.Length - 4096);
+        }
+        return tail.ToString();
     }
 
     private static async Task<string> PracticeTool(string executable, CancellationToken token, params string[] arguments)
