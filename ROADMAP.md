@@ -1,5 +1,11 @@
 # Confluxor roadmap
 
+Issue #42 (portal onboarding without Terminal commands) is in progress. The first part covers
+a setup progress list, first project creation on the personal workspace page and an offline
+practice run. Still open: a real provider, spending and compute limits, the hosted journeys,
+the unavailable provider and denied operation cases, and an installed-bundle journey.
+[Test record](docs/verification/issue-42-onboarding.md)
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind

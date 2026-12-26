@@ -1,5 +1,15 @@
 # Troubleshooting
 
+## Practice setup reports `The check command failed`
+
+The portal keeps what was entered and shows the end of the command's output. The command is
+tried under the same limits as a Build: a copy of the captured files only, no network, an
+unprivileged user, a read-only system and 30 seconds. A command that writes outside the
+working directory, needs the network, or needs tools missing from the image fails here.
+
+Remedy: use a command that only reads and writes inside the working directory, or name a
+container image that already holds the tools. Nothing was written to the chosen folder.
+
 ## `candidate approve` answers `interactive-approval-required`
 
 A one-shot command never offers the approval prompt. Open the interactive shell with
