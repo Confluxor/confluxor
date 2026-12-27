@@ -29,13 +29,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Cache package downloads only
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.nuget/packages
-            ~/.npm/_cacache
-          key: deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/NuGet.Config', '**/package-lock.json') }}
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
       - name: Register the isolated runner's .NET installation
         if: runner.os == 'macOS'
         shell: bash
@@ -82,13 +83,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Cache package downloads only
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.nuget/packages
-            ~/.npm/_cacache
-          key: deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/NuGet.Config', '**/package-lock.json') }}
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
       - name: Prepare PostgreSQL 17 disposable fixture (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -322,13 +324,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Cache package downloads only
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.nuget/packages
-            ~/.npm/_cacache
-          key: deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/NuGet.Config', '**/package-lock.json') }}
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
           dotnet-version: '10.0.x'
       - name: Register the isolated runner's .NET installation
         if: runner.os == 'macOS'
