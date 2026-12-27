@@ -1,6 +1,8 @@
 # Confluxor project context
 
-Issue #50 is delivered (25 December 2026). Run 2f86c2e6 (replacement M) produced draft
+> **Current status (27 December 2026).** [Confluxor/confluxor](https://github.com/Confluxor/confluxor) is now public pre-release source. Both `main` and `dev` are integration branches; they were identical at the audited baseline. The private-only branch/CI and repository-visibility descriptions below are historical. [Current status and evidence](current-status.md) reconciles the new repository identity, issue/PR state, licence, governance transition and outstanding release gates. PR #60 is merged and issue #50 closed; issue #56 remains open. The old private profile remains in tracked configuration and must not be mistaken for effective public governance. No current hosted Team pilot or full V1 release is claimed.
+
+Historical integration checkpoint: Issue #50 is delivered (25 December 2026). Run 2f86c2e6 (replacement M) produced draft
 PR #60 at `5afb7e93` after eight subscription calls, zero review errors, contained
 verification and the owner's exact interactive approval. The owner merged it. Private
 `main` now consolidates the Issue #50 runtime work, PR #60 and its follow-ups, and is the
@@ -239,7 +241,7 @@ V09 local acceptance is closed at `3c3a4f367ce426e0d1c22ced21dfa5b4b3dee8f1` (tr
 
 Final deployed credential custody, actual provider and hosted acceptance,
 financial reconciliation, real publication and joined requalification remain
-pending under [V12.1 - Production Qualification and Live Acceptance](../milestones/milestone-v12.1-execution.md). The former V12.2 production pilots are tracked there as PILOT-MAC and PILOT-BUILVERO. V1-009 remains on [issue #38](https://github.com/mmeshref/confluxor/issues/38) and [PR #39](https://github.com/mmeshref/confluxor/pull/39).
+pending under [V12.1 - Production Qualification and Live Acceptance](../milestones/milestone-v12.1-execution.md). The former V12.2 production pilots are tracked there as PILOT-MAC and PILOT-BUILVERO. V1-009 remains on [issue #38](https://github.com/Confluxor/confluxor/issues/38) and [PR #39](https://github.com/Confluxor/confluxor/pull/39).
 
 V10 documentation and supply-chain engineering are accepted on private main at
 `31dfb88bc06a959c421e9e114a013ea92cf0e133`. The owner approved the intended
@@ -482,7 +484,7 @@ upstream output generation ceiling until after public V1. Acceptable
 output remains locally bounded, and preventive zero additional charges
 and paid-credit use remain required for this route. Refer to
 [ADR 0050](adr/0050-provider-control-boundary-for-bounded-live-inference.md)
-and [issue #19](https://github.com/mmeshref/confluxor/issues/19).
+and [issue #19](https://github.com/Confluxor/confluxor/issues/19).
 
 The 227-row V05 planning baseline is reconciled to 248 unique requirements. All original IDs remain. V06–V10 implementation, independent qualification, private integration and release authority are separate decisions. Review covered ADRs 0016, 0020 and 0040–0042, the architecture overview, release gates, operating rules, historical milestone evidence and distribution guidance. This planning change introduces no provider or platform dependency and preserves the configurable subscription-first reference workflow. [Milestone scopes and acceptance criteria](audit/v1-qualification-contracts.md) · [Performance evidence](verification/overnight-performance.md)
 
@@ -620,7 +622,7 @@ for routine development integrity. It records protected deltas and permits them
 under standing authority while preserving hard immutable-file checks. The original
 `governance/integrity.py` remains the unchanged **strict diagnostic**, not an active
 private-profile approval blocker. No local hook enforces individual approval.
-Keep remote CI verification workflows disabled and verify their state before pushes.
+At this historical private checkpoint, remote CI verification workflows were required to remain disabled. Do not apply that instruction to public development; see the current status above.
 
 **Mandatory pre-release gate:** stop at the V1 pre-release boundary, switch the
 profile to `strict` and verify local strict governance. Actual GitHub enforcement is held for the separately authorized V13-G01 visibility window on the fixed GitHub Free plan,
@@ -689,7 +691,7 @@ ADR change is required. Original subscription-first macOS defaults remain intact
 
 ## T04 integrated checkpoint
 
-T04 integrated through [PR #3](https://github.com/mmeshref/confluxor/pull/3) at
+T04 integrated through [PR #3](https://github.com/Confluxor/confluxor/pull/3) at
 `a79cf54fadeba79cf8c22d04e87bd07a67970c72`. Its historical receipt records Release
 workflow, both-lineage queued-job recovery, macOS Docker containment and container
 removal after cancellation/crash on `22f2de0f48c2a45a2bbf491ccf7fd568981d48b5`.
@@ -871,7 +873,7 @@ lists the exact protected inputs requiring operator review at merge.
 
 B's exact source candidate `d2f004784e7b2ac28ee64bd3fd1893ee73fde3d0`
 (tree `50e4bc9a6fbcb1a060bb78846c7b6170493e3709`) passed all nine jobs in
-[hosted run 47188101684](https://github.com/mmeshref/orchestrix/actions/runs/47188101684).
+[hosted run 47188101684](https://github.com/Confluxor/confluxor/actions/runs/47188101684).
 The actual test merge `64554d9875ab00fdb2b4660628fefb1b14432452` has the expected
 main/candidate parents and the identical candidate tree. Logs independently verify
 all six native architectures: **890 passed, zero failed, 12 documented P platform
@@ -884,7 +886,7 @@ all prior receipts remain preserved; local exact reconciliation exits 0. The tru
 App still fails before evaluation due to its empty client-ID input, and H retains
 that existing operator-only enforcement gate. No checker or baseline was weakened.
 
-[Private draft PR #2](https://github.com/mmeshref/confluxor/pull/2) publishes
+[Private draft PR #2](https://github.com/Confluxor/confluxor/pull/2) publishes
 `milestone/b-accounting-scheduling-20261203` from verified P closure `bda2994`.
 Main and P remain unchanged and unmerged. The documentation-only closure tip must
 also pass its own hosted checks before the final B acceptance report. Its exact
@@ -919,10 +921,10 @@ Raw logs remain local. Earlier sections below retain their historical scope.
 ## Historical B approval checkpoint, 3 December 2026
 
 P closure commit `bda2994d386031d83e3162023910827a366a06e2` passed its own
-[hosted run](https://github.com/mmeshref/orchestrix/actions/runs/47163642452):
+[hosted run](https://github.com/Confluxor/confluxor/actions/runs/47163642452):
 656 passed, zero failed, 12 scoped platform skips, all nine jobs successful.
 The test-merge parents and exact tree matched that closure candidate. The private
-[P draft PR](https://github.com/mmeshref/confluxor/pull/1) remains unmerged; main
+[P draft PR](https://github.com/Confluxor/confluxor/pull/1) remains unmerged; main
 is unchanged. Included Actions capacity was verified before both P runs. The
 existing $0 paid budget was unchanged. Remote integrity App activation still fails
 before evaluation and remains H's previously documented operator gate.
@@ -964,14 +966,14 @@ historical and do not override this status.
 ## Historical P accepted candidate and closure preparation, 3 December 2026
 
 The published candidate `ec082d992aa674f73d1688935cdad83c95cefac1` passed all nine
-[hosted verification jobs](https://github.com/mmeshref/orchestrix/actions/runs/47161302133),
+[hosted verification jobs](https://github.com/Confluxor/confluxor/actions/runs/47161302133),
 including six actual native architectures: 656 test executions passed, zero failed,
 12 platform-specific skips. GitHub tested merge `3af733b7777906c18f93ed2e16f9967b5892786a`;
 its parents and tree exactly match the expected main/candidate combination and
 candidate tree. Nine solution projects built, zero compiler warnings/errors.
 
 Authenticated billing verified $12.00 included compute remaining and an existing
-$0 paid Actions budget before the run. [Private draft PR #1](https://github.com/mmeshref/confluxor/pull/1)
+$0 paid Actions budget before the run. [Private draft PR #1](https://github.com/Confluxor/confluxor/pull/1)
 is unmerged. The trusted-integrity job failed before evaluation because its App
 client-ID input is unavailable; operator activation remains H's existing gate,
 not a local integrity PASS. No credentials or repository settings were changed.
@@ -1006,7 +1008,7 @@ current bytes and modes match. [Local exact-approval reconciliation](verificatio
 exited 0 while preserving raw historical exit 1. Existing approvals and
 operator-supplied AGENTS instructions are not being resubmitted. GitHub is private and Actions enabled; the billing API lacks
 read scope and the browser was signed out. Capacity remains unknown after the follow-up still contained a placeholder and
-the billing tab remained signed out. The [source candidate](https://github.com/mmeshref/orchestrix/commit/0b9c9d9961dc53e9c7b3334de47c05937b2ca26c) was committed and pushed to
+the billing tab remained signed out. The [source candidate](https://github.com/Confluxor/confluxor/commit/0b9c9d9961dc53e9c7b3334de47c05937b2ca26c) was committed and pushed to
 `milestone/p-acceptance-20261203`; commit and push exited 0 and the remote ref
 matched. The exact tree is `15def95b150cd1396cd280d0e417367ec90a54c2`.
 Both existing workflows are PR-triggered, and no push run was created. The PR

@@ -35,7 +35,7 @@ execution and funding choices remain configurable behind replaceable adapters.
 Personal pre-submit profiles remain visible when the pilot switches to a task-bound Build. Only a profile with an execution policy can start a Build.
 
 Personal imported Builds use separate coordination and provider deadlines.
-The private candidate adds an admitted review renewal for a completed author
+The integrated source includes an admitted review renewal for a completed author
 when a compatible personal grant replaces an expired one. A review that the
 native sender verifiably never sent settles at zero use, and an approved
 recovery retries it without spending an attempt or creating another run.
@@ -45,13 +45,10 @@ It keeps its pinned personal output provisioning while it is closed (C7c).
 The installed journeys passed offline; pilot activation remains separate.
 See [dedicated sender operation](docs/deployment/dedicated-provider-sender.md#committed-subscription-handoff).
 
-The source repository is private and the product has not been publicly
-released. A public installer, hosted service and download channel are not
-available. Contributors with repository access can run the offline
-configuration check:
+The source repository is public at [Confluxor/confluxor](https://github.com/Confluxor/confluxor). The product is not officially released: no generally available installer or hosted service is implied by source access. Anyone inspecting the source can run the offline configuration check:
 
 ```bash
-git clone https://github.com/mmeshref/confluxor.git confluxor
+git clone https://github.com/Confluxor/confluxor.git confluxor
 cd confluxor
 python3 -I -B scripts/check-portable.py check
 ```
@@ -79,15 +76,9 @@ provider use and hosted workflows remain mandatory in
 [V1 acceptance register](docs/verification/v03-live-acceptance-register.md)
 records the outstanding target evidence.
 
-V10 prepares accurate documentation, repository hygiene and supply-chain
-inventories. It does not authorize public release. Strict governance restoration
-and exact candidate freeze are assigned to V11; independent security assurance
-is assigned to V12. V13 owns public release after mandatory V12.1 acceptance
-and separate explicit operator approval. See the [milestone sequence](milestones/00-index.md).
+V10 documentation and supply-chain engineering was accepted at its historical candidate. V11 strict-governance and V12 security assurance evidence applies only to the exact earlier assessed tree; subsequent changes need applicable requalification. V12.1 owns outstanding real deployment and provider acceptance, and V13 owns final distribution and release. Source visibility is now public; this does not close those gates. See the [milestone sequence](milestones/00-index.md) and [current status and evidence](docs/current-status.md).
 
-Personal Mac engineering can select separate sender processes under the
-installation account. Installed acceptance of this sender configuration
-remains open.
+Personal Mac engineering can select separate sender processes under the installation account. Scoped installed fixture and live pilot evidence exists; cumulative qualification of the current candidate and any different deployment remains separate.
 [Personal sender lifecycle](docs/deployment/dedicated-provider-sender.md#personal-macos-receivers)
 
 A personal remote profile can verify source and route configuration before
@@ -105,8 +96,9 @@ Personal Build stage requests and sender permits use compact JSON. A request
 over its enforced input limit blocks with `InputLimitExceeded` (forward migration
 1058) before any send. A review renewal can carry a completed author forward,
 with optional bounded reviewer evidence, and lasts up to the 60-minute lease
-maximum. These are verified offline and in installed fixtures; pilot acceptance
-is pending. [Carried-author review renewal](docs/deployment/dedicated-provider-sender.md#request-encoding-and-the-carried-author-review-renewal)
+maximum. These are verified offline and in installed fixtures. Subsequent live pilot runs exercised selected recovery paths; final pilot acceptance remains open. [Carried-author review renewal](docs/deployment/dedicated-provider-sender.md#request-encoding-and-the-carried-author-review-renewal)
+
+On 25 December 2026, Confluxor generated, independently reviewed and verified a real fix for [Issue #50](https://github.com/Confluxor/confluxor/issues/50). The owner approved and merged [PR #60](https://github.com/Confluxor/confluxor/pull/60). This is concrete evidence of one issue-to-draft-PR journey, not proof that every workflow or final release gate passes. [Issue #56](https://github.com/Confluxor/confluxor/issues/56) remains open for cumulative acceptance. The current source contains CLI help, sealed revision/recovery policies and candidate verification improvements; see the [current Build contract](docs/architecture/build-lifecycle-current.md).
 
 ## Architecture
 
@@ -162,9 +154,10 @@ describes imported Build with qualified local, subscription and metered
 routes, up to eight sealed revision rounds, and private candidate export. Personal
 subscription Build reserves provider tokens for inference and local compute
 for verification. The guide includes the offline verifier for personal CLI
-Builds and its private, profile-local verifier storage. Live provider
-acceptance remains pending.
+Builds and its private, profile-local verifier storage. Scoped live evidence exists for a subscription-backed imported Build; full provider and hosted acceptance remains pending.
 
+- [Current branch, product and release status](docs/current-status.md)
+- [Technical documentation index](docs/README.md)
 - [Installation and developer verification](docs/installation.md)
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture/overview.md) and [diagrams](docs/architecture/diagrams.md)

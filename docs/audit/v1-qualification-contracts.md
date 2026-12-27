@@ -30,7 +30,7 @@ Following independent review of the V1 verification audit packet, the owner reaf
 
 The owner accepted `strict-codex-live`, `hosted-draft` and `production-database` as excluded from local execution only. The applicable successor obligations remain mandatory. The nine originally unavailable checks remain mandatory where applicable. Four subsequent native checks passed in the scope of their receipts: `v09-personal-account-boundary` (35), `v09-native-listener-import` (20), `v09-native-rehearsal-postgresql` (12) and `v09-named-profile-boundary` (10). The other five have no waiver. Missing prerequisites must remain visible and cannot be counted as passes.
 
-V11 must independently authenticate reviewer and verification evidence provenance, establish actual remote enforcement and reconcile every applicable mandatory release obligation. Distinct identity strings and self-asserted receipt fields are insufficient. The [V11 execution contract](../../milestones/milestone-v11-execution.md#3-v11-b---restore-strict-enforcement-and-required-verification-controls) specifies the positive and denial evidence required before freeze.
+V11 must independently authenticate reviewer and verification evidence provenance, establish actual remote enforcement and reconcile every applicable mandatory release obligation. Distinct identity strings and self-asserted receipt fields are insufficient. The [V11 execution contract](../../milestones/milestone-v11-execution.md#3-v11-b---restore-strict-enforcement-and-prove-two-distinct-gates) specifies the positive and denial evidence required before freeze.
 
 ## V06 architecture and preventive prerequisites
 

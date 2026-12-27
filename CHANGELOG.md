@@ -1,5 +1,7 @@
 # Changelog
 
+- Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
+
 - Keep the unchanged project copyright notice in `docs/legal/COPYRIGHT` to avoid duplicate GitHub licence detection on development branches. Preserve root-level notices in distributed packages and stage the incorporated base terms in management images.
 
 - Store the unchanged incorporated Apache 2.0 base terms in `docs/legal/LICENSE-BASE.txt` so GitHub presents only the governing custom licence. Preserve root-level legal files in distribution packages and existing grants.

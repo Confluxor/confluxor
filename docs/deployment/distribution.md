@@ -2,8 +2,7 @@
 
 V07 produces unsigned private builds. Use the candidate's receipt for its
 exact source revision, supported artifact files and focused check results.
-Public release and package-manager submission require V11/V12 and an explicit
-owner decision.
+Public release and package-manager submission require applicable V11/V12 assurance, V12.1 real-world acceptance, V13 distribution qualification and an explicit owner decision. Public source availability is not a release.
 
 ## Install a client
 
@@ -57,7 +56,7 @@ without making inference, funding, publication or remote access implicit.
 Use ordinary OS privileges for the runtime. If installation genuinely requires
 administrative authorization, the owner approves that exact operation through
 the OS. Shared and remote deployments still authenticate explicitly.
-The corrective candidate implements this path. Independent installed verification remains open. See the candidate selection and continuation procedure. [V09 implementation](../implementation/milestone-v09.md)
+V09 closed this installed reference path at its accepted historical candidate; the current candidate and other targets retain their applicable independent verification and acceptance requirements. See the candidate selection and continuation procedure. [V09 implementation](../implementation/milestone-v09.md)
 [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
 
 Hosted and enterprise runtime accounts keep their prepared prerequisites.
