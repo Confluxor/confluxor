@@ -116,7 +116,7 @@ This section is authoritative and supersedes conflicting earlier instructions. F
 
 ## Licensing and attribution
 
-- Preserve the owner-approved Confluxor Public License 1.0 and authoritative LICENSE and LICENSE-BASE.txt bytes. Preserve prior valid Apache-2.0 grants and independent third-party licences; the incorporated base is not a separate grant. Any later change requires exact owner approval.
+- Preserve the owner-approved Confluxor Public License 1.0 and authoritative LICENSE and docs/legal/LICENSE-BASE.txt bytes. Preserve prior valid Apache-2.0 grants and independent third-party licences; the incorporated base is not a separate grant. Any later change requires exact owner approval.
 - Preserve NOTICE and its applicable attribution. Maintain COPYRIGHT and THIRD-PARTY-NOTICES.md.
 - Review resolved direct and transitive dependency licences, upstream notices and redistribution obligations when updating dependencies or deployment artifacts. Record missing evidence explicitly.
 - Require explicit operator approval before any public release or visibility change.
