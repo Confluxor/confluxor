@@ -1071,6 +1071,10 @@ def native_hybrid_scratch():
 
 
 def missing_prerequisites(suite):
+    if suite.name == "native-apple-foundation-models" and not (
+            sys.platform == "darwin" and platform.machine() == "arm64"
+            and int(platform.mac_ver()[0].split(".")[0]) >= 27):
+        return "Requires macOS 27+ arm64"
     extra_pg = [tool for tool in suite.tools if tool in ("pg_dump", "pg_restore")]
     if extra_pg:
         try:
@@ -1154,6 +1158,12 @@ def cumulative_inventory(receipts=None):
     import v1_additive
 
     suites = [*reference_inventory(), *retained_v07_inventory(), *v1_reference_extensions.inventory(Suite, PYTHON)]
+    # The historical selector records platform exclusion. Cumulative verification
+    # must instead report unavailable Apple hardware as a blocking prerequisite.
+    suites = [replace(s, prerequisite="") if (
+        s.name == "native-apple-foundation-models" and s.kind == "platform-specific"
+        and s.prerequisite == "Requires macOS 27+ arm64"
+        and s.command == PYTHON + ["scripts/verify_apple_model.py"]) else s for s in suites]
     for name, count, applicability in v09_installed_inventory():
         command = PYTHON + ["scripts/platform/v09-focused-suite.py", name]
         if receipts:
