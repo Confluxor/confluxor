@@ -2,7 +2,7 @@
 
 This inventory records the packages resolved for the nine projects in the [solution](Confluxor.slnx) after the foundation update. Its source is each project's restored `obj/project.assets.json` graph for `net10.0`, with licence expressions, copyright fields and packaged notice files checked against the matching local NuGet cache entries. It covers the framework-dependent restore on the macOS ARM64 reference host. Runtime-specific, self-contained and container release graphs require their own review.
 
-Confluxor-owned material designated under Confluxor Public License 1.0 uses `LicenseRef-Confluxor-Public-1.0`; earlier valid Apache-2.0 grants are preserved. The incorporated Apache base text is `docs/legal/LICENSE-BASE.txt` (distributed as `LICENSE-BASE.txt`), not a separate grant for newly designated material. Third-party material retains its upstream terms. The table provides evidence for attribution and release review. Artifact-specific obligations and legal review remain open. [Project licence](LICENSE) · [Project attribution](NOTICE) · [Copyright](COPYRIGHT)
+Confluxor-owned material designated under Confluxor Public License 1.0 uses `LicenseRef-Confluxor-Public-1.0`; earlier valid Apache-2.0 grants are preserved. The incorporated Apache base text is `docs/legal/LICENSE-BASE.txt` (distributed as `LICENSE-BASE.txt`), not a separate grant for newly designated material. Third-party material retains its upstream terms. The table provides evidence for attribution and release review. Artifact-specific obligations and legal review remain open. [Project licence](LICENSE) · [Project attribution](NOTICE) · [Copyright](docs/legal/COPYRIGHT)
 
 ## Restored package inventory
 
@@ -132,7 +132,7 @@ shared-framework, tool distribution or pinned Action declarations in H.
 
 | Intended material | Inventory and release obligation |
 | --- | --- |
-| Source candidate | Preserve root LICENSE, NOTICE and COPYRIGHT. Review the exact source archive for bundled third-party material and exclude private logs, state, credentials and approval receipts. |
+| Source candidate | Preserve root LICENSE and NOTICE, and docs/legal/COPYRIGHT (distributed as COPYRIGHT). Review the exact source archive for bundled third-party material and exclude private logs, state, credentials and approval receipts. |
 | Framework-dependent tools and worker | Reconcile all direct and transitive packages against each actual restored assets graph. Compare versions and notices with the historical baseline above. Capture the exact .NET and ASP.NET Core runtime versions and applicable upstream terms for deployed and redistributed runtimes. |
 | Self-contained or container variant | Review by OS, architecture and artifact digest, including runtime packs, OS packages, base layers and native crypto libraries. Map applicable texts, copyrights and obligations to shipped files. |
 | External tools and services | Record actual versions and inclusion status. Audit and include applicable terms where those components are redistributed, including any bundled runtimes. |
