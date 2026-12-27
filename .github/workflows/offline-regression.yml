@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -305,9 +305,24 @@ jobs:
             --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
             --workdir=/workspace --entrypoint=/usr/bin/timeout "$image" --signal=KILL 90s \
             /bin/sh -ec 'umask 077; /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125; exec /opt/verify-cli'
+          if [ "${{ matrix.shard }}" = 1 ]; then
+            # Probe the same protected build under the backend limits with synthetic inputs.
+            mkdir "$fixture/src"
+            printf '%s\n' 'static class Bounds { public static bool Includes(int x,int a,int b) => a <= x && x < b; }' > "$fixture/src/Bounds.cs"
+            printf '%s\n' 'static class Rules { public static int Twice(int x) => 2*x; }' > "$fixture/src/Rules.cs"
+            check="$(python3 -I -B -c 'import ast; p=ast.parse(open("tests/independent/v08/test_execution_journeys.py").read()); print(next(ast.literal_eval(n.value) for n in p.body if isinstance(n,ast.Assign) and getattr(n.targets[0],"id",None)=="_DOTNET_CHECK"))')"
+            tar -C "$fixture" -cf - src | docker run --rm --interactive \
+              --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+              --user=65532:65532 --pids-limit=64 --memory=512m --memory-swap=512m --cpus=1 \
+              --no-healthcheck --log-driver=none --restart=no --ipc=none --ulimit=core=0 \
+              --env=HOME=/workspace --env=TMPDIR=/workspace \
+              --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
+              --workdir=/workspace --entrypoint=/usr/bin/timeout "$sdk" --signal=KILL 90s \
+              /bin/sh -ec 'umask 077; /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125; exec /bin/sh -eu -c "$1"' probe "$check"
+          fi
           rm -r "$fixture"
           echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
-      - run: python3 -I -B scripts/ci-registered-independent.py integration --shard-index ${{ matrix.shard }} --shard-count 15
+      - run: python3 -I -B scripts/ci-registered-independent.py integration --shard-index ${{ matrix.shard }} --shard-count 16
 
   qualified:
     needs: [architecture, governance, offline, regression]

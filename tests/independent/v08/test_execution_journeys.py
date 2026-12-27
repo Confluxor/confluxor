@@ -382,10 +382,11 @@ class LocalSourceDelivery(_StockLocalJourney, unittest.TestCase):
 
 
 _DOTNET_IMAGE = "mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71"
-_DOTNET_CHECK = """export XDG_DATA_HOME=/workspace/.local/share
+_DOTNET_CHECK = """export XDG_DATA_HOME=$PWD/.local/share DOTNET_PROCESSOR_COUNT=1
 mkdir -p "$XDG_DATA_HOME/NuGet/Migrations"
 : > "$XDG_DATA_HOME/NuGet/Migrations/1"
-export DOTNET_CLI_HOME=/workspace DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_HOME=$PWD DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+sdk=/usr/share/dotnet/sdk/10.0.100
 test "$(/usr/share/dotnet/dotnet --version)" = 10.0.100
 cat > /workspace/Verify.csproj <<'XML'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -396,8 +397,8 @@ XML
 cat > /workspace/Verifier.cs <<'CS'
 return !Bounds.Includes(0, 0, 2) || Bounds.Includes(2, 0, 2) || Rules.Twice(4) != 8 ? 1 : 0;
 CS
-/usr/share/dotnet/dotnet build /workspace/Verify.csproj --disable-build-servers -m:1 -p:NuGetAudit=false -p:RestoreSources=/workspace -nologo
-/usr/share/dotnet/dotnet /workspace/bin/Debug/net10.0/Verify.dll
+/usr/share/dotnet/dotnet "$sdk/MSBuild.dll" Verify.csproj -restore -nr:false -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false -p:RestoreSources=/workspace -nologo
+/usr/share/dotnet/dotnet bin/Debug/net10.0/Verify.dll
 """
 _BOUNDARY_CANARIES = """import errno, os, pathlib, socket
 assert not pathlib.Path('/var/run/docker.sock').exists()

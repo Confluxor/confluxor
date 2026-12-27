@@ -153,7 +153,12 @@ def integration_shard(suites, index):
     # Isolate each Docker journey on its own runner. Never drop a new suite.
     docker = [s for s in suites if "docker" in s.tools]
     ordinary = [s for s in suites if "docker" not in s.tools]
-    return docker[index::7] if index < 7 else ordinary[index - 7::8]
+    if index < 7:
+        return docker[index::7]
+    runtime = "tests-independent-engineering-test_installed_runtime"
+    if index == 15:
+        return [s for s in ordinary if s.name == runtime]
+    return [s for s in ordinary[index - 7::8] if s.name != runtime]
 
 
 def main():
@@ -162,7 +167,7 @@ def main():
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--shard-count", type=int, default=1)
     args = parser.parse_args()
-    count = {"governance": 1, "offline": 4, "integration": 15, "mac": 1, "qualified": 8}[args.group]
+    count = {"governance": 1, "offline": 4, "integration": 16, "mac": 1, "qualified": 8}[args.group]
     if args.shard_count != count or not 0 <= args.shard_index < count:
         raise ValueError("Invalid CI shard parameters")
     if args.group in ("mac", "qualified"):
