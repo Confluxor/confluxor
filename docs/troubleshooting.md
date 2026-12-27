@@ -200,6 +200,13 @@ finish in time. A successor must start by `StageAvailableAt + ScheduleToClose âˆ
 StartToClose` (for a 900 s author with a 1020 s stage, 120 s after the stage
 became available). Inspect the run and cancel it; nothing was sent or charged.
 
+The same window applies after a renewal, counted from the renewal, also when the renewal
+named a sent, unresolved attempt that needs `uncertain=true`. Earlier runtimes
+blocked a renewed run at `StageAvailableAt + ScheduleToStart` instead, and then
+refused the approved recovery with 422 although its window was still open. The
+successor must also be dispatched inside the window, so submit the recovery promptly
+after the renewal.
+
 ## Long personal Build stages: execution-time preconditions
 
 These constraints admit a 900 s personal subscription stage only when their

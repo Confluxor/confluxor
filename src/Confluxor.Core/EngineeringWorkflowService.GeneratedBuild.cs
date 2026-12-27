@@ -725,6 +725,25 @@ public sealed partial class EngineeringWorkflowService
             }
             if (stageRecovery is not null && !registeringSuccessor)
                 return (priorRecovery == stageRecovery ? new(SchedulingStatus.AlreadyApplied, Job: parent) : Unavailable(), default, null);
+            // A renewed checkpoint has no attempt of this stage yet. If its latest attempt under an earlier checkpoint was
+            // attested as never sent, or is the sent attempt this renewal named, only an approved recovery may retry it.
+            // The run waits for one exactly as it does within a single checkpoint: while a successor could still start and
+            // finish, not only until the start limit. Nothing is registered or sent here.
+            if (stageOutputs is not null && prior is null && stageRecovery is null && stageKind is { } renewedStage &&
+                await scheduler.ReadLatestStageAttemptAsync(work.Id, role, ct) is { } latestAttempt &&
+                await scheduler.ReadEngineeringRunAsync(latestAttempt, ct) is { Job: { } latestJob } latest)
+            {
+                // A recovery registered its successor after the read above. The next continuation finds and runs it.
+                if (latestJob.Work.WorkReference.StartsWith(refPrefix, StringComparison.Ordinal))
+                    return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, parent), default, null);
+                if (latestJob.DispatchId is { } latestDispatch && (latest.SenderConfirmedNotSent(latestDispatch) ||
+                    checkpoint.Kind == ClarificationEventKind.AuthorityRenewed &&
+                    checkpoint.Inputs.RenewedUncertainDispatch == latestDispatch))
+                {
+                    await ReadDeadlinesAsync(renewedStage, ct, registeringSuccessor: true, ordinal: stagePosition?.Ordinal);
+                    return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, parent), default, null);
+                }
+            }
             var launchWindow = stageKind is { } nextStage ? await ReadDeadlinesAsync(nextStage, ct, queuedAt, registeringSuccessor, stagePosition?.Ordinal) : null;
             if (stageKind is not null && launchWindow is null) return (Unavailable(), default, null);
             var authorityReason = await CheckStageWindowAsync(role, ct, launchWindow);
