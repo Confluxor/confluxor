@@ -234,7 +234,21 @@ jobs:
           sudo systemctl daemon-reload
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$uid.service"
-          sudo systemctl set-property --runtime "user@$uid.service" 'Delegate=cpu cpuset io memory pids'
+          # The unit drop-in is Docker's supported delegation mechanism. Runtime
+          # systemctl set-property DelegateControllers is not supported on Noble.
+          controller_file="/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
+          if ! grep -qw cpu "$controller_file"; then
+            # Only restart the disposable user manager if it cannot kill this CI job.
+            if grep -Fq "/user@$uid.service/" /proc/self/cgroup; then
+              echo "Runner is inside the user manager; cannot safely restart it." >&2
+              exit 1
+            fi
+            sudo systemctl restart "user@$uid.service"
+          fi
+          controllers="$(cat "$controller_file")"
+          for resource in cpu memory pids; do
+            printf '%s\n' "$controllers" | tr ' ' '\n' | grep -qx "$resource"
+          done
           export XDG_RUNTIME_DIR="/run/user/$uid"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
