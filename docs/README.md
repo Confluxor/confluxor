@@ -47,4 +47,4 @@ The [team-platform specification](team-platform/spec.md) and the
 [product roadmap](../ROADMAP.md) describe prospective scope. Treat those
 capabilities as planned until their exact acceptance evidence is recorded.
 
-[V1 release notes draft](release-notes-v1.md) records the locally accepted scope, one live draft-PR journey and pending release evidence. The [dated PDF manuals](../manual/README.md) are historical snapshots, not current authority.
+[V1 release notes draft](release-notes-v1.md) records the locally accepted scope, one live draft-PR journey and pending release evidence. The [regenerated PDF manuals](../manual/README.md) provide current pre-release technical and contributor guidance with editable sources. Live source and acceptance records remain authoritative.
