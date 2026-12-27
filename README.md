@@ -1,5 +1,14 @@
 # Confluxor
 
+> [!CAUTION]
+> **PRE-RELEASE SOFTWARE - ACTIVE DEVELOPMENT**
+>
+> **Confluxor has not been officially released.** The project is still under active development. Access to the source code is not an indication that the product is release-ready.
+>
+> Multiple core workflows may be incomplete, unstable or broken, including installation, authentication, AI-assisted engineering execution, verification, pull request publication and deployment. Features, interfaces and configuration may change before release.
+>
+> **Use Confluxor entirely at your own risk.** Do not rely on this pre-release version for production or critical workflows. If you choose to experiment with it, use an isolated non-production environment, maintain backups and independently verify the results of every operation.
+
 **A governed control plane for engineering work across providers and deployment environments.**
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
