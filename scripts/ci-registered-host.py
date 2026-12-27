@@ -81,6 +81,18 @@ def main():
         else:
             print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
 
+    scope = os.environ.get("CONFLUXOR_HOST_SCOPE", "full")
+    if scope == "smoke":
+        required = {"portable-CoreApiIdentity", "portable-T05DraftPublisher",
+                    "native-host-GitHubReconcileContinuation", "native-host-GeneratedStageModelEvidence"}
+        if sys.platform == "darwin":
+            required.add("native-host-ManagementLoopbackHost")
+        suites = [suite for suite in suites if suite.name in required]
+        if {suite.name for suite in suites} != required:
+            raise ValueError("Incomplete host smoke inventory")
+    elif scope != "full":
+        raise ValueError("Unknown host verification scope")
+
     with tempfile.TemporaryDirectory(prefix="confluxor-ci-build-") as directory:
         # Separate artifact trees prevent simultaneous writes to project outputs.
         # Keep database, Docker and OS-specific fixtures serial in the native lane.

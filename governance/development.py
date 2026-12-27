@@ -95,7 +95,7 @@ def strict_baseline_hashes(manifest):
         },
         ".github/workflows/offline-regression.yml": {
             "predecessorSha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
-            "sha256": "bfe361f8011cbdd1417d8e66943b8ce02bc3f471b0579060c6980cd7781678e9"
+            "sha256": "850acc02afc9ec872b353dd9f8c470301cfc7b5bac818d088826fa13d08d3a74"
         }
     }
     if owner_approved is not None:

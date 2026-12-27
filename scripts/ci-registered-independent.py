@@ -200,6 +200,28 @@ def main():
         suites = integration_shard(applicable, args.shard_index)
     else:
         suites = applicable[args.shard_index::args.shard_count]
+    if args.group == "integration":
+        level = os.environ.get("CONFLUXOR_CI_LEVEL", "full")
+        if level not in ("dev", "portal", "main", "full"):
+            raise ValueError("Unknown integration scope")
+        # Fail closed on inventory movement. A new selector must never displace
+        # a mandatory smoke journey into an extended-only group.
+        pinned = {0: "v08-admission", 1: "v08-execution-boundary", 4: "v08-recovery",
+                  6: "v08-remote-source-delivery", 9: "integrated-global-funding-ceilings-native",
+                  11: "tests-independent-persistence-test_b_postgresql",
+                  12: "tests-independent-persistence-test_t05_postgresql",
+                  14: "tests-independent-engineering-test_v06_membership_attribution_postgresql"}
+        for index, name in pinned.items():
+            if name not in {s.name for s in integration_shard(applicable, index)}:
+                raise ValueError("Review integration coverage for " + name)
+        if level != "full":
+            selectors = {
+                "v08-admission": "Admission.test_at04_portal_exact_intent",
+                "v08-recovery": "Recovery.test_at09_interruption_matrix",
+                "v08-remote-source-delivery": "RemoteSourceDelivery.test_at03_managed_remote_draft",
+            }
+            suites = [replace(s, command=s.command[:-1] + [selectors[s.name]], expected_test_bodies=1)
+                      if s.name in selectors else s for s in suites]
     if not suites:
         raise ValueError("No independent test bodies selected for " + args.group)
     failures = []

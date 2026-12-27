@@ -103,6 +103,12 @@ class _StockLocalJourney:
             @classmethod
             def prepare_databases(runtime):
                 super().prepare_databases()
+                # Short-lived CI workers repeatedly plan authorization queries.
+                # Scope compilation tuning to this disposable database only.
+                if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true":
+                    runtime.sql("postgres", "ALTER DATABASE orchestrix_test SET jit = off;")
+                    if runtime.sql("orchestrix_test", "SHOW jit;").stdout.strip() != "off":
+                        raise RuntimeError("Disposable database tuning failed")
                 for label, binary in (("worker", "worker/Confluxor.Worker.dll"), ("cli", "cli/confluxor.dll")):
                     print(f"installed-artifact {label} sha256={_local_digest((runtime.root / binary).read_bytes())}")
 
@@ -682,10 +688,13 @@ class _StockRemoteJourney:
 
     def result(self, *argv, subject="owner", include_exit=False):
         f = self.runtime
+        started = time.monotonic()
         proc = subprocess.run(self.command(*argv, subject=subject), input=f.jwt(subject) + "\n", text=True, capture_output=True,
             timeout=160, cwd=f.root, env={"HOME": str(f.root), "PATH": os.defpath})
         self.assertTrue(proc.stdout, "CLI produced no result for " + " ".join(argv[:2]))
         response = json.loads(proc.stdout)
+        if argv[:2] == ("candidate", "publish"):
+            print(f"V08 publication elapsed={time.monotonic() - started:.2f}s", flush=True)
         if response["httpStatus"] == 202:
             self.assertIn(proc.returncode, (0, 3))
             self.assertIn(response["status"], ("ok", "waiting"))

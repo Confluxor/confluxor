@@ -16,12 +16,20 @@ For an administrator's own protected change, exact self-sign-off after inspectin
 
 ## Three verification levels
 
-| Level | Execution | Required for |
-| --- | --- | --- |
-| 1 | Core dependency analysis and registered governance checks. Trusted integrity and the CLA freeze are separate GitHub controls. | Every PR to dev or main |
-| 2 | Solution build, unit tests, PostgreSQL offline scripts, immutable checksums and four independent offline shards | Every PR to dev or main |
-| 3 | Seven isolated Docker journeys and one installed-runtime job plus eight other Linux integration shards, six portable hosts, native installer and ingress tests, eight macOS ARM64 qualified journey shards | Every PR to main, scheduled runs at 02:17 UTC on the default branch and manual qualification |
+| Target | Blocking checks |
+| --- | --- |
+| PR to dev | Core dependencies, governance, solution and unit regression, offline PostgreSQL scripts, four independent offline groups and real database groups 9, 11, 12 and 14 for identity, authority, migration and funding. Portal changes also run browser and admission checks. |
+| PR to main | All the above, protected execution, the portal intent, managed draft delivery, interruption recovery and smoke tests on all six existing host contexts. Every context executes real checks, including Git publication and reconciliation. |
+| Nightly, manual and high-impact PR | All 16 Linux integration groups, all six full portable host suites, native ingress and installer coverage, and all eight qualified journey groups. |
 
-Levels 1 and 2 start concurrently. The main qualification matrix waits for the first two levels before allocating additional Apple Silicon runners. A dev PR runs the regression on Linux. Full verification retains macOS regression. Every registered test file previously in the hosted glob must map to an executable selector or one of the seven named private rebind procedures. Only the latter require private stopped-pilot history. Run these separately against an authorised isolated copy before release, retain their receipts privately and never provide pilot data to a public runner. A green hosted build alone cannot authorise release.
+The scope job checks the base and head of GitHub's test merge and includes both sides of renames. The short path is limited to recognised documentation, portal and selected application paths. Changes to CI, tests, packaging, platform, billing, persistence and recovery, and any unknown paths, escalate to full qualification. Changes to the workflow itself therefore run the full matrix. The nightly schedule is 02:17 UTC on the default branch. No fixed runtime is guaranteed.
 
-The required GitHub Actions aggregate for main remains **Orchestrix independent tests**. Keep all nine existing checks required there. For dev require **Confluxor dev verification**, **Orchestrix Core dependencies** and **Orchestrix offline regression**, with strict freshness and no CI bypass. Install and verify dev protection before narrowing the shared nine-check rule to main. Keep force-push, deletion, review, CLA and trusted integrity controls in effect. Missing, failed or cancelled jobs block the aggregate. Only dev PRs expect all three level 3 jobs to be skipped. Manual and scheduled runs always enforce full coverage.
+The aggregate rejects missing, failed, cancelled and unexpected skipped jobs. The only expected skips are the qualified matrix outside full scope and the host matrix for dev and portal scope. Keep all nine main checks required. Keep **Confluxor dev verification**, **Orchestrix Core dependencies** and **Orchestrix offline regression** required for dev. Retain the trusted integrity, review, CLA, freshness, access, deletion and force-push protections. Never substitute a successful placeholder for a required host.
+
+## Release evidence
+
+Dispatch **Offline verification** on the exact main release commit. Use a complete successful run or a complete rerun. Rerunning only the failed jobs cannot establish a single full attempt. The release verifier queries the run and its 39 jobs and requires the exact revision, main branch, workflow, manual event, latest attempt, unique names and successful conclusions. A nightly run alone cannot qualify a release.
+
+In the independently signed release packet include a `qualification` object with positive integer `runId` and `attempt`, a `packageInstallUpgrade` result for the signed package and a `privateRebinds` map. The seven keys are `blocked_run`, `mixed_review`, `resumable_run`, `terminal_run`, `uncertain_stage_run`, `unresolved_run` and `waiting_revision_run`. Each result requires `status` equal to `passed` and `receiptSha256` for the actual evidence. Run these on an authorised isolated copy of the stopped pilot. Keep pilot data and original receipts private. The reviewer and verifier must inspect them before signing.
+
+This is an additional prerequisite for the existing release command. Strict governance, separately adopted trust, remote rules verification and explicit publication approval still apply. The historical V13 personal-owner ruleset and repository binding must be reconciled with the organisation before release. The workflow cannot itself publish a release.
