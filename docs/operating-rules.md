@@ -204,7 +204,7 @@ Source: [AGENTS.md](../AGENTS.md). These instructions retain their original scop
 
 ### Project objective
 
-Build a portable, open-source, multi-provider engineering
+Build a portable, source-available, multi-provider engineering
 orchestration platform.
 
 Treat commercial API execution, prepaid credit consumption, local or self-hosted
@@ -235,7 +235,7 @@ This section is authoritative and supersedes conflicting earlier instructions. F
 
 ### Licensing and attribution
 
-- Preserve Apache-2.0 project licensing and the authoritative root LICENSE bytes.
+- Preserve the owner-approved Confluxor Public License 1.0 and authoritative LICENSE and LICENSE-BASE.txt bytes. Preserve prior valid Apache-2.0 grants and independent third-party licences; the incorporated base is not a separate grant. Any later change requires exact owner approval.
 - Preserve NOTICE and its applicable attribution. Maintain COPYRIGHT and THIRD-PARTY-NOTICES.md.
 - Review resolved direct and transitive dependency licences, upstream notices and redistribution obligations when updating dependencies or deployment artifacts. Record missing evidence explicitly.
 - Require explicit operator approval before any public release or visibility change.
@@ -584,7 +584,11 @@ Source: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Read [AGENTS.md](../AGENTS.md), the [canonical context](project-context.md), the [architecture](architecture/overview.md), and the relevant phase and ADR before making changes. Use a stable .NET 10.0 SDK and keep provider-specific and platform-specific behaviour behind the contracts in [Confluxor.Core](../src/Confluxor.Core/ProviderContracts.cs).
 
-The project uses the Apache License, Version 2.0. Under Section 5, contributions intentionally submitted for inclusion are licensed under Apache-2.0 unless the submitter explicitly states otherwise. Separate agreements with the licensor retain their terms. Submit material you have authority to contribute and preserve applicable third-party licence and notice text. Review direct and transitive dependency attribution whenever the resolved dependency graph changes. [Licence, including Sections 1 and 5](../LICENSE) · [NOTICE](../NOTICE) · [Copyright](../COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
+The project uses the [Confluxor Public License 1.0](../LICENSE) (`LicenseRef-Confluxor-Public-1.0`), a source-available licence incorporating Apache License 2.0 with overriding eligibility and competitive-use conditions. The [incorporated base terms](../LICENSE-BASE.txt) are not an independent licence for material covered by the new licence. Earlier valid grants and third-party terms remain in force.
+
+New contributions to the official project are governed by the approved [Individual Contributor License Agreement](legal/cla/ICLA.md) and, when another organisation holds rights, the [Corporate Contributor License Agreement](legal/cla/CCLA.md) or an accepted written authorisation. Submission alone does not create an independent Apache-2.0 grant. See the [privacy notice](legal/cla/PRIVACY-NOTICE.md), [contributor verification guidance](legal/cla/CONTRIBUTOR-CLA-GUIDANCE.md) and [AI-use policy](legal/cla/AI-USE.md). Every PR must declare `AI-Use:` and identify all relevant third-party material. No contributor's work may be merged until the applicable rights and agreement have been verified by the owner. The signed copies and register remain private. Preserve applicable third-party notices and review direct and transitive dependency attribution when the graph changes.
+
+[Licensing FAQ](legal/LICENSING-FAQ.md) · [NOTICE](../NOTICE) · [Copyright](../COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
 
 Run a focused check for the code you change, then run the full offline suite:
 
