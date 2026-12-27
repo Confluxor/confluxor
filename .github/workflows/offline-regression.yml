@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -46,6 +47,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3 -I -B governance/architecture.py src/Confluxor.Core/Confluxor.Core.csproj
 
   independent-tests:
@@ -56,6 +58,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -65,12 +68,22 @@ jobs:
         run: |
           set -euo pipefail
           if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            # Ubuntu 24.04's default repositories do not provide PostgreSQL 17.
+            # Use the signed upstream PGDG repository for both amd64 and arm64.
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+            sudo install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f "$key"
+            printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/confluxor-pgdg.list >/dev/null
             sudo apt-get update
             sudo apt-get install -y postgresql-17
           fi
           echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/17/bin/initdb --version
       - name: Prepare locked browser and portal dependencies
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           python3 -I -B scripts/browser_tools.py --install
@@ -78,6 +91,7 @@ jobs:
           echo "PLAYWRIGHT_MODULE=$GITHUB_WORKSPACE/diagnostics/browser-tools/node_modules/playwright" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/diagnostics/browser-tools/browsers" >> "$GITHUB_ENV"
       - name: Run isolated test files
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -127,6 +141,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -154,6 +169,15 @@ jobs:
         run: |
           set -euo pipefail
           if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            # Ubuntu 24.04's default repositories do not provide PostgreSQL 17.
+            # Use the signed upstream PGDG repository for both amd64 and arm64.
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+            sudo install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f "$key"
+            printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/confluxor-pgdg.list >/dev/null
             sudo apt-get update
             sudo apt-get install -y postgresql-17
           fi
