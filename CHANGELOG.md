@@ -1,5 +1,7 @@
 # Changelog
 
+- Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
+
 - Check an imported GitHub issue again at approval and at publication. When its title, text,
   state or assignees changed after the last sync, Confluxor refuses with 409. When GitHub does
   not answer, it refuses with 503. Previously both steps trusted the synced copy. A new

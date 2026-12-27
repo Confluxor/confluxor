@@ -1,6 +1,6 @@
 #:property PublishAot=false
 #:property PackAsTool=false
-#:property PackageLicenseExpression=Apache-2.0
+#:property PackageLicenseFile=LICENSE
 #:include ../DatabaseCredentials.cs
 #:include ../DeploymentConfiguration.cs
 #:include ../HostComposition.cs

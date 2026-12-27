@@ -21,7 +21,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 RIDS = ("osx-arm64", "osx-x64", "linux-arm64", "linux-x64", "win-arm64", "win-x64")
-NOTICE_NAMES = ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")
+NOTICE_NAMES = ("LICENSE", "LICENSE-BASE.txt", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")
 WORKER = "src/Confluxor.Worker/Confluxor.Worker.csproj"
 CLI = "tools/ConfluxorCli/ConfluxorCli.csproj"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?")
