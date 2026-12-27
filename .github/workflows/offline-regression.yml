@@ -199,8 +199,27 @@ jobs:
         run: |
           set -euo pipefail
           if ! command -v dockerd-rootless.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+            # The rootless extras are distributed by Docker, not Ubuntu's archive.
+            sudo install -d -m 0755 /etc/apt/keyrings
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+            sudo install -m 0644 "$key" /etc/apt/keyrings/docker.asc
+            rm -f "$key"
+            printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/confluxor-docker.list >/dev/null
             sudo apt-get update
-            sudo apt-get install -y docker-ce-rootless-extras uidmap
+            # Replace distro engine packages only on this disposable CI runner.
+            # Do not relax AppArmor, user namespace or Docker containment checks.
+            conflicts=()
+            for package in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
+              if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
+                conflicts+=("$package")
+              fi
+            done
+            if ((#conflicts[@] > 0)); then
+              sudo apt-get remove -y "${conflicts[@]}"
+            fi
+            sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap docker-buildx-plugin
           fi
           export XDG_RUNTIME_DIR="$(mktemp -d "$HOME/.confluxor-ci-docker.XXXXXXXX")"
           export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
@@ -211,7 +230,10 @@ jobs:
             fi
             sleep 2
           done
-          docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'
+          if ! docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'; then
+            cat "$RUNNER_TEMP/confluxor-rootless-docker.log"
+            exit 1
+          fi
           sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
           browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
           docker pull "$sdk"
