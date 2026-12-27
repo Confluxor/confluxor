@@ -162,8 +162,9 @@ GRANT CONNECT ON DATABASE orchestrix TO orchestrix_migrator, orchestrix_app;
         worker_dist, client_dist = work / "worker", work / "client"
         publish(ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj", worker_dist)
         publish(ROOT / "tests/independent/deployment/WorkspaceCompose/WorkspaceCompose.csproj", client_dist)
-        for doc in ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md"):
-            shutil.copyfile(ROOT / doc, worker_dist / doc)
+        for doc in ("LICENSE", "LICENSE-BASE.txt", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md"):
+            source = ROOT / (f"docs/legal/{doc}" if doc in ("LICENSE-BASE.txt", "COPYRIGHT") else doc)
+            shutil.copyfile(source, worker_dist / doc)
         docker("build", "--network=none", "--build-arg", "ASPNET_BASE=" + args.base, "-f",
                DEPLOY / "Containerfile", "-t", image, worker_dist)
         cleanup.callback(docker, "image", "rm", image, stdout=subprocess.DEVNULL)
