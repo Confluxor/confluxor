@@ -10,7 +10,7 @@ The project uses the [Confluxor Public License 1.0](LICENSE) (`LicenseRef-Conflu
 
 New contributions to the official project are governed by the approved [Individual Contributor License Agreement](docs/legal/cla/ICLA.md) and, when another organisation holds rights, the [Corporate Contributor License Agreement](docs/legal/cla/CCLA.md) or an accepted written authorisation. Submission alone does not create an independent Apache-2.0 grant. See the [privacy notice](docs/legal/cla/PRIVACY-NOTICE.md), [contributor verification guidance](docs/legal/cla/CONTRIBUTOR-CLA-GUIDANCE.md) and [AI-use policy](docs/legal/cla/AI-USE.md). Every PR must declare `AI-Use:` and identify all relevant third-party material. No contributor's work may be merged until the applicable rights and agreement have been verified by the owner. The signed copies and register remain private. Preserve applicable third-party notices and review direct and transitive dependency attribution when the graph changes.
 
-[Licensing FAQ](docs/legal/LICENSING-FAQ.md) · [NOTICE](NOTICE) · [Copyright](COPYRIGHT) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[Licensing FAQ](docs/legal/LICENSING-FAQ.md) · [NOTICE](NOTICE) · [Copyright](docs/legal/COPYRIGHT) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Run a focused check for the code you change, then run the full offline suite:
 
