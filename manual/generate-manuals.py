@@ -9,8 +9,7 @@ from collections import defaultdict
 import argparse
 import csv
 import re
-import tempfile
-from integrate_full_manual import assemble
+from revise_reference import main as revise_reference
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.styles import ParagraphStyle
@@ -324,11 +323,8 @@ def build(source,target,label,subtitle,S):
     doc.multiBuild(cover+render_md(source.read_text(),S,compact=False))
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--font-dir",type=Path,default=Path("/usr/share/fonts/truetype/dejavu"));ap.add_argument("--output-dir",type=Path,default=MANUAL)
+    ap=argparse.ArgumentParser();ap.add_argument("--font-dir",type=Path,default=Path("/usr/share/fonts/truetype/dejavu"));ap.add_argument("--output-dir",type=Path,default=MANUAL);ap.add_argument("--reference-font-dir",type=Path,default=Path("/usr/share/fonts/truetype/artifacts"))
     args=ap.parse_args();fonts(args.font_dir); S=styles();args.output_dir.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        supplement=Path(tmp)/"current-chapter-updates.pdf"
-        build(MANUAL/"engineering-manual.md",supplement,"Engineering manual: current updates","Architecture, interfaces, operations and evidence-bound delivery",S)
-        assemble(supplement,args.output_dir/"Confluxor-V1-Engineering-Manual.pdf",args.output_dir/"engineering-manual-page-reconciliation.csv")
+    revise_reference(args.output_dir/"Confluxor-V1-Engineering-Manual.pdf",args.output_dir/"engineering-manual-page-reconciliation.csv",args.reference_font_dir)
     build(MANUAL/"onboarding-handbook.md",args.output_dir/"Confluxor-V1-Engineering-Onboarding-Handbook.pdf","Engineering onboarding handbook","Shared foundation and six engineering workstream playbooks",S)
 if __name__=="__main__":main()
