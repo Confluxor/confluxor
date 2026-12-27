@@ -1063,7 +1063,7 @@ verification records retain their original scope. This record does not replace
 ## Agreed product and boundaries
 
 Confluxor coordinates models, agents, context and resource use under security,
-financial constraints and deterministic quality gates. It is a source-available, Confluxor Public License 1.0,
+financial constraints and deterministic quality gates. It is a source-available, Confluxor Public License 1.1,
 provider-agnostic product targeting macOS, Linux and Windows on ARM64 and x64.
 .NET 10 and PostgreSQL 17 remain the repository baseline. The Mac mini is the
 reference deployment, not a hardware or operating-system requirement.

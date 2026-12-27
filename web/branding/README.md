@@ -8,7 +8,7 @@ The owner selects the final identity before public publication. The qualified ma
 
 ## Asset maintenance
 
-All three symbols and the lettering paths are drawn in this repository. Fonts used for supporting text resolve to installed system faces. There are no redistributed font files or external font requests. The artwork for which the rights holder controls the relevant rights uses the repository's Confluxor Public License 1.0 and applicable attribution. Preserve earlier valid grants and third-party rights.
+All three symbols and the lettering paths are drawn in this repository. Fonts used for supporting text resolve to installed system faces. There are no redistributed font files or external font requests. The artwork for which the rights holder controls the relevant rights uses the repository's Confluxor Public License 1.1 and applicable attribution. Preserve earlier valid grants and third-party rights.
 
 To regenerate from the website directory using its existing locked tooling:
 
