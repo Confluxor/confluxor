@@ -1,5 +1,7 @@
 # Changelog
 
+- Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
+
 - Keep the retry window of a stage open after a renewal when its latest attempt was never
   sent, or was sent and is the unresolved attempt that the renewal named. The renewed
   checkpoint has no attempt of the stage yet, so a background continuation applied the

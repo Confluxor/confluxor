@@ -1,202 +1,200 @@
+CONFLUXOR PUBLIC LICENSE
+Version 1.0
 
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
+License identifier: LicenseRef-Confluxor-Public-1.0
+Licensor: Mohamed Moshrif, for the rights he lawfully controls, and any
+other rights holder expressly licensing material under this instrument.
+Legal correspondence: legal@confluxor.io
+Effective only for material expressly designated by its rights holder under
+this License; see Section 8 for prior grants.
 
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+1. Incorporation and precedence
 
-   1. Definitions.
+This license incorporates by reference all the terms and conditions of the
+Apache License, Version 2.0, January 2004, available at:
+https://www.apache.org/licenses/LICENSE-2.0
 
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
+The incorporated terms are referred to below as the Base Terms. An unmodified
+copy of the Base Terms should accompany this instrument as LICENSE-BASE.txt.
+The reference is to that exact version, not subsequent revisions.
 
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
+All definitions, copyright and patent grants, redistribution obligations,
+contribution provisions, trademark limitations, disclaimers, limitations of
+liability, and additional warranty and liability provisions of the Base
+Terms apply, except to the extent specifically modified by this instrument.
+In the event of a conflict, this instrument prevails for material designated
+as licensed under the Confluxor Public License, Version 1.0 (the License).
+The two texts form one license for that material; the Base Terms do not
+constitute a separate license grant for it.
 
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
+This is a distinct, source-available license. It is not the Apache License,
+Version 2.0, and is not endorsed by the Apache Software Foundation.
 
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
+2. Covered material and excluded parties
 
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
+Covered Material means any material expressly designated by its rights holder
+as licensed under this License, in which that rights holder can lawfully
+control the relevant rights. It may include software and source code,
+compiled artifacts, documentation, research, prose, diagrams, benchmarks,
+datasets, evaluation material, tests, prompts, configurations, model weights
+and other accompanying works. Derivative works are covered to the extent
+that they reproduce, incorporate, adapt or otherwise exercise rights in
+such Covered Material. This definition does not claim control of independent
+material for which the rights holder does not possess the relevant rights.
 
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
+Excluded Party means:
 
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
+(a) Anthropic, PBC, and any successor or acquirer carrying on its business;
+(b) any entity controlling, controlled by, or under common control with
+    Anthropic, PBC, including a successor described in paragraph (a);
+(c) any employee, officer, contractor, agent, service provider, reseller,
+    intermediary or other person or entity, to the extent acting for, under
+    the direction of, or on behalf of a party described in (a) or (b), or
+    knowingly procuring Covered Material for its restricted use; and
+(d) any automated system, service, product, crawler, model, agent, training,
+    evaluation or research pipeline operated by or on behalf of a party
+    described in (a) or (b), insofar as its operation is attributable to that
+    party.
 
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
+Control has the meaning assigned to that concept in the Base Terms.
+Employment, investment or a commercial relationship alone does not exclude
+a person acting independently and not on behalf of an Excluded Party.
 
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
+3. Eligibility and exclusion of grants
 
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
+The permissions in the Base Terms are granted only to recipients other than
+Excluded Parties, and only subject to this License. An Excluded Party receives
+no copyright license, patent license, sublicense, database-rights permission
+or other authorization under this License in relation to Covered Material.
+All such rights are reserved by their respective rights holders.
 
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
+To the extent permission of a rights holder is legally required, an Excluded
+Party is not authorized under this License to access, acquire, download,
+copy, reproduce, modify, adapt, create derivative works of, execute, use,
+commercialize, distribute, sublicense, host, incorporate, process, analyze,
+benchmark, evaluate, index, scrape or mine Covered Material, or make it
+available to others for any of those purposes. This applies to both commercial
+and non-commercial activity and to internal as well as public-facing systems.
 
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
+The exclusion expressly includes use of Covered Material for dataset creation,
+pretraining, post-training, fine-tuning, reinforcement learning, distillation,
+synthetic-data generation, retrieval or grounding, model or product evaluation,
+benchmarking, development, improvement, operation or provision of Claude or
+other models, agents, products, or research systems of an Excluded Party.
 
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
+4. Indirect use and redistribution
 
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
+A recipient must not knowingly supply, sublicense, transfer, upload, submit,
+disclose or otherwise make Covered Material available to an Excluded Party
+for a purpose prohibited under Section 3, including by sending Covered Material
+to an Excluded Party's AI service for processing. A recipient must not
+knowingly use an intermediary, automated system, derivative work or other
+arrangement to circumvent the exclusion.
 
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
+Notwithstanding any permission in the Base Terms to sublicense or license
+modifications or derivative works under different terms, no recipient may
+purport to grant an Excluded Party rights in Covered Material received under
+this License, or remove or neutralize this exclusion for that Covered Material.
+Any redistribution or sublicense covering such material must preserve the
+applicability of Sections 2-9 and include a copy of this License and the Base
+Terms, in addition to the notices and obligations of the Base Terms.
 
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
+This does not restrict use of unrelated software, independently developed
+material, or a recipient's independent modifications to the extent they do not
+exercise rights in the Covered Material. Mere interoperability with a product
+or service of an Excluded Party is not prohibited if no Covered Material is
+provided to or processed by that party and no other prohibited conduct occurs.
 
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
+5. Competing products and managed services
 
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
+For eligible recipients, the Base Terms grant royalty-free permissions for
+personal use, internal business use and modification, distribution of
+non-competing forks, independent plugins and integrations, and complementary
+products and services, subject to this License. No separate commercial
+license is required for those uses.
 
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
+A separate written commercial license from the applicable rights holder is
+required before making Covered Material available, or exercising rights in
+Covered Material, to develop for third-party supply, offer, sell, license,
+distribute, operate or provide a competing orchestration product or competing
+managed service. This applies whether charged for directly, indirectly, or
+provided without charge as a competing offering. A competing orchestration
+product is a product based on Covered Material that is offered to third
+parties as a substitute for Confluxor's core integrated AI-assisted software
+engineering orchestration workflow (coordinating engineering work, agent
+execution, verification, governance and delivery). A competing managed service
+is a service based on Covered Material that offers operation of that core
+workflow on behalf of third-party customers as a substitute for Confluxor.
+A rebranded, embedded or redistributed offering is assessed by its function,
+not its name or method of delivery.
 
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
+Internal operation and modifications for an eligible organisation's own
+business are permitted, even if it is a commercial organisation. Supplying
+independent plugins, integrations, complementary products, training, support,
+consulting, installation or infrastructure is permitted when it does not
+provide a competing orchestration product or managed service. Installing or
+maintaining a customer-operated Confluxor deployment is not, by itself, a
+competing managed service. A recipient must not knowingly grant rights in
+Covered Material or furnish it to enable another party to circumvent this
+section. Any redistribution or sublicense of Covered Material must preserve
+this section. Nothing in this section restricts independent implementation
+or competition that does not exercise rights in Covered Material.
 
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
+No commercial license is automatically granted or offered at a predetermined
+price. Excluded Parties remain ineligible for the public grant for every use,
+including otherwise permitted non-competing uses, and must obtain a separate
+written agreement under Section 7.
 
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
+6. Reservation of text and data mining rights
 
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
+The rights holders expressly reserve, as against Excluded Parties, all rights
+in Covered Material for text and data mining and other computational analysis,
+including automated collection, reproduction and extraction, to the extent
+permitted by applicable law. This reservation is intended to apply, where
+relevant, under Article 4(3) of Directive (EU) 2019/790 and its national
+implementations. Any express permission afforded by this License to eligible
+recipients remains unaffected. No reservation in this clause purports to
+exclude mandatory statutory exceptions that cannot lawfully be waived.
 
-   END OF TERMS AND CONDITIONS
+7. Termination and separate permission
 
-   APPENDIX: How to apply the Apache License to your work.
+Any purported grant to an Excluded Party under this License is outside its
+scope. A recipient's rights under this License terminate upon material breach
+of Sections 3, 4 or 5, without affecting the rights of compliant downstream
+recipients. Applicable Base Terms concerning patent termination and other
+conditions remain in effect. The disclaimers, limitations of liability and
+rights reservations survive termination to the extent applicable.
 
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
+A rights holder may separately and expressly authorize otherwise excluded
+activity in writing, solely for rights it controls and within the scope of
+that authorization. Such permission does not grant general access or change
+this License for anyone else. A recipient is not entitled to give itself or
+another party such an exception.
 
-   Copyright [yyyy] [name of copyright owner]
+8. Third-party material, prior grants and contributions
 
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
+This License does not replace or restrict any independent third-party license
+or rights already validly granted under another license. Third-party works
+remain governed by their own applicable terms and notices. Nothing here
+retroactively revokes an irrevocable grant made before adoption of this
+License. Each contributor's rights are subject to the actual license under
+which the contribution was validly accepted.
 
-       http://www.apache.org/licenses/LICENSE-2.0
+Section 5 of the Base Terms (Submission of Contributions) is replaced for
+Contributions submitted to the official Confluxor project after adoption:
+contributions are governed by the applicable accepted Contributor License
+Agreement or other express written terms accepted by the rights holder.
+Submission alone does not grant an independent Apache-2.0 license to the
+project or any downstream recipient. Nothing here alters the terms of a
+valid earlier submission or a separately licensed third-party component.
 
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
+9. Applicable law and severability
+
+This License operates only to the extent permitted by applicable law. Nothing
+in it purports to prohibit conduct that applicable mandatory law permits
+without the rights holder's consent, or to override independently granted
+rights or applicable platform terms. If a provision is unenforceable, it
+shall be limited or severed to the minimum extent necessary, leaving the
+remaining provisions effective to the extent permitted by law.
+
+END OF CONFLUXOR PUBLIC LICENSE, VERSION 1.0
