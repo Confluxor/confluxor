@@ -9,10 +9,10 @@ The product code ends at commit `c7b1eb207adffa930a2633dd5991f439df529ac6`.
 |---|---|---|
 | Portal unit tests, with coverage | 934 passed, 0 failed (66 files) | `dbead309` |
 | Portal type check, lint and build | Passed | `dbead309` |
-| `tests/Confluxor.Host.Tests` | 15 passed, 0 failed | `c7b1eb20` |
+| `tests/independent/onboarding/PracticeCheck` | 15 passed, 0 failed | `c7b1eb20` |
 | `scripts/check-portable.py check` and `tests` | Passed, 25 of 25 | `c7b1eb20` |
 | `scripts/postgresql/test_offline.py` | 74 passed | `c7b1eb20` |
-| `tests/independent/onboarding/test_local_portal_setup.py` | Passed | `dbead309` |
+| `tests/independent/onboarding/local_portal_setup_check.py` | Passed | `dbead309` |
 | `governance/development.py check` against `dev` | No immutable violations | `c7b1eb20` |
 | `scripts/verify.sh` | Build passed, persistence 94/94, application 186/231 | `dbead309` |
 | `scripts/check-portable-p2.py` | Failed at its first suite | `c7b1eb20` |
@@ -48,8 +48,8 @@ files. No existing test was changed.
   is not chosen.
 - Decision made without explicit instruction: after a native confirmation the host writes
   fixed offline engineering settings, only for a rehearsal profile that has none.
-- `tests/Confluxor.Host.Tests` is not in the solution and does not follow the
-  `tools/ConfluxorHost/tests/` convention, so no runner starts it automatically.
+- `tests/independent/onboarding/` checks are not in the solution. They are registered in
+  `scripts/v1-additive-registrations.json` and run with `python3 -I -B scripts/v1_additive.py <id>`.
 - The container limits are written in the host and in the Worker; a host test fails if they
   differ. An image that declares volumes passes the trial and is refused by a Build.
 - A practice setup cannot be edited afterwards.
