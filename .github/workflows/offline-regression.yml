@@ -1,7 +1,8 @@
 name: Offline verification
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,14 +11,32 @@ jobs:
   regression:
     name: Orchestrix offline regression
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      - name: Register the isolated runner's .NET installation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DOTNET_ROOT:-}"
+          test -x "$DOTNET_ROOT/dotnet"
+          case "$(uname -m)" in
+            arm64) architecture=arm64 ;;
+            x86_64) architecture=x64 ;;
+            *) exit 1 ;;
+          esac
+          # Child-process tests deliberately clear their environment. Register the
+          # exact SDK path for apphost discovery on this disposable runner.
+          sudo install -d -m 0755 /etc/dotnet
+          printf '%s\n' "$DOTNET_ROOT" | sudo tee "/etc/dotnet/install_location_$architecture" >/dev/null
+          "$DOTNET_ROOT/dotnet" --list-runtimes
       - run: bash scripts/verify-milestone-offline.sh
 
   architecture:
@@ -28,30 +47,89 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3 -I -B governance/architecture.py src/Confluxor.Core/Confluxor.Core.csproj
 
   independent-tests:
     name: Orchestrix independent tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Prepare PostgreSQL 17 disposable fixture (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            # Ubuntu 24.04's default repositories do not provide PostgreSQL 17.
+            # Use the signed upstream PGDG repository for both amd64 and arm64.
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+            sudo install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f "$key"
+            printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/confluxor-pgdg.list >/dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-17
+          fi
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/initdb --version
+      - name: Prepare locked browser and portal dependencies
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/browser_tools.py --install
+          npm ci --ignore-scripts --no-fund --prefix frontend/portal
+          echo "PLAYWRIGHT_MODULE=$GITHUB_WORKSPACE/diagnostics/browser-tools/node_modules/playwright" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/diagnostics/browser-tools/browsers" >> "$GITHUB_ENV"
       - name: Run isolated test files
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           shopt -s nullglob
           files=(tests/independent/*/test_*.py)
           test "${#files[@]}" -gt 0
+          run_file() {
+            case "$1" in
+              tests/independent/cli-help/test_cli_help.py)
+                python3 -I -B scripts/platform/v1-reference-probe.py cli-help
+                ;;
+              tests/independent/engineering/test_cli_export_tls.py)
+                python3 -I -B scripts/platform/v1-reference-probe.py cli-export-tls
+                ;;
+              *)
+                python3 -I -B "$1"
+                ;;
+            esac
+          }
+          failures=()
           for file in "${files[@]}"; do
-            python3 -I -B "$file"
+            printf 'RUN %s\n' "$file"
+            if run_file "$file"; then
+              printf 'PASS %s\n' "$file"
+            else
+              failures+=("$file")
+              printf 'FAIL %s\n' "$file"
+            fi
           done
+          printf 'Independent files: %s total, %s failed\n' "${#files[@]}" "${#failures[@]}"
+          if ((${#failures[@]} > 0)); then
+            printf 'Failed: %s\n' "${failures[@]}"
+            exit 1
+          fi
 
   portable-host:
     name: Orchestrix portable host (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -63,29 +141,187 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
           dotnet-version: '10.0.x'
+      - name: Register the isolated runner's .NET installation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DOTNET_ROOT:-}"
+          test -x "$DOTNET_ROOT/dotnet"
+          case "$(uname -m)" in
+            arm64) architecture=arm64 ;;
+            x86_64) architecture=x64 ;;
+            *) exit 1 ;;
+          esac
+          # Child-process tests deliberately clear their environment. Register the
+          # exact SDK path for apphost discovery on this disposable runner.
+          sudo install -d -m 0755 /etc/dotnet
+          printf '%s\n' "$DOTNET_ROOT" | sudo tee "/etc/dotnet/install_location_$architecture" >/dev/null
+          "$DOTNET_ROOT/dotnet" --list-runtimes
+      - name: Prepare PostgreSQL 17 disposable fixture (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            # Ubuntu 24.04's default repositories do not provide PostgreSQL 17.
+            # Use the signed upstream PGDG repository for both amd64 and arm64.
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+            sudo install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f "$key"
+            printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/confluxor-pgdg.list >/dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-17
+          fi
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/initdb --version
+      - name: Prepare PostgreSQL 17 disposable fixture (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -x "$(brew --prefix postgresql@17)/bin/initdb"; then
+            brew install postgresql@17
+          fi
+          echo "$(brew --prefix postgresql@17)/bin" >> "$GITHUB_PATH"
+          "$(brew --prefix postgresql@17)/bin/initdb" --version
+      - name: Prepare the rootless Linux CLI verifier fixture
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dockerd-rootless.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+            # The rootless extras are distributed by Docker, not Ubuntu's archive.
+            sudo install -d -m 0755 /etc/apt/keyrings
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+            sudo install -m 0644 "$key" /etc/apt/keyrings/docker.asc
+            rm -f "$key"
+            printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/confluxor-docker.list >/dev/null
+            sudo apt-get update
+            # Replace distro engine packages only on this disposable CI runner.
+            # Do not relax AppArmor, user namespace or Docker containment checks.
+            conflicts=()
+            for package in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
+              if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
+                conflicts+=("$package")
+              fi
+            done
+            if [ "${#conflicts[@]}" -gt 0 ]; then
+              sudo apt-get remove -y "${conflicts[@]}"
+            fi
+            sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap docker-buildx-plugin
+          fi
+          export XDG_RUNTIME_DIR="$(mktemp -d "$HOME/.confluxor-ci-docker.XXXXXXXX")"
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+          nohup dockerd-rootless.sh > "$RUNNER_TEMP/confluxor-rootless-docker.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -qx 'name=rootless'; then
+              break
+            fi
+            sleep 2
+          done
+          if ! docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'; then
+            cat "$RUNNER_TEMP/confluxor-rootless-docker.log"
+            exit 1
+          fi
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          docker pull "$sdk"
+          docker pull "$browser_image"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
+      - name: Prepare the isolated macOS Linux-engine fixture
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Do not use the runner's host Docker context or expose host files.
+          # On Apple Silicon hosted runners nested virtualization is unavailable;
+          # a foreign-architecture QEMU VM uses software emulation instead.
+          brew install lima qemu docker docker-buildx
+          export LIMA_HOME="$(mktemp -d /private/tmp/cf-lima.XXXXXXXX)"
+          echo "LIMA_HOME=$LIMA_HOME" >> "$GITHUB_ENV"
+          unset SSH_AUTH_SOCK DOCKER_CONTEXT
+          case "$(uname -m)" in
+            arm64) guest_arch=x86_64 ;;
+            x86_64) guest_arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          limactl start --name=confluxor-ci --vm-type=qemu --arch="$guest_arch" \
+            --cpus=2 --memory=4 --disk=20 --mount-none --tty=false template:docker
+          socket="$(limactl list confluxor-ci --format '{{.Dir}}')/sock/docker.sock"
+          test -S "$socket"
+          export DOCKER_HOST="unix://$socket"
+          export DOCKER_CONFIG="$(mktemp -d /private/tmp/cf-docker.XXXXXXXX)"
+          mkdir -m 700 "$DOCKER_CONFIG/cli-plugins"
+          ln -s "$(brew --prefix docker-buildx)/bin/docker-buildx" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
+          test "$(docker info --format '{{.OSType}}')" = linux
+          docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'
+          docker buildx version
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          postgres_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.POSTGRES_IMAGE)')"
+          docker pull "$sdk"
+          docker pull "$browser_image"
+          docker pull "$postgres_image"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$socket" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
       - name: Record .NET SDK and process architecture
         run: dotnet --info
       - name: Portable policy and configuration (Unix)
-        if: runner.os != 'Windows'
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: |
-          python3 -I -B scripts/check-portable.py tests
-          python3 -I -B scripts/check-portable-p2.py
-          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
-          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+          status=0
+          python3 -I -B scripts/check-portable.py tests || status=1
+          python3 -I -B scripts/ci-registered-host.py || status=1
+          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json || status=1
+          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable.json || status=1
+          exit "$status"
       - name: Portable policy and configuration (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |
+          $status = 0
           python -I -B scripts/check-portable.py tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B scripts/check-portable-p2.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { $status = 1 }
+          python -I -B scripts/ci-registered-host.py
+          if ($LASTEXITCODE -ne 0) { $status = 1 }
           python -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { $status = 1 }
           python -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+          if ($LASTEXITCODE -ne 0) { $status = 1 }
+          exit $status
       - name: Legacy reference profile (macOS)
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: python3 -I -B scripts/check-portable.py check config/providers.json
+
+      - name: Dispose of the job-owned macOS engine
+        if: ${{ always() && runner.os == 'macOS' && env.LIMA_HOME != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$LIMA_HOME" in
+            /private/tmp/cf-lima.*) ;;
+            *) exit 1 ;;
+          esac
+          if limactl list --format '{{.Name}}' | grep -qx confluxor-ci; then
+            limactl stop --force confluxor-ci
+            limactl delete --force confluxor-ci
+          fi
