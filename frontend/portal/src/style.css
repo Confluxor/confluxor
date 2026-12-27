@@ -105,4 +105,5 @@ dialog::backdrop{background:#091328aa}
 .diff .deletion{background:var(--bad-bg);color:var(--bad)}
 @media(max-width:1000px){.layout{grid-template-columns:190px minmax(0,1fr)}.toolbar{align-items:flex-start;flex-direction:column}.toolbar-actions{justify-content:flex-start}}
 @media(max-width:700px){.layout{display:block}.sidebar{position:relative;height:auto;padding:11px 14px}.brand{margin:0 0 4px}.area-name{margin:0}.mobile-nav{display:block;position:absolute;right:12px;top:12px;color:var(--rail-text);background:var(--rail-active);border:0}.sidebar nav{display:none;margin-top:8px}.sidebar nav.expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.sidebar-footer{display:none}.page-heading{align-items:flex-start;flex-direction:column}.grid{grid-template-columns:1fr}.panel{padding:13px}}
+@media(max-width:700px){.date-window>label:has(>select){flex:1 1 180px;min-width:0}.date-window select{width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
