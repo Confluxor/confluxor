@@ -1,5 +1,8 @@
 # Changelog
 
+- Document the supported route from one imported GitHub issue to one draft pull request in the
+  managed engineering guide, with the portal and CLI steps, common stops and known limits
+  (Issue #56). Documentation only.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

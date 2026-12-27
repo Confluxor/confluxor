@@ -1,5 +1,9 @@
 # Confluxor roadmap
 
+Issue #56, manual guide: the imported issue route and its limits are documented. This is not
+live acceptance. A run with a real issue, a real provider and a real pull request is still open.
+[Check record](docs/verification/issue-56-manual-guide.md)
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind
