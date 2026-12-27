@@ -43,6 +43,7 @@ export default defineConfig({
         'src/pages/installation-incidents.tsx':criticalThreshold,
         'src/pages/run-history.tsx':criticalThreshold,
         'src/pages/runtime-history.tsx':criticalThreshold,
+        'src/pages/provider-readiness.tsx':criticalThreshold,
         'src/pages/workspace-providers.tsx':criticalThreshold,
         'src/pages/workspace-name.tsx':criticalThreshold,
         'src/pages/personal-provider-evidence.tsx':criticalThreshold,
