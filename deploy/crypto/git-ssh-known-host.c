@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: LicenseRef-Confluxor-Public-1.0 */
 /* OpenSSH KnownHostsCommand for one independently pinned Git peer. OpenSSH
  * performs signature verification and user authentication on this connection. */
 #define _DARWIN_C_SOURCE
