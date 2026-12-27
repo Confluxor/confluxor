@@ -2,11 +2,13 @@
 
 The owner, Mohamed Moshrif, approved adoption of the exact private-repository licensing and CLA package on 27 December 2026. Contact: legal@confluxor.io. No home address is published.
 
-- [Confluxor Public License 1.0](../../LICENSE) (`LicenseRef-Confluxor-Public-1.0`) and its [unchanged incorporated Apache 2.0 base terms](../../LICENSE-BASE.txt).
+- [Confluxor Public License 1.0](../../LICENSE) (`LicenseRef-Confluxor-Public-1.0`) and its [unchanged incorporated Apache 2.0 base terms](LICENSE-BASE.txt).
 - [Licensing FAQ](LICENSING-FAQ.md).
 - [Individual Contributor License Agreement](cla/ICLA.md) and [Corporate Contributor License Agreement](cla/CCLA.md).
 - [CLA Privacy Notice](cla/PRIVACY-NOTICE.md).
 - [AI-use policy](cla/AI-USE.md) and [contributor verification guidance](cla/CONTRIBUTOR-CLA-GUIDANCE.md).
+
+The base text is kept here to avoid GitHub presenting the incorporated terms as an independent repository licence. Distribution packages retain both `LICENSE` and `LICENSE-BASE.txt` at their package root.
 
 ## Scope and activation
 
