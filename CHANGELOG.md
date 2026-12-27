@@ -1,5 +1,7 @@
 # Changelog
 
+- Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
+
 - Document the supported route from one imported GitHub issue to one draft pull request in the
   managed engineering guide, with the portal and CLI steps, common stops and known limits
   (Issue #56). Documentation only.
