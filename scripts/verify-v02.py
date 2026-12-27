@@ -72,6 +72,7 @@ tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
+tests/independent/governance/test_trusted_gate_targets.py
 tests/independent/governance/test_milestone_branch.py
 tests/independent/governance/test_postgres_fixture.py
 tests/independent/governance/test_regression_runner.py
