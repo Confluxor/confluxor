@@ -191,6 +191,11 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         with tarfile.open(recovered[1], "r") as tar:
             tar.extractall(restore, filter="data")
         cls.artifacts = restore / "artifacts"
+        # The data filter discards directory modes. Restore private custody
+        # before the driver opens the recovered store, without following links.
+        if cls.artifacts.is_symlink() or not cls.artifacts.is_dir():
+            raise ValueError("Expected a real restored artifact directory")
+        cls.artifacts.chmod(0o700)
         self.assertEqual(hashes, {p.relative_to(self.artifacts): archive.digest(p)
                                   for p in self.artifacts.rglob("*") if p.is_file()})
         for role in ("t07_pilot_runtime", "t07_pilot_migrator"):
@@ -228,6 +233,11 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         with tarfile.open(recovered[1], "r") as tar:
             tar.extractall(rollback, filter="data")
         cls.artifacts = rollback / "artifacts"
+        # The data filter discards directory modes. Restore private custody
+        # before the driver opens the recovered store, without following links.
+        if cls.artifacts.is_symlink() or not cls.artifacts.is_dir():
+            raise ValueError("Expected a real restored artifact directory")
+        cls.artifacts.chmod(0o700)
         self.prior_phase("restored")
         self.assertEqual(historical_digest, archive.digest(historical))
         self.assertEqual(expected_digest, archive.digest(expected))

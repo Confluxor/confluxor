@@ -5,6 +5,7 @@ The CI matrix must cover every registered host suite. Platform-specific fixtures
 are routed only to compatible matrix jobs; a missing fixture on an applicable
 runner is a failure, not a passing skip.
 """
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import importlib.util
 import os
@@ -81,7 +82,17 @@ def main():
             print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="confluxor-ci-build-") as directory:
-        return run_suites(reference, suites, Path(directory).resolve())
+        # Separate artifact trees prevent simultaneous writes to project outputs.
+        # Keep database, Docker and OS-specific fixtures serial in the native lane.
+        root = Path(directory).resolve()
+        groups = [[s for s in suites if s.name.startswith(prefix)]
+                  for prefix in ("portable-", "native-host-")]
+        if not all(groups) or sum(map(len, groups)) != len(suites):
+            raise ValueError("Unexpected host suite partition")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(run_suites, reference, group, root) for group in groups]
+            results = [future.result() for future in futures]
+        return max(results)
 
 
 def run_suites(reference, suites, artifacts):
@@ -97,6 +108,9 @@ def run_suites(reference, suites, artifacts):
                 raise ValueError(missing)
             with ExitStack() as stack:
                 env = dict(os.environ)
+                if suite.name.startswith("native-host-"):
+                    # Distinct file apps share only this job's incremental build tree.
+                    env["CONFLUXOR_CI_NATIVE_ARTIFACTS"] = str(artifacts / "native")
                 if suite.name.startswith("portable-"):
                     # Only reference projects are incremental. The entry project
                     # changes source, assembly name and references on every call.

@@ -20,7 +20,7 @@ For an administrator's own protected change, exact self-sign-off after inspectin
 | --- | --- | --- |
 | 1 | Core dependency analysis and registered governance checks. Trusted integrity and the CLA freeze are separate GitHub controls. | Every PR to dev or main |
 | 2 | Solution build, unit tests, PostgreSQL offline scripts, immutable checksums and four independent offline shards | Every PR to dev or main |
-| 3 | Four Linux integration shards, six portable hosts, native installer and ingress tests, eight macOS ARM64 qualified journey shards | Every PR to main, scheduled runs at 02:17 UTC on the default branch and manual qualification |
+| 3 | Seven isolated Docker journeys and eight other Linux integration shards, six portable hosts, native installer and ingress tests, eight macOS ARM64 qualified journey shards | Every PR to main, scheduled runs at 02:17 UTC on the default branch and manual qualification |
 
 Levels 1 and 2 start concurrently. The main qualification matrix waits for the first two levels before allocating additional Apple Silicon runners. A dev PR runs the regression on Linux. Full verification retains macOS regression. Every registered test file previously in the hosted glob must map to an executable selector or one of the seven named private rebind procedures. Only the latter require private stopped-pilot history. Run these separately against an authorised isolated copy before release, retain their receipts privately and never provide pilot data to a public runner. A green hosted build alone cannot authorise release.
 

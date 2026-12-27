@@ -149,13 +149,20 @@ print(json.dumps([unittest.defaultTestLoader.loadTestsFromTestCase(
             for cls, count in zip(classes, counts)]
 
 
+def integration_shard(suites, index):
+    # Isolate each Docker journey on its own runner. Never drop a new suite.
+    docker = [s for s in suites if "docker" in s.tools]
+    ordinary = [s for s in suites if "docker" not in s.tools]
+    return docker[index::7] if index < 7 else ordinary[index - 7::8]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("group", choices=("governance", "offline", "integration", "mac", "qualified"))
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--shard-count", type=int, default=1)
     args = parser.parse_args()
-    count = {"governance": 1, "offline": 4, "integration": 4, "mac": 1, "qualified": 8}[args.group]
+    count = {"governance": 1, "offline": 4, "integration": 15, "mac": 1, "qualified": 8}[args.group]
     if args.shard_count != count or not 0 <= args.shard_index < count:
         raise ValueError("Invalid CI shard parameters")
     if args.group in ("mac", "qualified"):
@@ -176,7 +183,10 @@ def main():
         applicable.sort(key=lambda s: heavy.index(s.name) if s.name in heavy else len(heavy))
     if args.group == "qualified":
         applicable = [part for original in applicable for part in qualified_parts(original)]
-    suites = [suite for index, suite in enumerate(applicable) if index % args.shard_count == args.shard_index]
+    if args.group == "integration":
+        suites = integration_shard(applicable, args.shard_index)
+    else:
+        suites = applicable[args.shard_index::args.shard_count]
     if not suites:
         raise ValueError("No independent test bodies selected for " + args.group)
     failures = []
