@@ -188,7 +188,7 @@ def native_packages(directory, payload, source, readback, cache):
 def nuget_evidence(cache, identity, library):
     name, version = identity.rsplit("/", 1)
     if library["type"] == "project":
-        return {"license": "Apache-2.0", "basis": "tracked product source"}
+        return {"license": "LicenseRef-Confluxor-Public-1.0", "basis": "tracked product source"}
     name = name.removeprefix("runtimepack.").lower()
     folder = cache / name / version.lower()
     archive = folder / f"{name}.{version.lower()}.nupkg"
@@ -407,7 +407,7 @@ def build(args):
             "runtimeGraphs": resolved_graphs(payload, cache),
             "javascriptLocks": [lock_graph(repo, revision, path, scope) for path, scope in LOCKS.items()],
             "notices": {path: hashlib.sha256(git_bytes(repo, revision, path)).hexdigest()
-                        for path in ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")},
+                        for path in ("LICENSE", "LICENSE-BASE.txt", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")},
             "open": ["Portal/npm dependency reachability is not bundle-byte attribution.",
                      "Missing license expressions require review of packaged license terms.",
                      "CLI tool package carries debug symbols. Public provenance/privacy review remains required.",
