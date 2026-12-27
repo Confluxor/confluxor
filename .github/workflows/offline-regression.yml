@@ -216,7 +216,7 @@ jobs:
                 conflicts+=("$package")
               fi
             done
-            if ((#conflicts[@] > 0)); then
+            if [ "${#conflicts[@]}" -gt 0 ]; then
               sudo apt-get remove -y "${conflicts[@]}"
             fi
             sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap docker-buildx-plugin
@@ -242,6 +242,47 @@ jobs:
           bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
           echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
           echo "CONFLUXOR_V08_DOCKER_SOCKET=$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
+      - name: Prepare the isolated macOS Linux-engine fixture
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Do not use the runner's host Docker context or expose host files.
+          # On Apple Silicon hosted runners nested virtualization is unavailable;
+          # a foreign-architecture QEMU VM uses software emulation instead.
+          brew install lima qemu docker docker-buildx
+          export LIMA_HOME="$(mktemp -d /private/tmp/cf-lima.XXXXXXXX)"
+          echo "LIMA_HOME=$LIMA_HOME" >> "$GITHUB_ENV"
+          unset SSH_AUTH_SOCK DOCKER_CONTEXT
+          case "$(uname -m)" in
+            arm64) guest_arch=x86_64 ;;
+            x86_64) guest_arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          limactl start --name=confluxor-ci --vm-type=qemu --arch="$guest_arch" \
+            --cpus=2 --memory=4 --disk=20 --mount-none --tty=false template:docker
+          socket="$(limactl list confluxor-ci --format '{{.Dir}}')/sock/docker.sock"
+          test -S "$socket"
+          export DOCKER_HOST="unix://$socket"
+          export DOCKER_CONFIG="$(mktemp -d /private/tmp/cf-docker.XXXXXXXX)"
+          mkdir -m 700 "$DOCKER_CONFIG/cli-plugins"
+          ln -s "$(brew --prefix docker-buildx)/bin/docker-buildx" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
+          test "$(docker info --format '{{.OSType}}')" = linux
+          docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'
+          docker buildx version
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          postgres_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.POSTGRES_IMAGE)')"
+          docker pull "$sdk"
+          docker pull "$browser_image"
+          docker pull "$postgres_image"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$socket" >> "$GITHUB_ENV"
           echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
       - name: Record .NET SDK and process architecture
         run: dotnet --info
@@ -270,3 +311,17 @@ jobs:
       - name: Legacy reference profile (macOS)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: python3 -I -B scripts/check-portable.py check config/providers.json
+
+      - name: Dispose of the job-owned macOS engine
+        if: ${{ always() && runner.os == 'macOS' && env.LIMA_HOME != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$LIMA_HOME" in
+            /private/tmp/cf-lima.*) ;;
+            *) exit 1 ;;
+          esac
+          if limactl list --format '{{.Name}}' | grep -qx confluxor-ci; then
+            limactl stop --force confluxor-ci
+            limactl delete --force confluxor-ci
+          fi
