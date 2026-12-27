@@ -153,7 +153,7 @@ export const articles = {
     {
       title: "Licence and attribution",
       paragraphs: [
-        "Confluxor uses the source-available Confluxor Public License 1.0, with incorporated Apache 2.0 base terms, eligibility and competing-use conditions. Contributors must have authority to submit their work, sign the applicable contributor agreement, disclose AI use and preserve third-party notices. Earlier valid grants remain in force.",
+        "Confluxor uses the source-available Confluxor Public License 1.1, with incorporated Apache 2.0 base terms, eligibility and competing-use conditions. Contributors must have authority to submit their work, sign the applicable contributor agreement, disclose AI use and preserve third-party notices. Earlier valid grants remain in force.",
       ],
       claims: ["license"],
     },

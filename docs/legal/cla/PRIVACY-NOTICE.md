@@ -1,6 +1,6 @@
 # Confluxor CLA Privacy Notice
 
-Version 1.0
+Version 1.1
 
 This notice explains how personal data is processed in administering Confluxor contributor agreements. You receive it before signing.
 
@@ -29,7 +29,7 @@ Signed agreements, authority evidence and the register are kept in restricted pr
 
 Public pull requests may show a limited pass/fail check result and ordinary GitHub attribution. Do not publish signed agreements, private contact details, signature images, employer evidence or the private register on GitHub or Slack.
 
-Where necessary, recipients may include authorised IT or storage providers, GitHub for repository and check metadata, legal advisers, prospective or actual successors subject to appropriate confidentiality safeguards, and courts or public authorities where legally required. GitHub processes data under its own privacy terms.
+The legal@confluxor.io mailbox is hosted by Apple iCloud+. Apple identifies Apple Distribution International Limited in Ireland as the controller for UK personal data and describes international processing, including processing in the United States and safeguards in its [privacy policy](https://www.apple.com/uk/legal/privacy/en-ww/). Email metadata is processed by mail providers. Send signed agreement attachments encrypted, and provide the password separately to the Owner. The Owner retains signed copies and the register in restricted encrypted storage, not in GitHub, Slack or AI services. GitHub processes public PR and account metadata under its own privacy terms. A one-time random account-verification code may be posted from the contributor's authenticated account; it must not contain a name, email, signature, agreement hash or other private information. Where necessary, other recipients may include legal advisers, prospective or actual successors subject to confidentiality safeguards, and courts or authorities where legally required.
 
 Where a restricted international transfer is needed, the Owner will identify the destination and applicable lawful transfer mechanism before transferring data, and use an applicable adequacy regulation or safeguards such as the UK International Data Transfer Agreement or UK Addendum, as appropriate. You may request details of applicable destinations, safeguards and copies of relevant safeguards at legal@confluxor.io.
 
