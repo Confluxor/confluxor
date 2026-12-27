@@ -474,7 +474,7 @@ def winget(args, artifacts):
             base + f"DefaultLocale: en-US\nManifestType: version\nManifestVersion: {schema}\n",
         f"{root}/{identifier}.locale.en-US.yaml":
             base + f"PackageLocale: en-US\nPublisher: Confluxor\nPackageName: {name}\n"
-            f"License: Confluxor Public License 1.0\nShortDescription: {description}\nPackageUrl: {HOMEPAGE}\n"
+            f"License: Confluxor Public License 1.1\nShortDescription: {description}\nPackageUrl: {HOMEPAGE}\n"
             f"ManifestType: defaultLocale\nManifestVersion: {schema}\n",
         f"{root}/{identifier}.installer.yaml":
             base + "InstallerType: msi\nScope: machine\nMinimumOSVersion: 10.0.22000.0\n"

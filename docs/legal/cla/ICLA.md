@@ -1,6 +1,6 @@
 # Confluxor Individual Contributor License Agreement
 
-Version ICLA-1.0
+Version ICLA-1.1
 
 ## Summary in plain words
 
@@ -92,7 +92,7 @@ You grant only rights that you can lawfully license. Identified third-party mate
 
 An AI tool cannot sign this agreement. You are responsible for each Contribution that you submit, including the parts made with AI.
 
-If you used an AI tool to create or change a Contribution, you will name the tool in the pull request. You confirm that you reviewed the result, and that, as far as you know, the terms of the tool allow you to submit it under this agreement. You will follow the Owner's written AI-use authorisation and disclosure rules, and will not submit Confluxor material to a provider for which permission is required unless the Owner has given specific prior written authorisation and the provider terms permit the processing.
+If you used an AI tool to create or change a Contribution, you will name the tool in the pull request. You confirm that you reviewed the result, and that, as far as you know, the terms of the tool allow you to submit it under this agreement. You will follow the Owner's AI-use and disclosure rules. Compliant customer-directed use of AI tools, including Claude, is generally permitted under Section 4 of the public licence; you must verify the applicable provider terms and settings and must not permit prohibited independent reuse, training or product improvement. Separate written permission remains required for otherwise excluded activity.
 
 ## 9. Moral rights
 
@@ -106,7 +106,7 @@ The Owner does not have to use your Contributions. You do not have to support th
 
 ## 11. Other licenses
 
-This agreement does not cancel any license that already applies to a Contribution or to a copy of Confluxor. If you already submitted a Contribution under the Apache License 2.0, the permissions in this agreement are added to it. For Contributions submitted after adoption of the Confluxor Public License 1.0, the CLA governs the inbound grant to the Owner; submission alone does not grant a separate Apache-2.0 license to the Owner or downstream recipients. This does not affect previously valid grants or independent third-party licenses.
+This agreement does not cancel any license that already applies to a Contribution or to a copy of Confluxor. If you already submitted a Contribution under the Apache License 2.0, the permissions in this agreement are added to it. For Contributions submitted after adoption of the Confluxor Public License 1.1, the CLA governs the inbound grant to the Owner; submission alone does not grant a separate Apache-2.0 license to the Owner or downstream recipients. This does not affect previously valid grants or independent third-party licenses.
 
 ## 12. Stopping
 
@@ -126,7 +126,7 @@ You may sign electronically. The Owner accepts this agreement by confirming your
 
 ## Signature
 
-The signed copy goes only to the Owner via legal@confluxor.io. Do not post it on GitHub or Slack.
+Read the Privacy Notice and follow the signing procedure published in docs/legal/cla/SIGNING-PROCEDURE.md. The signed copy goes only to the Owner via legal@confluxor.io. Do not post it on GitHub or Slack.
 
 | Field | Contributor |
 | --- | --- |
@@ -135,6 +135,6 @@ The signed copy goes only to the Owner via legal@confluxor.io. Do not post it on
 | GitHub username |  |
 | GitHub user ID (number) |  |
 | May an employer, client, university or other organisation have rights in your work? (yes / no / not sure) |  |
-| Agreement version | ICLA-1.0 |
+| Agreement version | ICLA-1.1 |
 | Date |  |
 | Signature |  |

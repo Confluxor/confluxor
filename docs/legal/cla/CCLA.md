@@ -1,6 +1,6 @@
 # Confluxor Corporate Contributor License Agreement
 
-Version CCLA-1.0
+Version CCLA-1.1
 
 ## Summary in plain words
 
@@ -18,7 +18,7 @@ This agreement is between the organisation named in the signature table (the "Co
 
 ## 2. What it covers
 
-"Confluxor" and "Contribution" have the same meaning as in the ICLA, version ICLA-1.0, which is attached.
+"Confluxor" and "Contribution" have the same meaning as in the ICLA, version ICLA-1.1, which is attached.
 
 This agreement covers Contributions that the people in Schedule A (the "Listed Contributors") submit, to the extent that the Company has rights in them. It includes Contributions that they submitted before the date of this agreement, and open pull requests.
 
@@ -56,7 +56,7 @@ Sections 9 to 14 of the ICLA also apply to this agreement, with "you" meaning th
 
 ## Signature
 
-The signed copy goes only to the Owner via legal@confluxor.io. Do not post it on GitHub or Slack.
+Read the Privacy Notice and signing procedure. The signed copy goes only to the Owner via legal@confluxor.io. Do not post it on GitHub or Slack.
 
 | Field | Company |
 | --- | --- |
@@ -66,7 +66,7 @@ The signed copy goes only to the Owner via legal@confluxor.io. Do not post it on
 | Name of the person signing |  |
 | Job title |  |
 | Work email |  |
-| Agreement version | CCLA-1.0 |
+| Agreement version | CCLA-1.1 |
 | Date |  |
 | Signature |  |
 | How the authority to sign was checked (the Owner fills this in) |  |
