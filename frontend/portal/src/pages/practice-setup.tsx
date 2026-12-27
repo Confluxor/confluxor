@@ -17,9 +17,9 @@ function Box({ name, text, paths, chosen, change }: Choice & { name: string; tex
   const all = selected === paths.length;
   const others = chosen.filter(path => !paths.includes(path));
   return <label className="checkbox">
-    <input type="checkbox" aria-label={name} checked={all} disabled={!selected && others.length + paths.length > limit}
+    <input type="checkbox" aria-label={name} checked={all} disabled={!all && others.length + paths.length > limit}
       ref={box => { if (box) box.indeterminate = selected > 0 && !all; }}
-      onChange={() => change(all || others.length + paths.length > limit ? others : [...others, ...paths])}/> {text}
+      onChange={() => change(all ? others : [...others, ...paths])}/> {text}
   </label>;
 }
 // One level of the tree: the folders under "prefix" first, then its files.
@@ -50,6 +50,7 @@ function FileTree({ files, chosen, change }: Choice & { files: string[] }) {
   return <>
     <Box name="All files" text="All files" paths={files} chosen={chosen} change={change}/>
     <Level prefix="" files={files} chosen={chosen} change={change}/>
+    {files.length > limit && <p className="meta">More than 32 files cannot be chosen at once. Choose files or smaller folders.</p>}
   </>;
 }
 
@@ -101,6 +102,8 @@ export function PracticeSetup({ workspace, project, children }: { workspace: str
     {folder && <form className="stack form" noValidate onSubmit={event => {
       event.preventDefault();
       setSubmitted(true);
+      const wrong = missing ? 'check' : imageError ? 'image' : undefined;
+      if (wrong) (event.currentTarget.elements.namedItem(wrong) as HTMLInputElement).focus();
       if (!missing && !imageError) void start({ write: chosen, check, image: image.trim() });
     }}>
       <p>Folder: <code>{folder.folder}</code></p>
@@ -111,12 +114,12 @@ export function PracticeSetup({ workspace, project, children }: { workspace: str
           <FileTree files={folder.files} chosen={chosen} change={setWrite}/>
         </fieldset>}
       <Field label="Check command" error={missing ?? failed} force={submitted || !!failed}>
-        <input value={check} maxLength={1000} placeholder="test -f src/main.py" onChange={event => setCheck(event.target.value)} />
+        <input name="check" value={check} maxLength={1000} placeholder="test -f src/main.py" onChange={event => setCheck(event.target.value)} />
       </Field>
       <p className="meta">A command that succeeds when your code still works, usually your test command. It is tried once before
         setup. The default image has no language tools.</p>
       <Field label="Container image for the check (optional)" error={imageError} force={submitted}>
-        <input value={image} maxLength={300} placeholder="name@sha256:…  (empty uses a basic Debian image without language tools)"
+        <input name="image" value={image} maxLength={300} placeholder="name@sha256:…  (empty uses a basic Debian image without language tools)"
           onChange={event => setImage(event.target.value)} />
       </Field>
       <p>The check runs in an isolated container with no network. A practice run adds one comment line to a proposed copy and never writes into your folder.</p>

@@ -3128,12 +3128,12 @@
       "verification": "retained component pending canonical installation authority"
     },
     {
-      "id": "7dc11b22c4b7-1",
+      "id": "9d269f84b77f-1",
       "component": "Box",
       "source": "pages/practice-setup.tsx",
       "line": 20,
       "element": "input",
-      "labelHint": "<input type=\"checkbox\" aria-label={name} checked={all} disabled={!selected && others.length + paths.length > limit} ref={box => { if (box) box.indeter",
+      "labelHint": "<input type=\"checkbox\" aria-label={name} checked={all} disabled={!all && others.length + paths.length > limit} ref={box => { if (box) box.indeterminat",
       "capabilityIds": [
         "workspace.personal-setup"
       ],
@@ -3161,7 +3161,7 @@
       "id": "c9f819dd8642-1",
       "component": "PracticeSetup",
       "source": "pages/practice-setup.tsx",
-      "line": 97,
+      "line": 98,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" disabled={busy} onClick={() => void start()}>",
       "capabilityIds": [
@@ -3176,7 +3176,7 @@
       "id": "17338d6e7da9-1",
       "component": "PracticeSetup",
       "source": "pages/practice-setup.tsx",
-      "line": 98,
+      "line": 99,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={busy} onClick={() => void choose()}>",
       "capabilityIds": [
@@ -3188,12 +3188,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "332677c6e3df-1",
+      "id": "58f63ea8742f-1",
       "component": "PracticeSetup",
       "source": "pages/practice-setup.tsx",
-      "line": 114,
+      "line": 117,
       "element": "input",
-      "labelHint": "<input value={check} maxLength={1000} placeholder=\"test -f src/main.py\" onChange={event => setCheck(event.target.value)} />",
+      "labelHint": "<input name=\"check\" value={check} maxLength={1000} placeholder=\"test -f src/main.py\" onChange={event => setCheck(event.target.value)} />",
       "capabilityIds": [
         "workspace.personal-setup"
       ],
@@ -3203,12 +3203,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "e95fdd6c8f2f-1",
+      "id": "a55b1fe1b854-1",
       "component": "PracticeSetup",
       "source": "pages/practice-setup.tsx",
-      "line": 119,
+      "line": 122,
       "element": "input",
-      "labelHint": "<input value={image} maxLength={300} placeholder=\"name@sha256:… (empty uses a basic Debian image without language tools)\" onChange={event => setImage(",
+      "labelHint": "<input name=\"image\" value={image} maxLength={300} placeholder=\"name@sha256:… (empty uses a basic Debian image without language tools)\" onChange={event",
       "capabilityIds": [
         "workspace.personal-setup"
       ],
@@ -3221,7 +3221,7 @@
       "id": "752a4cb4c819-1",
       "component": "PracticeSetup",
       "source": "pages/practice-setup.tsx",
-      "line": 126,
+      "line": 129,
       "element": "button",
       "labelHint": "<button type=\"submit\" className=\"primary\" disabled={busy || chosen.length === 0}>",
       "capabilityIds": [
