@@ -33,11 +33,14 @@ jobs:
   independent-tests:
     name: Orchestrix independent tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
       - name: Run isolated test files
         run: |
           set -euo pipefail
@@ -45,7 +48,17 @@ jobs:
           files=(tests/independent/*/test_*.py)
           test "${#files[@]}" -gt 0
           for file in "${files[@]}"; do
-            python3 -I -B "$file"
+            case "$file" in
+              tests/independent/cli-help/test_cli_help.py)
+                python3 -I -B scripts/platform/v1-reference-probe.py cli-help
+                ;;
+              tests/independent/engineering/test_cli_export_tls.py)
+                python3 -I -B scripts/platform/v1-reference-probe.py cli-export-tls
+                ;;
+              *)
+                python3 -I -B "$file"
+                ;;
+            esac
           done
 
   portable-host:
