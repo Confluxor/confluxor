@@ -89,6 +89,8 @@ var actor = Guid.NewGuid();
 var installedCustody = !OperatingSystem.IsWindows();
 Console.WriteLine("NOTE grant authority: " + (installedCustody ? "installed files" : "in-memory; installed grant files are not exercised"));
 var root = Directory.CreateTempSubdirectory("provider-readiness-");
+// macOS reaches its temporary directory through the /var link, and private storage must not cross a link.
+if (OperatingSystem.IsMacOS() && root.FullName.StartsWith("/var/", StringComparison.Ordinal)) root = new("/private" + root.FullName);
 try
 {
     await CompositionChecks.RunAsync(Check, root.FullName);
