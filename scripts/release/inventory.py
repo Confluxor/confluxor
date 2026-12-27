@@ -406,7 +406,7 @@ def build(args):
             "nativePackages": native_packages(sealed, payload, revision, args.package_readback, cache),
             "runtimeGraphs": resolved_graphs(payload, cache),
             "javascriptLocks": [lock_graph(repo, revision, path, scope) for path, scope in LOCKS.items()],
-            "notices": {path: hashlib.sha256(git_bytes(repo, revision, "docs/legal/LICENSE-BASE.txt" if path == "LICENSE-BASE.txt" else path)).hexdigest()
+            "notices": {path: hashlib.sha256(git_bytes(repo, revision, f"docs/legal/{path}" if path in ("LICENSE-BASE.txt", "COPYRIGHT") else path)).hexdigest()
                         for path in ("LICENSE", "LICENSE-BASE.txt", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")},
             "open": ["Portal/npm dependency reachability is not bundle-byte attribution.",
                      "Missing license expressions require review of packaged license terms.",
