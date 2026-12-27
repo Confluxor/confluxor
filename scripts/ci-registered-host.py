@@ -10,6 +10,8 @@ import importlib.util
 import os
 from pathlib import Path
 import subprocess
+import time
+import shutil
 import sys
 import tempfile
 
@@ -78,8 +80,15 @@ def main():
         else:
             print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
 
+    with tempfile.TemporaryDirectory(prefix="confluxor-ci-build-") as directory:
+        return run_suites(reference, suites, Path(directory).resolve())
+
+
+def run_suites(reference, suites, artifacts):
+    timings = []
     failures = []
     for suite in suites:
+        started = time.monotonic()
         print(f"RUN {suite.name}", flush=True)
         try:
             if suite.prerequisite or suite.withdrawal:
@@ -88,6 +97,14 @@ def main():
                 raise ValueError(missing)
             with ExitStack() as stack:
                 env = dict(os.environ)
+                if suite.name.startswith("portable-"):
+                    # Only reference projects are incremental. The entry project
+                    # changes source, assembly name and references on every call.
+                    for subtree in ("obj", "bin"):
+                        entry = artifacts / subtree / "PortableEntryPoint"
+                        if entry.exists():
+                            shutil.rmtree(entry)
+                    env["CONFLUXOR_CI_P2_ARTIFACTS"] = str(artifacts)
                 if sys.platform == "darwin" and suite.name in reference.MACOS_PRIVATE_GIT_SCRATCH:
                     env["TMPDIR"] = stack.enter_context(tempfile.TemporaryDirectory(
                         prefix="confluxor-ci-", dir="/private/tmp"))
@@ -101,6 +118,13 @@ def main():
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failures.append(suite.name)
             print(f"FAIL {suite.name}: {error}", flush=True)
+        finally:
+            timings.append((time.monotonic() - started, suite.name))
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as report:
+            print("### Host suite durations", file=report)
+            for elapsed, name in sorted(timings, reverse=True):
+                print(f"- {elapsed:.1f}s {name}", file=report)
     print(f"CI registered host suites: {len(suites)-len(failures)} passed, "
           f"{len(failures)} failed or unavailable; {len(suites)} applicable", flush=True)
     if failures:
