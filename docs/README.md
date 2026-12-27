@@ -24,7 +24,7 @@ their original revision and result.
 | Persistence and recovery | [Database security](architecture/database-security.md), [portable PostgreSQL](deployment/portable-postgresql.md), [recovery](deployment/recovery.md) |
 | Security and governance | [Security policy](../SECURITY.md), [protected tests and workflow controls](governance.md), [operating rules](operating-rules.md) |
 | Support and troubleshooting | [Troubleshooting](troubleshooting.md), [security reporting process](../SECURITY.md#reporting-a-vulnerability) |
-| Licensing and attribution | [Confluxor Public License 1.0](../LICENSE), [base terms](legal/LICENSE-BASE.txt), [licensing FAQ](legal/LICENSING-FAQ.md), [NOTICE](../NOTICE), [COPYRIGHT](../COPYRIGHT), [third-party notices](../THIRD-PARTY-NOTICES.md) |
+| Licensing and attribution | [Confluxor Public License 1.0](../LICENSE), [base terms](legal/LICENSE-BASE.txt), [licensing FAQ](legal/LICENSING-FAQ.md), [NOTICE](../NOTICE), [COPYRIGHT](legal/COPYRIGHT), [third-party notices](../THIRD-PARTY-NOTICES.md) |
 | Contributor agreements | [ICLA and CCLA, privacy and verification](legal/README.md) |
 
 ## Implementation and evidence

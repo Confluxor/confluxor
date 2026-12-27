@@ -236,7 +236,7 @@ This section is authoritative and supersedes conflicting earlier instructions. F
 ### Licensing and attribution
 
 - Preserve the owner-approved Confluxor Public License 1.0 and authoritative LICENSE and docs/legal/LICENSE-BASE.txt bytes. Preserve prior valid Apache-2.0 grants and independent third-party licences; the incorporated base is not a separate grant. Any later change requires exact owner approval.
-- Preserve NOTICE and its applicable attribution. Maintain COPYRIGHT and THIRD-PARTY-NOTICES.md.
+- Preserve NOTICE and its applicable attribution. Maintain docs/legal/COPYRIGHT and THIRD-PARTY-NOTICES.md.
 - Review resolved direct and transitive dependency licences, upstream notices and redistribution obligations when updating dependencies or deployment artifacts. Record missing evidence explicitly.
 - Require explicit operator approval before any public release or visibility change.
 
@@ -588,7 +588,7 @@ The project uses the [Confluxor Public License 1.0](../LICENSE) (`LicenseRef-Con
 
 New contributions to the official project are governed by the approved [Individual Contributor License Agreement](legal/cla/ICLA.md) and, when another organisation holds rights, the [Corporate Contributor License Agreement](legal/cla/CCLA.md) or an accepted written authorisation. Submission alone does not create an independent Apache-2.0 grant. See the [privacy notice](legal/cla/PRIVACY-NOTICE.md), [contributor verification guidance](legal/cla/CONTRIBUTOR-CLA-GUIDANCE.md) and [AI-use policy](legal/cla/AI-USE.md). Every PR must declare `AI-Use:` and identify all relevant third-party material. No contributor's work may be merged until the applicable rights and agreement have been verified by the owner. The signed copies and register remain private. Preserve applicable third-party notices and review direct and transitive dependency attribution when the graph changes.
 
-[Licensing FAQ](legal/LICENSING-FAQ.md) · [NOTICE](../NOTICE) · [Copyright](../COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
+[Licensing FAQ](legal/LICENSING-FAQ.md) · [NOTICE](../NOTICE) · [Copyright](legal/COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
 
 Run a focused check for the code you change, then run the full offline suite:
 
