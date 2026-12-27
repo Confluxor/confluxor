@@ -190,7 +190,7 @@ Report vulnerabilities through the [private security process](SECURITY.md#report
 
 ## Licence
 
-Confluxor Public License 1.0 (`LicenseRef-Confluxor-Public-1.0`) is a source-available licence with Apache-2.0 base terms and overriding eligibility and competing-use conditions. See [LICENSE](LICENSE), [incorporated base terms](LICENSE-BASE.txt), [licensing FAQ](docs/legal/LICENSING-FAQ.md), [contributor agreements](docs/legal/README.md), [NOTICE](NOTICE), [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md). Earlier valid grants and third-party licences remain in force.
+Confluxor Public License 1.0 (`LicenseRef-Confluxor-Public-1.0`) is a source-available licence with Apache-2.0 base terms and overriding eligibility and competing-use conditions. See [LICENSE](LICENSE), [incorporated base terms](docs/legal/LICENSE-BASE.txt), [licensing FAQ](docs/legal/LICENSING-FAQ.md), [contributor agreements](docs/legal/README.md), [NOTICE](NOTICE), [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md). Earlier valid grants and third-party licences remain in force.
 
 For recovery of a sealed personal Build after source registration changes, see the [personal deployment guide](docs/deployment/personal-managed-engineering.md#recovering-a-sealed-build-after-source-registration-changes).
 
