@@ -853,6 +853,28 @@
     ]
   },
   {
+    "id": "v1-onboarding-practice-check",
+    "count": 15,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "tools": ["git"],
+    "project": "tests/independent/onboarding/PracticeCheck/PracticeCheck.csproj"
+  },
+  {
+    "id": "v1-onboarding-local-portal-setup",
+    "count": 1,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "command": ["tests/independent/onboarding/local_portal_setup_check.py"]
+  },
+  {
+    "id": "v1-onboarding-portal-layout",
+    "count": 1,
+    "mode": "python",
+    "tools": ["node"],
+    "command": ["tests/independent/onboarding/portal_layout_check.py"]
+  },
+  {
     "id": "v1-006-provider-readiness",
     "count": 86,
     "mode": "dotnet",
