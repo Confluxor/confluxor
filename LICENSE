@@ -16,6 +16,8 @@ https://www.apache.org/licenses/LICENSE-2.0
 
 The incorporated terms are referred to below as the Base Terms. An unmodified
 copy of the Base Terms should accompany this instrument as LICENSE-BASE.txt.
+In the official source repository, that file is located at
+  docs/legal/LICENSE-BASE.txt
 The reference is to that exact version, not subsequent revisions.
 
 All definitions, copyright and patent grants, redistribution obligations,
@@ -187,6 +189,12 @@ Agreement or other express written terms accepted by the rights holder.
 Submission alone does not grant an independent Apache-2.0 license to the
 project or any downstream recipient. Nothing here alters the terms of a
 valid earlier submission or a separately licensed third-party component.
+
+The official project publishes its contributor agreements at the following
+locations in its source repository:
+  Individual Contributor License Agreement: docs/legal/cla/ICLA.md
+  Corporate Contributor License Agreement: docs/legal/cla/CCLA.md
+  https://github.com/Confluxor/confluxor/tree/main/docs/legal/cla
 
 9. Applicable law and severability
 
