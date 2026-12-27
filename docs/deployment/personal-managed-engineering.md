@@ -501,6 +501,157 @@ selection="$engineering/selection.json"
    `confluxor local --profile confluxor-production` session. Review and merge
    the resulting draft using the repository's normal GitHub process.
 
+### Take one imported GitHub issue to a draft pull request
+
+This is the supported route from one imported issue to one draft pull request.
+[Issue #56](https://github.com/Confluxor/confluxor/issues/56) asks for it:
+"Document the supported route and honest limitations in the manual guide."
+
+**What is proven:** local tests with a synthetic GitHub and synthetic AI
+recipients. **What is not proven:** a complete run with a real issue, a real
+AI provider and a real pull request. Final V1 acceptance still needs that.
+
+#### Before you start
+
+- The installation, project and work source are set up as described earlier on
+  this page. A provider route must also be qualified and funded.
+- The project has a code profile that uses the remote Git repository and an
+  [imported Build policy](#configure-a-qualified-local-imported-build).
+- One person requests, approves and publishes. That person owns the issue's task
+  or is its delegate. They are also listed in three places: the `readers` of the
+  work source, the `principals` of the code profile's policy, and the `reviewers`
+  of the publication target.
+- Publication is enabled.
+- The files to change are allowed by the Build policy. See
+  [Limits](#limits-of-this-route).
+
+For the CLI, open `confluxor local --profile confluxor-production` and type the
+commands below at its prompt. Do not put quotes around values. Your default
+personal workspace is selected for you. For another one, use `workspace list`
+and then `workspace WORKSPACE`.
+
+| Value | Where to find it |
+| --- | --- |
+| `CONNECTION`, `CONTAINER` | `connectionId` and `container` of the source under `WORK_SOURCES` in `managed.json` |
+| `TASK` | `task list` |
+| `BACKLOG_REVISION`, `TASK_REVISION` | The main `revision` in `task show TASK`, such as `1:1`. Do not use the `revision` inside `issue`. Read it again after each sync or assignment. |
+| `PROJECT` | `project list` |
+| `OWNER` | For yourself, `principal` in the answer to `workspace WORKSPACE`. In a personal project, `owner` in `project list` is the same ID. For another person in a shared project, `principal` in `project members PROJECT`. |
+| `PROFILE`, `PROFILE_REVISION` | `project profiles PROJECT` |
+| `OPERATION` | A new UUID that you choose. Keep it for all commands of this Build. |
+| `RUN` | The answer to `run intent` |
+| `DIGEST` | `candidate manifest TASK RUN` |
+
+#### 1. Import the issue
+
+| Portal | CLI |
+| --- | --- |
+| In **Admin mode**, open **Work sources** and select **Manage** next to the source. Select **Synchronize source**. | `source sync CONNECTION CONTAINER` |
+| In **Team backlog**, open the task and check its owner. If needed, set one under **Assign owner and delegate** and select **Apply assignment**. | `task list`, then `task show TASK`, then `task assign TASK BACKLOG_REVISION OWNER` |
+
+Both need a workspace administrator. In the CLI, repeat the sync while the
+receipt says `more: true`. Use the task that came from GitHub. Do not retype the
+issue as a new prompt, because that loses the link to the issue.
+
+#### 2. Request the Build
+
+| Portal | CLI |
+| --- | --- |
+| In **User mode**, open **My work** and select **Open** next to the issue. | `task show TASK` |
+| Select **Project intent for this task**. Choose the project, the code profile marked `remote Git`, and the mode **Build**. The mode starts as Analyze. Select **Record provisional intent**. | `run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION task TASK TASK_REVISION` |
+| Select **Acquire registered remote Git source**. | `run capture-source OPERATION RUN` |
+| Select **Queue remote Build**. | `run execute-intent OPERATION` |
+
+Do not use **Start an engineering run** on the same page. It starts a different
+kind of run, without your code profile or the captured source.
+
+Nothing is built until the last row. That step can use provider capacity or
+money.
+
+A queued Build is not a finished Build. The Worker continues in the background:
+one AI call writes the change, a separate one reviews it, and then the pinned
+checks run. The reviewer can ask for changes. The Build policy sets how many
+revision rounds are allowed.
+
+#### 3. Follow the Build
+
+| Portal | CLI |
+| --- | --- |
+| Select **Refresh remote candidate** on the issue page, or open **Runs**, select **Inspect run** and read **Stage graph**. | `run graph TASK RUN` or `run show TASK RUN` |
+
+Continue when a verified candidate is shown. The issue page shows the change,
+but it has no publish button and does not say where to go next. Go to **Runs**.
+
+#### 4. Review, approve and publish
+
+| Portal | CLI |
+| --- | --- |
+| Open **Runs**, select **Inspect run**, then **Candidate & publication**. Select **Load candidate and manifest**. | `candidate show TASK RUN`, then `candidate manifest TASK RUN` |
+| Read the changed files, the checks and the manifest. Tick **I reviewed this exact manifest and approve draft publication.** Select **Approve exact manifest**. | `candidate approve TASK RUN`, then type the full digest it asks for |
+| Select **Publish approved draft**. | `candidate publish TASK RUN DIGEST` |
+
+In the portal, publish before you reload the page or load the candidate again.
+Both clear the approval from the page. A policy can also set a time limit for
+approval and publication. **Stage graph** shows the approval deadline when there
+is one.
+
+Success is the state `Published` with a pull request address. The result is one
+new branch and one draft pull request. Confluxor does not merge it.
+
+#### 5. Link the issue by hand
+
+The draft pull request does not mention the GitHub issue. Its title is
+`Confluxor draft for run RUN`. Open the pull request on GitHub and add
+`Refs #NUMBER` to its description. Keep the hidden `orchestrix-draft` line,
+because Confluxor uses it to recognize its own draft. Then review and merge
+through the normal GitHub process.
+
+#### If something stops
+
+| What you see | What to do |
+| --- | --- |
+| The task has no owner, or its assignment shows a conflict | Sync the source, then assign the owner again. An assignment made for an older issue revision no longer counts. |
+| "Stale revision or conflicting state", or `conflict` in the CLI | Reload the record and read its current state before you try again. |
+| "The target branch advanced" or "The target branch changed" | Nothing more is published. The approved change was built on older code, so request a new Build. The CLI shows only `conflict`. |
+| "Publication may be unresolved" | Do not publish again. Select **Check for existing draft**, or use `candidate reconcile TASK RUN DIGEST`. |
+| Execution is refused with HTTP 422 | Check capacity and allowance first. The same answer appears when Docker is unavailable or another check holds its lock. In that case nothing was sent, and you can repeat the request with the same `OPERATION`. |
+| An AI call has an unknown outcome | Do not start it again. Follow [Reconcile a stage before continuing](#reconcile-a-stage-before-continuing). |
+
+A new Build of the same issue must name the earlier run and use a different code
+profile. Create a new profile for it. A new revision of the same profile is not
+enough. Fill in **Predecessor run ID** in the portal, or add
+`--supersedes PREDECESSOR_RUN` to `run intent`. It is refused while the earlier
+run is still active or has a publication without a receipt.
+
+#### Limits of this route
+
+- **Files.** A Build can change only paths listed in its policy. The product also
+  limits which paths a policy may list. These are mainly source files under
+  `src/`, some project files, the CLI sources, `README.md` and Markdown files
+  under `docs/deployment/` and `docs/getting-started/`. It can add new
+  independent tests, but not change existing ones. The owner decided to keep
+  the `src/` limits.
+- **Long issues.** The issue text can be at most 8,192 bytes. A longer issue is
+  accepted at first and fails later without naming the length.
+- **Edited issues.** Approval and publication compare the issue with the last
+  sync, not with GitHub itself. Sync the source just before you approve.
+- **Interrupted stages.** Recovery has no portal button and no CLI command. The
+  person who requested the run uses the API, and must be a workspace
+  administrator. There is one procedure for a stage that was
+  [never registered or never sent](dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages)
+  and one for a stage that was
+  [sent but never resolved](dedicated-provider-sender.md#recovering-a-stage-that-was-sent-but-never-resolved).
+
+#### Changes waiting for review
+
+These pull requests are not merged. Update this section when they are.
+
+| Pull request | What changes here |
+| --- | --- |
+| [#62](https://github.com/Confluxor/confluxor/pull/62) | An issue over the limit is refused when you request the Build, with a message that names the limit. |
+| [#64](https://github.com/Confluxor/confluxor/pull/64) | Approval and publication check the issue on GitHub first. They stop if it changed or cannot be read. An edit in the moment between the last check and the pull request can still be missed. Jira still relies on the last sync. |
+| [#68](https://github.com/Confluxor/confluxor/pull/68) | After a renewal, an approved retry of a stage that was never sent, or was sent without a clear result, keeps its time window. Without this, the run can be blocked early and the retry refused with HTTP 422. |
+
 ### Rehearse an imported Build with separate review
 
 Use a version 2 local Build policy in the disposable offline rehearsal
