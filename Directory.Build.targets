@@ -4,6 +4,6 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(PackageLicenseFile)' == 'LICENSE'">
     <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" />
-    <None Include="$(MSBuildThisFileDirectory)LICENSE-BASE.txt" Pack="true" PackagePath="" />
+    <None Include="$(MSBuildThisFileDirectory)docs/legal/LICENSE-BASE.txt" Pack="true" PackagePath="" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,7 @@
 # Changelog
 
+- Store the unchanged incorporated Apache 2.0 base terms in `docs/legal/LICENSE-BASE.txt` so GitHub presents only the governing custom licence. Preserve root-level legal files in distribution packages and existing grants.
+
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
