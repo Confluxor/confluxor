@@ -1,6 +1,7 @@
 # Confluxor V1 Engineering Manual
 
 ## 1. Architecture and scope
+This full reference edition restores the 15 December manual at page-level fidelity. Each chapter opens with current contract updates, then its complete original detailed pages with source-delta warnings and specific corrections. Historical body text is retained intentionally; the correction banner and current chapter take precedence for changed behavior. Source comparison identifies changed linked files, not exhaustive semantic recertification.
 Confluxor is a provider-agnostic AI engineering orchestration control plane, not a model host or an unrestricted automation robot. Its job is to translate authorized work into durable, governed execution, evidence and separately approved delivery. V1 is simplified local and managed engineering; V2 distributed/hybrid, V3 AI PR gates and V4 continuous AI engineering remain roadmap work.
 
 @diagram architecture
@@ -59,6 +60,8 @@ Governance records are durable. The older private V1 autonomous profile is not a
 @refs CONTRIBUTING.md AGENTS.md docs/operating-rules.md docs/governance.md docs/development/session-initialization.md docs/legal/README.md docs/legal/cla/AI-USE.md docs/legal/cla/SIGNING-PROCEDURE.md docs/adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md
 
 ## 4. Engineering workflows
+### Migration from the original Build description
+The earlier manual described one revision and an offline-only stock profile. The current generated Build path supports up to eight explicitly sealed rounds, governed compact replacements, bounded review history, per-candidate checks, predecessor continuation and excerpt context. Imported task profiles may select qualified personal subscription/metered execution and an authorized draft target. These are not blanket entitlements. Compare the original pages 37-43 with the current policy below; older diagrams are retained with superseded labels.
 Imported work has an authorized issue revision and assignment. Analyze, Assist and Build differ in side effects: analysis and guided help do not silently become source writes; Build requires explicit policy, source capture and capacity. An incomplete requirement must stop for clarification. Retain the event, answer and revision; a changed issue cannot inherit an approval for a different intent.
 
 @diagram build
@@ -70,6 +73,10 @@ Two disjoint author partitions are a bounded supported decomposition, not univer
 @refs docs/verification/build-lifecycle-phase0.md docs/verification/build-lifecycle-phase1a.md docs/deployment/stock-draft-publication.md docs/deployment/personal-managed-engineering.md
 
 ## 5. Scheduling and inference
+### Reference-envelope changes
+The old 30-second, 16,384-byte subscription example and CountTokens-only metered example were specific historical envelopes. The selected personal Build route can permit up to 786,432 serialized input bytes and a qualified subscription transport up to 900 seconds. Stage and route limits, lease, grant and provider qualification impose the effective lower bound. The dedicated metered receiver has separate local-accounting and remote-count paths: the latter fences CountTokens and Converse; the former validates the qualified local bound and fences only Converse. Never interpret a configured maximum as a grant. The original reservation stays held when usage or debit is unresolved.
+
+@refs docs/deployment/metered-local-token-accounting.md docs/deployment/dedicated-provider-sender.md docs/verification/v03-provider-contracts.md
 Select execution routes through the sealed policy and effective provider, model, funding and capacity constraints. Local compute and subscription or metered inference are separate resources. A capability listing is not a valid grant. Bound inputs before dispatch, settle durable use from the evidence of actual effects, and do not blindly retry an ambiguous transmission.
 
 @diagram funding
@@ -86,6 +93,10 @@ Use a qualified provider-specific route and keep provider credentials outside pr
 @refs docs/deployment/dedicated-provider-sender.md docs/deployment/qualified-inference-gateway.md docs/deployment/metered-local-token-accounting.md docs/deployment/managed-global-funding.md docs/deployment/managed-stop-policy.md docs/adr/0050-provider-control-boundary-for-bounded-live-inference.md
 
 ## 6. Persistence and data model
+### Added lifecycle persistence
+The original schema diagrams intentionally remain available at their original migration baseline. Read current MigrationCatalog and PostGreSQL implementation for the actual integrated schema. Migrations 1057 and 1058 account for the execution-time and serialized input-limit changes; 1061/61 records per-candidate verification. Newer admitted-stage/review renewals, continuation and candidate checks add durable records rather than treating previous evidence as mutable. Never apply a historical schema diagram as an instruction to downgrade or rewrite migration history.
+
+@refs src/Confluxor.Persistence.PostgreSql/Migrations/MigrationCatalog.cs src/Confluxor.Persistence.PostgreSql/PostgreSqlAdmittedBuildReviewRenewal.cs src/Confluxor.Persistence.PostgreSql/PostgreSqlAdmittedBuildStageRenewal.cs src/Confluxor.Persistence.PostgreSql/PostgreSqlBuildCandidateChecks.cs
 PostgreSQL persists identities, grants, projects, tasks, intents, runs, leases, stage dispatch and settlement, approvals, manifests and publication observations. Treat application state and external effect records as one recovery problem: transactions make local mutations durable, not remote effects magically atomic. Preserve immutable migration lineage and check schema compatibility before upgrade or restore.
 
 @include docs/architecture/database-security.md#Application connection boundary
@@ -169,6 +180,7 @@ This directory is generated from the current CLI help catalogue. Parameters are 
 @refs tools/ConfluxorCli/README.md tools/ConfluxorCli/CommandHelp.cs
 
 ## 12. Worker settings
+The original eight-page dictionary includes dependency rules, default behavior, pair semantics and parser conditions that the brief name inventory alone cannot express. It is retained below in full. For settings whose linked files changed, resolve the current parser with the source links in the reconciliation register; no historical value authorizes an external effect.
 Configuration composes approved settings, policy and credentials. Example values or draft profile settings are not guaranteed supported deployment values. Do not treat a workstation config as authority for remote execution. Inspect the effective configuration without disclosing tokens, database credentials or private source.
 
 @include docs/configuration.md#Precedence and enforcement
@@ -206,6 +218,7 @@ Issue #50 closed after the real fix in PR #60 was merged on 25 December. The jou
 @refs ROADMAP.md CHANGELOG.md docs/release-notes-v1.md milestones/00-index.md milestones/milestone-v11-execution.md milestones/milestone-v12-execution.md milestones/milestone-v12.1-execution.md milestones/milestone-v13-execution.md
 
 ## 15. Acceptance register
+The original individual milestone acceptance predicates, not only their IDs, appear in the detailed reference below. The V12.1 transfer matrix and current status provide the current gate boundary; a linked historical predicate is not an accepted result. The original pages remain searchable and their original row links are preserved to the pinned revision.
 Track implementation, deterministic verification, local infrastructure, native verification, provider qualification, live provider acceptance, live deployment acceptance and public release eligibility separately. A scoped historical pass is evidence at its recorded revision only. The latest integrated source does not establish the entire real Mac and EC2 Team pilot, credential/provider qualification, shared concurrent operation, distribution or release.
 
 The register and V12.1 transfer matrix preserve individual predicates and evidence. The following source-derived directory lists exact acceptance IDs and original requirements from the matrix; historical dispositions are not re-certified here.

@@ -9,6 +9,8 @@ from collections import defaultdict
 import argparse
 import csv
 import re
+import tempfile
+from integrate_full_manual import assemble
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.styles import ParagraphStyle
@@ -319,11 +321,14 @@ def build(source,target,label,subtitle,S):
            p("Source links follow the repository main branch after integration. Historical acceptance remains bound to the source revisions recorded in the canonical evidence.",S["body"]),
            p("Prepared for engineers, reviewers and maintainers. Current GitHub issues, rules, source and owner decisions take precedence over this snapshot.",S["body"]),
            PageBreak(),p("Contents",S["toc"]),p("Select a chapter or use the PDF bookmarks. Source links open the corresponding repository reference.",S["body"]),toc,PageBreak()]
-    doc.multiBuild(cover+render_md(source.read_text(),S,compact=source.name=="engineering-manual.md"))
+    doc.multiBuild(cover+render_md(source.read_text(),S,compact=False))
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--font-dir",type=Path,default=Path("/usr/share/fonts/truetype/dejavu"));ap.add_argument("--output-dir",type=Path,default=MANUAL)
     args=ap.parse_args();fonts(args.font_dir); S=styles();args.output_dir.mkdir(parents=True,exist_ok=True)
-    build(MANUAL/"engineering-manual.md",args.output_dir/"Confluxor-V1-Engineering-Manual.pdf","Engineering manual","Architecture, interfaces, operations and evidence-bound delivery",S)
+    with tempfile.TemporaryDirectory() as tmp:
+        supplement=Path(tmp)/"current-chapter-updates.pdf"
+        build(MANUAL/"engineering-manual.md",supplement,"Engineering manual: current updates","Architecture, interfaces, operations and evidence-bound delivery",S)
+        assemble(supplement,args.output_dir/"Confluxor-V1-Engineering-Manual.pdf",args.output_dir/"engineering-manual-page-reconciliation.csv")
     build(MANUAL/"onboarding-handbook.md",args.output_dir/"Confluxor-V1-Engineering-Onboarding-Handbook.pdf","Engineering onboarding handbook","Shared foundation and six engineering workstream playbooks",S)
 if __name__=="__main__":main()
