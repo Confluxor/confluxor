@@ -10,7 +10,7 @@
     <ToolCommandName>confluxor</ToolCommandName>
     <PackageId>Confluxor.Engineer.Cli</PackageId>
     <Version>0.1.0</Version>
-    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>Optional standalone Confluxor engineer API client.</Description>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>

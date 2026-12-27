@@ -162,7 +162,7 @@
       "base:CONTRIBUTING.md",
       "snapshot:README.md#licence"
     ],
-    "scope": "Apache-2.0 intent and contribution policy. Access remains private."
+    "scope": "Confluxor Public License 1.0 and contributor agreement policy. Previous valid grants are preserved; access remains private."
   },
   "portal-acceptance": {
     "status": "verification",
