@@ -1,5 +1,7 @@
 # Changelog
 
+- Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
+
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.

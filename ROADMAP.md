@@ -550,7 +550,7 @@ Milestone A records 392 offline tests across nine solution projects, 48 live ope
 
 B has accepted atomic reservation and reconciliation with local database and native hosted evidence. Monetary dispatch remains disabled. Coordinated Codex dispatch remains gated on confirmed preventive controls. Routing must treat policy compatibility as mandatory and use trusted evidence for provider and model selection. Repository context and reviewed execution evidence come first. Transfers to external context services require authorisation.
 
-The project is licensed under Apache-2.0. The repository remains private and public release requires explicit operator approval. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Architecture and decisions](docs/architecture/overview.md) · [Security guidance](SECURITY.md)
+The project uses the source-available Confluxor Public License 1.0 for rights lawfully designated under it; valid earlier grants and third-party licences are preserved. The repository remains private and public release requires explicit operator approval. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Architecture and decisions](docs/architecture/overview.md) · [Security guidance](SECURITY.md)
 
 ## Implementation roadmap diagram
 
