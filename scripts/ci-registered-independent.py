@@ -155,7 +155,7 @@ def main():
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--shard-count", type=int, default=1)
     args = parser.parse_args()
-    count = {"governance": 1, "offline": 2, "integration": 4, "mac": 1, "qualified": 8}[args.group]
+    count = {"governance": 1, "offline": 4, "integration": 4, "mac": 1, "qualified": 8}[args.group]
     if args.shard_count != count or not 0 <= args.shard_index < count:
         raise ValueError("Invalid CI shard parameters")
     if args.group in ("mac", "qualified"):
@@ -167,6 +167,13 @@ def main():
     from engineering_custody import verification_checkout
     verification_checkout(ROOT)
     applicable = sorted((suite for group, suite in plan(reference) if group == args.group), key=lambda s: s.name)
+    if args.group == "offline":
+        # Keep the four slowest fixtures on different runners. All remaining
+        # selectors retain deterministic round-robin coverage.
+        heavy = ("tests-independent-identity-test_issuer_lifecycle", "v1-cli-help",
+                 "tests-independent-crypto-test_gateway_transport",
+                 "tests-independent-pilot-test_operational_controls")
+        applicable.sort(key=lambda s: heavy.index(s.name) if s.name in heavy else len(heavy))
     if args.group == "qualified":
         applicable = [part for original in applicable for part in qualified_parts(original)]
     suites = [suite for index, suite in enumerate(applicable) if index % args.shard_count == args.shard_index]
