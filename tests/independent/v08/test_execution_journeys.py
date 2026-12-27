@@ -101,14 +101,17 @@ class _StockLocalJourney:
             extra_tools = ("git", "openssl")
 
             @classmethod
+            def start(runtime):
+                # Use the disposable Linux server's config. Per-role and per-database
+                # overrides are forbidden by the portable database boundary.
+                if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true":
+                    with (runtime.data / "postgresql.conf").open("a") as config:
+                        config.write("\njit = off\n")
+                super().start()
+
+            @classmethod
             def prepare_databases(runtime):
                 super().prepare_databases()
-                # Short-lived CI workers repeatedly plan authorization queries.
-                # Scope compilation tuning to this disposable database only.
-                if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true":
-                    runtime.sql("postgres", "ALTER DATABASE orchestrix_test SET jit = off;")
-                    if runtime.sql("orchestrix_test", "SHOW jit;").stdout.strip() != "off":
-                        raise RuntimeError("Disposable database tuning failed")
                 for label, binary in (("worker", "worker/Confluxor.Worker.dll"), ("cli", "cli/confluxor.dll")):
                     print(f"installed-artifact {label} sha256={_local_digest((runtime.root / binary).read_bytes())}")
 
