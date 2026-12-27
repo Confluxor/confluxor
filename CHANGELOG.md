@@ -1,5 +1,7 @@
 # Changelog
 
+- Store the unchanged incorporated Apache 2.0 base terms in `docs/legal/LICENSE-BASE.txt` so GitHub presents only the governing custom licence. Preserve root-level legal files in distribution packages and existing grants.
+
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
 - `local status` reports each part of a local Mac profile separately, with a stable code and a
