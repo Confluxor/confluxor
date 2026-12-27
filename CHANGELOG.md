@@ -1,5 +1,9 @@
 # Changelog
 
+- Add the proposed contributor agreements (ICLA and CCLA) and their privacy notice for legal
+  review. The contribution guide now requires a signed agreement and an `AI-Use:` line, and it
+  no longer accepts new contributions under Section 5 of the Apache License 2.0. The texts are
+  not final and must not be signed yet (Refs #59).
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

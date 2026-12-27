@@ -584,7 +584,11 @@ Source: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Read [AGENTS.md](../AGENTS.md), the [canonical context](project-context.md), the [architecture](architecture/overview.md), and the relevant phase and ADR before making changes. Use a stable .NET 10.0 SDK and keep provider-specific and platform-specific behaviour behind the contracts in [Confluxor.Core](../src/Confluxor.Core/ProviderContracts.cs).
 
-The project uses the Apache License, Version 2.0. Under Section 5, contributions intentionally submitted for inclusion are licensed under Apache-2.0 unless the submitter explicitly states otherwise. Separate agreements with the licensor retain their terms. Submit material you have authority to contribute and preserve applicable third-party licence and notice text. Review direct and transitive dependency attribution whenever the resolved dependency graph changes. [Licence, including Sections 1 and 5](../LICENSE) · [NOTICE](../NOTICE) · [Copyright](../COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
+The project uses the Apache License, Version 2.0. Contributions are accepted only under a signed Confluxor Contributor License Agreement: the [ICLA](legal/cla/ICLA.md) for each person, and the [CCLA](legal/cla/CCLA.md) or an accepted written authorisation where an organisation has rights in the work. The [privacy notice](legal/cla/PRIVACY-NOTICE.md) explains how personal data is used. These texts are in legal review. Do not sign them until they are marked final.
+
+Contributions are not submitted under the Apache License 2.0. This text is an explicit statement for Section 5 of that licence. Valid licences that were given earlier stay in force. Separate agreements with the licensor retain their terms.
+
+Submit material you have authority to contribute. Mark third-party material clearly, name its source and licence, and preserve applicable third-party licence and notice text. Name every AI tool that you used in the pull request description, on one line that starts with `AI-Use:`. Write `AI-Use: none` if you used none. Review direct and transitive dependency attribution whenever the resolved dependency graph changes. [Licence, including Sections 1 and 5](../LICENSE) · [NOTICE](../NOTICE) · [Copyright](../COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
 
 Run a focused check for the code you change, then run the full offline suite:
 

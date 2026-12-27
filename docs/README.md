@@ -25,6 +25,7 @@ their original revision and result.
 | Security and governance | [Security policy](../SECURITY.md), [protected tests and workflow controls](governance.md), [operating rules](operating-rules.md) |
 | Support and troubleshooting | [Troubleshooting](troubleshooting.md), [security reporting process](../SECURITY.md#reporting-a-vulnerability) |
 | Licensing and attribution | [Apache-2.0 licence](../LICENSE), [NOTICE](../NOTICE), [COPYRIGHT](../COPYRIGHT), [third-party notices](../THIRD-PARTY-NOTICES.md) |
+| Contributor agreements (in legal review, not for signing) | [ICLA](legal/cla/ICLA.md), [CCLA](legal/cla/CCLA.md), [privacy notice](legal/cla/PRIVACY-NOTICE.md) |
 
 ## Implementation and evidence
 
