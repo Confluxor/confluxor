@@ -1,20 +1,19 @@
 # Confluxor licensing and contributor agreements
 
-The owner, Mohamed Moshrif, approved adoption of the exact private-repository licensing and CLA package on 27 December 2026. Contact: legal@confluxor.io. No home address is published. The owner subsequently approved adding the base-text and CLA repository locations to the licence for navigation; the legal terms remain unchanged.
+The Owner, Mohamed Moshrif, adopted the initial licence and CLA package on 27 December 2026 and approved the customer-directed AI inference clarification and internal readiness review. The current revision is Confluxor Public License 1.1. Earlier valid grants remain valid. Contact: legal@confluxor.io.
 
-- [Confluxor Public License 1.0](../../LICENSE) (`LicenseRef-Confluxor-Public-1.0`) and its [unchanged incorporated Apache 2.0 base terms](LICENSE-BASE.txt).
-- [Copyright notice](COPYRIGHT).
-- [Licensing FAQ](LICENSING-FAQ.md).
-- [Individual Contributor License Agreement](cla/ICLA.md) and [Corporate Contributor License Agreement](cla/CCLA.md).
-- [CLA Privacy Notice](cla/PRIVACY-NOTICE.md).
-- [AI-use policy](cla/AI-USE.md) and [contributor verification guidance](cla/CONTRIBUTOR-CLA-GUIDANCE.md).
+- [Confluxor Public License 1.1](../../LICENSE) (`LicenseRef-Confluxor-Public-1.1`) and [unchanged incorporated Apache 2.0 base terms](LICENSE-BASE.txt).
+- [Copyright notice](COPYRIGHT) and [licensing FAQ](LICENSING-FAQ.md).
+- [Individual Contributor License Agreement (ICLA-1.1)](cla/ICLA.md) and [Corporate Contributor License Agreement (CCLA-1.1)](cla/CCLA.md).
+- [CLA Privacy Notice](cla/PRIVACY-NOTICE.md), [AI-use policy](cla/AI-USE.md), [signing procedure](cla/SIGNING-PROCEDURE.md) and [contributor verification guidance](cla/CONTRIBUTOR-CLA-GUIDANCE.md).
+- [Internal review and privacy assessment](REVIEW-2026-12-27.md) and [approved document hashes](SHA256SUMS).
 
 The base text and copyright notice are kept here to avoid GitHub presenting them as independent repository licences. Distribution packages retain `LICENSE`, `LICENSE-BASE.txt` and `COPYRIGHT` at their package root.
 
-## Scope and activation
+## Scope and signature readiness
 
-The new licence designates only first-party material in which the relevant rights holder lawfully controls the rights. It does not retroactively revoke valid Apache grants, claim rights in unsigned or unaccepted branch contributions, or change any independent third-party licence. Do not assume rights from Git authorship or AI output. The owner has authorised committing these texts privately; this is not public release or visibility approval. Do not start collecting signatures until exact legal review, the privacy lawful-basis and data-transfer assessment, and the private verification arrangement have been confirmed. Existing agreements and signed records are not published here.
+The licence designates only material in which the applicable rights holder lawfully controls the rights. It does not revoke earlier valid grants, claim rights in unsigned contributions or alter independent third-party licences. Ordinary compliant use of Claude and other tools is permitted as described in Section 4 and the AI-use policy. No independent training or exploitation by an excluded provider is permitted.
 
-Issue [#59](https://github.com/Confluxor/confluxor/issues/59) remains open until the required chain-of-title inventory, actual package and notice inspection, specific AI-use authorisations where needed, legal sign-off on exact texts, and independently verified CLA enforcement on main and dev are complete. Keep private signed records and evidence in restricted custody. No release is authorised by this document.
+The Owner has chosen internal documentary review instead of paid external legal review; no solicitor has certified the texts. The privacy assessment and private manual signing process are documented. The Owner confirmed control of the iCloud+ legal mailbox and capacity for restricted encrypted records. Begin signature collection only after the owner tests the private receipt, challenge and storage procedure and the applicable final agreement/hash is available. Existing work and open PRs may continue in parallel. **No external contribution may merge to main or dev before the applicable CLA, identity, rights and exact PR head have been verified.** Manual verification is mandatory until independently verified required automated enforcement exists.
 
-See [approved document hashes](SHA256SUMS) for the exact legal file bytes.
+Issue [#59](https://github.com/Confluxor/confluxor/issues/59) remains open for outstanding provenance, package and notice inspection, historical tool-use and contribution clearance, verification of the CLA enforcement and release evidence. No public V1 release is authorised here.
