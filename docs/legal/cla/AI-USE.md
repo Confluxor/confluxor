@@ -1,26 +1,21 @@
-# AI-assisted contributions and limited authorisation
+# AI-assisted contributions and permitted tool use
 
-Version 1.0
+Version 1.1
 
 Humans or legally authorised organisations sign CLAs; AI tools do not. Contributors remain responsible for reviewing, testing, disclosing and lawfully submitting all AI-assisted work.
 
-Each pull request must include an `AI-Use:` declaration, either `AI-Use: none` or the names of all tools used to author or modify its contents. Where multiple people contributed, the declaration must cover their contributions. Declare relevant third-party material and its origin and license separately.
+## General permission
 
-## Limited written authorisation
+Eligible contributors may use Claude Code, other Anthropic AI tools, ChatGPT, Codex, Gemini, GitHub Copilot, local models and other AI tools for ordinary Confluxor development and review, provided the conditions below are satisfied. This is a general standing permission from the Owner; no individual or time-limited authorisation is required for compliant use. The public licence separately permits eligible personal and business use and customer-directed inference under Section 4. This policy does not authorize an excluded provider to use Confluxor material for its own training, evaluation, improvement or products.
 
-Only the Owner may issue a separate written authorisation for otherwise excluded processing of Covered Material under Section 7 of the Confluxor Public License. Such authorisation must identify the contributor or authorised operator, approved tool and account, permitted purpose, material scope, dates, and any retention or processing conditions. It is limited to rights the Owner controls and must be recorded privately. It may be revoked prospectively.
+- Verify the actual account, provider terms and data handling before submitting Covered Material. Disable model training and model-improvement use of the material and outputs reproducing it; verify that paid, personal, commercial, hosted or local configurations satisfy these conditions. Do not submit material through an account whose terms still permit prohibited reuse. Avoid feedback or bug reports containing Covered Material.
+- Use only material the contributor is entitled to disclose, for the minimum necessary inference task. Never send credentials, customer data, signed agreements, private contributor records, security findings or other confidential material without separate authority.
+- Retention must be limited to operation of the requested service, necessary security or legally required purposes, without reuse for training or improvement. Do not opt into development-partner, feedback or training programmes with Covered Material.
+- Review outputs for correctness, rights, provenance and security. Test changes. Preserve third-party notices and disclose source and licence.
+- Stop using a configuration if the terms, settings or scope are uncertain; use a compliant alternative. Section 7 separately governs genuinely excluded activities requiring specific permission.
 
-An authorised contributor may use the specified tool solely to assist with the approved Confluxor engineering work, subject to all of these conditions:
+Each pull request must include an `AI-Use:` declaration, either `AI-Use: none` or the names of all tools used to author or modify its contents; cover all contributors and disclose third-party material separately. AI attribution in Git metadata is disclosure, not a human contributor or a signature. Prior tool use must be assessed against the actual rights, terms and settings at the time; this policy does not retroactively establish a training opt-out or cure missing rights.
 
-- The applicable provider terms permit the intended use and submission; no contractual or third-party restriction is overridden.
-- Disable training and model-improvement use of submitted material and outputs; use approved data handling and retention settings. Verify those settings and terms rather than relying on a general assurance. Do not provide feedback that includes Covered Material.
-- Do not send secrets, access credentials, customer data, private contributor documents, undisclosed security findings, or material outside the rights holder's authorised scope.
-- Use only the minimum necessary material for the approved inference task; no training, fine-tuning, evaluation, benchmarking, distillation or other reuse by an excluded provider is authorised.
-- Disclose tool use in the PR. Review outputs for correctness, rights, provenance and security before submitting them.
-- Stop and seek written confirmation if provider terms, data handling, or the scope of the authorisation are uncertain; use another approved tool meanwhile.
+Confluxor is provider-agnostic. Integrating with or using Claude for unrelated customer workloads is not prohibited solely because the provider is Anthropic. The limited licence exception is not a general licence for Anthropic to independently exploit Confluxor. The separate competitive-use restrictions remain in force.
 
-This document defines the conditions for an authorisation; it is not a blanket grant to Anthropic, contributors, intermediaries or AI providers. No independent rights to Covered Material are conferred on a provider beyond processing specifically authorised by the rights holder and lawful under its terms. Historical tool use must be assessed against the actual terms, settings and evidence at the time. Do not certify historical ownership or training opt-outs without evidence.
-
-Confluxor remains provider-agnostic. Connecting to or using an Anthropic model for unrelated customer workloads is not prohibited by the Confluxor Public License merely because the provider is Anthropic, provided no Covered Material is supplied for prohibited processing and all applicable terms are respected.
-
-Direct requests for specific written authorisation to legal@confluxor.io.
+Questions: legal@confluxor.io.
