@@ -1,7 +1,7 @@
 CONFLUXOR PUBLIC LICENSE
-Version 1.0
+Version 1.1
 
-License identifier: LicenseRef-Confluxor-Public-1.0
+License identifier: LicenseRef-Confluxor-Public-1.1
 Licensor: Mohamed Moshrif, for the rights he lawfully controls, and any
 other rights holder expressly licensing material under this instrument.
 Legal correspondence: legal@confluxor.io
@@ -25,7 +25,7 @@ contribution provisions, trademark limitations, disclaimers, limitations of
 liability, and additional warranty and liability provisions of the Base
 Terms apply, except to the extent specifically modified by this instrument.
 In the event of a conflict, this instrument prevails for material designated
-as licensed under the Confluxor Public License, Version 1.0 (the License).
+as licensed under the Confluxor Public License, Version 1.1 (the License).
 The two texts form one license for that material; the Base Terms do not
 constitute a separate license grant for it.
 
@@ -64,9 +64,10 @@ a person acting independently and not on behalf of an Excluded Party.
 
 3. Eligibility and exclusion of grants
 
-The permissions in the Base Terms are granted only to recipients other than
-Excluded Parties, and only subject to this License. An Excluded Party receives
-no copyright license, patent license, sublicense, database-rights permission
+Except for the limited service-processing permission in Section 4, the
+permissions in the Base Terms are granted only to recipients other than
+Excluded Parties, and only subject to this License. Outside the limited Section 4 permission,
+an Excluded Party receives no copyright license, patent license, sublicense, database-rights permission
 or other authorization under this License in relation to Covered Material.
 All such rights are reserved by their respective rights holders.
 
@@ -78,7 +79,8 @@ benchmark, evaluate, index, scrape or mine Covered Material, or make it
 available to others for any of those purposes. This applies to both commercial
 and non-commercial activity and to internal as well as public-facing systems.
 
-The exclusion expressly includes use of Covered Material for dataset creation,
+Except for permitted customer-directed service processing under Section 4,
+the exclusion expressly includes use of Covered Material for dataset creation,
 pretraining, post-training, fine-tuning, reinforcement learning, distillation,
 synthetic-data generation, retrieval or grounding, model or product evaluation,
 benchmarking, development, improvement, operation or provision of Claude or
@@ -88,8 +90,8 @@ other models, agents, products, or research systems of an Excluded Party.
 
 A recipient must not knowingly supply, sublicense, transfer, upload, submit,
 disclose or otherwise make Covered Material available to an Excluded Party
-for a purpose prohibited under Section 3, including by sending Covered Material
-to an Excluded Party's AI service for processing. A recipient must not
+for a purpose prohibited under Section 3, except for the limited service
+processing expressly permitted below. A recipient must not
 knowingly use an intermediary, automated system, derivative work or other
 arrangement to circumvent the exclusion.
 
@@ -104,8 +106,30 @@ Terms, in addition to the notices and obligations of the Base Terms.
 This does not restrict use of unrelated software, independently developed
 material, or a recipient's independent modifications to the extent they do not
 exercise rights in the Covered Material. Mere interoperability with a product
-or service of an Excluded Party is not prohibited if no Covered Material is
-provided to or processed by that party and no other prohibited conduct occurs.
+or service of an Excluded Party is not prohibited.
+
+Limited customer-directed AI service exception. Notwithstanding Sections 2,
+3, 5 and 6, eligible recipients may use an Excluded Party's AI services as
+tools for otherwise permitted personal, business and software development
+activities, including contributions to Confluxor. This includes submitting
+Covered Material for inference. To the extent the rights holder may grant
+such permission, the provider may process the Covered Material solely on
+behalf of, and at the direction of, the eligible recipient to provide the
+requested service. The recipient must use provider terms and settings that
+prohibit independent reuse of Covered Material and outputs reproducing it.
+Retention is limited to what is necessary to provide the requested service,
+protect its security or comply with mandatory law; it does not authorize
+model training or product improvement.
+
+This permission does not authorize independent reuse, dataset creation,
+model training, fine-tuning, distillation, evaluation, benchmarking, product
+improvement, development of the provider's own products or exploitation of
+Covered Material for the provider's own purposes. It does not confer a
+general grant or permit disclosure for any prohibited purpose. No separate
+written authorization under Section 7 is required for processing satisfying
+these conditions. Other restrictions, including Section 5, remain in effect.
+Where the applicable provider terms or settings permit prohibited reuse,
+the recipient must not submit Covered Material under this exception.
 
 5. Competing products and managed services
 
@@ -144,8 +168,9 @@ or competition that does not exercise rights in Covered Material.
 
 No commercial license is automatically granted or offered at a predetermined
 price. Excluded Parties remain ineligible for the public grant for every use,
-including otherwise permitted non-competing uses, and must obtain a separate
-written agreement under Section 7.
+including otherwise permitted non-competing uses, except for the limited
+customer-directed service processing in Section 4. Other uses by an Excluded
+Party require a separate written agreement under Section 7.
 
 6. Reservation of text and data mining rights
 
@@ -160,8 +185,8 @@ exclude mandatory statutory exceptions that cannot lawfully be waived.
 
 7. Termination and separate permission
 
-Any purported grant to an Excluded Party under this License is outside its
-scope. A recipient's rights under this License terminate upon material breach
+Any purported grant to an Excluded Party beyond the limited service
+processing expressly permitted by Section 4 is outside this License's scope. A recipient's rights under this License terminate upon material breach
 of Sections 3, 4 or 5, without affecting the rights of compliant downstream
 recipients. Applicable Base Terms concerning patent termination and other
 conditions remain in effect. The disclaimers, limitations of liability and
@@ -205,4 +230,4 @@ rights or applicable platform terms. If a provision is unenforceable, it
 shall be limited or severed to the minimum extent necessary, leaving the
 remaining provisions effective to the extent permitted by law.
 
-END OF CONFLUXOR PUBLIC LICENSE, VERSION 1.0
+END OF CONFLUXOR PUBLIC LICENSE, VERSION 1.1
