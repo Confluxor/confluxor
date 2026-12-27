@@ -63,7 +63,7 @@ export type Dates = ReturnType<typeof defaultDates>;
 export function DateWindow({ onApply, initial, children }: { onApply: (dates: Dates) => void; initial?: Dates; children?: ReactNode }) {
   const [draft, setDraft] = useState(initial ?? defaultDates());
   const valid = validWindow(draft.from, draft.until);
-  return <form className="filters date-window" onSubmit={event => { event.preventDefault(); if (valid) onApply(draft); }}>
+  return <form className="filters" onSubmit={event => { event.preventDefault(); if (valid) onApply(draft); }}>
     <label>From (UTC)<input type="date" value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} required/></label>
     <label>Until, exclusive (UTC)<input type="date" value={draft.until} onChange={event => setDraft({ ...draft, until: event.target.value })} required/></label>
     {children}<button className="primary" disabled={!valid}>Apply range</button>
