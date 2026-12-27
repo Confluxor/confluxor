@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# A superseded PR head cannot satisfy strict required checks.
+concurrency:
+  group: offline-verification-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   regression:
     name: Orchestrix offline regression

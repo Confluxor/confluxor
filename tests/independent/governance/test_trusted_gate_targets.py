@@ -67,10 +67,16 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(expected, gate.pull_snapshot(pull(), RID, 7)[:4])
         self.assertNotEqual(expected, gate.pull_snapshot(dict(pull(), head=dict(sha=TRUSTED)), RID, 7)[:4])
 
+    def test_completed_offline_main_run_also_routes(self):
+        event = upstream()
+        event["workflow_run"]["pull_requests"] = [pull("main")]
+        self.assertEqual(gate.trigger_pull_request(event, "workflow_run", RID),
+                         (7, (111, "main", BASE, HEAD)))
+
     def test_ambiguous_unrelated_and_forged_upstream_runs_fail_closed(self):
         for update in (dict(event="push"), dict(path="evil.yml"), dict(repository=dict(id=555)),
                        dict(pull_requests=[]), dict(pull_requests=[pull(), pull()]),
-                       dict(pull_requests=[pull("main")]), dict(head_sha=TRUSTED)):
+                       dict(pull_requests=[pull("feature")]), dict(head_sha=TRUSTED)):
             event = upstream()
             event["workflow_run"].update(update)
             with self.subTest(update=update), self.assertRaises(ValueError):
@@ -148,6 +154,48 @@ class TransferredOwnerTests(unittest.TestCase):
                 self.assertFalse(gate.owner_signoff(REPO, {OWNER, 55}, OWNER, scope, "reader"))
                 self.assertFalse(gate.owner_signoff(REPO, {55}, 55, scope, "reader"))
                 releases.return_value = [dict(draft=False, prerelease=False)]
+                self.assertFalse(allowed())
+
+
+class AdminSignoffTests(unittest.TestCase):
+    def test_administrator_exact_self_signoff_and_denials(self):
+        scope = dict(approval_scope(RID, 7, 111, BASE, HEAD, []), target_ref="main")
+        with tempfile.TemporaryDirectory() as directory:
+            event = Path(directory) / "event"
+            summary = Path(directory) / "summary"
+            inputs = {"signoff_reason": "Exact protected changes checked", "signoff_scope": gate.scope_digest(scope)}
+            event.write_text(json.dumps({"inputs": inputs}))
+            env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
+                       GITHUB_REPOSITORY=REPO, GITHUB_REPOSITORY_ID=str(RID),
+                       ORCHESTRIX_REPOSITORY_ID=str(RID), GITHUB_ACTOR_ID=str(OWNER),
+                       GITHUB_ACTOR="admin", GITHUB_TRIGGERING_ACTOR="admin",
+                       GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event),
+                       GITHUB_STEP_SUMMARY=str(summary))
+            with patch.dict(os.environ, env, clear=True), patch.object(gate, "api") as api:
+                def allowed(candidate=scope):
+                    return gate.admin_signoff(REPO, OWNER, candidate, "reader")
+
+                admin = {"permission": "admin", "user": {"id": OWNER, "type": "User"}}
+                api.return_value = admin
+                self.assertTrue(allowed())
+                api.assert_called_with("/repos/" + REPO + "/collaborators/admin/permission", "reader")
+                for permission in ("write", "read", "none"):
+                    api.return_value = dict(admin, permission=permission)
+                    self.assertFalse(allowed())
+                api.return_value = dict(admin, user={"id": 55, "type": "User"})
+                self.assertFalse(allowed())
+                api.return_value = dict(admin, user={"id": OWNER, "type": "Bot"})
+                self.assertFalse(allowed())
+                api.return_value = admin
+                for key, value in dict(GITHUB_ACTOR_ID="55", GITHUB_TRIGGERING_ACTOR="other",
+                                       GITHUB_RUN_ATTEMPT="2", GITHUB_EVENT_NAME="workflow_run",
+                                       GITHUB_REF="refs/heads/dev", ORCHESTRIX_REPOSITORY_ID="456",
+                                       GITHUB_REPOSITORY="Other/repo").items():
+                    with self.subTest(key=key), patch.dict(os.environ, {key: value}):
+                        self.assertFalse(allowed())
+                self.assertFalse(allowed(dict(scope, target_ref="dev")))
+                self.assertFalse(allowed(dict(scope, head=TRUSTED)))
+                event.write_text(json.dumps({"inputs": dict(inputs, signoff_reason=" ")}))
                 self.assertFalse(allowed())
 
 

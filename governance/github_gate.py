@@ -109,10 +109,10 @@ def trigger_pull_request(event, event_name, repo_id):
                 or run["repository"]["id"] != repo_id or len(prs) != 1):
             raise ValueError("unexpected or ambiguous upstream run")
         pr = prs[0]
-        if (pr["base"]["ref"] != "dev" or pr["base"]["repo"]["id"] != repo_id
+        if (pr["base"]["ref"] not in TARGET_CHECKS or pr["base"]["repo"]["id"] != repo_id
                 or pr["head"]["sha"] != run["head_sha"]):
             raise ValueError("unexpected upstream branch or head")
-        return int(pr["number"]), (pr["id"], "dev", pr["base"]["sha"], pr["head"]["sha"])
+        return int(pr["number"]), (pr["id"], pr["base"]["ref"], pr["base"]["sha"], pr["head"]["sha"])
     raise ValueError("unsupported event")
 
 
@@ -185,6 +185,36 @@ def owner_signoff(repository, operators, author, scope, reader):
     return True
 
 
+def admin_signoff(repository, author, scope, reader):
+    """An administrator may approve their own exact protected change, not CI."""
+    actor = os.environ.get("GITHUB_ACTOR", "")
+    if (os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or repository != os.environ.get("GITHUB_REPOSITORY")
+            or str(scope.get("repository_id")) != os.environ.get("GITHUB_REPOSITORY_ID")
+            or str(scope.get("repository_id")) != os.environ.get("ORCHESTRIX_REPOSITORY_ID")
+            or scope.get("target_ref") not in TARGET_CHECKS
+            or str(author) != os.environ.get("GITHUB_ACTOR_ID")
+            or os.environ.get("GITHUB_TRIGGERING_ACTOR") != actor
+            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+            or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", actor)):
+        return False
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    inputs = event.get("inputs", {})
+    reason = inputs.get("signoff_reason", "").strip()
+    if not reason or inputs.get("signoff_scope") != scope_digest(scope):
+        return False
+    role = api(f"/repos/{repository}/collaborators/{actor}/permission", reader)
+    user = role.get("user") or {}
+    if (role.get("permission") != "admin" or user.get("id") != author
+            or user.get("type") != "User"):
+        return False
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+        summary.write("\nExact administrator self-sign-off accepted. Reason (JSON):\n\n")
+        summary.write("    " + json.dumps(reason, ensure_ascii=True) + "\n")
+    return True
+
+
 def evaluate(repository, repo_id, number, reader, operators, snapshot):
     prefix = f"/repos/{repository}"
     pr_path = f"{prefix}/pulls/{number}"
@@ -214,14 +244,17 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
                 summary.write("The review body exceeds the supported size. Split the change.\n")
         reviews = pages(f"{pr_path}/reviews", reader)
         passed = authorised(scope, reviews, operators, author)
-        signed = not passed and owner_signoff(repository, operators, author, scope, reader)
-        passed = passed or signed
+        admin_signed = not passed and admin_signoff(repository, author, scope, reader)
+        signed = not passed and not admin_signed and owner_signoff(repository, operators, author, scope, reader)
+        passed = passed or admin_signed or signed
         if passed and any(
             other["number"] != number and other["head"]["sha"] == head
             for other in pages(f"{prefix}/pulls", reader, state="open", base=target)
         ):
             passed = False
             message = f"An approved head may be used by only one open pull request targeting {target}."
+        elif admin_signed:
+            message = "Exact protected changes signed off by their verified repository administrator author."
         elif signed:
             message = "Exact protected changes signed off by the repository owner for the first version."
         else:
