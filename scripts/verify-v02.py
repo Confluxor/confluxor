@@ -27,6 +27,17 @@ import postgres_fixture
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
+WINDOWS_G_QUEUE_SKIP = "SKIP queue lifecycle on Windows: no verified private state directory adapter"
+WINDOWS_P2_SKIPS = tuple(
+    f"P2 SKIP {name} (platform-specific case)"
+    for name in (
+        "MountedBackendReadsOnlySyntheticCredentialForSelectedPurpose",
+        "MountedBackendRejectsSymlinkAtAnyPathComponent",
+        "MountedBackendRejectsUnexpectedPermissionsAndFiles",
+        "MountedBackendRejectsMacAclGrants",
+        "MountedBackendRejectsInvalidOrOversizedContentWithoutDisclosure",
+    )
+)
 MACOS_PRIVATE_GIT_SCRATCH = {
     "integrated-workspace-delegation-native",
     "v09-managed-work-source-transport",
@@ -229,6 +240,19 @@ def inventory():
             summaries = {
                 name: r"Milestone P\.2 independent \.NET tests: (14) passed, 0 failed, 1 skipped\.",
                 "expected_platform_skip": re.escape(LINUX_P2_ACL_SKIP),
+            }
+        if name == "MilestoneG" and sys.platform == "win32":
+            # The existing fixture explicitly excludes its Unix queue adapter.
+            # Still require its real credential-selection test and exact skip reason.
+            summaries = {
+                name: "PASS credential selection and grants",
+                "expected_platform_skip": re.escape(WINDOWS_G_QUEUE_SKIP),
+            }
+        if name == "MilestoneP2" and sys.platform == "win32":
+            summaries = {
+                name: r"Milestone P\.2 independent \.NET tests: (10) passed, 0 failed, 5 skipped\.",
+                **{f"expected_platform_skip_{index}": re.escape(line)
+                   for index, line in enumerate(WINDOWS_P2_SKIPS)},
             }
         if name == "T05DraftPublisher" and os.name == "posix":
             for fmt in ("sha1","sha256"):
@@ -996,10 +1020,16 @@ def corroborate(suite, output):
         matches = list(re.finditer(r"^[ \t]*(?:"+pattern+r")[ \t]*$",output,re.M))
         if len(matches)!=1:
             raise ValueError(f"expected exactly one successful {label} summary, found {len(matches)}")
-        if label not in ("result", "expected_platform_skip"):
+        if label != "result" and not label.startswith("expected_platform_skip"):
             counts[label]=int(matches[0][1]) if matches[0].lastindex else 1
+    allowed = ()
     if suite.name == "portable-MilestoneP2" and sys.platform == "linux":
         allowed = (LINUX_P2_ACL_SKIP, "Milestone P.2 independent .NET tests: 14 passed, 0 failed, 1 skipped.")
+    elif suite.name == "portable-MilestoneP2" and sys.platform == "win32":
+        allowed = (*WINDOWS_P2_SKIPS, "Milestone P.2 independent .NET tests: 10 passed, 0 failed, 5 skipped.")
+    elif suite.name == "portable-MilestoneG" and sys.platform == "win32":
+        allowed = (WINDOWS_G_QUEUE_SKIP,)
+    if allowed:
         output = "\n".join(line for line in output.splitlines() if line.strip() not in allowed)
     if re.search(r"^(?:[\w-]+ )?SKIP\b|\b[1-9][0-9]* skipped\b", output,re.M):
         raise ValueError("unexpected skip")

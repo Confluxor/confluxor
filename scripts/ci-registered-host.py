@@ -64,7 +64,14 @@ def main():
     if any(not any(applicable(name, target) for target in ("darwin", "linux", "win32"))
            for name in host):
         raise ValueError("Native host suite is not covered by the CI matrix")
-    suites = list(portable)
+    # T05ExactApproval is a native Git/private Unix file-store fixture.
+    # Windows returns before executing its test body; both Unix jobs must run it.
+    suites = []
+    for suite in portable:
+        if suite.name == "portable-T05ExactApproval" and sys.platform == "win32":
+            print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
+        else:
+            suites.append(suite)
     for name, suite in host.items():
         if applicable(name, sys.platform):
             suites.append(suite)

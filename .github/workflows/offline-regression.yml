@@ -369,15 +369,125 @@ jobs:
       - name: Portable policy and configuration (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $status = 0
-          python -I -B scripts/check-portable.py tests
-          if ($LASTEXITCODE -ne 0) { $status = 1 }
-          python -I -B scripts/ci-registered-host.py
-          if ($LASTEXITCODE -ne 0) { $status = 1 }
-          python -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
-          if ($LASTEXITCODE -ne 0) { $status = 1 }
-          python -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
-          if ($LASTEXITCODE -ne 0) { $status = 1 }
+          $fixture = $null
+          $image = $null
+          $diskScript = $null
+          $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+          $trusted = @($user.Value, 'S-1-5-18', 'S-1-5-32-544')
+          # Do not relax the application's WindowsManagementStorage ACL checks.
+          # Find a local NTFS root that cannot be replaced by an untrusted SID.
+          function Test-TrustedRoot([string]$path) {
+            $acl = Get-Acl -LiteralPath $path
+            $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+            Write-Host "NTFS fixture root $path owner=$($raw.Owner.Value)"
+            if ($null -eq $raw.Owner -or $raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl) { return $false }
+            $replace = [int]([Security.AccessControl.FileSystemRights]::Delete -bor
+              [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+              [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+              [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+              [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+              [Security.AccessControl.FileSystemRights]::TakeOwnership) -bor 0x50000000
+            foreach ($ace in $raw.DiscretionaryAcl) {
+              if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { return $false }
+              if ($ace.AceQualifier -eq 'AccessDenied') { continue }
+              if ($ace.AceQualifier -ne 'AccessAllowed') { return $false }
+              if ($ace.SecurityIdentifier.Value -in $trusted -or
+                ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly)) { continue }
+              if ($ace.AccessMask -band $replace) { return $false }
+            }
+            return $true
+          }
+          function Set-PrivateFixtureAcl([string]$path) {
+            $acl = [Security.AccessControl.DirectorySecurity]::new()
+            $acl.SetOwner($user)
+            $acl.SetAccessRuleProtection($true, $false)
+            foreach ($sid in ($trusted | Select-Object -Unique)) {
+              $identity = [Security.Principal.SecurityIdentifier]::new($sid)
+              $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+                $identity, [Security.AccessControl.FileSystemRights]::FullControl,
+                [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+                [Security.AccessControl.PropagationFlags]::None,
+                [Security.AccessControl.AccessControlType]::Allow)
+              $acl.AddAccessRule($rule)
+            }
+            Set-Acl -LiteralPath $path -AclObject $acl
+            $raw = [Security.AccessControl.RawSecurityDescriptor]::new(
+              (Get-Acl -LiteralPath $path).GetSecurityDescriptorBinaryForm(), 0)
+            if ($raw.Owner.Value -ne $user.Value -or $null -eq $raw.DiscretionaryAcl -or
+              $raw.DiscretionaryAcl.Count -ne @($trusted | Select-Object -Unique).Count) {
+              throw "Private fixture ACL did not persist: $path"
+            }
+            foreach ($ace in $raw.DiscretionaryAcl) {
+              if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or
+                $ace.AceQualifier -ne 'AccessAllowed' -or $ace.SecurityIdentifier.Value -notin $trusted) {
+                throw "Unexpected private fixture ACE: $path"
+              }
+            }
+            if (-not (Test-TrustedRoot $path)) { throw "Untrusted fixture ACL: $path" }
+          }
+          try {
+            $root = $null
+            foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+              if ($drive.IsReady -and $drive.DriveType -eq 'Fixed' -and $drive.DriveFormat -eq 'NTFS' -and
+                $drive.AvailableFreeSpace -gt 4GB -and (Test-TrustedRoot $drive.RootDirectory.FullName)) {
+                $root = $drive.RootDirectory.FullName
+                break
+              }
+            }
+            if (-not $root) {
+              # Hosted images may have an untrusted system-volume root. Only
+              # format a freshly created, explicitly identified job-owned VHDX.
+              $image = Join-Path $env:RUNNER_TEMP ("confluxor-ci-" + [guid]::NewGuid() + ".vhdx")
+              $diskScript = "$image.txt"
+              if (Test-Path -LiteralPath $image) { throw "Fixture image already exists" }
+              @("create vdisk file=""$image"" maximum=8192 type=expandable",
+                "select vdisk file=""$image""", "attach vdisk") | Set-Content -LiteralPath $diskScript -Encoding ascii
+              diskpart /s $diskScript
+              if ($LASTEXITCODE -ne 0) { throw "Unable to create job-owned fixture disk" }
+              $disk = @(Get-DiskImage -ImagePath $image | Get-Disk)
+              if ($disk.Count -ne 1 -or $disk[0].IsBoot -or $disk[0].IsSystem -or
+                $disk[0].PartitionStyle -ne 'RAW' -or $disk[0].NumberOfPartitions -ne 0) {
+                throw "Refusing to format any disk other than the new unpartitioned fixture"
+              }
+              $partition = $disk[0] | Initialize-Disk -PartitionStyle GPT -PassThru |
+                New-Partition -AssignDriveLetter -UseMaximumSize
+              $volume = $partition | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'ConfluxorCIFixture' -Confirm:$false
+              if (-not $volume.DriveLetter -or $volume.FileSystem -ne 'NTFS') { throw "Fixture volume not ready" }
+              $root = "$($volume.DriveLetter):\"
+              Set-PrivateFixtureAcl $root
+            }
+            $fixture = Join-Path $root ("Confluxor-CI-" + [guid]::NewGuid())
+            New-Item -ItemType Directory -Path $fixture | Out-Null
+            Set-PrivateFixtureAcl $fixture
+            $env:TEMP = $fixture
+            $env:TMP = $fixture
+            if ([IO.Path]::GetTempPath().TrimEnd('\') -ne $fixture.TrimEnd('\')) {
+              throw ".NET temp path did not select the isolated fixture"
+            }
+            Write-Host "Using verified private NTFS fixture: $fixture"
+            python -I -B scripts/check-portable.py tests
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+            python -I -B scripts/ci-registered-host.py
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+            python -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+            python -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+          } finally {
+            if ($fixture -and (Test-Path -LiteralPath $fixture)) {
+              Remove-Item -LiteralPath $fixture -Recurse -Force
+            }
+            if ($image -and (Test-Path -LiteralPath $image)) {
+              $mounted = Get-DiskImage -ImagePath $image
+              if ($mounted.Attached) { Dismount-DiskImage -ImagePath $image | Out-Null }
+              Remove-Item -LiteralPath $image -Force
+            }
+            if ($diskScript -and (Test-Path -LiteralPath $diskScript)) {
+              Remove-Item -LiteralPath $diskScript -Force
+            }
+          }
           exit $status
       - name: Legacy reference profile (macOS)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
