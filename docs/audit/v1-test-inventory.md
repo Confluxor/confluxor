@@ -85,6 +85,41 @@ consolidation keeps the approved version. The change is retained in commit `5db5
 needs its own approval when the strict profile is restored. Until then the disabled remote
 workflow would fail on the help tests. The local selector above is unaffected.
 
+**Renewed retry window (Issue #56, 27 December 2026).** New file:
+`tests/independent/v08/test_renewed_unsent_review_retry_window.py`, four installed journeys
+with synthetic GitHub and model fixtures. **It is not registered yet:** registration changes
+protected files and needs its own approval. Until then the cumulative run does not include it.
+
+Tested on the reference Mac with the exact files later committed as `a50b5a34`, over `e9a9f645`.
+
+| Test | Before the fix | With the final fix |
+|---|---|---|
+| `RenewedRunWaitsForItsApprovedRetry` | failed as intended | passed 11 of 12 runs |
+| `RenewedRunBlocksAfterItsRetryWindow` | passed (guards the limit) | passed, 1 run |
+| `FreshReviewKeepsItsStartLimit` | not run | passed, 1 run |
+| `RenewedUncertainRevisionWaitsForItsAuthorizedRetry` | failed as intended | passed, 1 run |
+
+The failed run was an approved recovery refused with 422 (`WorkUnavailable`) inside its window.
+The very likely cause is older than this fix: the Docker readiness check takes an exclusive
+lock without waiting, so it refuses when the background worker holds the lock. Tracing showed
+this refusal with and without the fix, but that failed run was not traced itself. The lock is not
+corrected here, so this test can still fail occasionally.
+
+An earlier version of the fix could block a run when the recovery registered its successor
+between two reads. The final version closes that gap. There is no deterministic test for it; the
+evidence is the code order and the 12 repeated runs.
+
+Related existing tests:
+- passed with the final fix: `PersonalNativeUnsentReviewInstalledJourney`, `TypedNativeUnsentReview`;
+- passed with the first version only, not rerun: `TypedNativeUnsentAuthorBlocks`,
+  `TypedNativeUncertainRevision`, `TypedNativeRetiredOutput` and
+  `Confluxor.Workflows.Tests --build-lifecycle`.
+
+Limits: the waiting test seals a 20 s retry window, because on this Mac a retry could miss the
+10 s one. The sent, unresolved case is tested with a revision, not a review.
+
+Not run: the full cumulative regression, other platforms, any live provider or live GitHub.
+
 ### Independent Python entry points
 
 | Run python3 -I -B followed by path | Registration (all outside cumulative) | Historical source/receipt |

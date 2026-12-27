@@ -1,5 +1,11 @@
 # Confluxor roadmap
 
+Issue #56, duplicate retries: a renewed Build run now keeps its approved retry window open
+instead of blocking at the shorter start limit. Implemented, with focused installed tests on the
+reference Mac (the main test passed 11 of 12 runs). Still open: registration of the new test, the
+full regression, and the older Docker readiness lock that can refuse a recovery with 422. This is
+not live acceptance of Issue #56.
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind
