@@ -101,17 +101,12 @@ class _StockLocalJourney:
             extra_tools = ("git", "openssl")
 
             @classmethod
-            def start(runtime):
-                # Use the disposable Linux server's config. Per-role and per-database
-                # overrides are forbidden by the portable database boundary.
-                if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true":
-                    with (runtime.data / "postgresql.conf").open("a") as config:
-                        config.write("\njit = off\n")
-                super().start()
-
-            @classmethod
             def prepare_databases(runtime):
                 super().prepare_databases()
+                # Collect planner statistics after migrations, before the short-lived
+                # disposable server starts servicing repeated catalog checks.
+                if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true":
+                    runtime.sql("orchestrix_test", "ANALYZE;")
                 for label, binary in (("worker", "worker/Confluxor.Worker.dll"), ("cli", "cli/confluxor.dll")):
                     print(f"installed-artifact {label} sha256={_local_digest((runtime.root / binary).read_bytes())}")
 
@@ -689,6 +684,15 @@ class _StockRemoteJourney:
         return [f.tools["dotnet"], str(f.root / "cli/confluxor.dll"), "--loopback-ca", str(f.tls_cert),
                 "--origin", f"https://127.0.0.1:{f.web_port}", "--workspace", self.subject_workspaces.get(subject, f.workspace), "--token-stdin", "--json", *argv]
 
+    def publication_timing(self, started):
+        # Fixed aggregate diagnostics only. Never emit paths, headers or responses.
+        path = Path(self.peer["publicationRequests"])
+        requests = path.read_text().splitlines() if path.exists() else []
+        reads = requests.count("GET /repos/team/source/git/ref/heads/main")
+        pushes = requests.count("POST /team/source.git/git-receive-pack")
+        drafts = requests.count("POST /repos/team/source/pulls")
+        print(f"v08-publication ms={int((time.monotonic() - started)*1000)} bases={reads} pushes={pushes} drafts={drafts}")
+
     def result(self, *argv, subject="owner", include_exit=False):
         f = self.runtime
         started = time.monotonic()
@@ -697,7 +701,7 @@ class _StockRemoteJourney:
         self.assertTrue(proc.stdout, "CLI produced no result for " + " ".join(argv[:2]))
         response = json.loads(proc.stdout)
         if argv[:2] == ("candidate", "publish"):
-            print(f"V08 publication elapsed={time.monotonic() - started:.2f}s", flush=True)
+            self.publication_timing(started)
         if response["httpStatus"] == 202:
             self.assertIn(proc.returncode, (0, 3))
             self.assertIn(response["status"], ("ok", "waiting"))
@@ -1074,9 +1078,11 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
                     scmState=self.peer["state"], scmRequests=self.peer["requests"], scmWrites=self.peer["gitWrites"],
                     scmPulls=self.peer["pulls"])
         driver = Path(__file__).with_name("portal_intent_fixture.mjs")
+        started = time.monotonic()
         result = subprocess.run([node, str(driver)], input=json.dumps(data), capture_output=True, text=True,
                                 timeout=360, env={**os.environ, **fixture.env,
                                                   "PLAYWRIGHT_MODULE": str(playwright)})
+        self.publication_timing(started)
         if result.returncode == 75:
             self.fail("Owner-native Chromium startup was blocked before a case entered.")
         self.assertEqual(0, result.returncode, result.stderr.strip())
