@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Run the existing portable and native host inventory on hosted CI runners.
+
+The CI matrix must cover every registered host suite. Platform-specific fixtures
+are routed only to compatible matrix jobs; a missing fixture on an applicable
+runner is a failure, not a passing skip.
+"""
+from contextlib import ExitStack
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import v1_reference_extensions as native
+
+
+def load_inventory():
+    spec = importlib.util.spec_from_file_location("ci_reference_inventory", ROOT / "scripts/verify-v02.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def applicable(name, platform):
+    # The reference runner explicitly requires macOS for HOST_MAC. Its
+    # PostgreSQL fixture requires Unix sockets and Docker requires a Linux
+    # engine (rootless on Linux), not a Windows container engine.
+    if name in native.HOST_MAC:
+        return platform == "darwin"
+    if name in native.HOST_POSTGRES or name in native.HOST_DOCKER:
+        return platform in ("darwin", "linux")
+    return True
+
+
+def main():
+    reference = load_inventory()
+    reference.check_registration(
+        "tools/ConfluxorHost/tests/*Checks.cs",
+        [f"tools/ConfluxorHost/tests/{name}Checks.cs" for name in (*reference.PORTABLE, *native.HOST)])
+    if set(reference.PORTABLE) & native.HOST.keys():
+        raise ValueError("Duplicate conventional/native host suite registration")
+    if sys.platform not in ("linux", "darwin", "win32"):
+        raise ValueError("Unsupported CI platform")
+
+    # Consume the same authored commands and success receipts as the local
+    # verification inventory, rather than compiling native file apps as
+    # PortableEntryPoint projects (which loses their #:project directives).
+    portable_names = {"portable-" + name for name in reference.PORTABLE}
+    portable = [suite for suite in reference.inventory() if suite.name in portable_names]
+    host = {suite.name.removeprefix("native-host-"): suite
+            for suite in native.inventory(reference.Suite, reference.PYTHON)
+            if suite.name.startswith("native-host-")}
+    if {suite.name for suite in portable} != portable_names or set(host) != set(native.HOST):
+        raise ValueError("Incomplete CI host inventory")
+    if len(portable) != len(portable_names):
+        raise ValueError("Duplicate CI portable suite")
+
+    # Check that the supported matrix still covers all cases.
+    if any(not any(applicable(name, target) for target in ("darwin", "linux", "win32"))
+           for name in host):
+        raise ValueError("Native host suite is not covered by the CI matrix")
+    suites = list(portable)
+    for name, suite in host.items():
+        if applicable(name, sys.platform):
+            suites.append(suite)
+        else:
+            print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
+
+    failures = []
+    for suite in suites:
+        print(f"RUN {suite.name}", flush=True)
+        try:
+            if suite.prerequisite or suite.withdrawal:
+                raise ValueError("Selected CI suite has an unexpected disposition")
+            if missing := reference.missing_prerequisites(suite):
+                raise ValueError(missing)
+            with ExitStack() as stack:
+                env = dict(os.environ)
+                if sys.platform == "darwin" and suite.name in reference.MACOS_PRIVATE_GIT_SCRATCH:
+                    env["TMPDIR"] = stack.enter_context(tempfile.TemporaryDirectory(
+                        prefix="confluxor-ci-", dir="/private/tmp"))
+                result = subprocess.run(suite.command, cwd=ROOT, env=env, text=True,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            print(result.stdout, end="", flush=True)
+            if result.returncode:
+                raise ValueError(f"exit {result.returncode}")
+            reference.corroborate(suite, result.stdout)
+            print(f"PASS {suite.name}", flush=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            failures.append(suite.name)
+            print(f"FAIL {suite.name}: {error}", flush=True)
+    print(f"CI registered host suites: {len(suites)-len(failures)} passed, "
+          f"{len(failures)} failed or unavailable; {len(suites)} applicable", flush=True)
+    if failures:
+        print("Failures: " + ", ".join(failures), flush=True)
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
