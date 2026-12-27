@@ -431,7 +431,7 @@ def build(args):
                 shutil.copytree(portal, runtime / "console")
             for product, directory in (("cli", cli), ("runtime", runtime)):
                 for name in NOTICE_NAMES:
-                    notice_source = source / ("docs/legal/LICENSE-BASE.txt" if name == "LICENSE-BASE.txt" else name)
+                    notice_source = source / (f"docs/legal/{name}" if name in ("LICENSE-BASE.txt", "COPYRIGHT") else name)
                     shutil.copyfile(notice_source, directory / name)
                 write_json(directory / "distribution.json", {
                     **identity, "product": product, "rid": rid,

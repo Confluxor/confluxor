@@ -11,7 +11,7 @@ umask 077
 stage=$(mktemp -d)
 dotnet publish src/Confluxor.Worker/Confluxor.Worker.csproj \
   -c Release --no-self-contained -o "$stage"
-cp LICENSE NOTICE COPYRIGHT THIRD-PARTY-NOTICES.md "$stage/"
+cp LICENSE NOTICE docs/legal/LICENSE-BASE.txt docs/legal/COPYRIGHT THIRD-PARTY-NOTICES.md "$stage/"
 docker build --network=none --build-arg "ASPNET_BASE=$approved_base_digest" \
   -f deploy/management/Containerfile -t "$private_image_tag" "$stage"
 ```
