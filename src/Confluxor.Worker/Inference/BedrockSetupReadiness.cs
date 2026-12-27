@@ -118,7 +118,8 @@ public sealed record BedrockReadinessReport(
     bool NonAwsProvidersUnaffected,
     IReadOnlyList<BedrockReadinessFinding> Findings,
     IReadOnlyList<BedrockActionGuidance> Guidance,
-    DateTimeOffset EvaluatedAtUtc);
+    DateTimeOffset EvaluatedAtUtc,
+    DateTimeOffset? ExpiresAtUtc = null);
 
 /// <summary>Evaluates AWS Bedrock readiness, custody separation, local accounting, and session TTL without mutating IAM or dispatching inference.</summary>
 public sealed class BedrockSetupReadinessEvaluator
@@ -466,6 +467,10 @@ public sealed class BedrockSetupReadinessEvaluator
             .Distinct()
             .ToArray();
 
+        var lastUsableAtUtc = remainingTtl is { } remainingForExpiry
+            ? now + remainingForExpiry - TimeSpan.FromSeconds(30)
+            : (DateTimeOffset?)null;
+
         return new BedrockReadinessReport(
             state,
             sessionState,
@@ -479,7 +484,8 @@ public sealed class BedrockSetupReadinessEvaluator
             NonAwsProvidersUnaffected: true,
             redactedFindings,
             redactedGuidance,
-            now);
+            now,
+            lastUsableAtUtc);
     }
 
     private static bool EvaluateLocalAccountingAndCost(

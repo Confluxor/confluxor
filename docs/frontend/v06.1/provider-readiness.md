@@ -89,12 +89,12 @@ count as live qualification of any provider.
 
 | Check | Existing source | Reasons |
 | --- | --- | --- |
-| `registration` | `ProviderRegistry` | `route-unavailable` |
+| `registration` | `ProviderRegistry` and optional persisted capability evidence | `route-unavailable`, `cost-bound-missing` |
 | `dispatch-control` | Startup configuration and `EngineeringOperationalControls` | `dispatch-stopped`, `provider-stopped` |
 | `workspace-policy` | `IWorkspaceProviderPolicies` allowlist and routing limit | `restricted-by-workspace`, `funding-restricted`, `model-restricted` |
 | `model-route` | Configured model and qualified route | `model-not-configured`, `route-not-qualified`, `route-expired` |
 | `model-qualification` | `QualifiedGateway.ModelQualificationCurrent` | `qualification-missing`, `qualification-expired` |
-| `credential-custody` | `InstalledCredentialReferences` | `credential-not-enrolled`, `credential-withdrawn`, `credential-expired`, `custody-check-failed`, `custody-not-verified` |
+| `credential-custody` | `InstalledCredentialReferences` and optional persisted capability evidence | `credential-not-enrolled`, `credential-withdrawn`, `credential-expired`, `custody-check-failed`, `custody-not-verified`, `custody-configuration-invalid` |
 | `transport` | TLS requirement and certificate pin in the route evidence | `transport-not-verified`, `route-expired` |
 | `execution-capacity` | Installation execution slots and output token limits | `installation-capacity-missing`, `capacity-exhausted` |
 | `spending-limit` | Installation, provider and workspace spending limits | `installation-spending-limit-missing`, `workspace-spending-limit-missing`, `spending-limit-exhausted`, `funding-not-declared` |
@@ -123,6 +123,8 @@ count as live qualification of any provider.
   no amount. Project and task limits depend on the exact work, so only admission and reservation check them.
 - An invalid route, or a region that its adapter does not support, is refused when it is installed. It then has
   no qualified route. Region and account checks for one cloud provider belong to its own adapter.
+- Persisted adapter checks (`IProviderPersistedReadinessSource`) supply only closed reasons and exact-time `expiresAtUtc` without outbound calls or spending. For AWS Bedrock (Issue #49), `credential-custody` can report `custody-configuration-invalid` (legacy `CountTokens` / `bedrock-counter.json` config or reconciler key collision) and `registration` can report `cost-bound-missing` (missing local token/cost bound per #38). Both link to the dedicated Bedrock setup panel at `/console/admin/{workspace}/bedrock-setup` (panel ID `bedrock-setup`).
+- Persisted `expiresAtUtc` represents the adapter's last usable time (accounting for sender refusal margin); this read applies no extra renewal margin and flips to `stale` at exact `expiresAtUtc`. `null` means unknown, never unlimited. Persisted snapshots are invalidated immediately when `(credentialVersion, route, account, region)` changes, and STS/model checks never satisfy `live-provider-run`.
 
 ## Clients
 

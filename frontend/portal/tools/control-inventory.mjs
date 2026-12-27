@@ -32,6 +32,7 @@ const bindings = {
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],
   ProviderReadiness:['workspace.provider-readiness'], ReadinessChecks:['workspace.provider-readiness'],
   ProviderReadinessNotice:['workspace.provider-readiness','engineer.intent-record'],
+  BedrockSetup:['workspace.bedrock-setup'],
   WorkspaceProviders:['workspace.provider-eligibility'], ProviderRestriction:['workspace.provider-eligibility'], WorkspaceName:['workspace.name-managed'],
   PersonalProviderEvidence:['engineer.personal-provider-evidence'], PersonalCases:['engineer.personal-unresolved'],
   PersonalGovernance:['engineer.personal-governance'],

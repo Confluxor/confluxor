@@ -11,6 +11,20 @@ using Confluxor.Worker.Inference;
 
 namespace Confluxor.Worker.Management;
 
+/// <summary>Provider-agnostic persisted readiness check supplied to workspace provider readiness.</summary>
+public sealed record PersistedProviderCheck(
+    string Check,
+    string Status,
+    string? Reason,
+    DateTimeOffset ObservedAtUtc,
+    DateTimeOffset? ExpiresAtUtc);
+
+/// <summary>Supplies retained, provider-agnostic readiness checks without outbound calls or spending.</summary>
+public interface IProviderPersistedReadinessSource
+{
+    IReadOnlyList<PersistedProviderCheck> ReadPersistedChecks(string providerId, DateTimeOffset now);
+}
+
 /// <summary>
 /// Explains the retained state behind each installed provider for one workspace. The read is advisory:
 /// it acquires no provider, contacts no endpoint and grants nothing to admission or dispatch.
@@ -89,7 +103,8 @@ internal static partial class ProviderReadinessApi
     /// <param name="policy">The workspace policy, or null when the workspace inherits installed eligibility.</param>
     /// <param name="allowanceUsd">The caller's available allowance. Null means that none is recorded, never zero.</param>
     internal static ProviderView Evaluate(ProviderFacts facts, bool dispatchEnabled, WorkspaceProviderPolicy? policy,
-        CredentialFacts credential, ReservationLimits limits, decimal? allowanceUsd, DateTimeOffset now)
+        CredentialFacts credential, ReservationLimits limits, decimal? allowanceUsd, DateTimeOffset now,
+        IReadOnlyList<PersistedProviderCheck>? persistedChecks = null)
     {
         Check Now(string name, string status, string? reason = null) => new(name, status, reason, now, null);
         Check Evidence(string name, bool current, DateTimeOffset expires, string missing, string expired) =>
@@ -141,9 +156,63 @@ internal static partial class ProviderReadinessApi
                 monetary && allowanceUsd <= 0 ? Now("member-allowance", Unavailable, "allowance-exhausted") : Now("member-allowance", Verified),
             // The only check with an external effect. This read never performs it, and no retained record can satisfy it.
             facts.InProcess ? Now("live-provider-run", NotRequired) : Now("live-provider-run", LivePending, "external-run-required"));
+        if (!facts.InProcess && persistedChecks is { Count: > 0 })
+        {
+            checks = ApplyPersistedChecks(checks, credential, now, persistedChecks);
+        }
         var status = new[] { Unavailable, Stale, Configured, LivePending }
             .FirstOrDefault(candidate => checks.Any(check => check.Status == candidate)) ?? Verified;
         return new(facts.Provider, facts.Model, facts.Funding.ToString(), status, checks);
+
+        static ImmutableArray<Check> ApplyPersistedChecks(
+            ImmutableArray<Check> current,
+            CredentialFacts liveCredential,
+            DateTimeOffset evaluatedAt,
+            IReadOnlyList<PersistedProviderCheck> persisted)
+        {
+            var builder = current.ToBuilder();
+            foreach (var item in persisted)
+            {
+                if (item.Check == "registration" && item.Status == Unavailable &&
+                    item.Reason is "cost-bound-missing" or "route-unavailable")
+                {
+                    var index = IndexOf(builder, "registration");
+                    if (index >= 0)
+                        builder[index] = new("registration", Unavailable, item.Reason, item.ObservedAtUtc, null);
+                }
+                else if (item.Check == "credential-custody")
+                {
+                    var index = IndexOf(builder, "credential-custody");
+                    if (index < 0) continue;
+                    if (item.Status == Unavailable &&
+                        item.Reason is "custody-configuration-invalid" or "custody-check-failed" or "credential-not-enrolled" or "credential-withdrawn")
+                    {
+                        builder[index] = new("credential-custody", Unavailable, item.Reason, item.ObservedAtUtc, item.ExpiresAtUtc);
+                    }
+                    else if (item.Status == Stale && item.Reason == "credential-expired")
+                    {
+                        builder[index] = new("credential-custody", Stale, "credential-expired", item.ObservedAtUtc, item.ExpiresAtUtc);
+                    }
+                    else if (item.Status == Verified && item.Reason is null &&
+                        liveCredential.State is not (CredentialState.Missing or CredentialState.Withdrawn))
+                    {
+                        // Exact-time expiry boundary: no renewal margin inside the shared readiness evaluator.
+                        if (item.ExpiresAtUtc is { } exp && exp <= evaluatedAt)
+                            builder[index] = new("credential-custody", Stale, "credential-expired", item.ObservedAtUtc, exp);
+                        else
+                            builder[index] = new("credential-custody", Verified, null, item.ObservedAtUtc, item.ExpiresAtUtc);
+                    }
+                }
+            }
+            return builder.ToImmutable();
+
+            static int IndexOf(ImmutableArray<Check>.Builder list, string name)
+            {
+                for (var i = 0; i < list.Count; i++)
+                    if (list[i].Name == name) return i;
+                return -1;
+            }
+        }
 
         string? Restriction()
         {
@@ -161,7 +230,8 @@ internal static partial class ProviderReadinessApi
     /// <param name="credential">Reads local custody. Its second argument permits envelope verification.</param>
     internal static void Map(WebApplication app, ManagementIdentity identity, object storage, GrantAuthority? grants,
         Func<InstallationFacts?> installation, Func<string, bool, CredentialFacts> credential,
-        Func<HttpContext, CryptoEvidence> transport, TimeProvider clock, Guid? personalOwner = null)
+        Func<HttpContext, CryptoEvidence> transport, TimeProvider clock, Guid? personalOwner = null,
+        IProviderPersistedReadinessSource? persistedEvidence = null)
     {
         app.MapGet(Route, (Func<HttpContext, Guid, Task<IResult>>)Handle);
 
@@ -219,7 +289,8 @@ internal static partial class ProviderReadinessApi
                         installed.Providers.IsEmpty ? "no-provider-installed" : null, now, null)],
                     [.. installed.Providers.OrderBy(item => item.Provider, StringComparer.Ordinal).Select(item =>
                         Evaluate(item, installed.DispatchEnabled, read.Policy, credential(item.Provider, verifyCustody),
-                            schedule.ReadReservationLimits(workspace, item.Provider, item.Funding), allowance, now))]);
+                            schedule.ReadReservationLimits(workspace, item.Provider, item.Funding), allowance, now,
+                            persistedEvidence?.ReadPersistedChecks(item.Provider, now)))]);
                 return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
                     new WorkspaceProjection.ProviderPolicy(workspace, read.Policy?.Revision ?? 0, null), Current, payload,
                     ProviderReadinessWire.Default.View);

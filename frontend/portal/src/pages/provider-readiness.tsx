@@ -11,7 +11,7 @@ const statuses = {
   'live-qualification-pending': 'Live qualification pending', 'not-required': 'Not required',
 };
 type Status = keyof typeof statuses;
-type Target = 'installation' | 'workspace' | 'finance' | 'none';
+type Target = 'installation' | 'workspace' | 'finance' | 'bedrock' | 'none';
 type Finding = { status: Status; problem: string; remedy: string; target: Target };
 const finding = (status: Status, target: Target, problem: string, remedy: string): Finding => ({ status, target, problem, remedy });
 
@@ -19,7 +19,8 @@ const expired = finding('stale', 'installation', 'The route evidence expired.', 
 // Every reason the server can give, by check. An unlisted pair is refused rather than shown as ready.
 const checks: Record<string, { title: string; reasons: Record<string, Finding> }> = {
   registration: { title: 'Installed route', reasons: {
-    'route-unavailable': finding('unavailable', 'installation', 'The provider route is not available.', 'Review the installed provider configuration.') } },
+    'route-unavailable': finding('unavailable', 'installation', 'The provider route is not available.', 'Review the installed provider configuration.'),
+    'cost-bound-missing': finding('unavailable', 'bedrock', 'A required local input/cost bound is missing.', 'Configure the local bound per #38 in Bedrock setup.') } },
   'dispatch-control': { title: 'Dispatch controls', reasons: {
     'dispatch-stopped': finding('unavailable', 'installation', 'Dispatch is stopped for this installation.', 'Review the installation stop controls.'),
     'provider-stopped': finding('unavailable', 'installation', 'This provider is stopped.', 'Review the installation stop controls.') } },
@@ -39,7 +40,8 @@ const checks: Record<string, { title: string; reasons: Record<string, Finding> }
     'credential-withdrawn': finding('unavailable', 'installation', 'The approval of the enrolled credential was withdrawn.', 'Activate a current credential.'),
     'custody-check-failed': finding('unavailable', 'installation', 'The stored credential failed its custody check.', 'Enroll the credential again.'),
     'credential-expired': finding('stale', 'installation', 'The credential expired.', 'Sign in again or renew the credential, then recheck.'),
-    'custody-not-verified': finding('configured', 'installation', 'A credential is selected. Its custody is not verified.', 'Verify custody with the required installation access.') } },
+    'custody-not-verified': finding('configured', 'installation', 'A credential is selected. Its custody is not verified.', 'Verify custody with the required installation access.'),
+    'custody-configuration-invalid': finding('unavailable', 'bedrock', 'Custody configuration is invalid or retains obsolete counter-role settings.', 'Review custody separation and remove obsolete CountTokens settings in Bedrock setup.') } },
   transport: { title: 'Verified TLS', reasons: {
     'transport-not-verified': finding('unavailable', 'installation', 'No current TLS evidence exists for the endpoint.', 'Install a route with verified TLS evidence.'),
     'route-expired': expired } },
@@ -134,6 +136,7 @@ function ReadinessChecks({ item, workspace }: { item: Provider; workspace: strin
     installation: ['Open installation administration', href('admin')],
     workspace: ['Open workspace overview', href('admin', workspace)],
     finance: ['Open budgets and usage', href('admin', workspace, 'finance')],
+    bedrock: ['Open Bedrock setup', href('admin', workspace, 'bedrock-setup')],
   };
   const results = new Map(item.checks.map(check => [check.name, check]));
   return <section className="stack" style={{ marginTop: 24 }} aria-label={'Readiness of ' + item.provider}>
