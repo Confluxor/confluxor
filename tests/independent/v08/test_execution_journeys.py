@@ -1481,8 +1481,19 @@ END; $barrier$;
         self.state(loseNextDraftReply=True)
         code, _, status = self.result("candidate", "publish", *args)
         self.assertEqual((503, "unavailable"), (code, status))
-        self.assertEqual(1, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
+        # Check each externally observable effect separately. Only the failing
+        # assertion location is emitted by the focused runner, never request data.
+        self.assertTrue(Path(self.peer["publicationRequests"]).exists())
+        requests = Path(self.peer["publicationRequests"]).read_text().splitlines()
+        self.assertIn("GET /repos/team/source", requests)
+        self.assertIn("GET /repos/team/source/git/ref/heads/main", requests)
+        self.assertIn("GET /repos/team/source/pulls", requests)
+        self.assertTrue(any(line.startswith("GET /repos/team/source/git/ref/heads/orchestrix/draft/") for line in requests))
+        self.assertIn("GET /team/source.git/info/refs", requests)
+        self.assertIn("POST /team/source.git/git-receive-pack", requests)
         self.assertEqual(1, len(Path(self.peer["gitWrites"]).read_text().splitlines()))
+        self.assertEqual(1, requests.count("POST /repos/team/source/pulls"))
+        self.assertEqual(1, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
         self.assertEqual("1|0", self.publication_counts(digest))
         return args, manifest
 

@@ -158,7 +158,15 @@ def integration_shard(suites, index):
     runtime = "tests-independent-engineering-test_installed_runtime"
     if index == 15:
         return [s for s in ordinary if s.name == runtime]
-    return [s for s in ordinary[index - 7::8] if s.name != runtime]
+    # Run all six clarification and inherited runtime bodies together.
+    # Distribute its previous neighbours without acquiring another runner.
+    slow = "tests-independent-engineering-test_v06_clarification_credit_attribution_postgresql"
+    if index == 13:
+        return [s for s in ordinary if s.name == slow]
+    neighbours = [s for s in ordinary[6::8] if s.name not in (slow, runtime)]
+    targets = (9, 11, 7, 10, 8, 12, 14)
+    regular = [s for s in ordinary[index - 7::8] if s.name not in (slow, runtime)]
+    return regular + neighbours[targets.index(index)::len(targets)]
 
 
 def main():
