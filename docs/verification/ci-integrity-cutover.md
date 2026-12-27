@@ -14,6 +14,14 @@ For an administrator's own protected change, exact self-sign-off after inspectin
 4. Only after the trusted publisher has been demonstrated, configure the dev-specific required context with the same app as its expected source. Retain the existing main-specific integrity check, all nine offline CI contexts, strict base freshness, and the existing review, ownership, CLA and deletion/force-push restrictions. Do not grant an admin bypass of mandatory checks.
 5. Verify actual rules on both branches and rerun the open PRs. The temporary CLA freeze is outside this cutover.
 
-## Hosted verification
+## Three verification levels
 
-The independent gate requires all four Linux shards to succeed. Each shard uses the same sorted file inventory, taking every fourth file from its own offset. Every original selector remains mandatory, including fixtures that may need more provisioning. Host suites use a fresh per-job reference build directory and rebuild each entry point separately. Cache keys cover the runner OS and .NET dependency inputs. No test outputs or trusted-publisher artifacts are restored. Compare the workflow and individual job durations, including setup and queue delays, alongside the suite timings in the job summaries.
+| Level | Execution | Required for |
+| --- | --- | --- |
+| 1 | Core dependency analysis and registered governance checks. Trusted integrity and the CLA freeze are separate GitHub controls. | Every PR to dev or main |
+| 2 | Solution build, unit tests, PostgreSQL offline scripts, immutable checksums and two independent offline shards | Every PR to dev or main |
+| 3 | Four Linux integration shards, six portable hosts, native installer and ingress tests, eight macOS ARM64 qualified journey shards | Every PR to main, scheduled runs at 02:17 UTC on the default branch and manual qualification |
+
+Levels 1 and 2 start concurrently. The main qualification matrix waits for the first two levels before allocating additional Apple Silicon runners. A dev PR runs the regression on Linux. Full verification retains macOS regression. Every registered test file previously in the hosted glob must map to an executable selector or one of the seven named private rebind procedures. Only the latter require private stopped-pilot history. Run these separately against an authorised isolated copy before release, retain their receipts privately and never provide pilot data to a public runner. A green hosted build alone cannot authorise release.
+
+The required GitHub Actions aggregate for main remains **Orchestrix independent tests**. Keep all nine existing checks required there. For dev require **Confluxor dev verification**, **Orchestrix Core dependencies** and **Orchestrix offline regression**, with strict freshness and no CI bypass. Install and verify dev protection before narrowing the shared nine-check rule to main. Keep force-push, deletion, review, CLA and trusted integrity controls in effect. Missing, failed or cancelled jobs block the aggregate. Only dev PRs expect all three level 3 jobs to be skipped. Manual and scheduled runs always enforce full coverage.
