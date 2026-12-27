@@ -13,7 +13,7 @@
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![PostgreSQL 17 reference database](https://img.shields.io/badge/PostgreSQL-17%20reference-4169E1)
-[![Confluxor Public License 1.0](https://img.shields.io/badge/licence-Confluxor%20Public%201.0-2D6A4F)](LICENSE)
+[![Confluxor Public License 1.1](https://img.shields.io/badge/licence-Confluxor%20Public%201.1-2D6A4F)](LICENSE)
 
 Confluxor coordinates engineering work through shared policy, execution,
 accounting and evidence boundaries. Provider, authentication, hosting,
@@ -192,7 +192,7 @@ Report vulnerabilities through the [private security process](SECURITY.md#report
 
 ## Licence
 
-Confluxor Public License 1.0 (`LicenseRef-Confluxor-Public-1.0`) is a source-available licence with Apache-2.0 base terms and overriding eligibility and competing-use conditions. See [LICENSE](LICENSE), [incorporated base terms](docs/legal/LICENSE-BASE.txt), [licensing FAQ](docs/legal/LICENSING-FAQ.md), [contributor agreements](docs/legal/README.md), [NOTICE](NOTICE), [COPYRIGHT](docs/legal/COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md). Earlier valid grants and third-party licences remain in force.
+Confluxor Public License 1.1 (`LicenseRef-Confluxor-Public-1.1`) is a source-available licence with Apache-2.0 base terms and overriding eligibility and competing-use conditions. See [LICENSE](LICENSE), [incorporated base terms](docs/legal/LICENSE-BASE.txt), [licensing FAQ](docs/legal/LICENSING-FAQ.md), [contributor agreements](docs/legal/README.md), [NOTICE](NOTICE), [COPYRIGHT](docs/legal/COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md). Earlier valid grants and third-party licences remain in force. Compliant customer-directed AI inference, including Claude, is permitted; independent reuse or training by an excluded provider is not.
 
 For recovery of a sealed personal Build after source registration changes, see the [personal deployment guide](docs/deployment/personal-managed-engineering.md#recovering-a-sealed-build-after-source-registration-changes).
 
