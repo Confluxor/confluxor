@@ -52,8 +52,9 @@ def main():
         stage = work / "publish"
         command(["dotnet", "publish", ROOT / "src/Confluxor.Worker/Confluxor.Worker.csproj", "-c", "Release",
                  "--no-self-contained", "--disable-build-servers", "-m:1", "-o", stage])
-        for document in ("LICENSE", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md"):
-            shutil.copyfile(ROOT / document, stage / document)
+        for document in ("LICENSE", "LICENSE-BASE.txt", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md"):
+            source = ROOT / (f"docs/legal/{document}" if document in ("LICENSE-BASE.txt", "COPYRIGHT") else document)
+            shutil.copyfile(source, stage / document)
         docker("pull", args.base)
         docker("run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
                "--security-opt=no-new-privileges", "--entrypoint=/bin/sh", args.base, "-ec",
