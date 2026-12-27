@@ -1,6 +1,6 @@
 # Confluxor licensing and contributor agreements
 
-The owner, Mohamed Moshrif, approved adoption of the exact private-repository licensing and CLA package on 27 December 2026. Contact: legal@confluxor.io. No home address is published.
+The owner, Mohamed Moshrif, approved adoption of the exact private-repository licensing and CLA package on 27 December 2026. Contact: legal@confluxor.io. No home address is published. The owner subsequently approved adding the base-text and CLA repository locations to the licence for navigation; the legal terms remain unchanged.
 
 - [Confluxor Public License 1.0](../../LICENSE) (`LicenseRef-Confluxor-Public-1.0`) and its [unchanged incorporated Apache 2.0 base terms](LICENSE-BASE.txt).
 - [Licensing FAQ](LICENSING-FAQ.md).
