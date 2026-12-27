@@ -197,7 +197,7 @@ def build_macos(source, product, version, arch, work, output):
     write_xml(distribution, distribution_path)
     resources = work / "resources"
     resources.mkdir()
-    (resources / "LICENSE.txt").write_bytes((ROOT / "LICENSE").read_bytes() + b"\n\nINCORPORATED BASE TERMS (NOT AN INDEPENDENT GRANT)\n" + (ROOT / "LICENSE-BASE.txt").read_bytes())
+    (resources / "LICENSE.txt").write_bytes((ROOT / "LICENSE").read_bytes() + b"\n\nINCORPORATED BASE TERMS (NOT AN INDEPENDENT GRANT)\n" + (ROOT / "docs" / "legal" / "LICENSE-BASE.txt").read_bytes())
     next_step = (
         "In Finder, open Applications, then Confluxor, and open onboarding.html. "
         "Follow that guide to configure your installation and explicitly start it."
@@ -251,7 +251,7 @@ def write_windows_source(source, product, version, arch, work):
         element(package, "StandardDirectory", Id="ProgramMenuFolder")
     ET.SubElement(package, f"{{{WIX_UI}}}WixUI", Id="WixUI_Minimal")
     license_path = work / "license.rtf"
-    license_text = ((ROOT / "LICENSE").read_text(encoding="ascii").rstrip() + "\n\nINCORPORATED BASE TERMS (NOT AN INDEPENDENT GRANT)\n" + (ROOT / "LICENSE-BASE.txt").read_text(encoding="ascii").rstrip())
+    license_text = ((ROOT / "LICENSE").read_text(encoding="ascii").rstrip() + "\n\nINCORPORATED BASE TERMS (NOT AN INDEPENDENT GRANT)\n" + (ROOT / "docs" / "legal" / "LICENSE-BASE.txt").read_text(encoding="ascii").rstrip())
     license_text = license_text.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
     license_path.write_text(
         r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs20 " +
