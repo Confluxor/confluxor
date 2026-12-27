@@ -162,7 +162,7 @@
       "base:CONTRIBUTING.md",
       "snapshot:README.md#licence"
     ],
-    "scope": "Confluxor Public License 1.0 and contributor agreement policy. Previous valid grants are preserved; access remains private."
+    "scope": "Confluxor Public License 1.1 and contributor agreement policy. Previous valid grants are preserved; compliant customer-directed AI inference is permitted; no public V1 release is claimed."
   },
   "portal-acceptance": {
     "status": "verification",

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LicenseRef-Confluxor-Public-1.0 */
+/* SPDX-License-Identifier: LicenseRef-Confluxor-Public-1.1 */
 #if defined(_WIN32)
 #include <winsock2.h>
 #else
