@@ -2,6 +2,7 @@
 !global.json
 !Directory.Build.targets
 !LICENSE
+!LICENSE-BASE.txt
 !NOTICE
 !COPYRIGHT
 !THIRD-PARTY-NOTICES.md

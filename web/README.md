@@ -37,4 +37,4 @@ The offline infrastructure and deployment suites are documented alongside [Terra
 - `branding/` holds the private design review. `public/` contains the approved production mark, diagrams, concept illustrations and local scripts.
 - `hosting/`, `infra/` and `deployment/` cover headers, persistent resources and routine content releases. The product CI workflows are independent.
 
-The website and original artwork follow the root Apache-2.0 licence and applicable notices. [Dependency inventory](docs/dependencies.md)
+The website and original artwork for which the rights holder controls the relevant rights follow the root Confluxor Public License 1.0 and applicable notices. Earlier valid grants and third-party material are unaffected. [Dependency inventory](docs/dependencies.md)
