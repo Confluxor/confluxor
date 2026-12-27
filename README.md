@@ -4,7 +4,7 @@
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![PostgreSQL 17 reference database](https://img.shields.io/badge/PostgreSQL-17%20reference-4169E1)
-[![Apache 2.0 licence](https://img.shields.io/badge/licence-Apache%202.0-2D6A4F)](LICENSE)
+[![Confluxor Public License 1.0](https://img.shields.io/badge/licence-Confluxor%20Public%201.0-2D6A4F)](LICENSE)
 
 Confluxor coordinates engineering work through shared policy, execution,
 accounting and evidence boundaries. Provider, authentication, hosting,
@@ -190,8 +190,7 @@ Report vulnerabilities through the [private security process](SECURITY.md#report
 
 ## Licence
 
-Apache License, Version 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE),
-[COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md).
+Confluxor Public License 1.0 (`LicenseRef-Confluxor-Public-1.0`) is a source-available licence with Apache-2.0 base terms and overriding eligibility and competing-use conditions. See [LICENSE](LICENSE), [incorporated base terms](LICENSE-BASE.txt), [licensing FAQ](docs/legal/LICENSING-FAQ.md), [contributor agreements](docs/legal/README.md), [NOTICE](NOTICE), [COPYRIGHT](COPYRIGHT) and [third-party notices](THIRD-PARTY-NOTICES.md). Earlier valid grants and third-party licences remain in force.
 
 For recovery of a sealed personal Build after source registration changes, see the [personal deployment guide](docs/deployment/personal-managed-engineering.md#recovering-a-sealed-build-after-source-registration-changes).
 

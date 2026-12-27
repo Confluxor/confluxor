@@ -1,5 +1,9 @@
 <Project>
   <PropertyGroup>
-    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == '' and '$(PackageLicenseFile)' == '' and '$(PackageLicenseUrl)' == ''">Apache-2.0</PackageLicenseExpression>
+    <PackageLicenseFile Condition="'$(PackageLicenseExpression)' == '' and '$(PackageLicenseFile)' == '' and '$(PackageLicenseUrl)' == ''">LICENSE</PackageLicenseFile>
   </PropertyGroup>
+  <ItemGroup Condition="'$(PackageLicenseFile)' == 'LICENSE'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" />
+    <None Include="$(MSBuildThisFileDirectory)LICENSE-BASE.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
 </Project>
