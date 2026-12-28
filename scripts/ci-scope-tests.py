@@ -14,8 +14,11 @@ for branch in ("dev", "main"):
     assert scope("pull_request", branch, []) == "full"
     assert scope("pull_request", branch, ["frontend/portal/home.ts", "src/Confluxor.Core/Task.cs"]) == "main"
 assert scope("pull_request", "dev", ["frontend/portal/home.ts"]) == "portal"
-assert set(matrix("dev")) < set(matrix("portal")) < set(matrix("main")) < set(matrix("full")) == set(range(16))
-assert {1, 4, 6}.issubset(matrix("main"))
+dev, portal, main, extended = [set(matrix(level, "pull_request")) for level in ("dev", "portal", "main", "full")]
+assert dev < portal < main < extended == set(range(16)) - {4, 6}
+assert {0, 1, 9, 11, 12, 14} <= main
+for event in ("schedule", "workflow_dispatch"):
+    assert matrix("full", event) == list(range(16))
 assert scope("pull_request", "dev", ["src/Confluxor.Core/Task.cs", "frontend/portal/home.ts"]) == "main"
 for case in (("push", "main"), ("pull_request", "unrecognised")):
     try:

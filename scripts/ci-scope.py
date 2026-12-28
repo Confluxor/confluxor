@@ -38,9 +38,10 @@ def scope(event, target, paths):
     return level
 
 
-def matrix(level):
+def matrix(level, event):
     if level == 'full':
-        return list(range(16))
+        # Recovery and remote delivery have only release cases.
+        return [i for i in range(16) if event != 'pull_request' or i not in (4, 6)]
     # Always cover real PostgreSQL authority, schema, funding and access on dev.
     base = [9, 11, 12, 14]
     if level == 'dev':
@@ -48,7 +49,7 @@ def matrix(level):
     if level == 'portal':
         return sorted(base + [0, 7, 8, 10])
     if level == 'main':
-        return sorted(base + [0, 1, 4, 6, 7, 8, 10])
+        return sorted(base + [0, 1, 7, 8, 10])
     raise ValueError('Unknown verification level')
 
 
@@ -76,10 +77,10 @@ def main():
                or (line.startswith(('+', '-')) and SENSITIVE.search(line))
                for line in diff.decode().splitlines()):
             level = 'full'
-    print('Verification scope', level, 'Linux groups', matrix(level))
+    print('Verification scope', level, 'Linux groups', matrix(level, event))
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         print('level=' + level, file=output)
-        print('shards=' + json.dumps(matrix(level)), file=output)
+        print('shards=' + json.dumps(matrix(level, event)), file=output)
 
 
 if __name__ == '__main__':

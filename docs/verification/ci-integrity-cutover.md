@@ -18,13 +18,24 @@ For an administrator's own protected change, exact self-sign-off after inspectin
 
 | Target | Blocking checks |
 | --- | --- |
-| PR to dev | Core dependencies, governance, solution and unit regression, offline PostgreSQL scripts, four independent offline groups and real database groups 9, 11, 12 and 14 for identity, authority, migration and funding. Portal changes also run browser and admission checks. |
-| PR to main | All the above, protected execution, the portal intent, managed draft delivery, interruption recovery and smoke tests on all six existing host contexts. Every context executes real checks, including Git publication and reconciliation. |
-| Nightly, manual and high-impact PR | All 16 Linux integration groups, all six full portable host suites, native ingress and installer coverage, and all eight qualified journey groups. |
+| PR to dev | Core dependencies, governance, solution and unit regression, offline PostgreSQL scripts, four independent offline groups and real database groups 9, 11, 12 and 14 for identity, authority, migration and funding. Portal changes also run browser checks, trigger replay and cross-project isolation. |
+| PR to main | All the above, unauthorised effect denials and smoke tests on all six existing host contexts. Every context executes real checks, including Git publication and reconciliation. |
+| Nightly and manual | All 16 Linux integration groups, all six full portable host suites, native ingress and installer coverage, and all eight qualified journey groups. |
 
-The scope job checks the base and head of GitHub's test merge and includes both sides of renames. The short path is limited to recognised documentation, portal and selected application paths. Changes to CI, tests, packaging, platform, billing, persistence and recovery, and any unknown paths, escalate to full qualification. Changes to the workflow itself therefore run the full matrix. The nightly schedule is 02:17 UTC on the default branch. No fixed runtime is guaranteed.
+The scope job checks the base and head of GitHub's test merge and includes both sides of renames. The short path is limited to recognised documentation, portal and selected application paths. Changes to CI, tests, packaging, platform, billing, persistence and recovery, and any unknown paths, escalate to the high-impact PR matrix. High-impact PRs use all host and qualified checks and 14 Linux groups. The nightly schedule is 02:17 UTC on the default branch. No fixed runtime is guaranteed.
 
 The aggregate rejects missing, failed, cancelled and unexpected skipped jobs. The only expected skips are the qualified matrix outside full scope and the host matrix for dev and portal scope. Keep all nine main checks required. Keep **Confluxor dev verification**, **Orchestrix Core dependencies** and **Orchestrix offline regression** required for dev. Retain the trusted integrity, review, CLA, freshness, access, deletion and force-push protections. Never substitute a successful placeholder for a required host.
+
+## V08 release blockers
+
+[Run 52191281400](https://github.com/Confluxor/confluxor/actions/runs/52191281400) exposed six failing cases. The owner authorised removing these from PRs. They remain mandatory on scheduled and manual runs. A green PR does not resolve these defects.
+
+- Group 0, AT04 - portal intent through draft publication. Keep AT05 and AT07 on applicable PRs.
+- Group 1, AT08 - four outstanding parent reservations. Keep AT10 on applicable PRs.
+- Group 4, AT09 and AT11 - lost-reply recovery and restore.
+- Group 6, AT03 and AT06 - remote draft delivery and concurrent publication.
+
+Restore PR coverage after reproducing and correcting each failure. Do not release until all four complete groups pass on the exact candidate.
 
 ## Release evidence
 

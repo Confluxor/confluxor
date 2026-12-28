@@ -169,6 +169,23 @@ def integration_shard(suites, index):
     return regular + neighbours[targets.index(index)::len(targets)]
 
 
+def pr_selector(suite):
+    # Keep every passing method in the mixed V08 classes. Full registration
+    # and the original body counts apply unchanged on schedule and dispatch.
+    choices = {
+        "v08-admission": ("Admission", 3, ["test_at05_github_trigger_replay",
+                                         "test_at07_cross_project_repository_isolation"]),
+        "v08-execution-boundary": ("ExecutionBoundary", 2, ["test_at10_unauthorized_effect_denials"]),
+    }
+    if suite.name not in choices:
+        return suite
+    cls, count, methods = choices[suite.name]
+    if suite.command[-1] != cls or suite.expected_test_bodies != count:
+        raise ValueError("Review focused test selection for " + suite.name)
+    return replace(suite, command=suite.command[:-1] + [cls + "." + method for method in methods],
+                   expected_test_bodies=len(methods))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("group", choices=("governance", "offline", "integration", "mac", "qualified"))
@@ -214,14 +231,12 @@ def main():
         for index, name in pinned.items():
             if name not in {s.name for s in integration_shard(applicable, index)}:
                 raise ValueError("Review integration coverage for " + name)
-        if level != "full":
-            selectors = {
-                "v08-admission": "Admission.test_at04_portal_exact_intent",
-                "v08-recovery": "Recovery.test_at09_interruption_matrix",
-                "v08-remote-source-delivery": "RemoteSourceDelivery.test_at03_managed_remote_draft",
-            }
-            suites = [replace(s, command=s.command[:-1] + [selectors[s.name]], expected_test_bodies=1)
-                      if s.name in selectors else s for s in suites]
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            # No other suite may silently fall out of the PR matrix.
+            for index in (4, 6):
+                if [s.name for s in integration_shard(applicable, index)] != [pinned[index]]:
+                    raise ValueError("Unexpected release-only group membership")
+            suites = [pr_selector(s) for s in suites]
     if not suites:
         raise ValueError("No independent test bodies selected for " + args.group)
     failures = []
