@@ -47,7 +47,7 @@ function MaintenanceActions({ state, running, refreshing }: { state:State; runni
         <p>Begin maintenance at epoch {state.epoch}. The new epoch stops an earlier Worker from acquiring Build work.</p>}
     </Confirm>
     <Feedback pending={tx.busy} error={tx.error}/>
-    {tx.result && <p role="status">{tx.result.enabled ? 'Maintenance began' : 'Maintenance ended'} at epoch {tx.result.epoch}.
+    {tx.result && tx.result.epoch >= state.epoch && <p role="status">{tx.result.enabled ? 'Maintenance began' : 'Maintenance ended'} at epoch {tx.result.epoch}.
       {!tx.result.enabled && ' Restart the Worker to adopt it.'}</p>}
   </div>;
 }

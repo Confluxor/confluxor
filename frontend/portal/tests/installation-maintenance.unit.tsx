@@ -150,6 +150,19 @@ it('offers no further change until the recorded state is read again',async()=>{
   await screen.findByRole('button',{name:'End maintenance'});
   expect(disabled('End maintenance')).toBe(false);
 });
+it('drops the success message once the recorded state has moved on',async()=>{
+  let state=idle;
+  fixture(async(_,init)=>{
+    if(init?.method!=='POST')return reply(read(state));
+    state=held;return reply({status:'Applied',state,reason:null});
+  });
+  await screen.findByRole('button',{name:'Begin maintenance'});confirm('Begin maintenance');
+  await screen.findByRole('button',{name:'End maintenance'});
+  expect(screen.getByText(/Maintenance began at epoch 5/)).toBeTruthy();
+  state={...idle,epoch:6};fireEvent.click(screen.getByRole('button',{name:'Refresh maintenance'}));
+  await screen.findByRole('button',{name:'Begin maintenance'});
+  expect(screen.queryByText(/Maintenance began/)).toBeNull();
+});
 it('reports no success when the receipt does not match the requested change',async()=>{
   fixture(async(_,init)=>init?.method==='POST'?reply({status:'Applied',state:{...held,epoch:6},reason:null}):reply(read(idle)));
   await screen.findByRole('button',{name:'Begin maintenance'});confirm('Begin maintenance');
