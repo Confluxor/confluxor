@@ -50,7 +50,7 @@ jobs:
   governance:
     name: Level 1 governance
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 30 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -74,7 +74,7 @@ jobs:
   regression:
     name: Orchestrix offline regression
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || 'macos-15' }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 90 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -113,7 +113,7 @@ jobs:
   offline:
     name: Level 2 independent offline (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +152,7 @@ jobs:
       CONFLUXOR_CI_LEVEL: ${{ needs.scope.outputs.level }}
     name: Level 3 integration (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 180 }}
     strategy:
       fail-fast: false
       matrix:
@@ -485,7 +485,7 @@ jobs:
     if: github.base_ref == 'main' || needs.scope.outputs.level == 'full' || needs.scope.outputs.level == 'main'
     name: Orchestrix portable host (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 90 }}
     strategy:
       fail-fast: false
       matrix:

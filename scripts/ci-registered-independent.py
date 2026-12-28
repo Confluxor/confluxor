@@ -165,8 +165,17 @@ def integration_shard(suites, index):
         return [s for s in ordinary if s.name == slow]
     neighbours = [s for s in ordinary[6::8] if s.name not in (slow, runtime)]
     targets = (9, 11, 7, 10, 8, 12, 14)
-    regular = [s for s in ordinary[index - 7::8] if s.name not in (slow, runtime)]
-    return regular + neighbours[targets.index(index)::len(targets)]
+    # Group 12 also runs T05. Share two expensive suites with the other
+    # always-selected database groups so all PR scopes keep the same coverage.
+    destinations = {
+        "tests-independent-engineering-test_v06_approval_prerequisite_attribution_postgresql": 11,
+        "tests-independent-engineering-test_v06_governance_effect_postgresql": 14,
+    }
+    for pos, suite in enumerate(neighbours):
+        destinations.setdefault(suite.name, targets[pos % len(targets)])
+
+    return [s for pos, s in enumerate(ordinary)
+            if s.name not in (slow, runtime) and destinations.get(s.name, 7 + pos % 8) == index]
 
 
 def pr_selector(suite):
