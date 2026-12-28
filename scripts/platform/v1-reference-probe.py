@@ -27,8 +27,11 @@ def run(command, data=None):
 
 
 def host(name, scratch, *arguments, data=None):
+    artifacts = Path(ENV.pop("CONFLUXOR_CI_NATIVE_ARTIFACTS", scratch / "artifacts"))
+    if not artifacts.is_absolute():
+        raise ValueError("Expected an absolute native build path")
     return run(["dotnet", "run", "--file", f"{registration.HOST_DIR}/{name}Checks.cs",
-                "--no-launch-profile", "--artifacts-path", str(scratch / "artifacts"),
+                "--no-launch-profile", "--artifacts-path", str(artifacts),
                 *BUILD, "--", *map(str, arguments)], data)
 
 

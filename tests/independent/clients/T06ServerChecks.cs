@@ -441,7 +441,7 @@ sealed class Store : IAtomicSchedulingStorage, IOperationalSnapshotReader, IWork
     }
 
 
-    public DateTimeOffset Now { get; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset Now { get; } = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
     public SchedulingSnapshot Snapshot { get; private set; } = SchedulingSnapshot.Empty;
     public bool ReverseMembershipReads { get; set; }
     public bool OverBudget { get; set; }

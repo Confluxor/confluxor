@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def main():
@@ -28,19 +29,26 @@ def main():
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(("CONFLUXOR_SECRET_", "ORCHESTRIX_SECRET_", "PGPASSWORD"))}
     env.update(DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_CLI_TELEMETRY_OPTOUT="1")
+    shared = env.pop("CONFLUXOR_CI_P2_ARTIFACTS", None)
+    if shared and (len(suites) != 1 or not Path(shared).is_absolute() or not Path(shared).is_dir()):
+        sys.exit("Expected a single CI suite and an existing absolute artifacts directory.")
     for source in suites:
         with tempfile.TemporaryDirectory(prefix="confluxor-p2-") as directory:
-            artifacts = Path(directory).resolve()
+            artifacts = Path(shared or directory).resolve()
+            started = time.monotonic()
             built = subprocess.run([
                 dotnet, "build", str(project), "--artifacts-path", str(artifacts),
                 f"-p:PortableEntryPoint={source.relative_to(host).as_posix()}",
                 "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false",
                 "-p:NuGetAudit=true", "-p:NuGetAuditMode=all",
             ], cwd=root, env=env)
+            elapsed = time.monotonic() - started
+            print(f"BUILD {source.stem} {elapsed:.2f}s", flush=True)
             if built.returncode:
                 return built.returncode
             dll = artifacts / "bin/PortableEntryPoint/debug" / f"{source.stem}.dll"
             result = subprocess.run([dotnet, str(dll)], cwd=root, env=env)
+            print(f"TEST {source.stem} {time.monotonic() - started - elapsed:.2f}s", flush=True)
             if result.returncode:
                 return result.returncode
     return 0
