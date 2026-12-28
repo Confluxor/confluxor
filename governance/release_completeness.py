@@ -32,7 +32,7 @@ def fingerprint(value):
                                      allow_nan=False).encode()).hexdigest()
 
 
-def test_path(path):
+def is_test_path(path):
     return not path.startswith(".github/workflows/") and (
         SCRIPT.search(path) or "/verification/" in path.lower())
 
@@ -44,7 +44,7 @@ def source_inventory(repo, revision):
     paths = []
     for path, entry in tree.items():
         suffix = Path(path).suffix.lower()
-        named = test_path(path)
+        named = is_test_path(path)
         if named:
             require(entry["mode"] in {"100644", "100755"}, f"indirect test source: {path}")
         if suffix in (".py", ".cs", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx"):
@@ -82,7 +82,7 @@ def source_inventory(repo, revision):
                 cases = [f"{m[1]}@{m.start()}" for m in JS.finditer(source)]
             if cases:
                 found.update(path + "::" + case for case in cases)
-            elif test_path(path):
+            elif is_test_path(path):
                 found.add(path)
     require(found, "empty test source inventory")
     return sorted(found)

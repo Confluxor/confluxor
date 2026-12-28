@@ -91,6 +91,7 @@ class AcceptanceGateTests(unittest.TestCase):
                            name in baseline.get("ownerApprovedReplacements", {}) else original)
             if digest(files[name]) != development.strict_baseline_hashes(baseline)[name]:
                 raise AssertionError(f"Approved strict policy differs: {name}")
+        files["governance/release_completeness.py"] = committed("governance/release_completeness.py")
         files["tests/test_synthetic.py"] = b"def test_sample(): pass"
         files.update({path: b"# synthetic pilot check" for path in completeness.PRIVATE.values()})
         for name, contents in files.items():
@@ -262,6 +263,18 @@ class AcceptanceGateTests(unittest.TestCase):
         self.sign(receipt)
         path = self.packet.with_name("packet.json.tests.json")
         data = path.read_bytes()
+        cli = [sys.executable, "-I", "-B", str(self.repo / "governance/release_completeness.py")]
+        catalog = self.directory / "catalog.json"
+        catalog.write_bytes(wire(json.loads(data)["catalog"]))
+        inventory = self.directory / "inventory.json"
+        assembled = self.directory / "assembled.json.tests.json"
+        real_command(cli + ["inventory", "--output", str(inventory)], cwd=self.repo, timeout=30)
+        self.assertEqual(completeness.fingerprint(json.loads(inventory.read_bytes())),
+                         json.loads(data)["inventorySha256"])
+        real_command(cli + ["assemble", "--output", str(assembled), "--catalog", str(catalog),
+                            "--events", str(self.directory / "packet.json.evidence"),
+                            "--run", "987", "--attempt", "1"], cwd=self.repo, timeout=30)
+        self.assertEqual(json.loads(assembled.read_bytes()), json.loads(data))
         private = receipt["qualification"]["privateRebinds"]["blocked_run"]
         artifact = self.packet.with_name("packet.json.evidence") / private["receiptSha256"]
         original = artifact.read_bytes()
