@@ -2,7 +2,7 @@
 
 ## V1 portal browser scope
 
-Mandatory portal verification selects Chromium, desktop WebKit and the mobile WebKit profile. The native prerequisite and optional browser-install flag cover Chromium and WebKit. Firefox remains an optional compatibility project. Earlier receipts retain their original coverage and outcomes. [Binding V1 scope](../audit/v1-qualification-contracts.md#binding-v1-qualification-scope)
+Mandatory portal verification selects Chromium, desktop WebKit and the mobile WebKit profile. The native prerequisite and optional browser-install flag cover Chromium and WebKit. Firefox remains an optional compatibility project. Earlier receipts retain their original coverage and outcomes. [Binding V1 scope](../../audit/v1-qualification-contracts.md#binding-v1-qualification-scope)
 
 ## Original frontend handoff
 

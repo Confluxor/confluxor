@@ -188,7 +188,7 @@ def native_packages(directory, payload, source, readback, cache):
 def nuget_evidence(cache, identity, library):
     name, version = identity.rsplit("/", 1)
     if library["type"] == "project":
-        return {"license": "LicenseRef-Confluxor-Public-1.0", "basis": "tracked product source"}
+        return {"license": "LicenseRef-Confluxor-Public-1.1", "basis": "tracked product source"}
     name = name.removeprefix("runtimepack.").lower()
     folder = cache / name / version.lower()
     archive = folder / f"{name}.{version.lower()}.nupkg"

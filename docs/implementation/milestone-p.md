@@ -1,5 +1,7 @@
 # Milestone P · Platform and provider independence
 
+> Navigation note: historical source references below are linked to verified Git objects at the legacy paths. This does not update the original evidence or rerun its checks. Unless the exact audit revision is identified, these historical links provide navigation, not proof of the revision tested.
+
 Current status and the complete planned end state are maintained in
 [project context](../project-context.md). P/P.2 are accepted within the [recorded P scope](../verification/milestone-p-closure.md):
 six native portable targets and the documented local secured deployments. Optional
@@ -27,7 +29,7 @@ existing macOS reference entry points remain available. [ADR 0018](../adr/0018-p
 
 ## Additive verification
 
-The [independent entry point](../../tools/OrchestrixHost/verification/MilestonePChecks.cs)
+The [independent entry point](https://github.com/Confluxor/confluxor/blob/4f9f397f2df4e81d0187c3a8525ae1b5adf74e0b/tools/OrchestrixHost/verification/MilestonePChecks.cs)
 uses the existing .NET 10 SDK and project references and adds no test
 packages. It reports named cases and exits nonzero if any assertion fails.
 It runs by itself with `python3 -I -B scripts/check-portable.py tests`.

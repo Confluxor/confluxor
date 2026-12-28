@@ -1,5 +1,7 @@
 # Confluxor roadmap
 
+> **Current reading note (27 December 2026):** [Current source and release status](docs/current-status.md) reconciles the now-public repository, `main` and `dev`, Issue #50/PR #60, and outstanding V1 work. Historical milestone plans below retain their original approval and evidence scopes. Public source access does not establish an official release.
+
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact
 interactive approval on 25 December 2026. The owner merged it, and the runtime work behind
@@ -285,7 +287,7 @@ dedicated subscription and metered senders. Metered admission accounts for
 both review rounds before the first call. Live sender acceptance remains open.
 [Managed engineering guide](docs/deployment/personal-managed-engineering.md#configure-a-qualified-local-imported-build)
 
-[Issue #38](https://github.com/mmeshref/confluxor/issues/38) tracks local token
+[Issue #38](https://github.com/Confluxor/confluxor/issues/38) tracks local token
 accounting for metered inference as a V1 release blocker. The initial Haiku 5.5
 and GPT-OSS 20B targets require exact provider qualification before pilot use.
 [Qualification contract](docs/deployment/metered-local-token-accounting.md)
@@ -550,11 +552,11 @@ Milestone A records 392 offline tests across nine solution projects, 48 live ope
 
 B has accepted atomic reservation and reconciliation with local database and native hosted evidence. Monetary dispatch remains disabled. Coordinated Codex dispatch remains gated on confirmed preventive controls. Routing must treat policy compatibility as mandatory and use trusted evidence for provider and model selection. Repository context and reviewed execution evidence come first. Transfers to external context services require authorisation.
 
-The project uses the source-available Confluxor Public License 1.0 for rights lawfully designated under it; valid earlier grants and third-party licences are preserved. The repository remains private and public release requires explicit operator approval. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Architecture and decisions](docs/architecture/overview.md) · [Security guidance](SECURITY.md)
+The project uses the source-available Confluxor Public License 1.1 for rights lawfully designated under it; valid earlier grants and third-party licences are preserved. The source repository is now public; official product release still requires explicit operator approval and all applicable acceptance gates. [Licence](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Architecture and decisions](docs/architecture/overview.md) · [Security guidance](SECURITY.md)
 
 ## Implementation roadmap diagram
 
-The diagram shows milestone order. Milestone A is accepted within test scope. P and B have landed on main. Their earlier acceptance records retain their original scope. C and D have private unverified drafts. E through I remain planned. Completed foundation work is not reset.
+The diagram is a historical foundation-planning snapshot, not the status of current implementation. Later integrated work and acceptance are recorded in the milestone sequence, project context and current status. Completed foundation work is not reset.
 
 ```mermaid
 flowchart TB
@@ -652,7 +654,7 @@ Public release is not complete until:
 - [ ] V11 freezes the approved private candidate and distribution identities.
 - [ ] V12 assurance covers the entire exact release candidate. All Critical and High findings and all foundational governance violations are resolved, and Medium and Low dispositions are independently reviewed.
 - [ ] Requalify the [personal Mac managed engineering path](docs/deployment/personal-managed-engineering.md) against the existing V12.1 Mac pilot requirements.
-- [ ] V12.1 accepts every applicable transferred live gate and both actual production pilots on the exact assessed candidate. Authenticate and integrate [V1-009](https://github.com/mmeshref/confluxor/issues/38), and requalify affected security, installed and release artifacts before V13.
+- [ ] V12.1 accepts every applicable transferred live gate and both actual production pilots on the exact assessed candidate. Authenticate and integrate [V1-009](https://github.com/Confluxor/confluxor/issues/38), and requalify affected security, installed and release artifacts before V13.
 - [ ] Both custody exceptions are resolved and remediation has independently re-qualified affected evidence.
 - [ ] The owner authorises public release of the exact V12-accepted candidate.
 

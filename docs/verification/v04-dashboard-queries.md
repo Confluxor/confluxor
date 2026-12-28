@@ -1,6 +1,8 @@
 # V04 operational dashboards and investigation
 
-Set `ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE` to the absolute path of the selected observability profile. The existing TLS, identity, database and workspace settings still apply. The operations portal serves the instance dashboard at `/`. A team profile with observability enabled also serves it at `/operations`. Engineers sign in at `/team`, select a workspace and use **Workspace observability** or **Investigate run**. API-only deployments can disable the portal. The dashboard definitions are shipped in `Dashboard.cs` and `TeamPortal.cs`. Neither requires backend UI configuration. [Deployment profiles](../../deploy/observability/) · [CLI commands](../../tools/OrchestrixCli/README.md)
+> Navigation note: historical source references below are linked to verified Git objects at the legacy paths. This does not update the original evidence or rerun its checks. Unless the exact audit revision is identified, these historical links provide navigation, not proof of the revision tested.
+
+Set `ORCHESTRIX_MANAGEMENT_OBSERVABILITY_FILE` to the absolute path of the selected observability profile. The existing TLS, identity, database and workspace settings still apply. The operations portal serves the instance dashboard at `/`. A team profile with observability enabled also serves it at `/operations`. Engineers sign in at `/team`, select a workspace and use **Workspace observability** or **Investigate run**. API-only deployments can disable the portal. The dashboard definitions are shipped in `Dashboard.cs` and `TeamPortal.cs`. Neither requires backend UI configuration. [Deployment profiles](../../deploy/observability/) · [CLI commands](https://github.com/Confluxor/confluxor/blob/1f33254ca38ab3fb8c87dce45184879d704a5ddf/tools/OrchestrixCli/README.md)
 
 ## Instance operations
 
