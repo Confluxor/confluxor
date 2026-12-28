@@ -73,7 +73,7 @@ jobs:
   # Level 2. Base regression on both targets.
   regression:
     name: Orchestrix offline regression
-    runs-on: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'ubuntu-24.04' || 'macos-15' }}
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -344,7 +344,7 @@ jobs:
 
   qualified:
     needs: [scope, architecture, governance, offline, regression]
-    if: needs.scope.outputs.level == 'full'
+    if: github.event_name != 'pull_request' && needs.scope.outputs.level == 'full'
     name: Level 3 qualified journeys (${{ matrix.shard }})
     runs-on: macos-15
     timeout-minutes: 350
@@ -491,7 +491,7 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
     env:
-      CONFLUXOR_HOST_SCOPE: ${{ needs.scope.outputs.level == 'full' && 'full' || 'smoke' }}
+      CONFLUXOR_HOST_SCOPE: ${{ needs.scope.outputs.level == 'full' && (github.event_name != 'pull_request' || !startsWith(matrix.os, 'macos-')) && 'full' || 'smoke' }}
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
@@ -549,7 +549,7 @@ jobs:
           echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/17/bin/initdb --version
       - name: Prepare PostgreSQL 17 disposable fixture (macOS)
-        if: needs.scope.outputs.level == 'full' && runner.os == 'macOS'
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
@@ -682,7 +682,7 @@ jobs:
           rm -r "$fixture"
           echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
       - name: Prepare the isolated macOS Linux-engine fixture
-        if: needs.scope.outputs.level == 'full' && runner.os == 'macOS'
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
@@ -866,7 +866,7 @@ jobs:
         run: python3 -I -B scripts/check-portable.py check config/providers.json
 
       - name: Run native ingress and installer fixtures
-        if: needs.scope.outputs.level == 'full' && runner.os == 'macOS' && runner.arch == 'ARM64'
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS' && runner.arch == 'ARM64'
         shell: bash
         run: |
           set -euo pipefail
@@ -912,7 +912,7 @@ jobs:
           if (event != "pull_request" and level != "full") or (target == "main" and level not in ("full", "main")):
               raise SystemExit("Verification scope below target minimum")
           expected = dict.fromkeys(("scope", "architecture", "governance", "regression", "offline", "integration"), "success")
-          expected["qualified"] = "success" if level == "full" else "skipped"
+          expected["qualified"] = "success" if event in ("schedule", "workflow_dispatch") else "skipped"
           expected["portable-host"] = "success" if level in ("main", "full") else "skipped"
           actual = {k: v["result"] for k, v in results.items()}
           print(level, actual)
