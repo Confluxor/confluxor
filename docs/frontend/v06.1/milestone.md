@@ -2,7 +2,7 @@
 
 The owner's 9 December 2026 scope amendment requires Admin to verify current credential custody, show the versioned model-discovery receipt and show current model qualification. Supported operations share their underlying authority, effective state and receipts across interfaces. Host sign-in, private credential handling and deployment-owned configuration may use their existing headless entry points. Qualify local withdrawal and in-flight reconciliation separately from provider-controlled upstream revocation. Retain the ordinary workspace permission, model, routing, financial and observability capabilities and their security and recovery gates.
 
-The owner-approved compressed portal limits are 105,000 bytes initially and 150,000 bytes in total. Apply the exact executable threshold change through the protected procedure. Keep functional pagination, bounded requests and the static asset limits. The owner withdrew the dedicated portal and system controlled-performance gates on 9 December 2026. [Scope and deferrals](../../../ROADMAP.md#post-v1-backlog)
+The owner-approved compressed portal limits are 105,000 bytes initially and 155,000 bytes in total. Apply the exact executable threshold change through the protected procedure. Keep functional pagination, bounded requests and the static asset limits. The owner withdrew the dedicated portal and system controlled-performance gates on 9 December 2026. [Scope and deferrals](../../../ROADMAP.md#post-v1-backlog)
 
 Deliver one optional Confluxor portal with Admin and User modes. Keep one authoritative backend and a complete headless workflow. Preserve the subscription-first native reference option and support personal installation with optional team expansion.
 
