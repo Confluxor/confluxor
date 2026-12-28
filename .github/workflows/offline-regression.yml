@@ -735,8 +735,9 @@ jobs:
           status=0
           python3 -I -B scripts/check-portable.py tests || status=1
           python3 -I -B scripts/ci-registered-host.py || status=1
-          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json || status=1
-          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable.json || status=1
+          configs=(docs/deployment/examples/portable-postgresql-test.json docs/deployment/examples/portable.json)
+          if [[ "$RUNNER_OS" = macOS ]]; then configs+=(config/providers.json); fi
+          python3 -I -B scripts/check-portable.py check-many "${configs[@]}" || status=1
           exit "$status"
       - name: Portable policy and configuration (Windows)
         if: ${{ success() && runner.os == 'Windows' }}
@@ -861,9 +862,6 @@ jobs:
             }
           }
           exit $status
-      - name: Legacy reference profile (macOS)
-        if: ${{ success() && runner.os == 'macOS' }}
-        run: python3 -I -B scripts/check-portable.py check config/providers.json
 
       - name: Run native ingress and installer fixtures
         if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS' && runner.arch == 'ARM64'

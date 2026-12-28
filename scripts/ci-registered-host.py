@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import importlib.util
 import os
+import platform
 from pathlib import Path
 import subprocess
 import time
@@ -87,6 +88,11 @@ def main():
                     "native-host-GitHubReconcileContinuation", "native-host-GeneratedStageModelEvidence"}
         if sys.platform == "darwin":
             required.add("native-host-ManagementLoopbackHost")
+            if platform.machine() == "x86_64" and os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+                # Intel PR run 52196171463 exceeded the file-app deadline.
+                # Keep this check on the five other hosts and in full qualification.
+                required.remove("native-host-GitHubReconcileContinuation")
+                print("RELEASE ONLY on Intel Mac: native-host-GitHubReconcileContinuation", flush=True)
         suites = [suite for suite in suites if suite.name in required]
         if {suite.name for suite in suites} != required:
             raise ValueError("Incomplete host smoke inventory")
