@@ -851,5 +851,12 @@
       "CONFLUXOR_PERSONAL_TEST_CLI",
       "CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN"
     ]
+  },
+  {
+    "id": "v1-51-macos-guide",
+    "count": 6,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_guide_check.py", "-v"]
   }
 ]
