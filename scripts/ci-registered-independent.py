@@ -236,16 +236,30 @@ def main():
                   6: "v08-remote-source-delivery", 9: "integrated-global-funding-ceilings-native",
                   11: "tests-independent-persistence-test_b_postgresql",
                   12: "tests-independent-persistence-test_t05_postgresql",
-                  14: "tests-independent-engineering-test_v06_membership_attribution_postgresql"}
+                  14: "tests-independent-engineering-test_v06_membership_attribution_postgresql",
+                  15: "tests-independent-engineering-test_installed_runtime"}
         for index, name in pinned.items():
             if name not in {s.name for s in integration_shard(applicable, index)}:
                 raise ValueError("Review integration coverage for " + name)
         if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
             # No other suite may silently fall out of the PR matrix.
-            for index in (4, 6):
+            for index in (4, 6, 15):
                 if [s.name for s in integration_shard(applicable, index)] != [pinned[index]]:
                     raise ValueError("Unexpected release-only group membership")
             suites = [pr_selector(s) for s in suites]
+    # Filter after partitioning to avoid moving unrelated PR checks between runners.
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and args.group in ("offline", "integration"):
+        extended = {
+            "offline": {"tests-independent-pilot-test_staged_runtime_install",
+                        "tests-independent-distribution-test_installers-linux"},
+            "integration": {"tests-independent-persistence-test_v07_guardrail_history_postgresql"},
+        }[args.group]
+        if not extended <= {s.name for s in applicable}:
+            raise ValueError("Review extended qualification inventory")
+        for suite in suites:
+            if suite.name in extended:
+                print("NIGHTLY AND RELEASE", suite.name, flush=True)
+        suites = [s for s in suites if s.name not in extended]
     if not suites:
         raise ValueError("No independent test bodies selected for " + args.group)
     failures = []

@@ -491,7 +491,7 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
     env:
-      CONFLUXOR_HOST_SCOPE: ${{ needs.scope.outputs.level == 'full' && (github.event_name != 'pull_request' || !startsWith(matrix.os, 'macos-')) && 'full' || 'smoke' }}
+      CONFLUXOR_HOST_SCOPE: ${{ github.event_name != 'pull_request' && needs.scope.outputs.level == 'full' && 'full' || 'smoke' }}
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
@@ -529,7 +529,7 @@ jobs:
           printf '%s\n' "$DOTNET_ROOT" | sudo tee "/etc/dotnet/install_location_$architecture" >/dev/null
           "$DOTNET_ROOT/dotnet" --list-runtimes
       - name: Prepare PostgreSQL 17 disposable fixture (Linux)
-        if: needs.scope.outputs.level == 'full' && runner.os == 'Linux'
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -567,7 +567,7 @@ jobs:
           "$pg/initdb" --version | grep ' 17\.'
           echo "$pg" >> "$GITHUB_PATH"
       - name: Prepare the rootless Linux CLI verifier fixture
-        if: needs.scope.outputs.level == 'full' && runner.os == 'Linux'
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail

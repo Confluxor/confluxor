@@ -40,8 +40,8 @@ def scope(event, target, paths):
 
 def matrix(level, event):
     if level == 'full':
-        # Recovery and remote delivery have only release cases.
-        return [i for i in range(16) if event != 'pull_request' or i not in (4, 6)]
+        # Recovery, remote delivery and installed runtime have only release cases.
+        return [i for i in range(16) if event != 'pull_request' or i not in (4, 6, 15)]
     # Always cover real PostgreSQL authority, schema, funding and access on dev.
     base = [9, 11, 12, 14]
     if level == 'dev':
