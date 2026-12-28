@@ -1,5 +1,7 @@
 # Architecture diagrams
 
+For the current imported Build sequence, including policy-bound candidate checks, independent review, bounded revision, final verification and human-approved draft publication, use the [current Build lifecycle diagram](build-lifecycle-current.md#end-to-end-flow). Earlier milestone diagrams retain their original design and evidence scope.
+
 The status tags carry the same meaning in each diagram.
 
 | Tag | Meaning |
@@ -1136,8 +1138,7 @@ flowchart LR
 
 ## Private V1 development and release gate
 
-This is repository tooling, separate from runtime authorization. Remote verification
-workflows remain disabled in private V1; local verification is mandatory.
+Historical private-development tooling, separate from runtime authorization. Remote verification workflows were disabled under the original private directive. This diagram is not the current public contribution workflow; [public contribution guidance](../../CONTRIBUTING.md) requires protected PR review and effective checks.
 
 ```mermaid
 flowchart LR
