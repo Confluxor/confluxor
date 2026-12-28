@@ -39,7 +39,9 @@ func hostCommand(_ host: URL, _ arguments: [String]) -> HostResult {
 func openConfluxor(host: ([String]) -> HostResult, ask: (String, String, String) -> Bool, openSetup: () -> Void) -> Int32 {
     func report(_ result: HostResult) -> Int32 {
         let message = result.error.trimmingCharacters(in: .whitespacesAndNewlines)
-        if ask(message.isEmpty ? "Confluxor could not open." : message,
+        // A first launch is not a failure, so it gets its own headline instead of the command's words.
+        let missing = ["No local installation exists", "PROFILE_NOT_FOUND"].contains { message.contains($0) }
+        if ask(missing ? "Confluxor is not set up yet." : message.isEmpty ? "Confluxor could not open." : message,
                "Local Setup prepares, starts and checks your installation.", "Open Local Setup") { openSetup() }
         return result.code
     }

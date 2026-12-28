@@ -41,6 +41,7 @@ exit "$(cat "$here/$name.code" 2>/dev/null || echo 0)"
 READY = "Confluxor is ready at https://127.0.0.1:5001."
 STOPPED = "Local installation prepared and stopped. State is in /x."
 MISSING = "No local installation exists. Run local prepare first."
+NOT_FOUND = "Local status found 1 problem, starting with PROFILE_NOT_FOUND. The services are not confirmed stopped."
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the macOS app can only be built on macOS")
@@ -105,9 +106,10 @@ class MacApp(unittest.TestCase):
         self.assertEqual(["local status"], calls)
 
     def test_missing_installation_offers_setup_and_prepares_nothing(self):
-        calls, out = self.open_with("yes", status=(2, "", MISSING))
-        self.assertEqual(["local status"], calls)
-        self.assertEqual([f"ask|{MISSING}|Open Local Setup", "setup", "exit|2"], out)
+        for text in (MISSING, NOT_FOUND):
+            calls, out = self.open_with("yes", status=(2, "", text))
+            self.assertEqual(["local status"], calls)
+            self.assertEqual(["ask|Confluxor is not set up yet.|Open Local Setup", "setup", "exit|2"], out)
 
     def test_failed_start_or_portal_is_reported(self):
         calls, out = self.open_with("yes", status=(0, STOPPED, ""), start=(1, "", "Start failed."))
