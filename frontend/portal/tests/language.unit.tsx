@@ -81,3 +81,12 @@ it('offers the switch before sign-in, and afterwards only to readers who have Ar
   expect(offersLanguage(true)).toBe(true);
   languages.mockRestore();
 });
+
+it('uses the reference glossary terms for these labels', async () => {
+  const { arabic } = await import('../src/i18n-ar');
+  expect(arabic['Members & access']).toBe('الأعضاء والوصول');
+  expect(arabic['Active']).toBe('نشط');
+  expect(arabic['Retry identity check']).toBe('إعادة محاولة فحص الهوية');
+  expect(arabic['Verify and retry creation']).toBe('التحقق وإعادة محاولة الإنشاء');
+  expect(arabic['Select a workspace or enter its ID.']).toBe('حدّد مساحة عمل أو أدخل معرّفها.');
+});
