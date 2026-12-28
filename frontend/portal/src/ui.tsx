@@ -40,7 +40,11 @@ export function Refresh({ query, children }: { query: { isFetching: boolean; ref
   return <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>{children}</button>;
 }
 export function Feedback({ error, pending, empty }: { error?: Error | null; pending?: boolean; empty?: string }) {
-  if (error) return <p className="notice error" role="alert">{error.message}</p>;
+  if (error) {
+    // Messages without Arabic text stay English, left to right, inside a right-to-left page.
+    const english = /[\u0600-\u06ff]/.test(error.message) ? undefined : 'en';
+    return <p className="notice error" role="alert" lang={english} dir={english && 'ltr'}>{error.message}</p>;
+  }
   if (pending) return <p className="notice" role="status">{t('Loading…')}</p>;
   return empty ? <p className="notice" role="status">{empty}</p> : null;
 }
