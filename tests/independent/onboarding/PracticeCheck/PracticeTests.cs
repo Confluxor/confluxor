@@ -109,7 +109,15 @@ internal sealed partial class MacLocalInstallation
         return (bool)backend.GetType().GetProperty("ContainmentApproved")!.GetValue(backend)!;
     }
 
-    private static async Task ApprovedOnlyIsolated(string directory)
+    // The Worker refuses a Build whose state sits under Desktop or Documents, where the suite's temporary folder may be.
+    private static async Task ApprovedOnlyIsolated(string _)
+    {
+        var directory = Directory.CreateDirectory("/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        try { await ApprovedOnlyIsolatedIn(directory); }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static async Task ApprovedOnlyIsolatedIn(string directory)
     {
         var practice = await PracticeVerification(directory);
         Check(Approved(practice, isolated: true), "The isolated practice was refused.");
