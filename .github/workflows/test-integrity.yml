@@ -1,8 +1,8 @@
 name: Trusted test integrity
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_run:
+    workflows: [Offline verification]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -14,7 +14,7 @@ on:
         type: string
         required: false
       signoff_reason:
-        description: Owner's reason for accepting this exact first-version change
+        description: Administrator's reason for accepting their exact protected change
         type: string
         required: false
 
@@ -23,12 +23,17 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: trusted-integrity-${{ github.event.number || inputs.pull_request }}
+  group: trusted-integrity-${{ github.event.number || inputs.pull_request || github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   integrity:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        (github.event.workflow_run.pull_requests[0].base.ref == 'dev' ||
+         github.event.workflow_run.pull_requests[0].base.ref == 'main')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: trusted-integrity
@@ -46,6 +51,7 @@ jobs:
       - name: Evaluate candidate Git objects and publish on the verified test merge
         env:
           ORCHESTRIX_FIRST_VERSION_SIGNOFF: ${{ vars.ORCHESTRIX_FIRST_VERSION_SIGNOFF }}
+          ORCHESTRIX_OWNER_ID: ${{ vars.ORCHESTRIX_OWNER_ID }}
           ORCHESTRIX_OPERATOR_IDS: ${{ vars.ORCHESTRIX_OPERATOR_IDS }}
           ORCHESTRIX_REPOSITORY_ID: ${{ vars.ORCHESTRIX_REPOSITORY_ID }}
           READER_TOKEN: ${{ github.token }}

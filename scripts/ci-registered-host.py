@@ -5,11 +5,15 @@ The CI matrix must cover every registered host suite. Platform-specific fixtures
 are routed only to compatible matrix jobs; a missing fixture on an applicable
 runner is a failure, not a passing skip.
 """
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import importlib.util
 import os
+import platform
 from pathlib import Path
 import subprocess
+import time
+import shutil
 import sys
 import tempfile
 
@@ -64,15 +68,56 @@ def main():
     if any(not any(applicable(name, target) for target in ("darwin", "linux", "win32"))
            for name in host):
         raise ValueError("Native host suite is not covered by the CI matrix")
-    suites = list(portable)
+    # T05ExactApproval is a native Git/private Unix file-store fixture.
+    # Windows returns before executing its test body; both Unix jobs must run it.
+    suites = []
+    for suite in portable:
+        if suite.name == "portable-T05ExactApproval" and sys.platform == "win32":
+            print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
+        else:
+            suites.append(suite)
     for name, suite in host.items():
         if applicable(name, sys.platform):
             suites.append(suite)
         else:
             print(f"ROUTED {suite.name}: executed by compatible matrix jobs", flush=True)
 
+    scope = os.environ.get("CONFLUXOR_HOST_SCOPE", "full")
+    if scope == "smoke":
+        required = {"portable-CoreApiIdentity", "portable-T05DraftPublisher",
+                    "native-host-GitHubReconcileContinuation", "native-host-GeneratedStageModelEvidence"}
+        if sys.platform == "darwin":
+            required.add("native-host-ManagementLoopbackHost")
+            if platform.machine() == "x86_64" and os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+                # Intel PR run 52196171463 exceeded the file-app deadline.
+                # Keep this check on the five other hosts and in full qualification.
+                required.remove("native-host-GitHubReconcileContinuation")
+                print("RELEASE ONLY on Intel Mac: native-host-GitHubReconcileContinuation", flush=True)
+        suites = [suite for suite in suites if suite.name in required]
+        if {suite.name for suite in suites} != required:
+            raise ValueError("Incomplete host smoke inventory")
+    elif scope != "full":
+        raise ValueError("Unknown host verification scope")
+
+    with tempfile.TemporaryDirectory(prefix="confluxor-ci-build-") as directory:
+        # Separate artifact trees prevent simultaneous writes to project outputs.
+        # Keep database, Docker and OS-specific fixtures serial in the native lane.
+        root = Path(directory).resolve()
+        groups = [[s for s in suites if s.name.startswith(prefix)]
+                  for prefix in ("portable-", "native-host-")]
+        if not all(groups) or sum(map(len, groups)) != len(suites):
+            raise ValueError("Unexpected host suite partition")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(run_suites, reference, group, root) for group in groups]
+            results = [future.result() for future in futures]
+        return max(results)
+
+
+def run_suites(reference, suites, artifacts):
+    timings = []
     failures = []
     for suite in suites:
+        started = time.monotonic()
         print(f"RUN {suite.name}", flush=True)
         try:
             if suite.prerequisite or suite.withdrawal:
@@ -81,6 +126,17 @@ def main():
                 raise ValueError(missing)
             with ExitStack() as stack:
                 env = dict(os.environ)
+                if suite.name.startswith("native-host-"):
+                    # Distinct file apps share only this job's incremental build tree.
+                    env["CONFLUXOR_CI_NATIVE_ARTIFACTS"] = str(artifacts / "native")
+                if suite.name.startswith("portable-"):
+                    # Only reference projects are incremental. The entry project
+                    # changes source, assembly name and references on every call.
+                    for subtree in ("obj", "bin"):
+                        entry = artifacts / subtree / "PortableEntryPoint"
+                        if entry.exists():
+                            shutil.rmtree(entry)
+                    env["CONFLUXOR_CI_P2_ARTIFACTS"] = str(artifacts)
                 if sys.platform == "darwin" and suite.name in reference.MACOS_PRIVATE_GIT_SCRATCH:
                     env["TMPDIR"] = stack.enter_context(tempfile.TemporaryDirectory(
                         prefix="confluxor-ci-", dir="/private/tmp"))
@@ -94,6 +150,13 @@ def main():
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failures.append(suite.name)
             print(f"FAIL {suite.name}: {error}", flush=True)
+        finally:
+            timings.append((time.monotonic() - started, suite.name))
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as report:
+            print("### Host suite durations", file=report)
+            for elapsed, name in sorted(timings, reverse=True):
+                print(f"- {elapsed:.1f}s {name}", file=report)
     print(f"CI registered host suites: {len(suites)-len(failures)} passed, "
           f"{len(failures)} failed or unavailable; {len(suites)} applicable", flush=True)
     if failures:

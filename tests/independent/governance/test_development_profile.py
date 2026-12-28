@@ -86,6 +86,26 @@ class DevelopmentProfileTests(unittest.TestCase):
         for path, expected in development.strict_baseline_hashes(manifest).items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), expected, path)
 
+    def test_owner_approved_replacements_fail_closed_on_any_alteration(self):
+        manifest = json.loads((ROOT / 'governance/strict-v1/baseline.json').read_text())
+        approved = manifest['ownerApprovedReplacements']
+        effective = development.strict_baseline_hashes(manifest)
+        self.assertEqual(set(approved), {
+            'governance/integrity.py', 'governance/github_gate.py',
+            '.github/workflows/test-integrity.yml', '.github/workflows/offline-regression.yml',
+        })
+        for path, entry in approved.items():
+            self.assertEqual(effective[path], entry['sha256'])
+            for key in ('sha256', 'predecessorSha256'):
+                changed = json.loads(json.dumps(manifest))
+                changed['ownerApprovedReplacements'][path][key] = '0' * 64
+                with self.assertRaises(ValueError):
+                    development.strict_baseline_hashes(changed)
+        changed = json.loads(json.dumps(manifest))
+        changed['ownerApprovedReplacements'].pop('governance/integrity.py')
+        with self.assertRaises(ValueError):
+            development.strict_baseline_hashes(changed)
+
     def test_strict_requires_independent_exact_candidate_receipt(self):
         self.profile['profile'] = 'strict'
         self.write_profile()

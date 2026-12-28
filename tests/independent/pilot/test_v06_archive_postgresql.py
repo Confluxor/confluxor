@@ -124,7 +124,7 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         runtime_env = {**self.env, "CONFLUXOR_SECRET_TEST_RUNTIME": self.password}
         applied = self.command("dotnet", str(self.database_operations), "migrate", str(config), "apply",
                                "--environment", "test", "--allow-migration", env=migration_env)
-        self.assertEqual([1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053], [row["Id"] for row in json.loads(applied.stdout)["committed"]])
+        self.assertEqual([1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061], [row["Id"] for row in json.loads(applied.stdout)["committed"]])
         verified = self.command("dotnet", str(self.database_operations), "check-test-runtime", str(config),
                                 env=runtime_env)
         self.assertIn("Portable test runtime identity", verified.stdout)
@@ -191,6 +191,11 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         with tarfile.open(recovered[1], "r") as tar:
             tar.extractall(restore, filter="data")
         cls.artifacts = restore / "artifacts"
+        # The data filter discards directory modes. Restore private custody
+        # before the driver opens the recovered store, without following links.
+        if cls.artifacts.is_symlink() or not cls.artifacts.is_dir():
+            raise ValueError("Expected a real restored artifact directory")
+        cls.artifacts.chmod(0o700)
         self.assertEqual(hashes, {p.relative_to(self.artifacts): archive.digest(p)
                                   for p in self.artifacts.rglob("*") if p.is_file()})
         for role in ("t07_pilot_runtime", "t07_pilot_migrator"):
@@ -228,6 +233,11 @@ class EncryptedPilotRecovery(pilot.PilotPostgreSqlRehearsal):
         with tarfile.open(recovered[1], "r") as tar:
             tar.extractall(rollback, filter="data")
         cls.artifacts = rollback / "artifacts"
+        # The data filter discards directory modes. Restore private custody
+        # before the driver opens the recovered store, without following links.
+        if cls.artifacts.is_symlink() or not cls.artifacts.is_dir():
+            raise ValueError("Expected a real restored artifact directory")
+        cls.artifacts.chmod(0o700)
         self.prior_phase("restored")
         self.assertEqual(historical_digest, archive.digest(historical))
         self.assertEqual(expected_digest, archive.digest(expected))

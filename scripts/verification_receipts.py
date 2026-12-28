@@ -55,6 +55,7 @@ FOCUSED_RECEIPT = re.compile(
 )
 FOCUSED_OBSERVATION = re.compile(
     r"installed-artifact (?:worker|cli) sha256=[0-9a-f]{64}"
+    r"|v08-publication ms=[0-9]{1,6} bases=[0-9]{1,4} pushes=[0-9]{1,4} drafts=[0-9]{1,4}"
     r"|v08-admission-case-passed (?:test_at04_portal_exact_intent|test_at05_github_trigger_replay|test_at07_cross_project_repository_isolation)"
     r"|v08-execution-boundary-case-passed (?:test_at08_parallel_authors_and_protected_regression|test_at10_unauthorized_effect_denials)"
     r"|v08-recovery-case-passed (?:test_at09_interruption_matrix|test_at11_restore_and_operations)"
