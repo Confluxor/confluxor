@@ -1,8 +1,6 @@
 # Contributing
 
-The active [private V1 development profile](docs/development/private-v1.md) grants
-standing routine engineering and private integration authority. Follow its retained
-safety boundaries and mandatory strict-governance restoration gate before release.
+The primary repository is [Confluxor/confluxor](https://github.com/Confluxor/confluxor). It is public pre-release source, not a released product. Work on an issue-specific branch and submit a PR to the target agreed with the maintainer. Do not push directly to `main` or `dev`. Obtain independent review, satisfy the actual required CI checks and applicable CLA verification, and leave merging to the authorized maintainer. Do not bypass protected checks. The [former private V1 development profile](docs/development/private-v1.md) is historical authority, not public contributor permission. See [current status](docs/current-status.md) for the separate governance restoration and release gates.
 
 Read [AGENTS.md](AGENTS.md), the [canonical context](docs/project-context.md), the [architecture](docs/architecture/overview.md), and the relevant phase and ADR before making changes. Use a stable .NET 10.0 SDK and keep provider-specific and platform-specific behaviour behind the contracts in [Confluxor.Core](src/Confluxor.Core/ProviderContracts.cs).
 

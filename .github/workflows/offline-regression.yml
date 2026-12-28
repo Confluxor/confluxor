@@ -1,25 +1,41 @@
 name: Offline verification
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A superseded PR head cannot satisfy strict required checks.
+concurrency:
+  group: offline-verification-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
 jobs:
-  regression:
-    name: Orchestrix offline regression
-    runs-on: macos-15
-    timeout-minutes: 25
+  scope:
+    name: Verify change scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      level: ${{ steps.plan.outputs.level }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - run: bash scripts/verify-milestone-offline.sh
+          fetch-depth: 2
+      - run: python3 -I -B scripts/ci-scope-tests.py
+      - id: plan
+        run: python3 -I -B scripts/ci-scope.py
 
+  # Level 1. The separate trusted GitHub App and CLA rules stay authoritative.
   architecture:
     name: Orchestrix Core dependencies
     runs-on: ubuntu-24.04
@@ -28,64 +44,877 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3 -I -B governance/architecture.py src/Confluxor.Core/Confluxor.Core.csproj
 
-  independent-tests:
-    name: Orchestrix independent tests
+  governance:
+    name: Level 1 governance
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 30 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Run isolated test files
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Establish disposable owner-private engineering custody
+        shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(tests/independent/*/test_*.py)
-          test "${#files[@]}" -gt 0
-          for file in "${files[@]}"; do
-            python3 -I -B "$file"
-          done
+          root="$(pwd -P)"
+          test "$root" = "$(realpath "$GITHUB_WORKSPACE")"
+          chmod 0700 "$root"
+          python3 -I -B scripts/engineering_custody.py --root "$root" --path "$root" --path "$root/.git"
+          echo "CONFLUXOR_ENGINEERING_CUSTODY=$root" >> "$GITHUB_ENV"
+      - run: python3 -I -B scripts/ci-registered-independent.py governance
 
-  portable-host:
-    name: Orchestrix portable host (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  # Level 2. Base regression on both targets.
+  regression:
+    name: Orchestrix offline regression
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || 'macos-15' }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 90 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
+      - name: Register the isolated runner's .NET installation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DOTNET_ROOT:-}"
+          test -x "$DOTNET_ROOT/dotnet"
+          case "$(uname -m)" in
+            arm64) architecture=arm64 ;;
+            x86_64) architecture=x64 ;;
+            *) exit 1 ;;
+          esac
+          # Child-process tests deliberately clear their environment. Register the
+          # exact SDK path for apphost discovery on this disposable runner.
+          sudo install -d -m 0755 /etc/dotnet
+          printf '%s\n' "$DOTNET_ROOT" | sudo tee "/etc/dotnet/install_location_$architecture" >/dev/null
+          "$DOTNET_ROOT/dotnet" --list-runtimes
+      - run: bash scripts/verify-milestone-offline.sh
+
+  offline:
+    name: Level 2 independent offline (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 60 }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
+      - name: Establish disposable owner-private engineering custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(pwd -P)"
+          test "$root" = "$(realpath "$GITHUB_WORKSPACE")"
+          chmod 0700 "$root"
+          python3 -I -B scripts/engineering_custody.py --root "$root" --path "$root" --path "$root/.git"
+          echo "CONFLUXOR_ENGINEERING_CUSTODY=$root" >> "$GITHUB_ENV"
+      - run: python3 -I -B scripts/ci-registered-independent.py offline --shard-index ${{ matrix.shard }} --shard-count 4
+
+  # Level 3. Targeted PR checks and complete nightly/manual qualification.
+  integration:
+    needs: scope
     env:
+      CONFLUXOR_CI_LEVEL: ${{ needs.scope.outputs.level }}
+    name: Level 3 integration (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 180 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.scope.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
+      - name: Prepare PostgreSQL 17 disposable fixture (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            # Ubuntu 24.04's default repositories do not provide PostgreSQL 17.
+            # Use the signed upstream PGDG repository for both amd64 and arm64.
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+            sudo install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f "$key"
+            printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/confluxor-pgdg.list >/dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-17
+          fi
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/initdb --version
+      - name: Prepare locked browser and portal dependencies
+        if: matrix.shard == 0 || (matrix.shard >= 7 && matrix.shard != 13 && matrix.shard != 15)
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/browser_tools.py --install
+          npm ci --ignore-scripts --no-fund --prefix frontend/portal
+          echo "PLAYWRIGHT_MODULE=$GITHUB_WORKSPACE/diagnostics/browser-tools/node_modules/playwright" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/diagnostics/browser-tools/browsers" >> "$GITHUB_ENV"
+      - name: Establish disposable owner-private engineering custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(pwd -P)"
+          test "$root" = "$(realpath "$GITHUB_WORKSPACE")"
+          chmod 0700 "$root"
+          python3 -I -B scripts/engineering_custody.py --root "$root" --path "$root" --path "$root/.git"
+          echo "CONFLUXOR_ENGINEERING_CUSTODY=$root" >> "$GITHUB_ENV"
+      - name: Prepare the rootless Linux CLI verifier fixture
+        if: matrix.shard < 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dockerd-rootless.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+            # The rootless extras are distributed by Docker, not Ubuntu's archive.
+            sudo install -d -m 0755 /etc/apt/keyrings
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+            sudo install -m 0644 "$key" /etc/apt/keyrings/docker.asc
+            rm -f "$key"
+            printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/confluxor-docker.list >/dev/null
+            sudo apt-get update
+            # Replace distro engine packages only on this disposable CI runner.
+            # Do not relax AppArmor, user namespace or Docker containment checks.
+            conflicts=()
+            for package in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
+              if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
+                conflicts+=("$package")
+              fi
+            done
+            if [ "${#conflicts[@]}" -gt 0 ]; then
+              sudo apt-get remove -y "${conflicts[@]}"
+            fi
+            sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap docker-buildx-plugin
+          fi
+          # Rootless resource limits require cgroup v2 and a systemd user service.
+          # A detached daemon can silently ignore the limits, so fail closed.
+          uid="$(id -u)"
+          sudo install -d -m 0755 /etc/systemd/system/user@.service.d
+          printf '%s\n' '[Service]' 'Delegate=cpu cpuset io memory pids' | sudo tee /etc/systemd/system/user@.service.d/confluxor-delegate.conf >/dev/null
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$uid.service"
+          # The unit drop-in is Docker's supported delegation mechanism. Runtime
+          # systemctl set-property DelegateControllers is not supported on Noble.
+          controller_file="/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
+          if ! grep -qw cpu "$controller_file"; then
+            # Only restart the disposable user manager if it cannot kill this CI job.
+            if grep -Fq "/user@$uid.service/" /proc/self/cgroup; then
+              echo "Runner is inside the user manager; cannot safely restart it." >&2
+              exit 1
+            fi
+            sudo systemctl restart "user@$uid.service"
+          fi
+          controllers="$(cat "$controller_file")"
+          for resource in cpu memory pids; do
+            printf '%s\n' "$controllers" | tr ' ' '\n' | grep -qx "$resource"
+          done
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+          unset DOCKER_CONTEXT
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker.service
+          for attempt in $(seq 1 60); do
+            if docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -qx 'name=rootless'; then
+              break
+            fi
+            sleep 2
+          done
+          if ! docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'; then
+            journalctl --user -u docker.service --no-pager -n 100 || true
+            exit 1
+          fi
+          test "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = 'systemd 2'
+          controllers="$(cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers")"
+          for resource in cpu memory pids; do
+            printf '%s\n' "$controllers" | tr ' ' '\n' | grep -qx "$resource"
+          done
+          docker info --format 'Rootless containment: {{.CgroupDriver}} cgroup v{{.CgroupVersion}}'
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          docker pull "$sdk" &
+          sdk_pid=$!
+          docker pull "$browser_image"
+          wait "$sdk_pid"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+          image="$(cat "$output/image-id.txt")"
+          # Verify the actual kernel-enforced resource limits, not just Docker's
+          # echo of requested HostConfig. Use the same restrictions as the backend.
+          docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges --user=65532:65532 --pids-limit=64 \
+            --memory=512m --memory-swap=512m --cpus=1 --no-healthcheck --log-driver=none \
+            --restart=no --ipc=none --ulimit=core=0 --env=HOME=/workspace --env=TMPDIR=/workspace \
+            --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
+            --workdir=/workspace --entrypoint=/usr/bin/timeout "$image" --signal=KILL 90s \
+            /bin/sh -ec 'test "$(cat /sys/fs/cgroup/memory.max)" = 536870912
+              test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+              test "$(cat /sys/fs/cgroup/pids.max)" = 64
+              read -r quota period < /sys/fs/cgroup/cpu.max
+              test "$quota" = "$period"
+              printf "Verified cgroup containment\n"
+              python3 -I -B -c "assert 2 + 2 == 4"'
+          # Diagnostic fixture with the exact unchanged successful source and
+          # backend container constraints. Docker's direct output makes failures
+          # visible instead of hiding them behind incomplete product evidence.
+          fixture="$(mktemp -d "$RUNNER_TEMP/confluxor-compile-fixture.XXXXXXXX")"
+          mkdir -p "$fixture/tools/ConfluxorCli"
+          printf '%s' 'internal sealed class VerifierFixture { }' > "$fixture/tools/ConfluxorCli/VerifierFixture.cs"
+          tar -C "$fixture" -cf - tools/ConfluxorCli/VerifierFixture.cs | docker run --rm --interactive \
+            --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --user=65532:65532 --pids-limit=64 --memory=512m --memory-swap=512m --cpus=1 \
+            --no-healthcheck --log-driver=none --restart=no --ipc=none --ulimit=core=0 \
+            --env=HOME=/workspace --env=TMPDIR=/workspace \
+            --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
+            --workdir=/workspace --entrypoint=/usr/bin/timeout "$image" --signal=KILL 90s \
+            /bin/sh -ec 'umask 077; /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125; exec /opt/verify-cli'
+          if [ "${{ matrix.shard }}" = 1 ]; then
+            # Probe the same protected build under the backend limits with synthetic inputs.
+            mkdir "$fixture/src"
+            printf '%s\n' 'static class Bounds { public static bool Includes(int x,int a,int b) => a <= x && x < b; }' > "$fixture/src/Bounds.cs"
+            printf '%s\n' 'static class Rules { public static int Twice(int x) => 2*x; }' > "$fixture/src/Rules.cs"
+            check="$(python3 -I -B -c 'import ast; p=ast.parse(open("tests/independent/v08/test_execution_journeys.py").read()); print(next(ast.literal_eval(n.value) for n in p.body if isinstance(n,ast.Assign) and getattr(n.targets[0],"id",None)=="_DOTNET_CHECK"))')"
+            tar -C "$fixture" -cf - src | docker run --rm --interactive \
+              --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+              --user=65532:65532 --pids-limit=64 --memory=512m --memory-swap=512m --cpus=1 \
+              --no-healthcheck --log-driver=none --restart=no --ipc=none --ulimit=core=0 \
+              --env=HOME=/workspace --env=TMPDIR=/workspace \
+              --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
+              --workdir=/workspace --entrypoint=/usr/bin/timeout "$sdk" --signal=KILL 90s \
+              /bin/sh -ec 'umask 077; /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125; exec /bin/sh -eu -c "$1"' probe "$check"
+          fi
+          rm -r "$fixture"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
+      - run: python3 -I -B scripts/ci-registered-independent.py integration --shard-index ${{ matrix.shard }} --shard-count 16
+
+  qualified:
+    needs: [scope, architecture, governance, offline, regression]
+    if: github.event_name != 'pull_request' && needs.scope.outputs.level == 'full'
+    name: Level 3 qualified journeys (${{ matrix.shard }})
+    runs-on: macos-15
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
+      - name: Establish disposable owner-private engineering custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(pwd -P)"
+          test "$root" = "$(realpath "$GITHUB_WORKSPACE")"
+          chmod 0700 "$root"
+          python3 -I -B scripts/engineering_custody.py --root "$root" --path "$root" --path "$root/.git"
+          echo "CONFLUXOR_ENGINEERING_CUSTODY=$root" >> "$GITHUB_ENV"
+      - name: Register the isolated runner's .NET installation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DOTNET_ROOT:-}"
+          test -x "$DOTNET_ROOT/dotnet"
+          case "$(uname -m)" in
+            arm64) architecture=arm64 ;;
+            x86_64) architecture=x64 ;;
+            *) exit 1 ;;
+          esac
+          # Child-process tests deliberately clear their environment. Register the
+          # exact SDK path for apphost discovery on this disposable runner.
+          sudo install -d -m 0755 /etc/dotnet
+          printf '%s\n' "$DOTNET_ROOT" | sudo tee "/etc/dotnet/install_location_$architecture" >/dev/null
+          "$DOTNET_ROOT/dotnet" --list-runtimes
+      - name: Prepare PostgreSQL 17 disposable fixture (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg=""
+          for dir in "$(brew --prefix)/opt/postgresql@17/bin" /Library/PostgreSQL/17/bin /Applications/Postgres.app/Contents/Versions/17/bin; do
+            if test -x "$dir/initdb" && test -x "$dir/pg_ctl" && test -x "$dir/psql" && "$dir/initdb" --version | grep -q ' 17\.'; then
+              pg="$dir"
+              break
+            fi
+          done
+          if test -z "$pg"; then
+            brew install postgresql@17
+            pg="$(brew --prefix postgresql@17)/bin"
+          fi
+          "$pg/initdb" --version | grep ' 17\.'
+          echo "$pg" >> "$GITHUB_PATH"
+      - name: Prepare the isolated macOS Linux-engine fixture
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Do not use the runner's host Docker context or expose host files.
+          # On Apple Silicon hosted runners nested virtualization is unavailable;
+          # a foreign-architecture QEMU VM uses software emulation instead.
+          brew install lima qemu docker docker-buildx
+          if [ "$(uname -m)" = arm64 ]; then brew install lima-additional-guestagents; fi
+          export LIMA_HOME="$(mktemp -d /private/tmp/cf-lima.XXXXXXXX)"
+          echo "LIMA_HOME=$LIMA_HOME" >> "$GITHUB_ENV"
+          unset SSH_AUTH_SOCK DOCKER_CONTEXT
+          case "$(uname -m)" in
+            arm64) guest_arch=x86_64 ;;
+            x86_64) guest_arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          limactl start --timeout=30m --name=confluxor-ci --vm-type=qemu --arch="$guest_arch" \
+            --cpus=2 --memory=4 --disk=20 --mount-none --tty=false template:docker
+          socket="$(limactl list confluxor-ci --format '{{.Dir}}')/sock/docker.sock"
+          test -S "$socket"
+          export DOCKER_HOST="unix://$socket"
+          export DOCKER_CONFIG="$(mktemp -d /private/tmp/cf-docker.XXXXXXXX)"
+          mkdir -m 700 "$DOCKER_CONFIG/cli-plugins"
+          buildx="$(brew --prefix)/lib/docker/cli-plugins/docker-buildx"
+          test -x "$buildx"
+          ln -s "$buildx" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
+          test "$(docker info --format '{{.OSType}}')" = linux
+          docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'
+          docker buildx version
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          postgres_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.POSTGRES_IMAGE)')"
+          docker pull "$sdk" &
+          sdk_pid=$!
+          docker pull "$browser_image"
+          wait "$sdk_pid"
+          docker pull "$postgres_image"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$socket" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
+      - name: Run isolated qualified journeys
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/diagnostics"
+          export CONFLUXOR_QUALIFIED_FIXTURE_CUSTODY="$(mktemp -d "$GITHUB_WORKSPACE/diagnostics/qualified.XXXXXXXX")"
+          python3 -I -B scripts/ci-registered-independent.py qualified --shard-index ${{ matrix.shard }} --shard-count 8
+      - name: Dispose of the job-owned macOS engine
+        if: ${{ always() && runner.os == 'macOS' && env.LIMA_HOME != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$LIMA_HOME" in
+            /private/tmp/cf-lima.*) ;;
+            *) exit 1 ;;
+          esac
+          if limactl list --format '{{.Name}}' | grep -qx confluxor-ci; then
+            limactl stop --force confluxor-ci
+            limactl delete --force confluxor-ci
+          fi
+
+
+  portable-host:
+    needs: scope
+    if: github.base_ref == 'main' || needs.scope.outputs.level == 'full' || needs.scope.outputs.level == 'main'
+    name: Orchestrix portable host (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 90 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]' || '["macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]') }}
+    env:
+      CONFLUXOR_HOST_SCOPE: ${{ github.event_name != 'pull_request' && needs.scope.outputs.level == 'full' && 'full' || 'smoke' }}
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            **/*.csproj
+            **/*.props
+            **/*.targets
+            **/packages.lock.json
+            **/NuGet.Config
           dotnet-version: '10.0.x'
+      - name: Register the isolated runner's .NET installation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DOTNET_ROOT:-}"
+          test -x "$DOTNET_ROOT/dotnet"
+          case "$(uname -m)" in
+            arm64) architecture=arm64 ;;
+            x86_64) architecture=x64 ;;
+            *) exit 1 ;;
+          esac
+          # Child-process tests deliberately clear their environment. Register the
+          # exact SDK path for apphost discovery on this disposable runner.
+          sudo install -d -m 0755 /etc/dotnet
+          printf '%s\n' "$DOTNET_ROOT" | sudo tee "/etc/dotnet/install_location_$architecture" >/dev/null
+          "$DOTNET_ROOT/dotnet" --list-runtimes
+      - name: Prepare PostgreSQL 17 disposable fixture (Linux)
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            # Ubuntu 24.04's default repositories do not provide PostgreSQL 17.
+            # Use the signed upstream PGDG repository for both amd64 and arm64.
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+            sudo install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f "$key"
+            printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/confluxor-pgdg.list >/dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-17
+          fi
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/initdb --version
+      - name: Prepare PostgreSQL 17 disposable fixture (macOS)
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg=""
+          for dir in "$(brew --prefix)/opt/postgresql@17/bin" /Library/PostgreSQL/17/bin /Applications/Postgres.app/Contents/Versions/17/bin; do
+            if test -x "$dir/initdb" && test -x "$dir/pg_ctl" && test -x "$dir/psql" && "$dir/initdb" --version | grep -q ' 17\.'; then
+              pg="$dir"
+              break
+            fi
+          done
+          if test -z "$pg"; then
+            brew install postgresql@17
+            pg="$(brew --prefix postgresql@17)/bin"
+          fi
+          "$pg/initdb" --version | grep ' 17\.'
+          echo "$pg" >> "$GITHUB_PATH"
+      - name: Prepare the rootless Linux CLI verifier fixture
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dockerd-rootless.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+            # The rootless extras are distributed by Docker, not Ubuntu's archive.
+            sudo install -d -m 0755 /etc/apt/keyrings
+            key="$(mktemp)"
+            curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg -o "$key"
+            test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+            sudo install -m 0644 "$key" /etc/apt/keyrings/docker.asc
+            rm -f "$key"
+            printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/confluxor-docker.list >/dev/null
+            sudo apt-get update
+            # Replace distro engine packages only on this disposable CI runner.
+            # Do not relax AppArmor, user namespace or Docker containment checks.
+            conflicts=()
+            for package in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
+              if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
+                conflicts+=("$package")
+              fi
+            done
+            if [ "${#conflicts[@]}" -gt 0 ]; then
+              sudo apt-get remove -y "${conflicts[@]}"
+            fi
+            sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap docker-buildx-plugin
+          fi
+          # Rootless resource limits require cgroup v2 and a systemd user service.
+          # A detached daemon can silently ignore the limits, so fail closed.
+          uid="$(id -u)"
+          sudo install -d -m 0755 /etc/systemd/system/user@.service.d
+          printf '%s\n' '[Service]' 'Delegate=cpu cpuset io memory pids' | sudo tee /etc/systemd/system/user@.service.d/confluxor-delegate.conf >/dev/null
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$uid.service"
+          # The unit drop-in is Docker's supported delegation mechanism. Runtime
+          # systemctl set-property DelegateControllers is not supported on Noble.
+          controller_file="/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
+          if ! grep -qw cpu "$controller_file"; then
+            # Only restart the disposable user manager if it cannot kill this CI job.
+            if grep -Fq "/user@$uid.service/" /proc/self/cgroup; then
+              echo "Runner is inside the user manager; cannot safely restart it." >&2
+              exit 1
+            fi
+            sudo systemctl restart "user@$uid.service"
+          fi
+          controllers="$(cat "$controller_file")"
+          for resource in cpu memory pids; do
+            printf '%s\n' "$controllers" | tr ' ' '\n' | grep -qx "$resource"
+          done
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+          unset DOCKER_CONTEXT
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker.service
+          for attempt in $(seq 1 60); do
+            if docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -qx 'name=rootless'; then
+              break
+            fi
+            sleep 2
+          done
+          if ! docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'; then
+            journalctl --user -u docker.service --no-pager -n 100 || true
+            exit 1
+          fi
+          test "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = 'systemd 2'
+          controllers="$(cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers")"
+          for resource in cpu memory pids; do
+            printf '%s\n' "$controllers" | tr ' ' '\n' | grep -qx "$resource"
+          done
+          docker info --format 'Rootless containment: {{.CgroupDriver}} cgroup v{{.CgroupVersion}}'
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          docker pull "$sdk" &
+          sdk_pid=$!
+          docker pull "$browser_image"
+          wait "$sdk_pid"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+          image="$(cat "$output/image-id.txt")"
+          # Verify the actual kernel-enforced resource limits, not just Docker's
+          # echo of requested HostConfig. Use the same restrictions as the backend.
+          docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges --user=65532:65532 --pids-limit=64 \
+            --memory=512m --memory-swap=512m --cpus=1 --no-healthcheck --log-driver=none \
+            --restart=no --ipc=none --ulimit=core=0 --env=HOME=/workspace --env=TMPDIR=/workspace \
+            --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
+            --workdir=/workspace --entrypoint=/usr/bin/timeout "$image" --signal=KILL 90s \
+            /bin/sh -ec 'test "$(cat /sys/fs/cgroup/memory.max)" = 536870912
+              test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+              test "$(cat /sys/fs/cgroup/pids.max)" = 64
+              read -r quota period < /sys/fs/cgroup/cpu.max
+              test "$quota" = "$period"
+              printf "Verified cgroup containment\n"
+              python3 -I -B -c "assert 2 + 2 == 4"'
+          # Diagnostic fixture with the exact unchanged successful source and
+          # backend container constraints. Docker's direct output makes failures
+          # visible instead of hiding them behind incomplete product evidence.
+          fixture="$(mktemp -d "$RUNNER_TEMP/confluxor-compile-fixture.XXXXXXXX")"
+          mkdir -p "$fixture/tools/ConfluxorCli"
+          printf '%s' 'internal sealed class VerifierFixture { }' > "$fixture/tools/ConfluxorCli/VerifierFixture.cs"
+          tar -C "$fixture" -cf - tools/ConfluxorCli/VerifierFixture.cs | docker run --rm --interactive \
+            --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --user=65532:65532 --pids-limit=64 --memory=512m --memory-swap=512m --cpus=1 \
+            --no-healthcheck --log-driver=none --restart=no --ipc=none --ulimit=core=0 \
+            --env=HOME=/workspace --env=TMPDIR=/workspace \
+            --tmpfs=/workspace:rw,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532 \
+            --workdir=/workspace --entrypoint=/usr/bin/timeout "$image" --signal=KILL 90s \
+            /bin/sh -ec 'umask 077; /bin/tar -xf - --no-same-owner --no-same-permissions || exit 125; exec /opt/verify-cli'
+          rm -r "$fixture"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
+      - name: Prepare the isolated macOS Linux-engine fixture
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Do not use the runner's host Docker context or expose host files.
+          # On Apple Silicon hosted runners nested virtualization is unavailable;
+          # a foreign-architecture QEMU VM uses software emulation instead.
+          brew install lima qemu docker docker-buildx
+          if [ "$(uname -m)" = arm64 ]; then brew install lima-additional-guestagents; fi
+          export LIMA_HOME="$(mktemp -d /private/tmp/cf-lima.XXXXXXXX)"
+          echo "LIMA_HOME=$LIMA_HOME" >> "$GITHUB_ENV"
+          unset SSH_AUTH_SOCK DOCKER_CONTEXT
+          case "$(uname -m)" in
+            arm64) guest_arch=x86_64 ;;
+            x86_64) guest_arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          limactl start --timeout=30m --name=confluxor-ci --vm-type=qemu --arch="$guest_arch" \
+            --cpus=2 --memory=4 --disk=20 --mount-none --tty=false template:docker
+          socket="$(limactl list confluxor-ci --format '{{.Dir}}')/sock/docker.sock"
+          test -S "$socket"
+          export DOCKER_HOST="unix://$socket"
+          export DOCKER_CONFIG="$(mktemp -d /private/tmp/cf-docker.XXXXXXXX)"
+          mkdir -m 700 "$DOCKER_CONFIG/cli-plugins"
+          buildx="$(brew --prefix)/lib/docker/cli-plugins/docker-buildx"
+          test -x "$buildx"
+          ln -s "$buildx" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
+          test "$(docker info --format '{{.OSType}}')" = linux
+          docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -qx 'name=rootless'
+          docker buildx version
+          sdk='mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71'
+          browser_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.LOCAL_VERIFIER)')"
+          postgres_image="$(python3 -I -B -c 'import sys; sys.path.insert(0, "scripts"); import v1_reference_extensions as r; print(r.POSTGRES_IMAGE)')"
+          docker pull "$sdk" &
+          sdk_pid=$!
+          docker pull "$browser_image"
+          wait "$sdk_pid"
+          docker pull "$postgres_image"
+          output="$(mktemp -d "$RUNNER_TEMP/confluxor-cli-image.XXXXXXXX")/verifier"
+          bash scripts/distribution/prepare-cli-verifier.sh "$output" "$sdk" "$browser_image"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_V08_DOCKER_SOCKET=$socket" >> "$GITHUB_ENV"
+          echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
       - name: Record .NET SDK and process architecture
         run: dotnet --info
       - name: Portable policy and configuration (Unix)
-        if: runner.os != 'Windows'
+        if: ${{ success() && runner.os != 'Windows' }}
         run: |
-          python3 -I -B scripts/check-portable.py tests
-          python3 -I -B scripts/check-portable-p2.py
-          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
-          python3 -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+          status=0
+          python3 -I -B scripts/check-portable.py tests || status=1
+          python3 -I -B scripts/ci-registered-host.py || status=1
+          configs=(docs/deployment/examples/portable-postgresql-test.json docs/deployment/examples/portable.json)
+          if [[ "$RUNNER_OS" = macOS ]]; then configs+=(config/providers.json); fi
+          python3 -I -B scripts/check-portable.py check-many "${configs[@]}" || status=1
+          exit "$status"
       - name: Portable policy and configuration (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ success() && runner.os == 'Windows' }}
         run: |
-          python -I -B scripts/check-portable.py tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B scripts/check-portable-p2.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
-      - name: Legacy reference profile (macOS)
-        if: runner.os == 'macOS'
-        run: python3 -I -B scripts/check-portable.py check config/providers.json
+          $ErrorActionPreference = 'Stop'
+          $status = 0
+          $fixture = $null
+          $image = $null
+          $diskScript = $null
+          $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+          $trusted = @($user.Value, 'S-1-5-18', 'S-1-5-32-544')
+          # Do not relax the application's WindowsManagementStorage ACL checks.
+          # Find a local NTFS root that cannot be replaced by an untrusted SID.
+          function Test-TrustedRoot([string]$path) {
+            $acl = Get-Acl -LiteralPath $path
+            $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+            Write-Host "NTFS fixture root $path owner=$($raw.Owner.Value)"
+            if ($null -eq $raw.Owner -or $raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl) { return $false }
+            $replace = [int]([Security.AccessControl.FileSystemRights]::Delete -bor
+              [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+              [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+              [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+              [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+              [Security.AccessControl.FileSystemRights]::TakeOwnership) -bor 0x50000000
+            foreach ($ace in $raw.DiscretionaryAcl) {
+              if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { return $false }
+              if ($ace.AceQualifier -eq 'AccessDenied') { continue }
+              if ($ace.AceQualifier -ne 'AccessAllowed') { return $false }
+              if ($ace.SecurityIdentifier.Value -in $trusted -or
+                ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly)) { continue }
+              if ($ace.AccessMask -band $replace) { return $false }
+            }
+            return $true
+          }
+          function Set-PrivateFixtureAcl([string]$path) {
+            $acl = [Security.AccessControl.DirectorySecurity]::new()
+            $acl.SetOwner($user)
+            $acl.SetAccessRuleProtection($true, $false)
+            foreach ($sid in ($trusted | Select-Object -Unique)) {
+              $identity = [Security.Principal.SecurityIdentifier]::new($sid)
+              $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+                $identity, [Security.AccessControl.FileSystemRights]::FullControl,
+                [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+                [Security.AccessControl.PropagationFlags]::None,
+                [Security.AccessControl.AccessControlType]::Allow)
+              $acl.AddAccessRule($rule)
+            }
+            Set-Acl -LiteralPath $path -AclObject $acl
+            $raw = [Security.AccessControl.RawSecurityDescriptor]::new(
+              (Get-Acl -LiteralPath $path).GetSecurityDescriptorBinaryForm(), 0)
+            if ($raw.Owner.Value -ne $user.Value -or $null -eq $raw.DiscretionaryAcl -or
+              $raw.DiscretionaryAcl.Count -ne @($trusted | Select-Object -Unique).Count) {
+              throw "Private fixture ACL did not persist: $path"
+            }
+            foreach ($ace in $raw.DiscretionaryAcl) {
+              if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or
+                $ace.AceQualifier -ne 'AccessAllowed' -or $ace.SecurityIdentifier.Value -notin $trusted) {
+                throw "Unexpected private fixture ACE: $path"
+              }
+            }
+            if (-not (Test-TrustedRoot $path)) { throw "Untrusted fixture ACL: $path" }
+          }
+          try {
+            $root = $null
+            foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+              if ($drive.IsReady -and $drive.DriveType -eq 'Fixed' -and $drive.DriveFormat -eq 'NTFS' -and
+                $drive.AvailableFreeSpace -gt 4GB -and (Test-TrustedRoot $drive.RootDirectory.FullName)) {
+                $root = $drive.RootDirectory.FullName
+                break
+              }
+            }
+            if (-not $root) {
+              # Hosted images may have an untrusted system-volume root. Only
+              # format a freshly created, explicitly identified job-owned VHDX.
+              $image = Join-Path $env:RUNNER_TEMP ("confluxor-ci-" + [guid]::NewGuid() + ".vhdx")
+              $diskScript = "$image.txt"
+              if (Test-Path -LiteralPath $image) { throw "Fixture image already exists" }
+              @("create vdisk file=""$image"" maximum=8192 type=expandable",
+                "select vdisk file=""$image""", "attach vdisk") | Set-Content -LiteralPath $diskScript -Encoding ascii
+              diskpart /s $diskScript
+              if ($LASTEXITCODE -ne 0) { throw "Unable to create job-owned fixture disk" }
+              $disk = @(Get-DiskImage -ImagePath $image | Get-Disk)
+              if ($disk.Count -ne 1 -or $disk[0].IsBoot -or $disk[0].IsSystem -or
+                $disk[0].PartitionStyle -ne 'RAW' -or $disk[0].NumberOfPartitions -ne 0) {
+                throw "Refusing to format any disk other than the new unpartitioned fixture"
+              }
+              $partition = $disk[0] | Initialize-Disk -PartitionStyle GPT -PassThru |
+                New-Partition -AssignDriveLetter -UseMaximumSize
+              $volume = $partition | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'ConfluxorCIFixture' -Confirm:$false
+              if (-not $volume.DriveLetter -or $volume.FileSystem -ne 'NTFS') { throw "Fixture volume not ready" }
+              $root = "$($volume.DriveLetter):\"
+              Set-PrivateFixtureAcl $root
+            }
+            $fixture = Join-Path $root ("Confluxor-CI-" + [guid]::NewGuid())
+            New-Item -ItemType Directory -Path $fixture | Out-Null
+            Set-PrivateFixtureAcl $fixture
+            $env:TEMP = $fixture
+            $env:TMP = $fixture
+            if ([IO.Path]::GetTempPath().TrimEnd('\') -ne $fixture.TrimEnd('\')) {
+              throw ".NET temp path did not select the isolated fixture"
+            }
+            Write-Host "Using verified private NTFS fixture: $fixture"
+            python -I -B scripts/check-portable.py tests
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+            python -I -B scripts/ci-registered-host.py
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+            python -I -B scripts/check-portable.py check docs/deployment/examples/portable-postgresql-test.json
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+            python -I -B scripts/check-portable.py check docs/deployment/examples/portable.json
+            if ($LASTEXITCODE -ne 0) { $status = 1 }
+          } finally {
+            if ($fixture -and (Test-Path -LiteralPath $fixture)) {
+              Remove-Item -LiteralPath $fixture -Recurse -Force
+            }
+            if ($image -and (Test-Path -LiteralPath $image)) {
+              $mounted = Get-DiskImage -ImagePath $image
+              if ($mounted.Attached) { Dismount-DiskImage -ImagePath $image | Out-Null }
+              Remove-Item -LiteralPath $image -Force
+            }
+            if ($diskScript -and (Test-Path -LiteralPath $diskScript)) {
+              Remove-Item -LiteralPath $diskScript -Force
+            }
+          }
+          exit $status
+
+      - name: Run native ingress and installer fixtures
+        if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CONFLUXOR_ENGINEERING_CUSTODY="$(pwd -P)"
+          chmod 0700 "$CONFLUXOR_ENGINEERING_CUSTODY"
+          python3 -I -B scripts/ci-registered-independent.py mac
+      - name: Dispose of the job-owned macOS engine
+        if: ${{ always() && runner.os == 'macOS' && env.LIMA_HOME != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$LIMA_HOME" in
+            /private/tmp/cf-lima.*) ;;
+            *) exit 1 ;;
+          esac
+          if limactl list --format '{{.Name}}' | grep -qx confluxor-ci; then
+            limactl stop --force confluxor-ci
+            limactl delete --force confluxor-ci
+          fi
+
+
+  independent-tests:
+    name: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'Confluxor dev verification' || 'Orchestrix independent tests' }}
+    runs-on: ubuntu-24.04
+    if: ${{ always() }}
+    needs: [scope, architecture, governance, regression, offline, integration, qualified, portable-host]
+    timeout-minutes: 5
+    steps:
+      - name: Enforce the exact verification set for this target
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          TARGET: ${{ github.base_ref }}
+        shell: python
+        run: |
+          import json, os
+          event, target = os.environ["GITHUB_EVENT_NAME"], os.environ["TARGET"]
+          if event == "pull_request" and target not in ("main", "dev"):
+              raise SystemExit("Unknown branch")
+          results = json.loads(os.environ["RESULTS"])
+          level = results["scope"]["outputs"]["level"]
+          if level not in ("dev", "portal", "main", "full"):
+              raise SystemExit("Invalid scope")
+          if (event != "pull_request" and level != "full") or (target == "main" and level not in ("full", "main")):
+              raise SystemExit("Verification scope below target minimum")
+          expected = dict.fromkeys(("scope", "architecture", "governance", "regression", "offline", "integration"), "success")
+          expected["qualified"] = "success" if event in ("schedule", "workflow_dispatch") else "skipped"
+          expected["portable-host"] = "success" if level in ("main", "full") else "skipped"
+          actual = {k: v["result"] for k, v in results.items()}
+          print(level, actual)
+          if actual != expected:
+              raise SystemExit("Verification failed, cancelled, missing or unexpectedly skipped")
+          if event == "workflow_dispatch":
+              print("Full release verification passed for", os.environ["GITHUB_SHA"])

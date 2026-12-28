@@ -15,6 +15,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check")
     check.add_argument("configuration", nargs="?", type=Path)
+    batch = commands.add_parser("check-many")
+    batch.add_argument("configurations", nargs="+", type=Path)
     commands.add_parser("tests")
     options = parser.parse_args()
     dotnet = shutil.which("dotnet")
@@ -36,10 +38,10 @@ def main():
         parser.exit(2, "A stable .NET 10 SDK (10.0.300 or later in the 10.0 line) is required.\n")
 
     project = root / "tools/ConfluxorHost/projects/PortableEntryPoint.csproj"
-    if options.command == "check":
+    if options.command in ("check", "check-many"):
         source = Path("ConfluxorHost.cs")
         arguments = ["check"]
-        if options.configuration is not None:
+        if options.command == "check" and options.configuration is not None:
             arguments.append(options.configuration.absolute())
     else:
         source = Path("verification/MilestonePChecks.cs")
@@ -54,6 +56,14 @@ def main():
             return built.returncode
 
         dll = artifacts / "bin/PortableEntryPoint/debug" / (source.stem + ".dll")
+        if options.command == "check-many":
+            # Share only the compiled binary. Each configuration gets a fresh process.
+            status = 0
+            for configuration in options.configurations:
+                print(f"Checking {configuration}", flush=True)
+                result = run(dll, "check", configuration.absolute())
+                status = status or result.returncode
+            return status
         return run(dll, *arguments).returncode
 
 

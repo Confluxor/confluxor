@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 
@@ -10,6 +11,11 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
 {
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
+
+    partial void AddPracticeArguments(bool rehearsal, Collection<string> arguments, ref bool answers);
+    partial void TakePracticeAnswer(string output);
+    partial void ComposeRequestedPractice(Guid deployment, CancellationToken token, ref Task<bool>? setup);
+    partial void TakePracticeRestart(ref string[]? start, ref Func<CancellationToken, Task>? afterStart);
 
     private string FilePath(string name) => Path.Combine(root, "profile", name);
 

@@ -2,6 +2,8 @@
 
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
+- Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
+
 - Keep the unchanged project copyright notice in `docs/legal/COPYRIGHT` to avoid duplicate GitHub licence detection on development branches. Preserve root-level notices in distributed packages and stage the incorporated base terms in management images.
 
 - Store the unchanged incorporated Apache 2.0 base terms in `docs/legal/LICENSE-BASE.txt` so GitHub presents only the governing custom licence. Preserve root-level legal files in distribution packages and existing grants.
@@ -31,6 +33,8 @@
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.
+  On narrow screens the reporting window's filter list now fills its row, so the apply button
+  no longer wraps when the browser measures that list a few pixels wider.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

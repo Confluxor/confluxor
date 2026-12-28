@@ -1,5 +1,7 @@
 # Owner deployment sequence
 
+> **Repository identity note:** The original operator sequence uses the former repository binding. `Confluxor/confluxor` is now the canonical public source repository; verify the exact current OIDC trust, workflow pin and deployment identity with the owner before any operational action. This documentation update does not migrate trust or authorize a deployment.
+
 This runbook is for a future authorised operator. The target is **https://confluxor.io**, with the existing GoDaddy registration, DNS-only Cloudflare records and a private S3 origin in London. Infrastructure authority, DNS delegation, website publication and V1 product release each have their own decision. The $75 account-wide monthly AWS budget sends alerts and can be exceeded.
 
 | Stage                    | Approval or evidence                                                                                                                                       |

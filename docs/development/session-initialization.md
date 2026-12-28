@@ -1,5 +1,7 @@
 # Session initialization and recovery
 
+> **Scope note:** this procedure retains its exact private-checkpoint contract. The source repository has since moved to [Confluxor/confluxor](https://github.com/Confluxor/confluxor) and is public pre-release. The initializer still checks the former private repository and must not be treated as a passing public-contributor procedure. Use the [contribution guide](../../CONTRIBUTING.md) and obtain explicit owner authority for any alternative custody procedure. Do not weaken the existing checks; the governance workstream owns their migration.
+
 Set `CONFLUXOR_ENGINEERING_CUSTODY` to a private, persistent directory.
 From the selected persistent worktree run the same gate at every new session,
 resumption or subordinate handoff, before substantial engineering.
