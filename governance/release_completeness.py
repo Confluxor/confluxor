@@ -94,7 +94,13 @@ def inventory(repo, revision, registration, counts):
     require(isinstance(counts, dict) and set(counts) == set(names) and
             all(n is None or (type(n) is int and n > 0) for n in counts.values()),
             "registered case counts do not match suite inventory")
-    suites = dict(counts)
+    # The canonical registry enforces V1_WITHDRAWALS. Retain dispositions in
+    # the signed plan without pretending that retired placeholders executed.
+    withdrawn = {row.split()[0]: row.split(" withdrawn: ", 1)[1]
+                 for row in registration.decode().splitlines() if " withdrawn: " in row}
+    require(all(reason.strip() for reason in withdrawn.values()), "missing withdrawal reason")
+    suites = {name: count for name, count in counts.items() if name not in withdrawn}
+    require(suites, "no active registered suites")
     for name in (*PRIVATE, "package/install-upgrade"):
         require(name not in suites, "reserved suite identity")
         suites[name] = None
@@ -102,7 +108,7 @@ def inventory(repo, revision, registration, counts):
     require(set(PRIVATE.values()) <= {s.split("::")[0] for s in sources}, "missing private pilot sources")
     return {"commit": revision, "tree": git(repo, "rev-parse", revision + "^{tree}").decode().strip(),
             "registrationSha256": hashlib.sha256(registration).hexdigest(),
-            "sources": sources, "suites": suites}
+            "sources": sources, "suites": suites, "withdrawn": withdrawn}
 
 
 def valid_id(value):

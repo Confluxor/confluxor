@@ -274,6 +274,11 @@ class RefreshTests(unittest.TestCase):
         plan = completeness.candidate_plan(repo, revision)
         sources = plan["sources"]
         self.assertEqual(plan["suites"]["v11-authenticated-acceptance-guard"], 16)
+        self.assertEqual(set(plan["withdrawn"]), {"v04-qualified-runtime-probe", "v04-paired-runtime",
+                         "v04-1-scheduling-growth", "target-platform-matrix", "docker-containment",
+                         "operational-benchmark"})
+        self.assertTrue(set(plan["withdrawn"]).isdisjoint(plan["suites"]))
+        self.assertTrue({"v1-telemetry-loopback-tls", "v1-postgresql-scheduling-structure"} <= set(plan["suites"]))
         self.assertTrue(set(completeness.PRIVATE) <= set(plan["suites"]))
         print(f"Release inventory: {len(plan['suites'])} suites")
         self.assertIn("tests/independent/governance/test_trusted_gate_targets.py::"
