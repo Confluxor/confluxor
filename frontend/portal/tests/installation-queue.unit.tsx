@@ -41,7 +41,7 @@ it('loads the queue only with its verified installation grant', async () => {
   });
   render(<Page login={session()}/>);
   await screen.findByText('Installation health');
-  expect(paths).toEqual(['/api/v1/session/capabilities', '/api/v1/platform/observability']);
+  await waitFor(() => expect(paths).toEqual(['/api/v1/session/capabilities', '/api/v1/platform/observability']));
   expect(screen.queryByText('Installation diagnostic queue')).toBeNull();
 });
 
