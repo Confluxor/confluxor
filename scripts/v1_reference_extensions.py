@@ -121,6 +121,8 @@ def inventory(suite, python):
                 "local integration", ("dotnet", "openssl"))
     yield suite("v1-cli-help", python + ["scripts/platform/v1-reference-probe.py", "cli-help"],
                 {"checks": r"Offline CLI help: (103) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))
+    yield suite("v1-43-macos-lifecycle-static", python + [MACOS_LIFECYCLE, "-v"],
+                {"checks": r"Ran (6) tests"}, "offline", ())
     yield suite("v1-native-ingress-window", python + [INGRESS_WINDOW, "."],
                 {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
                 "local integration", ("xcrun",))
