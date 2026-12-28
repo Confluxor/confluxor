@@ -31,7 +31,7 @@ main:focus{outline:none}
 .sidebar nav a:hover,.sidebar nav a[aria-current=page]{background:var(--rail-active);color:#fff}
 .sidebar nav a[aria-current=page]{box-shadow:inset 3px 0 #91a7ff;font-weight:680}
 .sidebar-footer{margin:auto 8px 0;padding-top:25px;color:var(--rail-muted);font-size:12px}
-.small-dot,.badge>span{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:currentColor;vertical-align:2px}
+.small-dot,.badge>span{display:inline-block;width:7px;height:7px;margin-inline-end:5px;border-radius:50%;background:currentColor;vertical-align:2px}
 .small-dot{color:#9cafed}
 .mobile-nav{display:none}
 .toolbar{min-height:63px;padding:8px clamp(14px,3vw,42px);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border-bottom:1px solid var(--line)}
@@ -72,7 +72,7 @@ h3{font-size:15px}
 .badge.good{color:var(--good);background:var(--good-bg)}
 .badge.bad{color:var(--bad);background:var(--bad-bg)}
 .table-scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:8px}
-table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;text-align:start;font-variant-numeric:tabular-nums}
 th,td{padding:10px 12px;vertical-align:top;border-bottom:1px solid var(--line)}
 th{background:var(--subtle);color:var(--muted);font-size:12px}
 tr:last-child td{border-bottom:0}
@@ -97,12 +97,16 @@ summary{cursor:pointer;font-weight:650;color:var(--accent);min-height:28px}
 dialog{max-width:min(560px,calc(100% - 24px));color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
 dialog::backdrop{background:#091328aa}
 .sr-only,.skip:not(:focus){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip:focus{position:fixed;top:8px;left:8px;padding:8px;background:var(--surface);z-index:10}
+.skip:focus{position:fixed;top:8px;inset-inline-start:8px;padding:8px;background:var(--surface);z-index:10}
 .link-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin:14px 0}
 .tile-link{display:block;min-height:54px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-weight:650}
 .diff span{display:block}
 .diff .addition{background:var(--good-bg);color:var(--good)}
 .diff .deletion{background:var(--bad-bg);color:var(--bad)}
+code,pre{direction:ltr;unicode-bidi:isolate}
+.untranslated{display:contents}
+[dir=rtl] .sidebar nav a[aria-current=page]{box-shadow:inset -3px 0 #91a7ff}
+:lang(ar){letter-spacing:0!important}
 @media(max-width:1000px){.layout{grid-template-columns:190px minmax(0,1fr)}.toolbar{align-items:flex-start;flex-direction:column}.toolbar-actions{justify-content:flex-start}}
-@media(max-width:700px){.layout{display:block}.sidebar{position:relative;height:auto;padding:11px 14px}.brand{margin:0 0 4px}.area-name{margin:0}.mobile-nav{display:block;position:absolute;right:12px;top:12px;color:var(--rail-text);background:var(--rail-active);border:0}.sidebar nav{display:none;margin-top:8px}.sidebar nav.expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.sidebar-footer{display:none}.page-heading{align-items:flex-start;flex-direction:column}.grid{grid-template-columns:1fr}.panel{padding:13px}}
+@media(max-width:700px){.layout{display:block}.sidebar{position:relative;height:auto;padding:11px 14px}.brand{margin:0 0 4px}.area-name{margin:0}.mobile-nav{display:block;position:absolute;inset-inline-end:12px;top:12px;color:var(--rail-text);background:var(--rail-active);border:0}.sidebar nav{display:none;margin-top:8px}.sidebar nav.expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.sidebar-footer{display:none}.page-heading{align-items:flex-start;flex-direction:column}.grid{grid-template-columns:1fr}.panel{padding:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

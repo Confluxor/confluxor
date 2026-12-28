@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import type { Row, Json } from './api';
 import { digest, metric, uuid } from './api';
+import { t } from './i18n';
 
 const protectedField = /^(?:access.?token|bearer|refresh.?token|id.?token|api.?key|secret|private.?key|password|credential.?value|authorization)$/i;
 export function label(key: string) {
@@ -40,7 +41,7 @@ export function Refresh({ query, children }: { query: { isFetching: boolean; ref
 }
 export function Feedback({ error, pending, empty }: { error?: Error | null; pending?: boolean; empty?: string }) {
   if (error) return <p className="notice error" role="alert">{error.message}</p>;
-  if (pending) return <p className="notice" role="status">Loading…</p>;
+  if (pending) return <p className="notice" role="status">{t('Loading…')}</p>;
   return empty ? <p className="notice" role="status">{empty}</p> : null;
 }
 export function Facts({ data, fields }: { data: Row; fields?: string[] }) {
