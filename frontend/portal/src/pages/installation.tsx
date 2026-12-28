@@ -8,6 +8,7 @@ import { InstallationFundingAllocations } from './funding-allocations';
 import type { Installation } from './installation-access';
 export { useInstallation, installationGrants } from './installation-access';
 import { ConfigurationLifecycle } from './configuration-lifecycle';
+import { InstallationMaintenance } from './installation-maintenance';
 import {InstallationInfrastructure} from './installation-infrastructure';
 import {RuntimeHistory} from './runtime-history';
 import {CredentialReferences} from './credential-references';
@@ -103,6 +104,7 @@ function Configuration({ grants, actor }: { grants:Set<string>; actor:string }) 
         <ul>{view.data.disabledProviders.map(provider => <li key={provider}>{provider}</li>)}</ul> : <p>No disabled providers.</p>}
       {grants.has(planGrant) && <ConfigurationPlan key={view.data.revision} current={view.data}/>}
       <ConfigurationLifecycle running={view.data} grants={grants} actor={actor}/>
+      <InstallationMaintenance running={view.data} grants={grants}/>
     </>}
   </Panel>;
 }
