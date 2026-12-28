@@ -17,7 +17,7 @@ The automated bootstrap currently runs on native Apple Silicon macOS. A referenc
 | Option | Availability |
 | --- | --- |
 | Native macOS | Current native ARM64 bootstrap with offline and full profiles. The script rejects x64. Manual x64 setup and native hosted portable verification are available; the ARM64 bootstrap is unchanged. |
-| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. |
+| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. For step-by-step commands on Ubuntu 24.04 x64, see [Linux source setup](deployment/linux-source-setup.md). |
 | Native Windows | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. |
 | Docker Compose | One-shot configuration probe with ARM64/x64 Linux container evidence; x64 ran under emulation. |
 | Kubernetes | Target deployment. Manifests, setup and acceptance are planned. |
