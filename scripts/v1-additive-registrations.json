@@ -854,7 +854,7 @@
   },
   {
     "id": "v1-43-macos-uninstaller-contract",
-    "count": 5,
+    "count": 6,
     "mode": "python",
     "platform": "posix64",
     "command": ["tests/independent/distribution/test_macos_lifecycle.py", "-v"]
