@@ -26,6 +26,7 @@ const bindings = {
   EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
   RecoveryReceiptLookup:['platform.recovery-receipt'],
   ProviderRegistration:['platform.provider-registration'], RegistrationActions:['platform.provider-registration'],
+  ProviderSignIn:['platform.provider-sign-in'], SignInActions:['platform.provider-sign-in'],
   ProviderModelQualification:['platform.model-qualification'], ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], InstallationInputLimitEditor:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
   RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],

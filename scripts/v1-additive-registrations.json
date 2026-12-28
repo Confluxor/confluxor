@@ -851,5 +851,14 @@
       "CONFLUXOR_PERSONAL_TEST_CLI",
       "CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN"
     ]
+  },
+  {
+    "id": "v1-provider-sign-in",
+    "count": 77,
+    "mode": "dotnet",
+    "project": "tests/independent/provider-sign-in/ProviderSignIn.csproj",
+    "runOnly": true,
+    "platform": "posix64",
+    "terminal": "Provider sign-in checks: 77 passed, 0 failed, 0 skipped."
   }
 ]
