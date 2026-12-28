@@ -1,5 +1,7 @@
 # Private V1 autonomous development
 
+> **Historical/private-only procedure.** The source repository is now public and uses `main` and `dev`. The instructions below describe an earlier private engineering authorization and its machine-readable profile, not an authorization to disable CI or integrate into protected branches today. The old helpers still expect the former private repository identity. Do not run them against the public repository until the owner-approved governance workstream reconciles them. See [current public contribution guidance](../../CONTRIBUTING.md) and [status](../current-status.md).
+
 Active from the repository owner's standing directive of 4 December 2026 until
 the V1 pre-public-release boundary. This supersedes the earlier session-specific
 T05 exception. See the authoritative opening sections of AGENTS, operating rules,

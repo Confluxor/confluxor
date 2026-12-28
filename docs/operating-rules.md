@@ -1,5 +1,7 @@
 # How Confluxor is expected to work
 
+> **Public source-development status (27 December 2026):** The canonical repository is [Confluxor/confluxor](https://github.com/Confluxor/confluxor), publicly visible but not an official V1 release. `main` and `dev` are protected integration targets. Use a task-owned branch and a reviewed PR, to the branch approved by the maintainer. Do not push directly to, force-push, delete, bypass required checks, or merge either protected branch without the applicable authority. The old private-V1 directive below applies only to its historical private context; it is not public contribution or protected-test-change authority. The checked-in private profile and strict-governance tooling must be reconciled by the dedicated governance/CI workstream. Do not disable CI, run obsolete private-only branch helpers against the public repository, or claim effective remote enforcement without current evidence. Existing product security, financial, custody and release gates remain binding.
+
 ## Local-first identity and privilege
 
 Apply [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md). Ordinary personal use is account-backed, offline-capable and free of interactive Confluxor authentication. Require protected local proof even at loopback. Scope any necessary OS administrator authorization to the exact separately approved operation. Keep it outside regular Worker and agent processes. Explicit authentication remains mandatory for shared and remote access. Preserve engineering and financial authorization independently from identity.
@@ -110,7 +112,7 @@ for routine development integrity. It records protected deltas and permits them
 under standing authority while preserving hard immutable-file checks. The original
 `governance/integrity.py` remains the unchanged **strict diagnostic**, not an active
 private-profile approval blocker. No local hook enforces individual approval.
-Keep remote CI verification workflows disabled and verify their state before pushes.
+Historically, private V1 required remote verification workflows to remain disabled. This instruction is not applicable to the now-public repository; follow the current public source-development status above.
 
 **Mandatory pre-release gate:** stop at the V1 pre-release boundary, switch the
 profile to `strict` in V11 and independently verify local enforcement against the exact engineering candidate. GitHub Free is fixed. Activate and independently verify actual GitHub enforcement only during the separately authorized [V13 visibility window](../milestones/milestone-v13-execution.md#v13-g01---controlled-visibility-and-mandatory-effective-github-enforcement), before public distribution. `python3 -I -B governance/development.py release` must reject the private
@@ -235,7 +237,7 @@ This section is authoritative and supersedes conflicting earlier instructions. F
 
 ### Licensing and attribution
 
-- Preserve the owner-approved Confluxor Public License 1.0 and authoritative LICENSE and docs/legal/LICENSE-BASE.txt bytes. Preserve prior valid Apache-2.0 grants and independent third-party licences; the incorporated base is not a separate grant. Any later change requires exact owner approval.
+- Preserve the owner-approved Confluxor Public License 1.1 and authoritative LICENSE and docs/legal/LICENSE-BASE.txt bytes. Preserve prior valid Apache-2.0 grants and independent third-party licences; the incorporated base is not a separate grant. Any later change requires exact owner approval.
 - Preserve NOTICE and its applicable attribution. Maintain docs/legal/COPYRIGHT and THIRD-PARTY-NOTICES.md.
 - Review resolved direct and transitive dependency licences, upstream notices and redistribution obligations when updating dependencies or deployment artifacts. Record missing evidence explicitly.
 - Require explicit operator approval before any public release or visibility change.
@@ -584,9 +586,9 @@ Source: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Read [AGENTS.md](../AGENTS.md), the [canonical context](project-context.md), the [architecture](architecture/overview.md), and the relevant phase and ADR before making changes. Use a stable .NET 10.0 SDK and keep provider-specific and platform-specific behaviour behind the contracts in [Confluxor.Core](../src/Confluxor.Core/ProviderContracts.cs).
 
-The project uses the [Confluxor Public License 1.0](../LICENSE) (`LicenseRef-Confluxor-Public-1.0`), a source-available licence incorporating Apache License 2.0 with overriding eligibility and competitive-use conditions. The [incorporated base terms](legal/LICENSE-BASE.txt) are not an independent licence for material covered by the new licence. Earlier valid grants and third-party terms remain in force.
+The project uses the [Confluxor Public License 1.1](../LICENSE) (`LicenseRef-Confluxor-Public-1.1`), a source-available licence incorporating Apache License 2.0 with overriding eligibility and competitive-use conditions. The [incorporated base terms](legal/LICENSE-BASE.txt) are not an independent licence for material covered by the new licence. Earlier valid grants and third-party terms remain in force.
 
-New contributions to the official project are governed by the approved [Individual Contributor License Agreement](legal/cla/ICLA.md) and, when another organisation holds rights, the [Corporate Contributor License Agreement](legal/cla/CCLA.md) or an accepted written authorisation. Submission alone does not create an independent Apache-2.0 grant. See the [privacy notice](legal/cla/PRIVACY-NOTICE.md), [contributor verification guidance](legal/cla/CONTRIBUTOR-CLA-GUIDANCE.md) and [AI-use policy](legal/cla/AI-USE.md). Every PR must declare `AI-Use:` and identify all relevant third-party material. No contributor's work may be merged until the applicable rights and agreement have been verified by the owner. The signed copies and register remain private. Preserve applicable third-party notices and review direct and transitive dependency attribution when the graph changes.
+New contributions to the official project are governed by the approved [Individual Contributor License Agreement](legal/cla/ICLA.md) and, when another organisation holds rights, the [Corporate Contributor License Agreement](legal/cla/CCLA.md) or an accepted written authorisation. Submission alone does not create an independent Apache-2.0 grant. See the [privacy notice](legal/cla/PRIVACY-NOTICE.md), [contributor verification guidance](legal/cla/CONTRIBUTOR-CLA-GUIDANCE.md) and [AI-use policy](legal/cla/AI-USE.md). Every PR must declare `AI-Use:` and identify all relevant third-party material. Contributors may work and open PRs before signing. No external contribution may merge into main or dev until applicable agreements, identities, rights and the exact PR head have been verified by the Owner. Compliant AI-assisted development, including Claude, follows the AI-use policy. The signed copies and register remain private. Preserve applicable third-party notices and review direct and transitive dependency attribution when the graph changes.
 
 [Licensing FAQ](legal/LICENSING-FAQ.md) · [NOTICE](../NOTICE) · [Copyright](legal/COPYRIGHT) · [Third-party notices](../THIRD-PARTY-NOTICES.md)
 
