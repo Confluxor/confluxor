@@ -267,5 +267,56 @@ class RefreshTests(unittest.TestCase):
             self.assertFalse(gate.owner_signoff(REPO, {OWNER}, OWNER, {}, "reader"))
 
 
+    def test_release_completeness_inventory_on_current_tree(self):
+        import release_completeness as completeness
+        repo = Path(__file__).resolve().parents[3]
+        revision = gate.git(repo, "rev-parse", "HEAD").decode().strip()
+        plan = completeness.candidate_plan(repo, revision)
+        sources = plan["sources"]
+        self.assertEqual(plan["suites"]["v11-authenticated-acceptance-guard"], 16)
+        self.assertEqual(set(plan["withdrawn"]), {"v04-qualified-runtime-probe", "v04-paired-runtime",
+                         "v04-1-scheduling-growth", "target-platform-matrix", "docker-containment",
+                         "operational-benchmark"})
+        self.assertTrue(set(plan["withdrawn"]).isdisjoint(plan["suites"]))
+        self.assertTrue({"v1-telemetry-loopback-tls", "v1-postgresql-scheduling-structure"} <= set(plan["suites"]))
+        self.assertTrue(set(completeness.PRIVATE) <= set(plan["suites"]))
+        print(f"Release inventory: {len(plan['suites'])} suites")
+        self.assertIn("tests/independent/governance/test_trusted_gate_targets.py::"
+                      "RefreshTests.test_release_completeness_inventory_on_current_tree", sources)
+        self.assertIn("tests/independent/governance/v11_acceptance_gate.py::"
+                      "AcceptanceGateTests.test_rejects_substitute_or_duplicate_signing_authority", sources)
+        self.assertTrue(any(path.endswith(".cs") for path in (s.split("::")[0] for s in sources)))
+        print(f"Candidate test source inventory: {len(sources)} entries")
+
+
+    def test_completeness_rejects_partial_or_stale_case_results(self):
+        import release_completeness as gate
+        case = "tests/sample.py::Sample.test_one"
+        plan = dict(commit=HEAD, tree=BASE, suites={"sample": 1}, sources=[case])
+        catalog = {"sample": {case: [case]}}
+        report = dict(suite="sample", commit=HEAD, tree=BASE, runId=12, attempt=1,
+                      evidenceSha256=BASE[:1]*64, discoverySha256=gate.fingerprint(catalog["sample"]), status="completed",
+                      exitCode=0, results={case: "passed"})
+
+        def validate(**updates):
+            return gate.reconcile(plan, catalog, {"sample": dict(report, **updates)}, 12, 1)
+
+        self.assertEqual(validate(), 1)
+        for key, value in (("commit", BASE), ("tree", HEAD), ("runId", 13), ("attempt", 2),
+                           ("status", "cancelled"), ("exitCode", 1), ("exitCode", False),
+                           ("discoverySha256", "0" * 64), ("results", {}),
+                           ("results", {"unrelated": "passed"})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate(**{key: value})
+        for status in ("failed", "cancelled", "skipped", "not-run", "pending", None):
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                validate(results={case: status})
+        plan["sources"].append("tests/sample.py::Sample.test_missing")
+        with self.assertRaisesRegex(ValueError, "unaccounted"):
+            validate()
+        with self.assertRaises(ValueError):
+            gate.reconcile(plan, {}, {}, 12, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
