@@ -1190,6 +1190,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only",action="append",default=[],help="exact suite name; repeatable")
     parser.add_argument("--list",action="store_true")
+    parser.add_argument("--release-counts", action="store_true",
+                        help="emit registered case counts for the complete release inventory")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--resume-native", action="store_true", help="execute or resume the exact registered native inventory")
     modes.add_argument("--cumulative", action="store_true", help="verify all applicable V1 reference and approved additive suites")
@@ -1199,6 +1201,8 @@ def main():
                         help="use the historical native inventory for an older milestone")
     parser.add_argument("--v09-receipts", type=Path, help="private evidence directory for accepted V09 native receipts")
     args=parser.parse_args()
+    if args.release_counts and not (args.cumulative and args.list and not args.only):
+        parser.error("--release-counts requires an unfiltered --cumulative --list")
     if args.v09_receipts and not (args.v09_required or args.cumulative):
         parser.error("--v09-receipts requires --v09-required or --cumulative")
     if args.v09_required:
@@ -1228,6 +1232,13 @@ def main():
     if set(args.only)-{s.name for s in suites}: parser.error("unknown suite")
     mandatory_inventory = sum(not s.prerequisite and not s.withdrawal for s in suites)
     if args.only: suites=[s for s in suites if s.name in args.only]
+    if args.release_counts:
+        import v1_additive
+        counts = {s.name: s.expected_test_bodies for s in suites}
+        counts.update({name: row["count"] for name, row in v1_additive.registry().items()})
+        counts.update({name: count for name, count, _ in v09_installed_inventory()})
+        print(json.dumps(counts, sort_keys=True))
+        return 0
     if args.list:
         for s in suites:
             print(s.name, s.kind, "withdrawn: " + s.withdrawal if s.withdrawal else s.prerequisite)

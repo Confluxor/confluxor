@@ -264,6 +264,42 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
     return passed, message
 
 
+def check_id(repo_id, number, snapshot):
+    _, target, base, head, _, _ = snapshot
+    return f"{repo_id}:{number}:{target}:{base}:{head}"
+
+
+def has_result(repository, repo_id, number, snapshot, reader):
+    """Deduplicate only. GitHub still enforces the required check's source app."""
+    _, target, _, _, merge, _ = snapshot
+    name = TARGET_CHECKS[target]
+    query = urlencode(dict(check_name=name, filter="latest", per_page=100))
+    result = api(f"/repos/{repository}/commits/{merge}/check-runs?{query}", reader)
+    return any(run["head_sha"] == merge and run["name"] == name
+               and (run.get("app") or {}).get("slug") == "mmeshref-orchestrix-integrity"
+               and run.get("external_id") == check_id(repo_id, number, snapshot)
+               and run["status"] == "completed" and run["conclusion"] in ("success", "failure")
+               for run in result["check_runs"])
+
+
+def discover(repository, repo_id, reader):
+    prefix = f"/repos/{repository}"
+    assert_trusted_main(prefix, reader)
+    missing = []
+    for item in pages(f"{prefix}/pulls", reader, state="open", sort="updated", direction="desc"):
+        if item["base"]["ref"] not in TARGET_CHECKS:
+            continue
+        number = int(item["number"])
+        pr = api(f"{prefix}/pulls/{number}", reader)
+        # A GET starts asynchronous merge computation. Revisit pending refs next tick.
+        if pr["state"] != "open" or pr.get("mergeable") is not True:
+            continue
+        snapshot = pull_snapshot(pr, repo_id, number)
+        if not has_result(repository, repo_id, number, snapshot, reader):
+            missing.append(number)
+    return missing
+
+
 def main():
     repository = os.environ["GITHUB_REPOSITORY"]
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repository):
@@ -271,28 +307,45 @@ def main():
     if os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("trusted gate must run from main")
     repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
+    reader = os.environ["READER_TOKEN"]
+    scheduled = os.environ["GITHUB_EVENT_NAME"] == "schedule"
+    if scheduled and sys.argv[1:] == ["--discover"]:
+        numbers = discover(repository, repo_id, reader)
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write(f"numbers={json.dumps(numbers)}\n")
+        return 0
     if repo_id != int(os.environ["ORCHESTRIX_REPOSITORY_ID"]):
         raise ValueError("configured repository ID does not match the running repository")
     operators = {int(value.strip()) for value in os.environ["ORCHESTRIX_OPERATOR_IDS"].split(",")}
     if min(operators) <= 0:
         raise ValueError("authorised human operator IDs are required")
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    number, expected = trigger_pull_request(event, os.environ["GITHUB_EVENT_NAME"], repo_id)
+    if scheduled:
+        number, expected = int(os.environ["REFRESH_PR"]), None
+    else:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+        number, expected = trigger_pull_request(event, os.environ["GITHUB_EVENT_NAME"], repo_id)
     if number <= 0:
         raise ValueError("invalid pull request number")
-    reader = os.environ["READER_TOKEN"]
     publisher = os.environ["PUBLISHER_TOKEN"]
     prefix = f"/repos/{repository}"
     snapshot = await_merge_snapshot(f"{prefix}/pulls/{number}", reader, repo_id, number)
-    _, target, base, head, merge, _ = snapshot
     if expected is not None and snapshot[:4] != expected:
         raise ValueError("upstream pull request snapshot is stale")
+    # Recheck under the same per-PR lock as normal CI and manual sign-off.
+    if scheduled and has_result(repository, repo_id, number, snapshot, reader):
+        return 0
+    return publish(repository, repo_id, number, reader, publisher, operators, snapshot)
+
+
+def publish(repository, repo_id, number, reader, publisher, operators, snapshot):
+    prefix = f"/repos/{repository}"
+    _, target, _, _, merge, _ = snapshot
     assert_trusted_main(prefix, reader)
     check_name = TARGET_CHECKS[target]
     details_url = f"https://github.com/{repository}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
     check = api(f"{prefix}/check-runs", publisher, method="POST", body={
         "name": check_name, "head_sha": merge, "status": "in_progress", "details_url": details_url,
-        "external_id": f"{repo_id}:{number}:{target}:{base}:{head}",
+        "external_id": check_id(repo_id, number, snapshot),
     })
     try:
         passed, message = evaluate(repository, repo_id, number, reader, operators, snapshot)
