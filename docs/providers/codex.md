@@ -15,7 +15,7 @@ included plan. Upstream generation limiting is deferred for the ChatGPT
 subscription preview until after public V1. Metered and prepaid
 providers retain preventive generation and exposure ceilings.
 [ADR 0050](../adr/0050-provider-control-boundary-for-bounded-live-inference.md)
-· [Issue #19](https://github.com/mmeshref/confluxor/issues/19) The native Mac mini reference policy can express a preference for subscription and separately authorize Bedrock. [V03 provider contracts](../verification/v03-provider-contracts.md) · [Target acceptance gates](../verification/v03-live-acceptance-register.md)
+· [Issue #19](https://github.com/Confluxor/confluxor/issues/19) The native Mac mini reference policy can express a preference for subscription and separately authorize Bedrock. [V03 provider contracts](../verification/v03-provider-contracts.md) · [Target acceptance gates](../verification/v03-live-acceptance-register.md)
 
 ## Discovery
 
