@@ -40,16 +40,14 @@ def scope(event, target, paths):
 
 def matrix(level, event):
     if level == 'full':
-        # Recovery, remote delivery and installed runtime have only release cases.
-        return [i for i in range(16) if event != 'pull_request' or i not in (4, 6, 15)]
+        # Execution boundary, recovery, remote delivery and installed runtime have only release cases.
+        return [i for i in range(16) if event != 'pull_request' or i not in (1, 4, 6, 15)]
     # Always cover real PostgreSQL authority, schema, funding and access on dev.
     base = [9, 11, 12, 14]
     if level == 'dev':
         return base
-    if level == 'portal':
+    if level in ('portal', 'main'):
         return sorted(base + [0, 7, 8, 10])
-    if level == 'main':
-        return sorted(base + [0, 1, 7, 8, 10])
     raise ValueError('Unknown verification level')
 
 

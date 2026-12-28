@@ -15,8 +15,8 @@ for branch in ("dev", "main"):
     assert scope("pull_request", branch, ["frontend/portal/home.ts", "src/Confluxor.Core/Task.cs"]) == "main"
 assert scope("pull_request", "dev", ["frontend/portal/home.ts"]) == "portal"
 dev, portal, main, extended = [set(matrix(level, "pull_request")) for level in ("dev", "portal", "main", "full")]
-assert dev < portal < main < extended == set(range(16)) - {4, 6, 15}
-assert {0, 1, 9, 11, 12, 14} <= main
+assert dev < portal == main < extended == set(range(16)) - {1, 4, 6, 15}
+assert {0, 7, 8, 9, 10, 11, 12, 14} == main
 for event in ("schedule", "workflow_dispatch"):
     assert matrix("full", event) == list(range(16))
 assert scope("pull_request", "dev", ["src/Confluxor.Core/Task.cs", "frontend/portal/home.ts"]) == "main"

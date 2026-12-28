@@ -179,12 +179,11 @@ def integration_shard(suites, index):
 
 
 def pr_selector(suite):
-    # Keep every passing method in the mixed V08 classes. Full registration
+    # Select the two PR cases in the mixed V08 admission suite. Full registration
     # and the original body counts apply unchanged on schedule and dispatch.
     choices = {
         "v08-admission": ("Admission", 3, ["test_at05_github_trigger_replay",
                                          "test_at07_cross_project_repository_isolation"]),
-        "v08-execution-boundary": ("ExecutionBoundary", 2, ["test_at10_unauthorized_effect_denials"]),
     }
     if suite.name not in choices:
         return suite
@@ -243,7 +242,7 @@ def main():
                 raise ValueError("Review integration coverage for " + name)
         if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
             # No other suite may silently fall out of the PR matrix.
-            for index in (4, 6, 15):
+            for index in (1, 4, 6, 15):
                 if [s.name for s in integration_shard(applicable, index)] != [pinned[index]]:
                     raise ValueError("Unexpected release-only group membership")
             suites = [pr_selector(s) for s in suites]
