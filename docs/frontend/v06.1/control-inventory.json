@@ -2700,6 +2700,51 @@
       "verification": "control-level execution pending"
     },
     {
+      "id": "8d314f89d17d-1",
+      "component": "MaintenanceActions",
+      "source": "pages/installation-maintenance.tsx",
+      "line": 45,
+      "element": "Confirm",
+      "labelHint": "<Confirm key={state.epoch} label={state.enabled ? 'End maintenance' : 'Begin maintenance'} disabled={tx.busy || refreshing || open || draining} action",
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "651547e95654-1",
+      "component": "InstallationMaintenance",
+      "source": "pages/installation-maintenance.tsx",
+      "line": 58,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => setOpen(true)}>",
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "30904eb31baf-1",
+      "component": "InstallationMaintenance",
+      "source": "pages/installation-maintenance.tsx",
+      "line": 59,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={view}>",
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
       "id": "6a9d9f2acfa1-1",
       "component": "InstallationQueue",
       "source": "pages/installation-queue.tsx",
