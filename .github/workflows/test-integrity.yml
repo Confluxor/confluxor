@@ -1,5 +1,7 @@
 name: Trusted test integrity
 on:
+  schedule:
+    - cron: "3-58/5 * * * *"
   workflow_run:
     workflows: [Offline verification]
     types: [completed]
@@ -22,13 +24,33 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: trusted-integrity-${{ github.event.number || inputs.pull_request || github.event.workflow_run.pull_requests[0].number || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
+  discover:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      numbers: ${{ steps.scan.outputs.numbers }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: scan
+        env:
+          READER_TOKEN: ${{ github.token }}
+        run: python3 -I -B governance/github_gate.py --discover
+
   integrity:
+    needs: discover
     if: >-
+      !cancelled() &&
+      (github.event_name != 'schedule' ||
+       (needs.discover.result == 'success' && needs.discover.outputs.numbers != '[]')) &&
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.event == 'pull_request' &&
@@ -36,6 +58,18 @@ jobs:
          github.event.workflow_run.pull_requests[0].base.ref == 'main')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        number: ${{ fromJSON(needs.discover.outputs.numbers || '[0]') }}
+    concurrency:
+      group: trusted-integrity-${{ matrix.number || inputs.pull_request || github.event.workflow_run.pull_requests[0].number || github.run_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
     environment: trusted-integrity
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -55,5 +89,6 @@ jobs:
           ORCHESTRIX_OPERATOR_IDS: ${{ vars.ORCHESTRIX_OPERATOR_IDS }}
           ORCHESTRIX_REPOSITORY_ID: ${{ vars.ORCHESTRIX_REPOSITORY_ID }}
           READER_TOKEN: ${{ github.token }}
+          REFRESH_PR: ${{ matrix.number }}
           PUBLISHER_TOKEN: ${{ steps.publisher.outputs.token }}
         run: python3 -I -B governance/github_gate.py

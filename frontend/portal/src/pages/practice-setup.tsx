@@ -94,6 +94,12 @@ export function PracticeSetup({ workspace, project, children }: { workspace: str
   return <>
     {failure && !folder && <p className="notice error" role="alert">Setup did not finish: {failure}</p>}
     {native && <p>You can try Confluxor first with a practice run: offline and free, on a built-in sample repository or on your own folder. No provider is connected.</p>}
+    {project && !native && <>
+      <p>A practice run tries Confluxor offline and free. This installation cannot start one. It needs Docker and a separate
+        practice installation, made in Terminal from the Confluxor folder:</p>
+      <pre aria-label="Practice installation commands">{['prepare --rehearsal', 'start --engineering-setup', 'portal']
+        .map(step => `host/ConfluxorHost local --profile practice ${step}`).join('\n')}</pre>
+    </>}
     <div className="actions pair">
       {native && <button type="button" className="primary" disabled={busy} onClick={() => void start()}>Set up a practice run</button>}
       {picker && <button type="button" disabled={busy} onClick={() => void choose()}>Use my own folder</button>}
