@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import stat
@@ -175,7 +176,17 @@ def build_macos(source, product, version, arch, work, output):
     normalize_unix_modes(root)
     identifier = f"{APPLE_PACKAGE_PREFIX}.{product}"
     component = work / f"{product}.pkg"
-    run("pkgbuild", "--root", root, "--identifier", identifier, "--version", version,
+    fixed = []
+    if list(root.rglob("*.app")):
+        # pkgbuild lets Installer update a bundle wherever the user moved it; the runtime must stay together.
+        plist = work / "components.plist"
+        run("pkgbuild", "--analyze", "--root", root, plist)
+        components = plistlib.loads(plist.read_bytes())
+        for item in components:
+            item["BundleIsRelocatable"] = False
+        plist.write_bytes(plistlib.dumps(components))
+        fixed = ["--component-plist", plist]
+    run("pkgbuild", *fixed, "--root", root, "--identifier", identifier, "--version", version,
         "--ownership", "recommended", "--install-location", "/", component,
         env={**os.environ, "COPYFILE_DISABLE": "1"})
 

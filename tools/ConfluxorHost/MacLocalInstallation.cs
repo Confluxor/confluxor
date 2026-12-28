@@ -32,7 +32,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private string MeteredSenderLabel => ServiceLabel("sender-metered", profileName);
     private string SubscriptionSenderLabel => ServiceLabel("sender-subscription", profileName);
     private string Worker => Path.Combine(release, "Confluxor.Worker");
-    private string Portal => Path.Combine(release, "local-portal");
+    // Run the copy inside Confluxor.app when there is one, so macOS gives the window the app's name and icon.
+    private string Portal => Path.Combine(release, "Confluxor.app", "Contents", "MacOS", "local-portal") is var app && File.Exists(app)
+        ? app : Path.Combine(release, "local-portal");
     private string Profile => Path.Combine(root, "profile");
     private string Database => FilePath("postgres");
     private string FilePath(string name) => Path.Combine(Profile, name);
