@@ -130,6 +130,12 @@ class MacApp(unittest.TestCase):
         info = (root / "expanded/runtime.pkg/PackageInfo").read_text()
         self.assertNotIn("<relocate>", info)
         self.assertIn("Confluxor.app", info)
+        components = plistlib.loads((work / "components.plist").read_bytes())
+        self.assertTrue(components)
+        for item in components:
+            self.assertFalse(item["BundleIsRelocatable"])
+            # A version-checked bundle would stay new when the rest of the installation goes back.
+            self.assertFalse(item["BundleIsVersionChecked"])
 
 
 if __name__ == "__main__":

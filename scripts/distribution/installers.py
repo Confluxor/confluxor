@@ -184,6 +184,8 @@ def build_macos(source, product, version, arch, work, output):
         components = plistlib.loads(plist.read_bytes())
         for item in components:
             item["BundleIsRelocatable"] = False
+            # Going back to an older version must replace the app too.
+            item["BundleIsVersionChecked"] = False
         plist.write_bytes(plistlib.dumps(components))
         fixed = ["--component-plist", plist]
     run("pkgbuild", *fixed, "--root", root, "--identifier", identifier, "--version", version,
