@@ -236,15 +236,12 @@ class AcceptanceGateTests(unittest.TestCase):
         for suite in plan["suites"]:
             path = completeness.PRIVATE.get(suite, "tests/test_synthetic.py::test_sample")
             catalog[suite] = {path: [path]}
-            artifact = wire([suite, plan["commit"], path, "passed"])
+            header = dict(suite=suite, commit=plan["commit"], tree=plan["tree"], runId=987, attempt=1,
+                          discoverySha256=completeness.fingerprint(catalog[suite]))
+            artifact = b"\n".join(map(wire, [header, dict(case=path, status="passed"),
+                                               dict(status="completed", exitCode=0)]))
             (directory / digest(artifact)).write_bytes(artifact)
-            reports[suite] = dict(suite=suite, commit=plan["commit"], tree=plan["tree"],
-                                  runId=987, attempt=1, status="completed", exitCode=0,
-                                  discoverySha256=completeness.fingerprint(catalog[suite]),
-                                  results={path: "passed"})
-            record = wire(dict(reports[suite], rawSha256=digest(artifact)))
-            (directory / digest(record)).write_bytes(record)
-            reports[suite]["evidenceSha256"] = digest(record)
+            reports[suite] = completeness.parse_events(artifact)
         proof = receipt["qualification"]
         def passed(name):
             return dict(status="passed", receiptSha256=reports[name]["evidenceSha256"])
@@ -268,6 +265,11 @@ class AcceptanceGateTests(unittest.TestCase):
         private = receipt["qualification"]["privateRebinds"]["blocked_run"]
         artifact = self.packet.with_name("packet.json.evidence") / private["receiptSha256"]
         original = artifact.read_bytes()
+        start, event, finish = original.splitlines()
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            completeness.parse_events(b"\n".join([start, event, event, finish]))
+        with self.assertRaises(ValueError):
+            completeness.parse_events(b"\n".join([start, event]))
         artifact.write_bytes(b"substituted")
         with self.assertRaisesRegex(ValueError, "altered execution artifact"):
             self.check("release")

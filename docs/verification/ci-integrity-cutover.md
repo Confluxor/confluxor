@@ -62,29 +62,20 @@ python3 -I -B governance/release_completeness.py inventory --output "$PRIVATE/in
 ```
 
 1. Before running tests, save the complete discovery output from each framework or bespoke runner. Build `catalog.json` as a map from every inventory suite to a map of case ID to source ID array. Include all parameter instances, installed and external tests, package/install-upgrade and each private pilot suite. Use the exact source ID for a named declaration, with an optional nonempty `[parameter]` suffix. For file-level harnesses use stable runner case IDs. Put the primary source first and include any supporting files in the array. Every inventory source must be accounted for. A null suite count means discovery supplies the count. Never infer the expected list from successful results.
-2. Execute on the same commit and tree. Retain original logs and independent discovery in private storage. Each runner must export a JSON record with the following fields. Replace the sample identifiers with actual values. Compute discoverySha256 from that suite's catalog object using Python `hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()`. Hash files over their exact bytes.
+2. Execute on the same commit and tree. Retain original logs and independent discovery in private storage. Each runner must export one JSON Lines file in the private events directory. Emit a header before execution, one event for every case as it finishes, then the final status and real exit code. Use the actual identifiers. Compute discoverySha256 from that suite's catalog object using Python `hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()`.
 
-```json
-{
-  "suite": "example",
-  "commit": "<candidate SHA>",
-  "tree": "<tree SHA>",
-  "runId": 123,
-  "attempt": 1,
-  "discoverySha256": "<suite discovery SHA-256>",
-  "status": "completed",
-  "exitCode": 0,
-  "results": {"tests/example.py::test_one": "passed"},
-  "rawSha256": "<original runner output SHA-256>"
-}
+```jsonl
+{"suite":"example","commit":"<candidate SHA>","tree":"<tree SHA>","runId":123,"attempt":1,"discoverySha256":"<suite discovery SHA-256>"}
+{"case":"tests/example.py::test_one","status":"passed"}
+{"status":"completed","exitCode":0}
 ```
 
-3. Store the record and its nonempty original output separately under `packet.json.evidence/`, each named by its own SHA-256. In `reports.json` map each suite to its record with rawSha256 replaced by evidenceSha256 (the record file hash). Missing, duplicate, failed, cancelled or skipped cases block qualification. Re-run the full qualification after a change or partial retry.
+3. Use a fresh private output directory. Assembly retains the original streams in `packet.json.evidence/` by SHA-256 and derives every report from those streams. The release gate replays them. Missing, duplicate, failed, cancelled or skipped cases block qualification. Re-run the full qualification after a change or partial retry.
 4. Assemble the bundle using the actual hosted run and attempt.
 
 ```sh
 python3 -I -B governance/release_completeness.py assemble \
-  --catalog "$PRIVATE/catalog.json" --reports "$PRIVATE/reports.json" \
+  --catalog "$PRIVATE/catalog.json" --events "$PRIVATE/events" \
   --run "$RUN_ID" --attempt "$ATTEMPT" --output "$PRIVATE/packet.json.tests.json"
 ```
 

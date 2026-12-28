@@ -147,7 +147,7 @@ def reconcile(plan, catalog, reports, run, attempt):
             if "::" in primary:
                 require(case == primary or (case.startswith(primary + "[") and case.endswith("]") and len(case) > len(primary) + 2), f"incorrect case identity: {case}")
             for source in sources:
-                require(source == primary or "::" not in source, f"case hidden as helper: {source}")
+                require(source == primary or ("::" not in source and not Path(source).name.lower().startswith("test_")), f"case hidden as helper: {source}")
                 path = source.split("::")[0]
                 require(private_paths.get(path, name) == name and (name not in PRIVATE or path == PRIVATE[name]),
                         "private case must have its own pilot report")
@@ -166,28 +166,47 @@ def read(path):
     return data
 
 
+def parse_events(data):
+    """Read the runner stream in order. Never collapse retries into a final pass."""
+    events = [json.loads(line, object_pairs_hook=unique_fields) for line in data.splitlines()]
+    require(len(events) >= 3 and all(isinstance(e, dict) for e in events),
+            "missing discovery, test or completion event")
+    header, *cases, finish = events
+    require(set(header) == {"suite", "commit", "tree", "runId", "attempt", "discoverySha256"}
+            and valid_id(header["suite"]) and set(finish) == {"status", "exitCode"},
+            "invalid execution boundaries")
+    results = {}
+    for case in cases:
+        require(set(case) == {"case", "status"} and valid_id(case["case"])
+                and case["case"] not in results, "duplicate or invalid test event")
+        results[case["case"]] = case["status"]
+    return dict(header, **finish, results=results, evidenceSha256=hashlib.sha256(data).hexdigest())
+
+
+def collect(directory, output):
+    require(directory.is_dir() and not directory.is_symlink(), "missing runner output")
+    reports = {}
+    output.mkdir(mode=0o700)
+    for source in sorted(directory.iterdir()):
+        data = read(source)
+        report = parse_events(data)
+        name = report["suite"]
+        require(name not in reports, f"duplicate runner stream: {name}")
+        reports[name] = report
+        with (output / report["evidenceSha256"]).open("xb") as stream:
+            stream.write(data)
+    return reports
+
+
 def verify_artifacts(directory, reports):
-    """Keep private runner output outside GitHub and bind actual bytes, not just assertions."""
+    """Replay every original runner stream and compare it with the signed case record."""
     require(not directory.is_symlink() and directory.is_dir(), "missing private evidence directory")
-    seen = set()
     for name, report in reports.items():
         expected = report["evidenceSha256"]
-        require(expected not in seen, f"reused suite evidence: {name}")
-        seen.add(expected)
         data = read(directory / expected)
         require(hashlib.sha256(data).hexdigest() == expected, f"altered execution artifact: {name}")
-        record = json.loads(data, object_pairs_hook=unique_fields)
-        require(isinstance(record, dict), "invalid runner record")
-        raw = record.pop("rawSha256", None)
-        require(isinstance(raw, str) and re.fullmatch("[0-9a-f]{64}", raw)
-                and fingerprint(record) == fingerprint({k: v for k, v in report.items() if k != "evidenceSha256"}),
+        require(fingerprint(parse_events(data)) == fingerprint(report),
                 f"runner record differs from report: {name}")
-        path = directory / raw
-        require(not path.is_symlink() and path.is_file() and path.stat().st_size > 0,
-                f"missing execution artifact: {name}")
-        with path.open("rb") as stream:
-            require(hashlib.file_digest(stream, "sha256").hexdigest() == raw,
-                    f"altered execution artifact: {name}")
 
 
 def verify(repo, packet, receipt):
@@ -231,7 +250,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["inventory", "assemble"])
     parser.add_argument("--catalog", type=Path)
-    parser.add_argument("--reports", type=Path)
+    parser.add_argument("--events", type=Path)
     parser.add_argument("--run", type=int)
     parser.add_argument("--attempt", type=int)
     parser.add_argument("--output", type=Path, required=True)
@@ -240,20 +259,21 @@ def main():
     require(not git(repo, "status", "--porcelain", "--untracked-files=all"), "clean checkout required")
     plan = candidate_plan(repo, git(repo, "rev-parse", "HEAD").decode().strip())
     require(not args.output.resolve().is_relative_to(repo), "use private storage outside the checkout")
+    os.umask(0o077)
     payload = plan
     if args.action == "assemble":
-        if not (args.catalog and args.reports and (args.run or 0) > 0 and (args.attempt or 0) > 0):
-            parser.error("assemble requires catalog, reports, run and attempt")
-        catalog, reports = [json.loads(read(p), object_pairs_hook=unique_fields)
-                            for p in (args.catalog, args.reports)]
-        total = reconcile(plan, catalog, reports, args.run, args.attempt)
+        if not (args.catalog and args.events and (args.run or 0) > 0 and (args.attempt or 0) > 0):
+            parser.error("assemble requires catalog, events, run and attempt")
         require(args.output.name.endswith(".tests.json"), "use PACKET.tests.json for the bundle")
-        verify_artifacts(args.output.with_name(args.output.name.removesuffix(".tests.json") + ".evidence"), reports)
+        catalog = json.loads(read(args.catalog), object_pairs_hook=unique_fields)
+        directory = args.output.with_name(args.output.name.removesuffix(".tests.json") + ".evidence")
+        reports = collect(args.events, directory)
+        total = reconcile(plan, catalog, reports, args.run, args.attempt)
+        verify_artifacts(directory, reports)
         payload = {"inventorySha256": fingerprint(plan), "catalog": catalog, "reports": reports}
         print(json.dumps({"passed": total, "receipts": {k: v["evidenceSha256"] for k, v in reports.items()}}))
     data = json.dumps(payload, sort_keys=True, indent=2, allow_nan=False).encode() + b"\n"
     require(len(data) <= 64 * 1024 * 1024, "test evidence too large")
-    os.umask(0o077)
     with args.output.open("xb") as output:
         output.write(data)
     print(hashlib.sha256(data).hexdigest())
