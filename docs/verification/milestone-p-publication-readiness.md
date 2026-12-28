@@ -1,5 +1,7 @@
 # Milestone P publication readiness — 3 December 2026
 
+> Historical private diagnostic receipts referenced in this record are not included in the public checkout. Their recorded paths and reported outcomes are preserved; this navigation update does not verify the receipt bytes.
+
 **Historical readiness checkpoint.** Subsequent hosted acceptance and publication
 are recorded in [P closure](milestone-p-closure.md). Earlier capacity and target
 blocks below describe this checkpoint, not the current status.
@@ -53,7 +55,7 @@ current success does not retroactively explain them or certify unattended access
 
 ## Exact protected admission
 
-The full [local review package](../../diagnostics/p-close-execution-20261203T163308Z/protected-admission/REVIEW.md)
+The full local review package (`diagnostics/p-close-execution-20261203T163308Z/protected-admission/REVIEW.md`; historical private receipt, not in this checkout)
 contains the complete diff, all before/after blob identities, modes and rationale.
 It covers only these already-existing, previously uncommitted files:
 
@@ -73,7 +75,7 @@ admission remains distinct from both raw audit exit 1 and H remote merge control
 
 ## Revalidated receipts and preservation
 
-[Receipt revalidation](../../diagnostics/p-close-execution-20261203T163308Z/receipt-revalidation.json)
+Receipt revalidation (`diagnostics/p-close-execution-20261203T163308Z/receipt-revalidation.json`; historical private receipt, not in this checkout)
 checked every evidence digest recorded by the local integration, original
 platform batch and documentation resume: 162, 164 and 183 references respectively,
 with zero missing or mismatched bytes. These overlapping counts are digest

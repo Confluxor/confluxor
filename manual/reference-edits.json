@@ -1,0 +1,292 @@
+{
+  "5": [
+    [
+      "This internal edition describes one repository snapshot and the planned release gates. Each source link points to the relevant file or issue.",
+      "This public pre-release edition describes the source and planned release gates. Each source link points to the relevant file or issue."
+    ],
+    [
+      "mmeshref/confluxor   main",
+      "Confluxor/confluxor   main"
+    ],
+    [
+      "a9815508ad08735e97e9e0b3edda28052519065a",
+      "70b28885ca826b2e71130e7398d1fddde59f152f"
+    ],
+    [
+      "15 December 2026   /   internal engineering reference",
+      "27 December 2026   /   public pre-release reference"
+    ],
+    [
+      "The GitHub review returned 28 open issues and no closed issues. Three are explicitly scheduled pre-V1. The other 25 are listed separately so their limitations remain visible.",
+      "The issue register tracks release blockers and deferred work. Issue #50 is closed; other release and acceptance gates remain outstanding."
+    ],
+    [
+      "Use the 15 December transfer contract for sequencing.",
+      "Use the current transfer contracts for sequencing."
+    ]
+  ],
+  "10": [
+    [
+      "Direct input or a revision-bound imported task selects an authorised code profile. The stock local catalogue restricts this path to Build with the offline provider, local funding and zero monetary exposure.",
+      "Direct input or a revision-bound imported task selects an authorised code profile. Build can use qualified offline, subscription or metered routes with separate grants and limits."
+    ]
+  ],
+  "20": [
+    [
+      "The portable catalogue spans 1001-1040. The runbook’s two-row example and 1035 guidance predate project execution, profiles, run intents, source baselines and remote Build verification in 1036-1040. Use the actual plan as the upgrade checklist.",
+      "The portable catalogue spans 1001-1061. IDs 1041-1061 add sender authority, input limits, lifecycle, adoption, renewal, revision and candidate verification records. Use the exact plan and hashes as the upgrade checklist."
+    ]
+  ],
+  "25": [
+    [
+      "Private V1 development permission governs work in the repository. It grants no production access, publication approval or inference budget in the running product.",
+      "Contributor policy, applicable verified CLA and protected PR gates govern repository changes. They grant no production access, publication approval or inference budget."
+    ]
+  ],
+  "26": [
+    [
+      "Ten minutes. Includes identity, workspace read, join, admin and question read scopes. Engineering-enabled sessions add workflow:run and question:answer. Resource policy still applies.",
+      "Ten minutes; identity, workspace read/join/admin and question read. Engineering adds workflow:run, question:answer and explicitly selected managed scopes. Resource policy applies."
+    ]
+  ],
+  "36": [
+    [
+      "Fetch the authorised commit under a two-minute deadline. Read selected ordinary text blobs, confirm absent paths and revalidate access. Preserve remote repository ID and name, branch, commit, tree and per-path object IDs.",
+      "Fetch within the sealed capture budget (legacy: two minutes). Read ordinary text blobs, confirm absences, revalidate access. Preserve remote repository ID/name, branch, commit, tree and path object IDs."
+    ]
+  ],
+  "37": [
+    [
+      "ContinueGeneratedBuildAsync coordinates authors and review. Admission requires a parallel Build, local funding, zero maximum USD allowance and the selected provider and model across all grants. The Build backend must report ready.",
+      "ContinueGeneratedBuildAsync coordinates author roles and review. Admission binds the policy, grants and funding. Qualified personal routes support serial subscription or metered stages; the backend must report ready."
+    ],
+    [
+      "This adapter accepts Build only, routes to the offline provider with local funding and a zero USD allowance, and requires remote-git for imported tasks. General Core contracts allow broader configurations.",
+      "Stock Build supports offline and qualified managed personal routes. Imported tasks require remote-git. Recipient, funding, capacity and grant constraints govern each route."
+    ]
+  ],
+  "38": [
+    [
+      "One revision and repeat review at most",
+      "Repeat within 0-8 sealed rounds"
+    ],
+    [
+      "Accept to final checks or end the attempt",
+      "Review again within sealed limits"
+    ]
+  ],
+  "39": [
+    [
+      "review-revision --> accept --> verify",
+      "review-revision --> verify / revise / reject"
+    ],
+    [
+      "Where supported, one author can revise the full approved set using prior edits and findings. A second review can accept or end the attempt.",
+      "Where supported, the author revises the approved set using prior findings. Review can accept, revise within 0-8 sealed rounds, or reject."
+    ]
+  ],
+  "40": [
+    [
+      "The generated policy starts with one base revision, identical base and initial candidate bytes, a verification policy digest and 1 to 32 writable paths. The parser rejects duplicate properties, JSON deeper than five levels, more than 32,768 UTF-8 bytes and edit lists outside 1 to 32 entries.",
+      "The policy binds identical base and initial candidate bytes, a base revision, verification digest and 1-32 writable paths. Reject duplicate properties, JSON depth >5, over-limit payloads (32 KiB compatibility; 256 KiB ceiling) or edit lists outside 1-32."
+    ]
+  ],
+  "41": [
+    [
+      "For proposal version 2 a pure source verifier first computes a preview. The reviewer must return the exact policy, diff and report digests, version, disposition and findings within 16,384 UTF-8 bytes. Versions 1 and 3 use an acceptance check against the policy and diff.",
+      "Version 2 review binds policy, diff and report digests, version, disposition and findings. Legacy pure source preview limit: 16,384 bytes; personal routes use sealed response limits. Versions 1 and 3 bind acceptance to policy and diff."
+    ],
+    [
+      "At most eight findings, each naming a changed file, severity, finding and requested change. No error finding is allowed.",
+      "At most eight findings: path, severity, finding and requested change. Sealed policy controls eligible checked warnings or errors."
+    ],
+    [
+      "Requires findings. A repeated diff or a second revision request rejects the run.",
+      "Requires findings. Incomplete/repeated edits or exhausted sealed rounds block progress."
+    ]
+  ],
+  "43": [
+    [
+      "The stock profile route requires an enabled remote target, a direct remote-git Build and a requester listed as a reviewer. The checkpoint must permit PreparePublication. A confirmed run must reference the accepted integrated candidate or an exact receipt with remote verification. Imported profile runs cannot use this publication path.",
+      "The stock route needs an enabled remote target, remote-git Build and listed reviewer. The checkpoint must permit PreparePublication. A confirmed run needs accepted candidate evidence or exact remote verification. Imported runs require the stage graph and qualified source/authority."
+    ]
+  ],
+  "48": [
+    [
+      "Bounds for one request in 30 seconds, with no retry or fallback",
+      "Effective route, stage and grant bounds"
+    ],
+    [
+      "The entire serialised request must fit both 2,000 words and 16,384 UTF-8 bytes. Locally accept at most 1,024 output tokens plus the applicable byte bound. Use included allowance only and zero purchased credits.",
+      "Compatibility: 2,000 words, 16,384 bytes, 1,024 output tokens, 30s. Qualified route: up to 786,432 bytes and 900s, subject to sealed limits. No paid fallback."
+    ],
+    [
+      "Nova Lite, amazon.nova-lite-v1:0 in us-east-1. CountTokens must cover the exact Converse request. Cap effective input at 4,096 tokens and provider-enforced generation at 1,024. Verify the applicable tariff and a preventive all-in maximum of USD 0.025.",
+      "Qualified local token accounting or remote CountTokens plus Converse. Reserve exact route cost. V09.1 Nova Lite us-east-1 example: 4,096 input, 1,024 generation, USD 0.025 cap; not a universal grant."
+    ],
+    [
+      "The planned dedicated sender consumes",
+      "The dedicated sender consumes"
+    ]
+  ],
+  "55": [
+    [
+      "Release concurrency and local slots. Settle observed quantities against the original accounts, even across period changes. Unknown monetary consumption remains reserved under UnknownConsumption.",
+      "Release concurrency and slots; settle original accounts across periods. UnknownConsumption stays reserved. Qualified pending-debit author may release occupancy while retaining USD/usage holds."
+    ]
+  ],
+  "60": [
+    [
+      "The portable SQL catalogue creates 51 application tables across three schemas.",
+      "The portable SQL catalogue creates 63 application tables across three schemas."
+    ],
+    [
+      "orchestration · 29",
+      "orchestration · 41"
+    ]
+  ],
+  "61": [
+    [
+      "Choose one lineage. Legacy runs 1-40. PortableV1 runs 1001-1040.",
+      "Choose one lineage. Legacy runs 1-61. PortableV1 runs 1001-1061."
+    ]
+  ],
+  "74": [
+    [
+      "The server allows up to two minutes for capture and checks that the source is current.",
+      "Capture uses the sealed budget (legacy: two minutes) and checks current source."
+    ]
+  ],
+  "95": [
+    [
+      "The directory covers 173 distinct method and path pairs under /api/v1 in the pinned management source. Each route links to its registration.",
+      "The directory covers versioned management routes and their request contracts. Each route links to its registration."
+    ]
+  ],
+  "108": [
+    [
+      "The four workspace calls require the same user to hold platform:workspace-providers:manage, workspace:admin and workspace:read. Routing also requires workspace:routing:manage. The installation grant must still be current.",
+      "Management needs workspace:admin/read and platform:workspace-providers:manage plus current grant. Routing adds workspace:routing:manage. Personal owner read may use platform:providers:read and installation.providers.read grant."
+    ]
+  ],
+  "116": [
+    [
+      "Successful responses larger than 1 MiB or containing the bearer are rejected.",
+      "Responses containing bearer or exceeding 1 MiB are rejected; private loopback export allows 13 MiB."
+    ]
+  ],
+  "117": [
+    [
+      "Private loopback execute-intent and publication or reconciliation have a 150-second deadline.",
+      "Private execute, capture, manifest/approval/publication/reconcile and continuation: 150 seconds."
+    ]
+  ],
+  "124": [
+    [
+      "Revision zero inherits installation eligibility.",
+      "Absent allowlist inherits eligibility."
+    ]
+  ],
+  "126": [
+    [
+      "workspace allowance OP FUNDING LIMIT_USD OPENING_CONSUMED_USD",
+      "workspace allowance ALLOCATION FUNDING LIMIT_USD OPENING_USD"
+    ],
+    [
+      "For a ceiling change or allowance, reuse the exact operation and terms. A different amount requires a distinct operation.",
+      "Replay the ceiling operation. For allowance use the existing allocation UUID from the metered/prepaid ledger; never generate one."
+    ]
+  ],
+  "141": [
+    [
+      "Set enabled for native engineering. Require personal-and-shared projects, profile policy and ENGINEERING_FILE pinned by LOCAL_ENGINEERING_CATALOG_SHA256. Disable publication. Omit remote sources, managed generations and GitHub trigger settings.",
+      "Set enabled; personal-and-shared projects, profile policy, ENGINEERING_FILE pinned by LOCAL_ENGINEERING_CATALOG_SHA256. Unmanaged: disable publication/sources. Managed: enrolled owner/grants, approved publisher; triggers off."
+    ]
+  ],
+  "143": [
+    [
+      "Network entries reference a supervisor-managed variable beginning CONFLUXOR_WORK_SOURCE_TOKEN_.",
+      "Network entries use CONFLUXOR_WORK_SOURCE_TOKEN_; managed sources use private credential files."
+    ]
+  ],
+  "150": [
+    [
+      "Effective enforcement and independently authenticated freeze",
+      "Strict local governance and independently authenticated freeze"
+    ],
+    [
+      "Sign, verify, approve, publish and verify the released bytes",
+      "Verify remote enforcement, sign, approve and verify released bytes"
+    ]
+  ],
+  "151": [
+    [
+      "Gaps in the pinned tree",
+      "Acceptance crosswalk"
+    ],
+    [
+      "The milestone files reference ADR 0050, a dedicated-provider-sender deployment guide and docs/audit/v12.1-acceptance-transfers.csv. Those paths are absent from this snapshot. The acceptance register here uses the checked-in Markdown crosswalk and milestone ledgers. Reconcile these references before treating any handoff as complete.",
+      "ADR 0050, the dedicated-provider-sender guide and docs/audit/v12.1-acceptance-transfers.csv define the current crosswalk. Use the transfer matrix and milestone ledgers to reconcile each scoped receipt and open dependency."
+    ],
+    [
+      "Reconcile release documentation, restore actual enforcement and independently evaluate a frozen candidate. Retain a separate list of final-target tests still owed.",
+      "Reconcile docs, restore strict local controls and independently assess the frozen candidate. Track actual remote enforcement at V13-G01 and final-target tests."
+    ]
+  ],
+  "152": [
+    [
+      "Count the entire serialised subscription request locally in words and bytes. Bedrock needs a matching CountTokens result and effective token ceiling against the exact request.",
+      "Count the entire subscription request locally in words/bytes. Bedrock uses qualified local input accounting or exact remote CountTokens with effective token ceiling."
+    ]
+  ],
+  "157": [
+    [
+      "Demonstrate the effective remote controls and required workflows. Local configuration files alone cannot establish actual enforcement. V11 retains this obligation.",
+      "V11 verifies strict local controls and approved remote configuration. Actual ruleset and workflow enforcement is independently demonstrated at V13-G01."
+    ]
+  ],
+  "176": [
+    [
+      "Actual effective enforcement is retained at V11. Evidence tied to the final operational target must still be reconciled at V12.1.",
+      "V11 retains strict local enforcement; actual remote enforcement is at V13-G01. Final target evidence is reconciled at V12.1."
+    ],
+    [
+      "Actual effective strict remote profile, workflow and guard posture independently verified with authority and bypass denials. Not transferred.",
+      "Strict local profile and verified approved remote configuration. Actual ruleset, workflow and guard enforcement transfers to V13-G01."
+    ],
+    [
+      "Actual external evidence is required by final guard at L121-11.",
+      "Actual target evidence at L121-11; remote enforcement at V13-G01."
+    ]
+  ],
+  "187": [
+    [
+      "Prevent additional-credit consumption",
+      "Prevent additional-credit use, including subscription preview"
+    ]
+  ],
+  "15": [
+    [
+      "The V09 ledger leaves the foreign-account witness open.",
+      "V09 accepted its scoped baseline; the separate Standard-account witness remains an evidence item."
+    ]
+  ],
+  "104": [
+    [
+      "Send funding, limitUsd and openingConsumedUsd as query values.",
+      "funding, limitUsd, openingConsumedUsd; use allocation GUID."
+    ]
+  ],
+  "162": [
+    [
+      "Only the assessed and live-accepted lineage can enter the separately approved public distribution process.",
+      "Assessed and live-accepted lineage requires V13-G01 actual remote governance before approved public distribution."
+    ]
+  ],
+  "178": [
+    [
+      "Final candidate matches V12 independently assessed and V12.1 actual accepted identity, strict governance and all predecessor/release authority records.",
+      "Final candidate matches V12 and V12.1 accepted identity, strict governance, V13-G01 remote enforcement and predecessor/release authority."
+    ]
+  ]
+}

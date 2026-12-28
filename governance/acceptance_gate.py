@@ -258,6 +258,49 @@ def validate(repo, stage, receipt, repository, policy_sha256, candidate, now):
             require(passed(disposition), f"actual final acceptance evidence absent for {key}")
 
 
+PRIVATE_REBINDS = {"blocked_run", "mixed_review", "resumable_run", "terminal_run",
+                   "uncertain_stage_run", "unresolved_run", "waiting_revision_run"}
+
+
+def verify_qualification(repo, receipt, revision):
+    # The signed packet binds both offline evidence and the exact hosted run.
+    proof = receipt.get("qualification")
+    require(isinstance(proof, dict) and set(proof) == {"runId", "attempt", "privateRebinds", "packageInstallUpgrade"},
+            "release qualification evidence is incomplete")
+    private = proof["privateRebinds"]
+    require(isinstance(private, dict) and set(private) == PRIVATE_REBINDS and all(map(passed, private.values()))
+            and passed(proof["packageInstallUpgrade"]), "private or package qualification is incomplete")
+    run_id, attempt = proof["runId"], proof["attempt"]
+    require(all(type(value) is int and value > 0 for value in (run_id, attempt)), "invalid qualification run")
+    root = f"repos/{REPOSITORY}/actions/runs/{run_id}"
+
+    def read(suffix):
+        return json.loads(subprocess.check_output(
+            [str(trusted_github_cli()), "api", "--hostname", "github.com", root + suffix],
+            cwd=repo, timeout=20), object_pairs_hook=unique_fields)
+
+    run = read("")
+    require(run.get("id") == run_id and run.get("run_attempt") == attempt and
+            run.get("path") == ".github/workflows/offline-regression.yml" and
+            run.get("head_sha") == revision and run.get("head_branch") == "main" and
+            run.get("event") == "workflow_dispatch" and run.get("status") == "completed" and
+            run.get("conclusion") == "success", "hosted qualification failed or is stale")
+    payload = read("/jobs?filter=latest&per_page=100")
+    jobs = payload.get("jobs")
+    expected = {"Verify change scope", "Orchestrix Core dependencies", "Level 1 governance",
+                "Orchestrix offline regression", "Orchestrix independent tests"}
+    for prefix, count in (("Level 2 independent offline", 4), ("Level 3 integration", 16),
+                          ("Level 3 qualified journeys", 8)):
+        expected.update(f"{prefix} ({i})" for i in range(count))
+    expected.update(f"Orchestrix portable host ({host})" for host in
+                    ("macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
+    require(isinstance(jobs, list) and len(jobs) == payload.get("total_count") == len(expected)
+            and all(isinstance(job, dict) and job.get("head_sha") == revision and job.get("run_id") == run_id
+                    and job.get("run_attempt") == attempt and job.get("status") == "completed"
+                    and job.get("conclusion") == "success" for job in jobs)
+            and {job.get("name") for job in jobs} == expected, "missing or unsuccessful qualification jobs")
+
+
 def check(repo, stage, evidence, trust, policy, candidate, strict_receipt):
     require(policy == digest(authorized_trust(repo, stage, candidate[0])),
             "approved trust policy digest differs from separately adopted strict main policy")
@@ -266,7 +309,13 @@ def check(repo, stage, evidence, trust, policy, candidate, strict_receipt):
     control = "strict-remote-enforcement" if stage == "release" else "strict-local-enforcement"
     require(receipt["controls"][control] == digest(strict_receipt),
             "strict verification record is not bound to the authenticated packet")
+    if stage == "release":
+        verify_qualification(repo, receipt, candidate[0])
+        from release_completeness import verify
+        total = verify(repo, evidence, receipt)
+        require(total > 0, "release requires executed test cases")
     return {"candidate": candidate[0], "tree": candidate[1], "profile": "strict",
+            **({"verifiedTestCases": total} if stage == "release" else {}),
             "status": "assurance-freeze-eligible" if stage == "freeze" else "eligible-for-v13-operator-review",
             "remoteEnforcement": "verified" if stage == "release" else "pending-v13",
             "releaseAuthorized": False}

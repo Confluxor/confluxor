@@ -1,5 +1,7 @@
 # Getting started
 
+The repository is public pre-release source. This walkthrough requires a prepared installation; cloning the repository does not provide a hosted account or authorize inference. For contributed source changes use the [contribution guide](../CONTRIBUTING.md). For actual deployment and acceptance distinctions use [current status](current-status.md).
+
 Use the [source verification check](../README.md#start-here) if you are
 developing Confluxor. It verifies configuration without opening a database or
 making a provider request. The heartbeat is a separate developer diagnostic.
@@ -62,7 +64,7 @@ service. A clarification or blocked provider is a durable state. Check it
 before retrying. After execution, inspect the exact reviewed candidate and
 verification status before separately authorizing delivery. Where draft PR
 publication is configured, it has a separate exact-revision approval and
-remote reconciliation step. [Publication and recovery](deployment/stock-draft-publication.md)
+remote reconciliation step. In a signed-in interactive CLI, inspect `candidate show TASK RUN` and `candidate manifest TASK RUN`, then use `candidate approve TASK RUN`. Only separately authorized `candidate publish TASK RUN DIGEST` creates a draft. For an uncertain publication, use `candidate reconcile TASK RUN DIGEST` rather than blindly retrying. A PR must still pass independent review and repository protection. [Publication and recovery](deployment/stock-draft-publication.md)
 
 For isolated managed hosting, see [portable hosting](deployment/portable-hosting.md).
 The approved remote worker obtains its approved source itself. A workstation
