@@ -805,7 +805,7 @@
   },
   {
     "id": "v11-authenticated-acceptance-guard",
-    "count": 15,
+    "count": 16,
     "mode": "python",
     "platform": "posix64",
     "tools": ["git", "/usr/bin/ssh-keygen"],
