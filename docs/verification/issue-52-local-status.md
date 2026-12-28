@@ -47,5 +47,6 @@ The Saudi region was set inside the test. The other suites were not repeated.
   matches that report but does not prove it was the only cause.
 - Why a Worker outlived its launchd job during the 16 December upgrade. Status now reports that
   state and how to recover from it. `stop` still cannot end such a process itself.
-- The new suite is not in the additive registrations, because that file is protected.
+- The suite is registered as `v1-52-mac-local-status`. Its helper file `run-fixture.py`, which gives
+  the suite its scratch directory, still needs Mohamed's approval.
 - The session initialization gate was not run. No milestone checkpoint was available.
