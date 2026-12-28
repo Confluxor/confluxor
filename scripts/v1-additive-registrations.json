@@ -857,6 +857,6 @@
     "count": 6,
     "mode": "python",
     "platform": "posix64",
-    "command": ["tests/independent/distribution/test_macos_lifecycle.py", "-v"]
+    "command": ["tests/independent/distribution/macos_lifecycle_check.py", "-v"]
   }
 ]

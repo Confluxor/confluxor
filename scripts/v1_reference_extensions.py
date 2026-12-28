@@ -98,8 +98,7 @@ JOURNEYS = {
 }
 NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
-MACOS_LIFECYCLE = "tests/independent/distribution/test_macos_lifecycle.py"
-PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, MACOS_LIFECYCLE, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
+PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
 def inventory(suite, python):
@@ -121,8 +120,6 @@ def inventory(suite, python):
                 "local integration", ("dotnet", "openssl"))
     yield suite("v1-cli-help", python + ["scripts/platform/v1-reference-probe.py", "cli-help"],
                 {"checks": r"Offline CLI help: (103) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))
-    yield suite("v1-43-macos-lifecycle-static", python + [MACOS_LIFECYCLE, "-v"],
-                {"checks": r"Ran (6) tests"}, "offline", ())
     yield suite("v1-native-ingress-window", python + [INGRESS_WINDOW, "."],
                 {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
                 "local integration", ("xcrun",))
