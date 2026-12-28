@@ -169,6 +169,11 @@ class LateRetryIsRefused:
     def verify_position(self, run, elapsed, position, route, calls, job, dispatch):
         self.assertGreaterEqual(elapsed, RETRY_WINDOW_SECONDS)
         self.assertEqual(("11", "12"), position, "ExecutionDeadlineExceeded once the retry window has closed")
+        (blocked,), = self.sql(f"SELECT round(extract(epoch FROM updated_at - {self.available(run)}), 2) "
+                               f"FROM orchestration.engineering_runs WHERE run_id='{uuid.UUID(run)}'")
+        print(f"Run blocked {blocked} s after the renewal", flush=True)
+        self.assertGreaterEqual(float(blocked), RETRY_WINDOW_SECONDS,
+                                "The run stays open for its whole retry window before it blocks")
         self.assertEqual(422, self.retry(route, job, dispatch)[1], "A late retry is refused")
         self.assertEqual((3, 1), (len(calls), len(self.review_jobs(run))), "Nothing was registered or sent")
 

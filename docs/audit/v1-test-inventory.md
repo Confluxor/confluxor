@@ -88,14 +88,16 @@ workflow would fail on the help tests. The local selector above is unaffected.
 **Renewed retry window (Issue #56, 27 December 2026).** New file:
 `tests/independent/v08/test_renewed_unsent_review_retry_window.py`, four installed journeys
 with synthetic GitHub and model fixtures. **It is not registered yet:** registration changes
-protected files and needs its own approval. Until then the cumulative run does not include it.
+protected files and needs its own approval. Until then `scripts/verify-v02.py` refuses to start
+(`registration differs`), so the cumulative run, `v08-registration-contract` and the independent
+CI groups that load the same inventory fail too, not only this test.
 
 Tested on the reference Mac with the exact files later committed as `a50b5a34`, over `e9a9f645`.
 
 | Test | Before the fix | With the final fix |
 |---|---|---|
 | `RenewedRunWaitsForItsApprovedRetry` | failed as intended | passed 11 of 12 runs |
-| `RenewedRunBlocksAfterItsRetryWindow` | passed (guards the limit) | passed, 1 run |
+| `RenewedRunBlocksAfterItsRetryWindow` | passed; fails as intended with the 28 December check below | passed, 1 run |
 | `FreshReviewKeepsItsStartLimit` | not run | passed, 1 run |
 | `RenewedUncertainRevisionWaitsForItsAuthorizedRetry` | failed as intended | passed, 1 run |
 
@@ -117,6 +119,22 @@ Related existing tests:
 
 Limits: the waiting test seals a 20 s retry window, because on this Mac a retry could miss the
 10 s one. The sent, unresolved case is tested with a revision, not a review.
+
+**After merging `dev` at `0d69ded2` (28 December 2026).** `RenewedRunBlocksAfterItsRetryWindow` now also
+checks that the run blocks no earlier than its 10 s window. Without the fix it fails (blocked 5.07 s
+after the renewal). With the fix it passes (10.46 s). All four new tests passed once on the merged files,
+on the reference Mac. `Confluxor.Workflows.Tests` and `scripts/verify.sh` passed.
+
+Related existing tests on the merged files:
+- passed: `PersonalNativeUnsentReviewInstalledJourney`, `TypedNativeUnsentReview`,
+  `TypedNativeUnsentAuthorBlocks`;
+- `TypedNativeUncertainRevision` failed once at its first review (`PolicyDeferred`), before any
+  renewal, and passed when rerun, with and without the fix. That step then passed 11 times with the
+  fix and 10 times without it. The cause of the one failure is not known;
+- `TypedNativeRetiredOutput`: the first run was interrupted when the Mac slept and
+  failed; the rerun passed.
+
+Linux: the four new tests stop at their first step, because the shared fixture driver runs only on macOS.
 
 Not run: the full cumulative regression, other platforms, any live provider or live GitHub.
 
