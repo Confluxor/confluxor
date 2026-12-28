@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -154,6 +155,25 @@ await Check("Missing, invalid and expired TLS material are distinct", async () =
         Problem(status, "TLS_EXPIRED");
         Require(status.All.Contains("The services are stopped."), status);
     }
+});
+
+await Check("Certificate dates do not follow the calendar of the Mac's region", async () =>
+{
+    var region = CultureInfo.CurrentCulture;
+    try
+    {
+        // Saudi Arabia uses the Hijri calendar by default.
+        CultureInfo.CurrentCulture = new CultureInfo("ar-SA");
+        using var profile = new Fixture(parent);
+        var valid = await profile.Run("status");
+        Require(valid.Error is null && valid.Output.Contains("is valid until " + profile.CertificateDates().To), valid);
+        profile.ExpireCertificate();
+        var expired = await profile.Run("status");
+        Problem(expired, "TLS_EXPIRED");
+        var (from, to) = profile.CertificateDates();
+        Require(expired.Output.Contains($"is valid only from {from} to {to}."), expired);
+    }
+    finally { CultureInfo.CurrentCulture = region; }
 });
 
 await Check("A Worker left behind by launchd is not reported as stopped", async () =>
@@ -462,6 +482,13 @@ internal sealed class Fixture : IDisposable
         foreach (var name in new[] { "management.pem", "management-ca.pem" })
             File.WriteAllText(Path.Combine(Profile, name), certificate.ExportCertificatePem());
         File.WriteAllText(Path.Combine(Profile, "management.key"), key.ExportPkcs8PrivateKeyPem());
+    }
+
+    internal (string From, string To) CertificateDates()
+    {
+        using var certificate = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(Profile, "management.pem")));
+        return (certificate.NotBefore.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            certificate.NotAfter.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 
     internal async Task PrepareDatabase() => await MacLocalPostgreSql.Prepare(Profile, Bin, PostgresPort, CancellationToken.None);

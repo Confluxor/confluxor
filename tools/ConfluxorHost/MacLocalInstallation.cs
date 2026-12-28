@@ -769,13 +769,15 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 using var certified = certificate.GetRSAPublicKey();
                 var now = DateTime.Now;
                 if (now < certificate.NotBefore || now > certificate.NotAfter || now > anchor.NotAfter)
-                    Problem("TLS files", "TLS_EXPIRED", $"The management certificate is valid only from {certificate.NotBefore:yyyy-MM-dd} to {certificate.NotAfter:yyyy-MM-dd}.",
+                    Problem("TLS files", "TLS_EXPIRED", string.Create(CultureInfo.InvariantCulture,
+                        $"The management certificate is valid only from {certificate.NotBefore:yyyy-MM-dd} to {certificate.NotAfter:yyyy-MM-dd}."),
                         "Check the date on this Mac. If the certificate has expired, keep the profile and ask the maintainer. This version has no renewal command.");
                 else if (certified is null || !certified.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()) || !chain.Build(certificate))
                     Invalid();
                 else
                 {
-                    lines.Add(new("TLS files", StatusState.Ok, $"The management certificate is valid until {certificate.NotAfter:yyyy-MM-dd}."));
+                    lines.Add(new("TLS files", StatusState.Ok, string.Create(CultureInfo.InvariantCulture,
+                        $"The management certificate is valid until {certificate.NotAfter:yyyy-MM-dd}.")));
                     return true;
                 }
             }
