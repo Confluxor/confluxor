@@ -173,17 +173,34 @@ host="$installed/host/ConfluxorHost"
 user="$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
 if [[ -z $user || $user == root || ! -x $host ]]; then exit 0; fi
 uid="$(/usr/bin/id -u "$user")"
-loaded() {
-    /bin/launchctl asuser "$uid" /bin/launchctl print "gui/$uid" 2>/dev/null |
-        /usr/bin/grep -qF 'org.confluxor.local'
+as_user() { /bin/launchctl asuser "$uid" "$@"; }
+# The profiles whose Worker runs from the installation being replaced. Services of
+# another installation of Confluxor keep running and do not block this one.
+installed_profiles() {
+    as_user /bin/launchctl print "gui/$uid" 2>/dev/null |
+        /usr/bin/grep -oE 'org\\.confluxor\\.local(\\.named\\.[^[:space:]]+)?\\.management' | /usr/bin/sort -u |
+        while IFS= read -r label; do
+            as_user /bin/launchctl print "gui/$uid/$label" 2>/dev/null |
+                /usr/bin/grep -qF "program = $installed/" || continue
+            name="${label#org.confluxor.local.}"
+            name="${name%management}"
+            name="${name#named.}"
+            name="${name%.}"
+            printf '%s\\n' "${name:-default}"
+        done
 }
-loaded || exit 0
+profiles="$(installed_profiles)"
+[[ -n $profiles ]] || exit 0
 printf 'Stopping the running Confluxor service before installing the update.\\n'
-if ! /bin/launchctl asuser "$uid" /usr/bin/sudo -H -u "$user" "$host" local stop; then
-    printf 'Confluxor could not be stopped. Run local stop from Terminal, then install again. Nothing was replaced.\\n' >&2
-    exit 1
-fi
-if loaded; then
+while IFS= read -r name; do
+    command=("$host" local stop)
+    [[ $name == default ]] || command=("$host" local --profile "$name" stop)
+    if ! as_user /usr/bin/sudo -H -u "$user" "${command[@]}"; then
+        printf 'Confluxor could not be stopped. Run local stop from Terminal, then install again. Nothing was replaced.\\n' >&2
+        exit 1
+    fi
+done <<<"$profiles"
+if [[ -n $(installed_profiles) ]]; then
     printf 'Confluxor services are still loaded. Nothing was replaced.\\n' >&2
     exit 1
 fi

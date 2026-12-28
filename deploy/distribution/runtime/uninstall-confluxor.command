@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-# Stops the local Confluxor services of this macOS account, then removes the
+# Stops the local services of this installation for this macOS account, then removes the
 # runtime program files and forgets the runtime package receipt. The local
 # database and private state in ~/.confluxor-local are kept.
 
@@ -23,11 +23,33 @@ printf 'Continue? [y/N] '
 IFS= read -r confirmation || exit 0
 [[ $confirmation == y || $confirmation == Y ]] || exit 0
 
-"$host" local stop
+stop_profile() {
+    if [[ $1 == default ]]; then
+        "$host" local stop
+    else
+        "$host" local --profile "$1" stop
+    fi
+}
+# The org.confluxor.local jobs whose Worker runs from this installation.
+installed_jobs() {
+    /bin/launchctl print "gui/$UID" 2>/dev/null |
+        grep -oE 'org\.confluxor\.local(\.named\.[^[:space:]]+)?\.management' | sort -u |
+        while IFS= read -r label; do
+            /bin/launchctl print "gui/$UID/$label" 2>/dev/null | grep -qF "program = $root/" && printf '%s\n' "$label"
+        done || true
+}
 
-# Stop must leave no Confluxor job loaded; otherwise launchd would keep running
-# the Worker from files that are about to be removed.
-if /bin/launchctl print "gui/$UID" 2>/dev/null | grep -qF 'org.confluxor.local'; then
+for label in $(installed_jobs); do
+    name="${label#org.confluxor.local.}"
+    name="${name%management}"
+    name="${name#named.}"
+    name="${name%.}"
+    stop_profile "${name:-default}"
+done
+
+# Stop must leave no job of this installation loaded; otherwise launchd would keep
+# running the Worker from files that are about to be removed.
+if installed_jobs | grep -qF 'org.confluxor.local'; then
     printf 'Confluxor services are still loaded. Nothing was removed. Run local status and try again.\n' >&2
     exit 1
 fi
