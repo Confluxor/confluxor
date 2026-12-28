@@ -15,7 +15,10 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from integrity import APPROVAL_PREFIX, CHECK, approval_scope, authorised, changes, commit_tree, git
+from integrity import APPROVAL_PREFIX, CHECK, OID, approval_scope, authorised, changes, commit_tree, git
+
+
+TARGET_CHECKS = {"main": CHECK, "dev": "Orchestrix dev test integrity"}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -48,7 +51,9 @@ def pages(path, token, **filters):
     raise ValueError("GitHub pagination bound exceeded")
 
 
-def get_objects(repo, number, token, directory):
+def get_objects(repo, number, target, token, directory):
+    if target not in TARGET_CHECKS:
+        raise ValueError("unsupported target branch")
     basic = b64encode(f"x-access-token:{token}".encode("ascii")).decode("ascii")
     config = {
         "GIT_CONFIG_COUNT": "1",
@@ -64,22 +69,56 @@ def get_objects(repo, number, token, directory):
     subprocess.run(
         ["git", "--no-replace-objects", "-C", str(directory), "-c", "http.followRedirects=false",
          "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--depth=1",
-         f"https://github.com/{repo}.git", "refs/heads/main:refs/source/base",
+         f"https://github.com/{repo}.git", "refs/heads/main:refs/source/trusted",
+         f"refs/heads/{target}:refs/source/base",
          f"refs/pull/{number}/head:refs/source/head",
          f"refs/pull/{number}/merge:refs/source/merge"],
         env={**environment, **config}, check=True,
     )
     return tuple(git(directory, "rev-parse", ref).strip().decode("ascii")
-                 for ref in ("refs/source/base", "refs/source/head", "refs/source/merge"))
+                 for ref in ("refs/source/trusted", "refs/source/base", "refs/source/head", "refs/source/merge"))
 
 
 def pull_snapshot(pr, repo_id, number):
-    if (pr["base"]["repo"]["id"] != repo_id or pr["base"]["ref"] != "main"
+    target = pr["base"]["ref"]
+    if (pr["base"]["repo"]["id"] != repo_id or target not in TARGET_CHECKS
             or pr["number"] != number or pr["state"] != "open"):
-        raise ValueError("pull request must be open and target this repository's main branch")
+        raise ValueError("pull request must be open and target this repository's main or dev branch")
     if pr["mergeable"] is not True or not pr["merge_commit_sha"]:
         raise ValueError("GitHub has no mergeable test result for this pull request")
-    return pr["id"], pr["base"]["sha"], pr["head"]["sha"], pr["merge_commit_sha"], pr["user"]["id"]
+    base, head, merge = pr["base"]["sha"], pr["head"]["sha"], pr["merge_commit_sha"]
+    if not all(isinstance(oid, str) and OID.fullmatch(oid) for oid in (base, head, merge)):
+        raise ValueError("invalid commit object ID")
+    return pr["id"], target, base, head, merge, pr["user"]["id"]
+
+
+def trigger_pull_request(event, event_name, repo_id):
+    """Accept only trusted event metadata. No candidate artifacts or checkout."""
+    if event_name == "workflow_dispatch":
+        return int(event["inputs"]["pull_request"]), None
+    if event_name == "pull_request_target":
+        pr = event["pull_request"]
+        if pr["base"]["ref"] != "main" or pr["base"]["repo"]["id"] != repo_id:
+            raise ValueError("unexpected pull_request_target scope")
+        return int(event["number"]), None
+    if event_name == "workflow_run":
+        run = event["workflow_run"]
+        prs = run["pull_requests"]
+        if (event["action"] != "completed" or run["event"] != "pull_request"
+                or run["path"] != ".github/workflows/offline-regression.yml"
+                or run["repository"]["id"] != repo_id or len(prs) != 1):
+            raise ValueError("unexpected or ambiguous upstream run")
+        pr = prs[0]
+        if (pr["base"]["ref"] not in TARGET_CHECKS or pr["base"]["repo"]["id"] != repo_id
+                or pr["head"]["sha"] != run["head_sha"]):
+            raise ValueError("unexpected upstream branch or head")
+        return int(pr["number"]), (pr["id"], pr["base"]["ref"], pr["base"]["sha"], pr["head"]["sha"])
+    raise ValueError("unsupported event")
+
+
+def assert_trusted_main(prefix, reader):
+    if api(f"{prefix}/git/ref/heads/main", reader)["object"]["sha"] != os.environ["GITHUB_SHA"]:
+        raise ValueError("trusted main advanced; reevaluate from current main")
 
 
 def await_merge_snapshot(pr_path, reader, repo_id, number):
@@ -111,11 +150,23 @@ def scope_digest(scope):
 
 
 def owner_signoff(repository, operators, author, scope, reader):
+    # Preserve the historical pre-transfer contract. It cannot authorize a
+    # sign-off in the transferred repository, nor a target-bound scope.
+    legacy = repository == "mmeshref/orchestrix" and "target_ref" not in scope
+    if legacy:
+        owner = os.environ.get("GITHUB_REPOSITORY_OWNER_ID")
+    else:
+        owner = os.environ.get("ORCHESTRIX_OWNER_ID")
+        if (os.environ.get("GITHUB_REF") != "refs/heads/main"
+                or repository != os.environ.get("GITHUB_REPOSITORY")
+                or str(scope.get("repository_id")) != os.environ.get("GITHUB_REPOSITORY_ID")
+                or str(scope.get("repository_id")) != os.environ.get("ORCHESTRIX_REPOSITORY_ID")
+                or scope.get("target_ref") not in TARGET_CHECKS):
+            return False
     if (os.environ.get("ORCHESTRIX_FIRST_VERSION_SIGNOFF") != "enabled"
-            or repository != "mmeshref/orchestrix"
             or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or operators != {author}
-            or str(author) != os.environ.get("GITHUB_REPOSITORY_OWNER_ID")
+            or str(author) != owner
             or str(author) != os.environ.get("GITHUB_ACTOR_ID")
             or os.environ.get("GITHUB_TRIGGERING_ACTOR") != os.environ.get("GITHUB_ACTOR")
             or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"):
@@ -134,23 +185,52 @@ def owner_signoff(repository, operators, author, scope, reader):
     return True
 
 
+def admin_signoff(repository, author, scope, reader):
+    """An administrator may approve their own exact protected change, not CI."""
+    actor = os.environ.get("GITHUB_ACTOR", "")
+    if (os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or repository != os.environ.get("GITHUB_REPOSITORY")
+            or str(scope.get("repository_id")) != os.environ.get("GITHUB_REPOSITORY_ID")
+            or str(scope.get("repository_id")) != os.environ.get("ORCHESTRIX_REPOSITORY_ID")
+            or scope.get("target_ref") not in TARGET_CHECKS
+            or str(author) != os.environ.get("GITHUB_ACTOR_ID")
+            or os.environ.get("GITHUB_TRIGGERING_ACTOR") != actor
+            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+            or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", actor)):
+        return False
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    inputs = event.get("inputs", {})
+    reason = inputs.get("signoff_reason", "").strip()
+    if not reason or inputs.get("signoff_scope") != scope_digest(scope):
+        return False
+    role = api(f"/repos/{repository}/collaborators/{actor}/permission", reader)
+    user = role.get("user") or {}
+    if (role.get("permission") != "admin" or user.get("id") != author
+            or user.get("type") != "User"):
+        return False
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+        summary.write("\nExact administrator self-sign-off accepted. Reason (JSON):\n\n")
+        summary.write("    " + json.dumps(reason, ensure_ascii=True) + "\n")
+    return True
+
+
 def evaluate(repository, repo_id, number, reader, operators, snapshot):
     prefix = f"/repos/{repository}"
     pr_path = f"{prefix}/pulls/{number}"
-    pr_id, base, head, merge, author = snapshot
-    if base != os.environ["GITHUB_SHA"]:
-        raise ValueError("main advanced since this workflow was queued; dispatch on current main")
+    pr_id, target, base, head, merge, author = snapshot
+    assert_trusted_main(prefix, reader)
 
     with tempfile.TemporaryDirectory() as temp:
         objects = Path(temp)
-        if get_objects(repository, number, reader, objects) != (base, head, merge):
+        if get_objects(repository, number, target, reader, objects) != (os.environ["GITHUB_SHA"], base, head, merge):
             raise ValueError("Git refs changed during evaluation")
         delta = protected_merge_changes(objects, base, head, merge)
 
     if not delta:
         passed, message = True, "No protected paths changed."
     else:
-        scope = approval_scope(repo_id, number, pr_id, base, head, delta)
+        scope = dict(approval_scope(repo_id, number, pr_id, base, head, delta), target_ref=target)
         review_template = APPROVAL_PREFIX + json.dumps(
             dict(scope, reason="REPLACE WITH THE OPERATOR'S REASON"), indent=2,
         )
@@ -164,14 +244,17 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
                 summary.write("The review body exceeds the supported size. Split the change.\n")
         reviews = pages(f"{pr_path}/reviews", reader)
         passed = authorised(scope, reviews, operators, author)
-        signed = not passed and owner_signoff(repository, operators, author, scope, reader)
-        passed = passed or signed
+        admin_signed = not passed and admin_signoff(repository, author, scope, reader)
+        signed = not passed and not admin_signed and owner_signoff(repository, operators, author, scope, reader)
+        passed = passed or admin_signed or signed
         if passed and any(
             other["number"] != number and other["head"]["sha"] == head
-            for other in pages(f"{prefix}/pulls", reader, state="open", base="main")
+            for other in pages(f"{prefix}/pulls", reader, state="open", base=target)
         ):
             passed = False
-            message = "An approved head may be used by only one open pull request targeting main."
+            message = f"An approved head may be used by only one open pull request targeting {target}."
+        elif admin_signed:
+            message = "Exact protected changes signed off by their verified repository administrator author."
         elif signed:
             message = "Exact protected changes signed off by the repository owner for the first version."
         else:
@@ -194,29 +277,33 @@ def main():
     if min(operators) <= 0:
         raise ValueError("authorised human operator IDs are required")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    number = int(event["number"] if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target"
-                 else event["inputs"]["pull_request"])
+    number, expected = trigger_pull_request(event, os.environ["GITHUB_EVENT_NAME"], repo_id)
     if number <= 0:
         raise ValueError("invalid pull request number")
     reader = os.environ["READER_TOKEN"]
     publisher = os.environ["PUBLISHER_TOKEN"]
     prefix = f"/repos/{repository}"
     snapshot = await_merge_snapshot(f"{prefix}/pulls/{number}", reader, repo_id, number)
-    _, base, head, merge, _ = snapshot
+    _, target, base, head, merge, _ = snapshot
+    if expected is not None and snapshot[:4] != expected:
+        raise ValueError("upstream pull request snapshot is stale")
+    assert_trusted_main(prefix, reader)
+    check_name = TARGET_CHECKS[target]
     details_url = f"https://github.com/{repository}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
     check = api(f"{prefix}/check-runs", publisher, method="POST", body={
-        "name": CHECK, "head_sha": merge, "status": "in_progress", "details_url": details_url,
-        "external_id": f"{repo_id}:{number}:{base}:{head}",
+        "name": check_name, "head_sha": merge, "status": "in_progress", "details_url": details_url,
+        "external_id": f"{repo_id}:{number}:{target}:{base}:{head}",
     })
     try:
         passed, message = evaluate(repository, repo_id, number, reader, operators, snapshot)
+        assert_trusted_main(prefix, reader)
         if pull_snapshot(api(f"{prefix}/pulls/{number}", reader), repo_id, number) != snapshot:
             raise ValueError("pull request changed during evaluation")
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError):
         passed, message = False, "Integrity evaluation could not establish a stable trusted result."
     api(f"{prefix}/check-runs/{int(check['id'])}", publisher, method="PATCH", body={
         "status": "completed", "conclusion": "success" if passed else "failure",
-        "output": {"title": CHECK, "summary": message},
+        "output": {"title": check_name, "summary": message},
     })
     print(message)
     return int(not passed)
