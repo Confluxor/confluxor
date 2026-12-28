@@ -854,10 +854,10 @@
   },
   {
     "id": "v1-onboarding-practice-check",
-    "count": 15,
+    "count": 20,
     "mode": "dotnet",
-    "platform": "posix64",
-    "tools": ["git"],
+    "platform": "darwin-arm64",
+    "tools": ["git", "docker"],
     "project": "tests/independent/onboarding/PracticeCheck/PracticeCheck.csproj"
   },
   {

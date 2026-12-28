@@ -11,27 +11,40 @@ internal sealed partial class MacLocalInstallation
 
     internal static async Task<int> RunPracticeTests()
     {
-        var tests = new (string Name, Func<string, Task> Run)[]
+        var tests = new (string Name, Func<string, Task> Run, bool Engine)[]
         {
-            ("ReadsOnlyWellFormedWindowRequests", ReadsRequests),
-            ("AcceptsOnlyCodeFilesUnderSrc", SourcePaths),
-            ("OffersSetupOnlyToAnUnconfiguredNamedRehearsalProfile", Offered),
-            ("RequiresCommittedFilesInAGitFolder", GitFolder),
-            ("CapturesAPlainFolderAndProposesOneCommentLine", PlainFolder),
-            ("RefusesUnsafeFolders", UnsafeFolders),
-            ("RefusesAnImageNotNamedByDigest", ImageName),
-            ("ComposesTheSampleSetup", ComposesSample),
-            ("ComposesTheUsersFolderWithoutLocalApply", ComposesOwn),
-            ("TellsTheWindowWhenLocalApplyIsOff", ApplyOff),
-            ("TriesTheCheckBeforeSettingAnythingUp", FailingCheck),
-            ("RefusesACheckTheBuildContainerWouldFail", ReadOnlyCheck),
-            ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild),
-            ("ReplacesAnInterruptedAttempt", Resumes),
-            ("PreservesExistingEngineeringFiles", Preserves),
+            ("ReadsOnlyWellFormedWindowRequests", ReadsRequests, false),
+            ("AcceptsOnlyCodeFilesUnderSrc", SourcePaths, false),
+            ("OffersSetupOnlyToAnUnconfiguredNamedRehearsalProfile", Offered, false),
+            ("RequiresCommittedFilesInAGitFolder", GitFolder, false),
+            ("CapturesAPlainFolderAndProposesOneCommentLine", PlainFolder, false),
+            ("RefusesUnsafeFolders", UnsafeFolders, false),
+            ("RefusesAnImageNotNamedByDigest", ImageName, false),
+            ("ComposesTheSampleSetup", ComposesSample, true),
+            ("ComposesTheUsersFolderWithoutLocalApply", ComposesOwn, true),
+            ("TellsTheWindowWhenLocalApplyIsOff", ApplyOff, true),
+            ("TriesTheCheckBeforeSettingAnythingUp", FailingCheck, true),
+            ("RefusesACheckTheBuildContainerWouldFail", ReadOnlyCheck, true),
+            ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild, false),
+            ("ReplacesAnInterruptedAttempt", Resumes, true),
+            ("PreservesExistingEngineeringFiles", Preserves, true),
+            ("KeepsHandMadeFilesWhenASetupFails", KeepsHandMadeFiles, false),
+            ("RemovesOnlyItsOwnFilesAfterAFailedAttempt", RemovesOwnFiles, true),
+            ("KeepsHandMadeFilesAfterAnInterruptedAttempt", KeepsAfterInterruption, true),
+            ("RefusesAFolderItWouldWriteOver", RefusesOccupiedNames, true),
+            ("UsesTheBuildSocketWhateverTheActiveContextIs", IgnoresTheActiveContext, true),
         };
         var passed = 0;
+        var blocked = 0;
+        var engine = await EngineReady();
         foreach (var test in tests)
         {
+            if (test.Engine && !engine)
+            {
+                blocked++;
+                Console.WriteLine($"BLOCKED {test.Name}: needs a running Docker engine with the practice image.");
+                continue;
+            }
             var directory = Directory.CreateTempSubdirectory("host-tests-").FullName;
             try
             {
@@ -45,8 +58,19 @@ internal sealed partial class MacLocalInstallation
             }
             finally { Directory.Delete(directory, true); }
         }
-        Console.WriteLine($"{passed}/{tests.Length} tests passed.");
-        return passed == tests.Length ? 0 : 1;
+        Console.WriteLine($"{passed}/{tests.Length} tests passed, {blocked} blocked.");
+        return passed == tests.Length ? 0 : passed + blocked == tests.Length ? 77 : 1;
+    }
+
+    private static async Task<bool> EngineReady()
+    {
+        try
+        {
+            var docker = new[] { "/usr/local/bin/docker", "/opt/homebrew/bin/docker" }.First(File.Exists);
+            await PracticeTool(docker, default, "image", "inspect", "--format", "{{.Id}}", PracticeImage);
+            return true;
+        }
+        catch (Exception) { return false; }
     }
 
     private static void Check(bool condition, string what)
@@ -266,5 +290,88 @@ internal sealed partial class MacLocalInstallation
         File.WriteAllText(installation.FilePath("engineering/catalog.json"), "operator file");
         await Refused(() => installation.ComposePractice(Guid.NewGuid(), Sample(), default), "already holds");
         Check(File.ReadAllText(installation.FilePath("engineering/catalog.json")) == "operator file", "A file was replaced.");
+    }
+
+    private static string Note(MacLocalInstallation installation)
+    {
+        var note = installation.FilePath("engineering/notes.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(note)!);
+        File.WriteAllText(note, "mine");
+        return note;
+    }
+
+    // Runs a setup the way the window asks for it, including what happens to the files when it fails.
+    private static async Task<bool> Requested(MacLocalInstallation installation, PracticeRequest request)
+    {
+        installation.practiceRequest = request;
+        Task<bool>? setup = null;
+        installation.ComposeRequestedPractice(Guid.NewGuid(), default, ref setup);
+        return await setup!;
+    }
+
+    private static async Task KeepsHandMadeFiles(string directory)
+    {
+        var installation = Installation(directory);
+        var note = Note(installation);
+        Check(await Requested(installation, Sample("debian:latest")), "The setup did not fail.");
+        Check(File.Exists(note), "A hand-made file was deleted.");
+    }
+
+    private static async Task RemovesOwnFiles(string directory)
+    {
+        var installation = Installation(directory);
+        var note = Note(installation);
+        var engineering = installation.FilePath("engineering");
+        var mode = File.GetUnixFileMode(engineering);
+        File.SetUnixFileMode(engineering, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try { Check(await Requested(installation, Sample()), "The setup did not fail."); }
+        finally { File.SetUnixFileMode(engineering, mode); }
+        Check(File.Exists(note), "A hand-made file was deleted.");
+        Check(!File.Exists(installation.FilePath("practice-incomplete")), "The marker remained after a handled failure.");
+    }
+
+    private static async Task KeepsAfterInterruption(string directory)
+    {
+        var installation = Installation(directory);
+        var note = Note(installation);
+        File.WriteAllText(installation.FilePath("engineering/catalog.json"), "half written");
+        File.WriteAllText(installation.FilePath("practice-incomplete"), "");
+        await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        Check(File.Exists(note), "A hand-made file was deleted.");
+        Check(Read(installation, "catalog.json")["version"] is not null, "The attempt was not replaced.");
+    }
+
+    private static async Task RefusesOccupiedNames(string directory)
+    {
+        var installation = Installation(directory);
+        var mine = installation.FilePath("engineering/demo/mine.py");
+        Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+        File.WriteAllText(mine, "mine");
+        await Refused(() => installation.ComposePractice(Guid.NewGuid(), Sample(), default), "already holds");
+        Check(File.Exists(mine), "A hand-made file was deleted.");
+    }
+
+    // A Build uses the local socket, so the setup must not follow a Docker context that points elsewhere.
+    private static async Task IgnoresTheActiveContext(string directory)
+    {
+        var real = Environment.GetEnvironmentVariable("HOME")!;
+        var sockets = new[] { ".docker/run/docker.sock", ".orbstack/run/docker.sock" };
+        // A socket path has a short limit, so this home sits directly under the temporary root.
+        var home = Directory.CreateDirectory("/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        foreach (var socket in sockets.Where(name => File.Exists(Path.Combine(real, name))))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(home, socket))!);
+            File.CreateSymbolicLink(Path.Combine(home, socket), Path.Combine(real, socket));
+        }
+        Directory.CreateDirectory(Path.Combine(home, ".docker"));
+        File.WriteAllText(Path.Combine(home, ".docker/config.json"), """{"currentContext":"elsewhere"}""");
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        Environment.SetEnvironmentVariable("HOME", home);
+        try { await Installation(directory).ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py"), default); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HOME", real);
+            Directory.Delete(home, true);
+        }
     }
 }

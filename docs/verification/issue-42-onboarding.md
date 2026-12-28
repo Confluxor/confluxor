@@ -24,6 +24,20 @@ fails to build on clean `dev`, so the remaining P2 suites were not run.
 `scripts/verify-milestone-offline.sh` was not run as one command, because it stops at
 `verify.sh`.
 
+## Review fixes, 28 December 2026
+
+| Check | Result |
+|---|---|
+| `tests/independent/onboarding/PracticeCheck` | 20 passed, 0 failed, 0 blocked |
+| `MacLocalSetup --offline` and `MacLocalNamedProfiles` | Passed (they did not build before) |
+| `ManagedWorkSourceTlsProfileChecks`, `PersonalBuildTransitionChecks`, `PersonalWorkSourcesLaunchEnvironmentChecks` | Build again; not run |
+
+Five new tests failed before the change and pass after it: hand-made files in the engineering
+folder survive a failed or interrupted setup, a folder that setup would write over is refused,
+and setup asks the same Docker socket that the Build uses. Without a running engine and the
+pinned image, the suite reports the 11 tests that need them as blocked and exits with 77.
+The suite is now registered for `darwin-arm64` with `git` and `docker`.
+
 ## Shown to fail without the fix
 
 The check of an own folder first ran as root on a writable system. The new test for a

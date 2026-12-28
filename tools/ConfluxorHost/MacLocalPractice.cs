@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -24,6 +25,70 @@ internal sealed partial class MacLocalInstallation
     private bool PracticeOffered(bool rehearsal) =>
         rehearsal && profileName is not null &&
         (!File.Exists(FilePath("engineering/selection.json")) || File.Exists(FilePath("practice-incomplete")));
+
+    partial void AddPracticeArguments(bool rehearsal, Collection<string> arguments, ref bool answers)
+    {
+        if (PracticeSample(rehearsal) is { } sample)
+        {
+            arguments.Add("--sample");
+            arguments.Add(sample);
+        }
+        if (LocalApplyOff(rehearsal)) arguments.Add("--no-apply");
+        if (practiceError is not null)
+        {
+            arguments.Add("--setup-error");
+            arguments.Add(practiceError);
+        }
+        if (practiceDraft is { } draft)
+        {
+            arguments.Add("--draft");
+            arguments.Add(new JsonObject
+            {
+                ["folder"] = draft.Folder, ["write"] = new JsonArray([.. draft.Write!.Select(path => (JsonNode)path!)]),
+                ["check"] = draft.Check, ["image"] = draft.Image
+            }.ToJsonString());
+        }
+        answers = PracticeOffered(rehearsal);
+        if (answers) arguments.Add("--practice");
+    }
+
+    partial void TakePracticeAnswer(string output) => practiceRequest = ReadPracticeRequest(output);
+
+    partial void ComposeRequestedPractice(Guid deployment, CancellationToken token, ref Task<bool>? setup)
+    {
+        if (practiceRequest is not { } request || !OperatingSystem.IsMacOS()) return;
+        practiceRequest = null;
+        setup = Compose();
+
+        [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+        async Task<bool> Compose()
+        {
+            try
+            {
+                practiceReady = await ComposePractice(deployment, request, token);
+                practiceError = null;
+                practiceDraft = null;
+                return false;
+            }
+            catch (Exception error) when (error is LocalSetupException or IOException or UnauthorizedAccessException)
+            {
+                // Show the reason in the window the user came from, and let them correct it.
+                practiceError = error is LocalSetupException ? error.Message
+                    : "Confluxor could not read your folder or write its settings. Check the folder permissions and try again.";
+                practiceDraft = request.Folder is null ? null : request;
+                Console.Error.WriteLine(practiceError);
+                return true;
+            }
+        }
+    }
+
+    partial void TakePracticeRestart(ref string[]? start, ref Func<CancellationToken, Task>? afterStart)
+    {
+        if (practiceReady is not { } practice) return;
+        practiceReady = null;
+        start = ["start", "--engineering-profile", practice.Selection, "--sha256", practice.Pin];
+        afterStart = token => SavePracticeProfile(practice, token);
+    }
 
     // The offline provider answers only this directive, so the window sends it whatever the user writes.
     private string? PracticeSample(bool rehearsal) =>
@@ -118,25 +183,63 @@ internal sealed partial class MacLocalInstallation
         var image = string.IsNullOrWhiteSpace(request.Image) ? PracticeImage : request.Image.Trim();
         if (image.Split("@sha256:") is not [{ Length: > 0 }, { Length: 64 }] || image.StartsWith('-') || image.Any(char.IsWhiteSpace))
             throw new LocalSetupException("Name the container image by digest: name@sha256:...");
+        // The Build uses this socket, so the setup asks the same engine whatever Docker context is active.
+        var daemon = "unix://" + socket;
         string engine;
-        try { engine = await PracticeTool(docker, token, "info", "--format", "{{.ID}}"); }
+        try { engine = await PracticeTool(docker, token, "--host", daemon, "info", "--format", "{{.ID}}"); }
         catch (LocalSetupException) { throw new LocalSetupException("Docker is not running. Start it, then try again."); }
-        try { await PracticeTool(docker, token, "image", "inspect", "--format", "{{.Id}}", image); }
+        try { await PracticeTool(docker, token, "--host", daemon, "image", "inspect", "--format", "{{.Id}}", image); }
         catch (LocalSetupException)
         {
             throw new LocalSetupException($"The container image is not on this Mac. Run: docker pull {image}");
         }
         var own = request.Folder is null ? default((string[] Read, bool Git, string Request)?) : await ReadPracticeFolder(request, token);
 
-        if (own is { } chosen) await TryPracticeCheck(docker, image, request.Folder!, chosen.Read, request.Check!, token);
+        if (own is { } chosen) await TryPracticeCheck(docker, daemon, image, request.Folder!, chosen.Read, request.Check!, token);
 
         var engineering = FilePath("engineering");
         // An attempt that was interrupted leaves this marker; only then are its half-written files replaced.
         var incomplete = FilePath("practice-incomplete");
-        if (File.Exists(incomplete) && Directory.Exists(engineering)) Directory.Delete(engineering, true);
-        if (File.Exists(Path.Combine(engineering, "catalog.json")))
+        if (File.Exists(incomplete)) RemovePracticeAttempt();
+        if (PracticeEntries.Any(name => Path.Exists(Path.Combine(engineering, name))))
             throw new LocalSetupException("This profile already holds engineering files. Use a new profile for a practice run.");
-        if (!File.Exists(incomplete)) WritePrivate(incomplete, "");
+        WritePrivate(incomplete, "");
+        try
+        {
+            return await WritePracticeFiles(installation, request, own, docker, socket, image, engine, token);
+        }
+        catch
+        {
+            RemovePracticeAttempt();
+            throw;
+        }
+    }
+
+    // Everything a practice setup writes into the engineering folder. Nothing else there is ever removed.
+    private static readonly string[] PracticeEntries =
+    [
+        "sources", "artifacts", "docker-config", "docker-owner", "outcomes", "demo", "demo-git", "repo.git", "catalog.json",
+        "build.json", "profiles.json", "provisioning.json", "selection.json", "practice-request.json"
+    ];
+
+    // Only called while the marker says these entries belong to a practice setup.
+    private void RemovePracticeAttempt()
+    {
+        var engineering = FilePath("engineering");
+        foreach (var path in PracticeEntries.Select(name => Path.Combine(engineering, name)))
+            if (Directory.Exists(path)) Directory.Delete(path, true);
+            else if (File.Exists(path)) File.Delete(path);
+        if (Directory.Exists(engineering) && !Directory.EnumerateFileSystemEntries(engineering).Any()) Directory.Delete(engineering);
+        File.Delete(FilePath("practice-incomplete"));
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private async Task<PracticeSetup> WritePracticeFiles(Guid installation, PracticeRequest request,
+        (string[] Read, bool Git, string Request)? own, string docker, string socket, string image, string engine,
+        CancellationToken token)
+    {
+        var (workspace, project) = (request.Workspace, request.Project);
+        var engineering = FilePath("engineering");
         foreach (var directory in new[] { "", "sources", "artifacts", "docker-config", "docker-owner", "outcomes", "demo", "demo/src", "demo-git", "demo-git/src" })
             Directory.CreateDirectory(Path.Combine(engineering, directory), PrivateDirectory);
         string At(string name) => Path.Combine(engineering, name);
@@ -236,7 +339,7 @@ internal sealed partial class MacLocalInstallation
         });
         WritePrivate(At("practice-request.json"),
             own?.Request ?? """{"operation":"include-lower-bound","path":"src/range.py","function":"in_range"}""");
-        File.Delete(incomplete);
+        File.Delete(FilePath("practice-incomplete"));
         return new(At("selection.json"), selection, project, policy);
     }
 
@@ -272,7 +375,7 @@ internal sealed partial class MacLocalInstallation
 
     // A check that already fails would refuse every Build, and it cannot be changed after setup, so it is tried first.
     // As in a Build, the container gets a copy of the files on its input and no folder of this Mac.
-    private static async Task TryPracticeCheck(string docker, string image, string folder, string[] files, string check,
+    private static async Task TryPracticeCheck(string docker, string daemon, string image, string folder, string[] files, string check,
         CancellationToken token)
     {
         var name = "confluxor-practice-check-" + Guid.NewGuid().ToString("N");
@@ -285,7 +388,8 @@ internal sealed partial class MacLocalInstallation
         };
         start.Environment.Clear();
         foreach (var item in environment) start.Environment[item.Key] = item.Value;
-        foreach (var argument in PracticeCheckArguments(image, name, check)) start.ArgumentList.Add(argument);
+        string[] arguments = ["--host", daemon, .. PracticeCheckArguments(image, name, check)];
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = System.Diagnostics.Process.Start(start) ?? throw new LocalSetupException("Docker is not running. Start it, then try again.");
         try
         {
@@ -322,7 +426,7 @@ internal sealed partial class MacLocalInstallation
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             // Only needed after a timeout; a finished container has already removed itself.
-            await Process(docker, ["rm", "--force", name], CancellationToken.None, environment: environment);
+            await Process(docker, ["--host", daemon, "rm", "--force", name], CancellationToken.None, environment: environment);
         }
     }
 
