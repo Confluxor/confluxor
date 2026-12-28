@@ -37,6 +37,10 @@ internal sealed partial class MacLocalInstallation
             ("RefusesABadImageBeforeLookingForDocker", ImageBeforeDocker, false),
             ("AcceptsOnlyNamesTheWorkerCanCapture", WorkerNames, false),
             ("NamesAChosenFileItCannotCapture", UncapturableChoice, false),
+            ("NeverWritesAGeneralContainmentApproval", NoGeneralApproval, true),
+            ("IsApprovedByTheWorkerOnlyForIsolatedPractice", ApprovedOnlyIsolated, true),
+            ("CannotMixAGeneralApprovalWithThePracticeException", NoMixedApproval, true),
+            ("NeedsEveryOutwardRouteClosed", OutwardRoutes, false),
         };
         var passed = 0;
         var blocked = 0;
@@ -76,6 +80,65 @@ internal sealed partial class MacLocalInstallation
             return true;
         }
         catch (Exception) { return false; }
+    }
+
+    // The exception covers the isolated practice only, so the file itself must approve nothing.
+    private static async Task NoGeneralApproval(string directory)
+    {
+        var installation = Installation(directory);
+        await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        var verification = Read(installation, "build.json")["verification"]!;
+        Check(!(bool)verification["containmentApproved"]!, "The file approves containment for any use.");
+        Check((bool?)verification["offlinePracticeOnly"] == true, "The file does not say it is for practice only.");
+    }
+
+    private static async Task<BuildBackendConfiguration> PracticeVerification(string directory)
+    {
+        var installation = Installation(directory);
+        await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        return System.Text.Json.JsonSerializer.Deserialize<BuildBackendConfiguration>(
+            Read(installation, "build.json")["verification"]!.ToJsonString(), System.Text.Json.JsonSerializerOptions.Web)!;
+    }
+
+    private static bool Approved(BuildBackendConfiguration configuration, bool isolated)
+    {
+        var method = typeof(BuildBackendConfiguration).GetMethod("CreateBackend",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(bool), typeof(bool)])
+            ?? throw new InvalidOperationException("The Worker cannot tell an isolated practice from any other use.");
+        var backend = method.Invoke(configuration, [false, isolated])!;
+        return (bool)backend.GetType().GetProperty("ContainmentApproved")!.GetValue(backend)!;
+    }
+
+    private static async Task ApprovedOnlyIsolated(string directory)
+    {
+        var practice = await PracticeVerification(directory);
+        Check(Approved(practice, isolated: true), "The isolated practice was refused.");
+        Check(!Approved(practice, isolated: false), "Practice settings were approved outside the isolated practice.");
+        var backend = practice.CreateBackend()!;
+        Check(!(bool)backend.GetType().GetProperty("ContainmentApproved")!.GetValue(backend)!,
+            "Practice settings were approved by the general path.");
+    }
+
+    private static async Task NoMixedApproval(string directory)
+    {
+        var mixed = await PracticeVerification(directory) with { ContainmentApproved = true };
+        try { mixed.CreateBackend(); }
+        catch (InvalidOperationException) { return; }
+        throw new InvalidOperationException("A practice file with a general approval was accepted.");
+    }
+
+    private static Task OutwardRoutes(string directory)
+    {
+        var method = typeof(Confluxor.Worker.Management.ManagementHost).GetMethod("IsolatedPractice",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The Worker does not check what a practice could reach.");
+        bool Isolated(bool rehearsal, bool publication, bool publisher, bool remote, bool sources, bool trigger) =>
+            (bool)method.Invoke(null, [rehearsal, publication, publisher, remote, sources, trigger])!;
+        Check(Isolated(true, false, false, false, false, false), "A closed rehearsal is not isolated.");
+        Check(!Isolated(false, false, false, false, false, false), "A normal database counts as isolated.");
+        for (var open = 0; open < 5; open++)
+            Check(!Isolated(true, open == 0, open == 1, open == 2, open == 3, open == 4), $"Outward route {open} counts as isolated.");
+        return Task.CompletedTask;
     }
 
     private static Task DockerInHome(string directory)

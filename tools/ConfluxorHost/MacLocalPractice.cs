@@ -322,7 +322,8 @@ internal sealed partial class MacLocalInstallation
                 ["checks"] = own is null
                     ? new JsonObject { ["settings-present"] = Strings("/bin/sh", "-eu", "-c", "grep -q \"lower <= value\" src/range.py") }
                     : new JsonObject { ["your-check"] = Strings("/bin/sh", "-eu", "-c", request.Check!) },
-                ["containmentApproved"] = true, ["ownershipDirectory"] = At("docker-owner"), ["engineId"] = engine
+                ["containmentApproved"] = false, ["offlinePracticeOnly"] = true, ["ownershipDirectory"] = At("docker-owner"),
+                ["engineId"] = engine
             }
         });
         var profiles = Write("profiles.json", new()

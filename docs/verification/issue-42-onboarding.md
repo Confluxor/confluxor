@@ -38,6 +38,12 @@ and setup asks the same Docker socket that the Build uses. Without a running eng
 pinned image, the suite reports the 11 tests that need them as blocked and exits with 77.
 The suite is now registered for `darwin-arm64` with `git` and `docker`.
 
+The owner approved the practice containment exception on 28 December on condition that it is technically
+enforced, documented and not reusable. Four more tests failed before the change and pass after it: setup
+writes no general approval, the Worker approves the practice settings only for an isolated offline
+practice, mixing both approvals is rejected, and each outward route ends the isolation. `PracticeCheck`:
+28 passed, 0 failed, 0 blocked.
+
 ## Shown to fail without the fix
 
 The check of an own folder first ran as root on a writable system. The new test for a
