@@ -1,5 +1,7 @@
 # Configuration
 
+For the integrated sealed Build options and their dependencies, see [current Build lifecycle](architecture/build-lifecycle-current.md#sealed-build-policy-options). Distinguish configuration examples from qualified operational settings; the current source and release status is [here](current-status.md).
+
 See [metered local token accounting](deployment/metered-local-token-accounting.md)
 for signed accounting fields, prerequisites and readiness checks for dedicated Bedrock routes.
 
@@ -509,6 +511,14 @@ CLI config directory, already available digest-pinned check image and
 named check commands. Leave containment approval unset until the exact
 host and image pass independent acceptance. Engine hosting and model
 provider selection are independent of the Build backend. [T04 draft](implementation/milestone-t04.md)
+
+A [practice run](getting-started.md) from the personal portal is the one exception: the host sets
+containment approval itself in the fixed offline settings it writes, also when the user names their
+own image. That is limited to a rehearsal profile with the offline provider and no spending, and a
+chosen folder is never written to. The check runs on a copy of the captured files with no network,
+a read-only system, an unprivileged user and no host folder mounted. This is not independent
+acceptance of the host or image. Never copy these settings into a configuration with a real
+provider.
 
 ## T05 publisher isolation
 

@@ -1,5 +1,7 @@
 # Confluxor V1 - milestone execution pack
 
+> **Current source status:** Public visibility of the repository has occurred; the product is not released. The exact historical V11/V12 assessment, remaining V12.1 actual acceptance and V13 distribution gates are not superseded by this visibility change. See [current status](../docs/current-status.md). The milestone files retain approved gate definitions, not assertions about the present branch or CI state.
+
 **Purpose:** prospective internal engineering execution specifications. Public product V1–V4, package versions and GitHub issue schedules are independent of these milestone identifiers. This revision changes only the approved internal V1 delivery sequence. No external effects, integration, test changes, spending or release are authorized by these files.
 
 ## How to use the pack

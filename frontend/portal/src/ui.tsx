@@ -21,7 +21,7 @@ export function Identifier({ value }: { value: string }) {
     const timer = setTimeout(() => setCopied(''), 2000);
     return () => clearTimeout(timer);
   }, [done]);
-  return <span className="identifier"><code title={value}>{value}</code><button className="quiet compact" type="button" title="Copy" onClick={() => {
+  return <span className={digest(value) ? 'identifier digest' : 'identifier'}><code title={value}>{value}</code><button className="quiet compact" type="button" title="Copy" onClick={() => {
     void navigator.clipboard.writeText(value).then(() => setCopied('Copied'), () => setCopied('Clipboard unavailable'));
   }}><Icon name={done ? 'check' : 'copy'}/><span className="sr-only">Copy {value}</span></button>
     {copied && <span role="status" className={done ? 'sr-only' : undefined}>{copied}</span>}</span>;
@@ -62,7 +62,7 @@ export function Field({ label: title, error, force = false, children }: {
     <label>{title}{cloneElement(children, {
       'aria-invalid': shown ? true : undefined, 'aria-describedby': shown ? identifier : undefined, onBlur: () => setLeft(true),
     })}</label>
-    {shown && <p className="field-error" id={identifier}>{shown}</p>}
+    {shown && <p className="field-error" id={identifier} role={force ? 'alert' : undefined}>{shown}</p>}
   </div>;
 }
 export function Facts({ data, fields }: { data: Row; fields?: string[] }) {

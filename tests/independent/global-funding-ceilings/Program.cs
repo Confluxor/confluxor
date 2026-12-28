@@ -129,7 +129,7 @@ sealed class IssuerAdapter : IApiIssuerAdapter
     public string Issuer => "fixture";
     public VerifiedApiToken? VerifyAccessToken(string bearer)
     {
-        var now = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddSeconds(-1);
         return bearer == "admin" ? new(Issuer, "operator", "management", ["platform:finance:read", "platform:finance:manage"], now, now, now.AddMinutes(1), CryptoEvidence.VerifiedClassical) : null;
     }
 }

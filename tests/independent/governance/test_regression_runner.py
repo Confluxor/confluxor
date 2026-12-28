@@ -644,6 +644,11 @@ class V06RegistrationOracle(unittest.TestCase):
             'v06-final-operation-exception-native': ('crypto/StrictTransport/exception-native.py', 2),
         }
         extra_names.add("tests-independent-pilot-test_v09_archive_output")
+        trusted = "tests-independent-governance-test_trusted_gate_targets"
+        extra_names.add(trusted)
+        self.assertEqual([sys.executable, "-I", "-B", "-m", "unittest", "discover", "-v",
+                          "-s", "tests/independent/governance", "-p", "test_trusted_gate_targets.py"],
+                         by_name[trusted].command)
         self.assertEqual(original_names | extra_names | set(extra_bodies), set(by_name))
         archive = by_name["tests-independent-pilot-test_v09_archive_output"]
         self.assertEqual([sys.executable, "-I", "-B", "-m", "unittest", "discover", "-v",
@@ -698,8 +703,10 @@ class V06RegistrationOracle(unittest.TestCase):
         new_sources.add("tests/independent/governance/work-source-invocation/test_hybrid_loopback.py")
         self.assertEqual(16, len(new_sources))
         self.assertTrue(new_sources.issubset(module["PY_SOURCES"]))
-        self.assertEqual(64, len(set(module["PY_SOURCES"]) - new_sources))
-        self.assertEqual(80, len(module["PY_SOURCES"]))
+        trusted_source = "tests/independent/governance/test_trusted_gate_targets.py"
+        self.assertEqual(1, module["PY_SOURCES"].count(trusted_source))
+        self.assertEqual(64, len(set(module["PY_SOURCES"]) - new_sources - {trusted_source}))
+        self.assertEqual(81, len(module["PY_SOURCES"]))
         self.assertEqual(9, sum(s.expected_test_bodies or 0 for s in original))
         self.assertEqual(104, sum(s.expected_test_bodies or 0 for s in suites))
         self.assertEqual(7, len({str(Path(path)) for _, path, *_ in self.PYTHON}))

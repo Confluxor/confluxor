@@ -1,0 +1,51 @@
+# Trusted integrity for main and dev
+
+The publisher must run from protected main, using its existing restricted GitHub App and the main-only trusted-integrity environment. It never checks out candidate code, downloads artifacts, or restores caches from candidate runs. The ordinary offline verification workflow does not receive the publisher credentials.
+
+The trusted workflow evaluates exact open PR snapshots against main or dev. Automatic main and dev evaluation is initiated by completion of the offline verification workflow, provided GitHub supplies a single matching PR and exact head/base identity. This avoids the default public-repository restriction on pull_request_target and does not require enabling that event. Missing or ambiguous metadata is fail-closed; an operator can dispatch the trusted workflow from main with the PR number. Dispatch again after any operator review or dismissal. PRs are evaluated on the exact test merge, with the target-specific check context. The target ref is included in the protected-change approval scope, so existing approvals without it must be renewed.
+
+For an administrator's own protected change, exact self-sign-off after inspecting the trusted scope requires a manual dispatch from main, the same author and actor numeric ID, a live GitHub repository admin permission check, the first attempt, the scope digest, and a reason. A contributor still requires an authorised non-author review. No other person's approval is required for an administrator author; all CI checks remain mandatory. The historical pre-first-release owner sign-off requires an explicitly configured owner numeric ID, the existing single-operator constraint, the manual dispatch from main initiated by that same owner on its first attempt, and the exact scope digest and a reason. It remains disabled unless the existing opt-in variable is explicitly enabled. It is not an admin bypass and cannot sign off after a non-draft non-prerelease release.
+
+## Cutover requirements
+
+1. Run the full required CI on the candidate and obtain exact protected-change approval under the currently installed gate. Do not disable a required check, rewrite historical hashes, or reuse a stale approval. The existing gate cannot authorize a sole operator's own PR after the transfer. The repository owner must explicitly authorize an exact, independently verified bootstrap procedure under the old required rule. No approval or check result may be fabricated.
+2. Preserve all historical strict hashes and the V11 approvals. The owner authorised a separate, exact-hash CI restoration replacement set on 27 December 2026. This records authorisation, not independent release evidence. Release qualification and independent release acceptance remain required.
+3. After main adopts the checked workflow, dispatch it for a dev PR and verify the real app publishes the separate **Orchestrix dev test integrity** context to the current test merge. Exercise both approval and refusal.
+4. Only after the trusted publisher has been demonstrated, configure the dev-specific required context with the same app as its expected source. Retain the existing main-specific integrity check, the seven Linux, Windows and shared offline CI contexts, strict base freshness, and the existing review, ownership, CLA and deletion/force-push restrictions. Do not grant an admin bypass of mandatory checks.
+5. Verify actual rules on both branches and rerun the open PRs. The temporary CLA freeze is outside this cutover.
+
+## Three verification levels
+
+| Target | Blocking checks |
+| --- | --- |
+| PR to dev | Core dependencies, governance, solution and unit regression, offline PostgreSQL scripts, four independent offline groups and real database groups 9, 11, 12 and 14 for identity, authority, migration and funding. Portal changes also run browser checks, trigger replay and cross-project isolation. |
+| PR to main | All the above plus smoke tests on the four Linux and Windows host contexts. |
+| Nightly and manual | All 16 Linux integration groups, all six full portable host suites, native ingress and installer coverage, and all eight qualified journey groups. |
+
+The scope job checks the base and head of GitHub's test merge and includes both sides of renames. The short path is limited to recognised documentation, portal and selected application paths. Changes to CI, tests, packaging, platform, billing, persistence and recovery, and any unknown paths, escalate to the high-impact PR matrix. High-impact PRs run 12 Linux integration groups and smoke checks on Linux and Windows (x64 and ARM64). PRs run the offline regression on Ubuntu. Intel and Apple Silicon macOS jobs run only during scheduled and manual qualification. Nightly and manual verification run the offline regression on macOS, provision PostgreSQL and the isolated VM on Mac, and require native installer and all eight qualified journey groups. The nightly schedule is 02:17 UTC on the default branch. PR jobs have a 10-minute execution limit, with the existing 5-minute limits retained for scope, architecture and aggregation. Queue time and the combined workflow duration can exceed 10 minutes. A timeout blocks the PR. Nightly and manual qualification keep their separate time limits.
+
+The aggregate rejects missing, failed, cancelled and unexpected skipped jobs. The only expected skips are the qualified matrix on PRs and the host matrix for dev and portal scope. Require the seven shared and Linux/Windows checks on main. Remove both macOS contexts from PR requirements. Keep **Confluxor dev verification**, **Orchestrix Core dependencies** and **Orchestrix offline regression** required for dev. Retain the trusted integrity, review, CLA, freshness, access, deletion and force-push protections. Never substitute a successful placeholder for a required host.
+
+### Extended qualification
+
+Only scheduled and manually dispatched qualification run the exhaustive host inventories, all eight qualified groups (including legacy review and extended recovery), installed Worker group 15, V07 portable and legacy history replay, native installer suites, and staged activation, upgrade and rollback. PRs retain current schema, migration, accounting, isolation and installation incident checks. The staged runtime fixture simulates the stopped service. It cannot substitute for independent signed-package installation and upgrade evidence.
+
+## V08 release blockers
+
+[Run 52191281400](https://github.com/Confluxor/confluxor/actions/runs/52191281400) exposed six failing cases. The owner authorised removing these from PRs. They remain mandatory on scheduled and manual runs. A green PR does not resolve these defects.
+
+- Group 0, AT04 - portal intent through draft publication. Keep AT05 and AT07 on applicable PRs.
+- Group 1, AT08 - four outstanding parent reservations.
+- Group 1, AT10 - [run 52198068663](https://github.com/Confluxor/confluxor/actions/runs/52198068663/job/161413398707) received HTTP 422 during execution before the remaining unauthorised effect checks. The owner moved this case to mandatory nightly and manual qualification.
+- Group 4, AT09 and AT11 - lost-reply recovery and restore.
+- Group 6, AT03 and AT06 - remote draft delivery and concurrent publication.
+
+Restore PR coverage after reproducing and correcting each failure. Do not release until all four complete groups pass on the exact candidate.
+
+## Release evidence
+
+Dispatch **Offline verification** on the exact main release commit. Use a complete successful run or a complete rerun. Rerunning only the failed jobs cannot establish a single full attempt. The release verifier queries the run and its 39 jobs and requires the exact revision, main branch, workflow, manual event, latest attempt, unique names and successful conclusions. A nightly run alone cannot qualify a release.
+
+In the independently signed release packet include a `qualification` object with positive integer `runId` and `attempt`, a `packageInstallUpgrade` result for the signed package and a `privateRebinds` map. The seven keys are `blocked_run`, `mixed_review`, `resumable_run`, `terminal_run`, `uncertain_stage_run`, `unresolved_run` and `waiting_revision_run`. Each result requires `status` equal to `passed` and `receiptSha256` for the actual evidence. Run these on an authorised isolated copy of the stopped pilot. Keep pilot data and original receipts private. The reviewer and verifier must inspect them before signing.
+
+This is an additional prerequisite for the existing release command. Strict governance, separately adopted trust, remote rules verification and explicit publication approval still apply. The historical V13 personal-owner ruleset and repository binding must be reconciled with the organisation before release. The workflow cannot itself publish a release.
