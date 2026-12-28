@@ -81,6 +81,10 @@ dotnet --version
 
 ### Register the install location
 
+This file applies to every user, and the command below replaces what is in it.
+On a shared machine, run `cat /etc/dotnet/install_location` first. If it already
+shows another path, ask whoever set it up before you continue.
+
 ```bash
 sudo mkdir -p /etc/dotnet
 echo "$HOME/.dotnet" | sudo tee /etc/dotnet/install_location
@@ -142,16 +146,21 @@ A first build reports 3 warnings and 0 errors.
 
 ### Build them
 
-The portal needs Node.js 24 or 26. With [nvm](https://github.com/nvm-sh/nvm):
+The portal needs Node.js 24 or 26. These commands use
+[nvm](https://github.com/nvm-sh/nvm#installing-and-updating). If you do not have
+it, install it, open a new terminal, go back to the checkout with
+`cd ~/code/confluxor`, and repeat the `export` line from step 1.
 
 ```bash
 nvm install 24 && nvm use 24
 (cd frontend/portal && npm ci --ignore-scripts && npm test && npm run build)
 
-umask 077
-mkdir -p ~/confluxor-run/state
-dotnet publish src/Confluxor.Worker/Confluxor.Worker.csproj -c Release \
-  --no-self-contained -o ~/confluxor-run/worker --disable-build-servers
+(
+  umask 077
+  mkdir -p ~/confluxor-run/state
+  dotnet publish src/Confluxor.Worker/Confluxor.Worker.csproj -c Release \
+    --no-self-contained -o ~/confluxor-run/worker --disable-build-servers
+)
 ```
 
 **Expected:** 913 portal tests pass, and `frontend/portal/dist` and
@@ -185,7 +194,9 @@ random tokens for this run only. New work, model calls and publishing stay off.
 )
 ```
 
-In a second terminal:
+The first run prints dots while it creates the certificate. After that, a healthy
+service prints nothing, so the terminal looks stuck. That is expected. Leave it
+running, and check it from a second terminal:
 
 ```bash
 curl --cacert ~/confluxor-run/cert.pem -o /dev/null -w '%{http_code}\n' \
@@ -206,7 +217,14 @@ up an account, a workspace or a project. See [management settings](../configurat
 
 Follow [Disposable local PostgreSQL with Docker](portable-postgresql.md#disposable-local-postgresql-with-docker),
 then [the migration and runtime checks](portable-postgresql.md#run-authorised-test-migration-and-runtime-checks).
-Use synthetic passwords only. At this commit, expect two differences from that page:
+Use synthetic passwords only.
+
+- If `pg_isready` answers `no response`, the database is still starting. Repeat
+  the command until it reports `accepting connections`.
+- The Docker section ends with the commands that remove the container. Run them
+  last, after the migration and runtime checks, in the same terminal.
+
+At this commit, expect two differences from that page:
 
 - `provision-portable.psql` asks for the administrator password twice: at the
   start, and again when it connects to the new database. It then asks for the
