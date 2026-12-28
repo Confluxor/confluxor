@@ -851,5 +851,13 @@
       "CONFLUXOR_PERSONAL_TEST_CLI",
       "CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN"
     ]
+  },
+  {
+    "id": "v1-macos-portal-menu",
+    "count": 1,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "tools": ["swiftc", "openssl"],
+    "command": ["tests/independent/native-portal/portal_menu_check.py"]
   }
 ]
