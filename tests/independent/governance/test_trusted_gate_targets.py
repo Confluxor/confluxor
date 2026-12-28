@@ -199,5 +199,73 @@ class AdminSignoffTests(unittest.TestCase):
                 self.assertFalse(allowed())
 
 
+class RefreshTests(unittest.TestCase):
+    def test_only_exact_publisher_result_suppresses_refresh(self):
+        for target in ("main", "dev"):
+            snapshot = gate.pull_snapshot(pull(target), RID, 7)
+            check = dict(head_sha=MERGE, name=gate.TARGET_CHECKS[target],
+                         external_id=f"{RID}:7:{target}:{BASE}:{HEAD}",
+                         app=dict(slug="mmeshref-orchestrix-integrity"),
+                         status="completed", conclusion="success")
+            for changes, expected in [
+                    ({}, True), (dict(conclusion="failure"), True),
+                    (dict(head_sha=TRUSTED), False), (dict(name="other"), False),
+                    (dict(app=dict(slug="other")), False), (dict(external_id="other"), False),
+                    (dict(status="in_progress", conclusion=None), False)]:
+                with self.subTest(target=target, changes=changes), patch.object(
+                        gate, "api", return_value={"check_runs": [dict(check, **changes)]}) as read:
+                    self.assertEqual(gate.has_result(REPO, RID, 7, snapshot, "reader"), expected)
+                    self.assertIn(f"/commits/{MERGE}/check-runs?", read.call_args.args[0])
+
+    def test_refresh_uses_live_merge_and_full_evaluation(self):
+        current = pull()
+        snapshot = gate.pull_snapshot(current, RID, 7)
+        env = dict(GITHUB_SHA=TRUSTED, GITHUB_RUN_ID="22", GITHUB_EVENT_NAME="schedule")
+        for changed in (False, True):
+            latest = dict(current, merge_commit_sha=BASE) if changed else current
+            with patch.dict(os.environ, env), patch.object(gate, "api", side_effect=[
+                    {"object": {"sha": TRUSTED}}, {"id": 8},
+                    {"object": {"sha": TRUSTED}}, latest, {}]) as calls, patch.object(
+                    gate, "evaluate", return_value=(True, "fresh")) as evaluate:
+                self.assertEqual(gate.publish(REPO, RID, 7, "reader", "publisher", {OWNER}, snapshot),
+                                 int(changed))
+                evaluate.assert_called_once_with(REPO, RID, 7, "reader", {OWNER}, snapshot)
+                self.assertEqual(calls.call_args_list[1].kwargs["body"]["head_sha"], MERGE)
+                self.assertEqual(calls.call_args.kwargs["body"]["conclusion"],
+                                 "failure" if changed else "success")
+
+
+    def test_schedule_discovery_read_only_and_retry_after_regeneration(self):
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_REF="refs/heads/main", GITHUB_SHA=TRUSTED,
+                   GITHUB_REPOSITORY_ID=str(RID), GITHUB_EVENT_NAME="schedule", READER_TOKEN="reader")
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d) / "output"
+            env["GITHUB_OUTPUT"] = str(output)
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["gate", "--discover"]), \
+                    patch.object(gate, "api", side_effect=[
+                        {"object": {"sha": TRUSTED}}, [pull(), pull("unrelated")],
+                        pull(), {"check_runs": []}]) as calls:
+                self.assertEqual(gate.main(), 0)
+                self.assertEqual(output.read_text(), "numbers=[7]\n")
+                for call in calls.call_args_list:
+                    self.assertEqual(call.args[1], "reader")
+                    self.assertNotIn("method", call.kwargs)
+
+    def test_schedule_rechecks_after_concurrency_wait_and_cannot_self_sign(self):
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_REF="refs/heads/main", GITHUB_SHA=TRUSTED,
+                   GITHUB_REPOSITORY_ID=str(RID), GITHUB_EVENT_NAME="schedule", READER_TOKEN="reader",
+                   ORCHESTRIX_REPOSITORY_ID=str(RID), ORCHESTRIX_OPERATOR_IDS=str(OWNER),
+                   PUBLISHER_TOKEN="publisher", REFRESH_PR="7")
+        with patch.dict(os.environ, env, clear=True), patch.object(gate, "api", return_value=pull()), \
+                patch.object(gate, "has_result", side_effect=[True, False]), \
+                patch.object(gate, "publish", return_value=0) as publish:
+            self.assertEqual(gate.main(), 0)
+            publish.assert_not_called()
+            self.assertEqual(gate.main(), 0)
+            self.assertEqual(publish.call_args.args[-1], gate.pull_snapshot(pull(), RID, 7))
+            self.assertFalse(gate.admin_signoff(REPO, OWNER, {}, "reader"))
+            self.assertFalse(gate.owner_signoff(REPO, {OWNER}, OWNER, {}, "reader"))
+
+
 if __name__ == "__main__":
     unittest.main()
