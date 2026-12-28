@@ -1,5 +1,7 @@
 # Private branch and artifact handoff
 
+> **Historical private delivery procedure only.** This bundle and its old private remote describe the original website handoff. Do not run the following private-push procedure against the public organization repository. Use the [current contribution process](../../CONTRIBUTING.md) and separately approved website deployment/trust migration.
+
 The delivery branch is `feature/orchestrix-website` and the prerequisite is `c4088d84b8ce9f28846b138abba3ae5d2a51d727`. The incremental bundle contains the website branch additions and requires that starting commit. The static archive is a private-preview build. Both are private delivery artifacts.
 
 If adopting the branch from the bundle in another authorised checkout, first verify the bundle checksum against the delivery report. With the base present locally, inspect and fetch the one branch ref:
