@@ -101,7 +101,7 @@ export const arabic: Record<string, string> = {
   'Invited': 'مدعوّ',
   'Active': 'نشط',
   'No workspaces on this page.': 'لا توجد مساحات عمل في هذه الصفحة.',
-  'Directory as of': 'الدليل حتى',
+  'Directory as of': 'بيانات الدليل حتى',
   'Previous workspaces': 'مساحات العمل السابقة',
   'More workspaces': 'المزيد من مساحات العمل',
   'Membership could not be revalidated.': 'تعذّر إعادة التحقق من العضوية.',

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import type { Row, Json } from './api';
 import { digest, metric, uuid } from './api';
-import { t } from './i18n';
+import { t, retranslate, useLanguage } from './i18n';
 
 const protectedField = /^(?:access.?token|bearer|refresh.?token|id.?token|api.?key|secret|private.?key|password|credential.?value|authorization)$/i;
 export function label(key: string) {
@@ -40,12 +40,14 @@ export function Refresh({ query, children }: { query: { isFetching: boolean; ref
   return <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>{children}</button>;
 }
 export function Feedback({ error, pending, empty }: { error?: Error | null; pending?: boolean; empty?: string }) {
+  const arabic = useLanguage() === 'ar';
   if (error) {
     // Messages without Arabic text stay English, left to right, inside a right-to-left page.
-    const english = /[\u0600-\u06ff]/.test(error.message) ? undefined : 'en';
-    return <p className="notice error" role="alert" lang={english} dir={english && 'ltr'}>{error.message}</p>;
+    const message = retranslate(error.message);
+    const english = /[\u0600-\u06ff]/.test(message) ? undefined : 'en';
+    return <p className="notice error" role="alert" lang={english} dir={english && 'ltr'}>{message}</p>;
   }
-  if (pending) return <p className="notice" role="status">{t('Loading…')}</p>;
+  if (pending) return <p className="notice" role="status" lang={arabic ? 'ar' : undefined} dir={arabic ? 'rtl' : undefined}>{t('Loading…')}</p>;
   return empty ? <p className="notice" role="status">{empty}</p> : null;
 }
 export function Facts({ data, fields }: { data: Row; fields?: string[] }) {

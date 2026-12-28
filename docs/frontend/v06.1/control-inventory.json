@@ -5641,7 +5641,7 @@
       "id": "2979ab2315dc-1",
       "component": "Confirm",
       "source": "ui.tsx",
-      "line": 69,
+      "line": 71,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={disabled} ref={trigger} onClick={() => dialog.current?.showModal()}>",
       "capabilityIds": [
@@ -5656,7 +5656,7 @@
       "id": "b7ffa2ae2b08-1",
       "component": "Confirm",
       "source": "ui.tsx",
-      "line": 71,
+      "line": 73,
       "element": "button",
       "labelHint": "<button type=\"button\" autoFocus onClick={() => dialog.current?.close()}>",
       "capabilityIds": [
@@ -5671,7 +5671,7 @@
       "id": "e1a22532bcbf-1",
       "component": "Confirm",
       "source": "ui.tsx",
-      "line": 72,
+      "line": 74,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={() => { dialog.current?.close(); action(); }}>",
       "capabilityIds": [
@@ -5686,7 +5686,7 @@
       "id": "61b0ce5abfd4-1",
       "component": "Series",
       "source": "ui.tsx",
-      "line": 98,
+      "line": 100,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
