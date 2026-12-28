@@ -588,14 +588,14 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
 
     var workSource = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture-repository");
     var sourcePolicy = new WorkSourceRegistration(workSource, "fixture", TimeSpan.FromMinutes(5), [actor]);
-    var observedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+    var observedAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(-1);
     var issue = new SourceIssue("42", "42", "https://github.com/fixture/project/issues/42", observedAt,
         observedAt, "fixture-provider-revision", "Independent content pin", "Fixture instruction", "open", ["owner-account"])
         { ContentRevision = new string('e', 64) };
     await store.TransactAsync(tx =>
     {
         tx.ConfigureWorkSources([sourcePolicy]);
-        Check(tx.ApplyWorkSourcePage(workSource, actor, 0, new([issue]), DateTimeOffset.UtcNow, null) ==
+        Check(tx.ApplyWorkSourcePage(workSource, actor, 0, new([issue]), new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero), null) ==
             SchedulingStatus.Applied, "Import exact fixture issue");
         Check(tx.SetSourceMapping(workSource, actor, "owner-account", actor, 1) == SchedulingStatus.Applied,
             "Map exact fixture source owner");
@@ -614,7 +614,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     {
         tx.ConfigureWorkSources([sourcePolicy with { Freshness = TimeSpan.FromMinutes(6) }]);
         var cursor = tx.ReadWorkSource(workSource, actor) ?? throw new Exception("Fixture source cursor missing");
-        Check(tx.ApplyWorkSourcePage(workSource, actor, cursor.Version, new([issue]), DateTimeOffset.UtcNow, null) ==
+        Check(tx.ApplyWorkSourcePage(workSource, actor, cursor.Version, new([issue]), new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero), null) ==
             SchedulingStatus.Applied, "Renew the equivalent fixture projection");
         return true;
     });
@@ -630,13 +630,13 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     {
         var beforeDenial = await store.ReadAsync();
         var staleRequest = importedCommand with { Operation = Guid.NewGuid() };
-        await SetFixtureSourceFreshness(DateTimeOffset.UtcNow.AddMinutes(-1), enabled: true);
+        await SetFixtureSourceFreshness(new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(-1), enabled: true);
         Check(await store.CreateEngineeringRunIntentAsync(workspace, actor, staleRequest, ResolveImported, () => true, default) is
                 { Status: SchedulingStatus.Deferred, Intent: null, BuildReason: BuildReasonCode.AuthorityRenewalPending } &&
             await store.CreateEngineeringRunIntentAsync(workspace, Guid.NewGuid(), staleRequest, ResolveImported, () => true, default) is
                 { Status: SchedulingStatus.Denied, Intent: null, BuildReason: null },
             "Only the authorized owner receives a structured expiry refusal before admission");
-        await SetFixtureSourceFreshness(DateTimeOffset.UtcNow.AddMinutes(5), enabled: true);
+        await SetFixtureSourceFreshness(new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(5), enabled: true);
         Check(await store.CreateEngineeringRunIntentAsync(workspace, actor,
                 staleRequest with { ExpectedTaskRevision = new string('a', 64) }, ResolveImported, () => true, default) is
                 { Status: SchedulingStatus.Conflict, Intent: null, BuildReason: BuildReasonCode.SourceChanged },
@@ -671,7 +671,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
     var qualified = new string('b', 64);
     var executionBinding = new EngineeringIntentExecution(intact, sourceSeal, route,
         verifyResult ? qualified : "fixture-route", verifyResult ? qualified : "fixture-grant", meteredBudget ? 0.5m : 0);
-    var stamp = DateTimeOffset.UtcNow.AddSeconds(-2);
+    var stamp = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddSeconds(-2);
     var outputTokens = new ResourceKey(ResourceKind.OutputTokens);
     var concurrency = new ResourceKey(ResourceKind.ConcurrentExecutions);
     var usd = new ResourceKey(ResourceKind.MonetarySpend, "USD");
@@ -1103,7 +1103,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         var stopped = (await store.ReadEngineeringRunAsync(child.Id, default)).Job!;
         var freshChild = child with { Id = Guid.NewGuid() };
         var allowed = new BuildStageRecovery(Guid.NewGuid(), actor, child.Id, dispatch, stopped.Version,
-            freshChild.Id, 2, DateTimeOffset.UtcNow.AddSeconds(35));
+            freshChild.Id, 2, new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddSeconds(35));
         async Task<SchedulingResult> RegisterFromProof(ScheduledWork next, BuildStageRecovery recovery)
         {
             var registration = Register(next, definition);
@@ -1239,8 +1239,8 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         {
             var cursor = tx.ReadWorkSource(workSource, actor) ?? throw new Exception("Fixture source cursor missing");
             var changed = issue with { Title = "Changed after the original seal", Revision = "fixture-next-revision",
-                UpdatedAt = DateTimeOffset.UtcNow, ContentRevision = new string('a', 64) };
-            Check(tx.ApplyWorkSourcePage(workSource, actor, cursor.Version, new([changed]), DateTimeOffset.UtcNow, null) ==
+                UpdatedAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero), ContentRevision = new string('a', 64) };
+            Check(tx.ApplyWorkSourcePage(workSource, actor, cursor.Version, new([changed]), new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero), null) ==
                 SchedulingStatus.Applied, "Observe changed content under the same authorized source and issue");
             return true;
         });
@@ -1425,7 +1425,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
                 { State: BuildRunState.Blocked, Stage: BuildStage.Review },
             "The expired review is blocked without creating a child attempt");
         var renewalStore = (IAdmittedBuildReviewRenewalStore)reopenedAdoption;
-        var renewedGraph = verifierGraph! with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(8) };
+        var renewedGraph = verifierGraph! with { QualifiedGrantExpiresAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(8) };
         var renewedBinding = successorBinding with { RouteVersion = new string('c', 64) };
         Check(!await renewalStore.RenewAdmittedReviewAsync(successorBinding,
                 renewedBinding with { GrantRevision = new string('f', 64) }, successorCheckpoint.Id,
@@ -1466,7 +1466,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check(reviewRegistration.Status == SchedulingStatus.Applied,
             $"Imported author unlocks only independent successor review: {reviewRegistration.Status}/{reviewRegistration.Reason}/{reviewRegistration.BuildReason}");
         Check(!await renewalStore.RenewAdmittedReviewAsync(renewedBinding, renewedBinding,
-                successorCheckpoint.Id, renewedGraph with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10) },
+                successorCheckpoint.Id, renewedGraph with { QualifiedGrantExpiresAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(10) },
                 new string('e', 64), actor, Guid.NewGuid(), () => true, default),
             "An existing successor review child fences another review-window reset");
         Check((await new DurableScheduling(reopenedAdoption).AcquireAsync(nextReview.Id, "fixture-successor-review",
@@ -1503,7 +1503,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             await store.ReadBuildStageClockAsync(intact, default) is { State: BuildRunState.Blocked, Stage: BuildStage.Review },
             "The undispatched review blocks without a child attempt");
         var carryStore = (IAdmittedBuildReviewRenewalStore)store;
-        var carryGraph = verifierGraph! with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(8) };
+        var carryGraph = verifierGraph! with { QualifiedGrantExpiresAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(8) };
         var carryBinding = executionBinding with { RouteVersion = new string('c', 64) };
         const string evidenceText = "regression-and-docs exit 1: test_parser_contract_and_coverage <mismatch> \"route\"";
         Task<bool> Renew(EngineeringIntentExecution renewed, EngineeringStageGraph graph, Guid operation,
@@ -1570,7 +1570,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
             !await carryStore.RenewAdmittedReviewAsync(carryBinding, carryBinding, renewedCheckpoint.Id, carryGraph,
                 new string('e', 64), actor, Guid.NewGuid(), () => true, default),
             "The exact renewal replays; it cannot change its evidence or reuse the same grant window");
-        var laterGraph = carryGraph with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(9) };
+        var laterGraph = carryGraph with { QualifiedGrantExpiresAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(9) };
         Check(await carryStore.RenewAdmittedReviewAsync(carryBinding, carryBinding, renewedCheckpoint.Id, laterGraph,
                 new string('e', 64), actor, Guid.NewGuid(), () => true, default, "second evidence") &&
             (await store.ReadEngineeringRunAsync(intact.Run, default)).Current?.Inputs.CarriedBuildAuthor is { } secondCarry &&
@@ -1596,7 +1596,7 @@ if (action is "build-lifecycle-intake" or "build-lifecycle-source-authority" or 
         Check(reviewRegistration.Status == SchedulingStatus.Applied,
             $"The carried author unlocks the independent review: {reviewRegistration.Status}/{reviewRegistration.Reason}/{reviewRegistration.BuildReason}");
         Check(!await carryStore.RenewAdmittedReviewAsync(carryBinding, carryBinding, renewedCheckpoint.Id,
-                laterGraph with { QualifiedGrantExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10) },
+                laterGraph with { QualifiedGrantExpiresAt = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddMinutes(10) },
                 new string('e', 64), actor, Guid.NewGuid(), () => true, default),
             "A registered review fences another renewal");
         Check((await new DurableScheduling(store).AcquireAsync(carriedReview.Id, "fixture-carried-review", Guid.NewGuid(),
@@ -1808,9 +1808,9 @@ if (action.StartsWith("outbox-", StringComparison.Ordinal))
     }
     else if (action == "outbox-retention")
     {
-        var removed = await store.PruneEventsAsync(DateTimeOffset.UtcNow.AddDays(-1), 1, default);
+        var removed = await store.PruneEventsAsync(new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddDays(-1), 1, default);
         Check(removed == 1, "Bounded expiry batch");
-        Check(await store.PruneEventsAsync(DateTimeOffset.UtcNow.AddDays(-1), 1, default) == 1, "Second expiry batch");
+        Check(await store.PruneEventsAsync(new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero).AddDays(-1), 1, default) == 1, "Second expiry batch");
         var remaining = await store.ReadDeliveryAsync(workspace, destination, 1, default);
         Check(remaining.Cursor == 1 && remaining.Expired == 1 && remaining.Events.IsEmpty,
             "Only the expired unacknowledged item counts as lost to this destination");

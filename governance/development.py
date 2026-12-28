@@ -76,6 +76,35 @@ def strict_baseline_hashes(manifest):
         if permitted.get(path) != (hashes.get(path), replacement):
             raise ValueError("strict replacement differs from the exact approved V11 change")
         hashes[path] = replacement["sha256"]
+    # Preserve the original baseline and V11 independent approvals. The
+    # repository owner separately authorised these exact CI restoration
+    # bytes on 27 December 2026. This is not an independent release receipt.
+    owner_approved = manifest.get("ownerApprovedReplacements")
+    permitted_owner = {
+        "governance/integrity.py": {
+            "predecessorSha256": "51a3f7e84d7fbac48410d17caa17e50a4a2cfe578ab4465cf695746af6c765bd",
+            "sha256": "9723c1a99fd30ab7af78b4a47ce14c6dd1cf13b3802162799f7343ee768e84fd"
+        },
+        "governance/github_gate.py": {
+            "predecessorSha256": "d5b0ce85e9846cc08211ae712724dc6a3dcf5f3f7e9c1622acde9b6032ef0b31",
+            "sha256": "d6a4931ece486833f51050c00399e35a535cd317b5cb02cf4a97a045eaeaeb98"
+        },
+        ".github/workflows/test-integrity.yml": {
+            "predecessorSha256": "119612d9103c26895c5bfd8328c0faf358421f398041579763fde56adbec61e0",
+            "sha256": "70b4d9e257b400d6145ee4cd9e3577835e841c4b64fabbd16caea54819b976dc"
+        },
+        ".github/workflows/offline-regression.yml": {
+            "predecessorSha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
+            "sha256": "7fc1199e10257516bb9d615ab2a87d054744145c1621ec27ad7028189b047c3f"
+        }
+    }
+    if owner_approved is not None:
+        if owner_approved != permitted_owner:
+            raise ValueError("strict replacement differs from the exact owner-approved CI restoration")
+        for path, replacement in owner_approved.items():
+            if hashes.get(path) != replacement["predecessorSha256"]:
+                raise ValueError("strict owner-approved replacement predecessor differs")
+            hashes[path] = replacement["sha256"]
     return hashes
 
 
