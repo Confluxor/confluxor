@@ -86,7 +86,7 @@ function LocalHistory({ user, workspace }: { user: User; workspace: string }) {
 function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
   user: User; expired: () => void; accountBacked: boolean; openEngineering: (workspace: string) => void;
 }) {
-  const [state, setState] = useState<{ workspace?: string; name?: string; engineering?: boolean; hasProject?: boolean; administrator?: boolean; personalCreation?: boolean; projectId?: string; error?: Error } | null>(null);
+  const [state, setState] = useState<{ workspace?: string; name?: string; engineering?: boolean; hasProject?: boolean; projectsOff?: boolean; administrator?: boolean; personalCreation?: boolean; projectId?: string; error?: Error } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const onExpired = useRef(expired);
@@ -110,10 +110,14 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
           throw error;
         });
       // Readiness is informational: a service without this read leaves the step unknown instead of failing the page.
+      let projectsOff = false;
       const projects = accountBacked && !engineering ? await read(workspacePath(personal) + '/projects?limit=50',
-        value => projectPage(value, grant.workspace, user.principal!, undefined)).catch(() => undefined) : undefined;
+        value => projectPage(value, grant.workspace, user.principal!, undefined)).catch(error => {
+          projectsOff = error instanceof ApiError && error.status === 404;
+          return undefined;
+        }) : undefined;
       if (!signal.aborted) setState({ workspace: grant.workspace, name: name !== grant.workspace ? name : undefined, engineering,
-        hasProject: projects && projects.projects.length > 0, administrator: grant.administrator, personalCreation: projects?.personalCreationAllowed, projectId: projects?.projects[0]?.id });
+        hasProject: projects && projects.projects.length > 0, projectsOff, administrator: grant.administrator, personalCreation: projects?.personalCreationAllowed, projectId: projects?.projects[0]?.id });
     }).catch(error => {
       if (!signal.aborted) setState({ error: error instanceof Error ? error : new Error('The personal workspace could not be loaded.') });
     });
@@ -140,6 +144,8 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
             <li>Spending and compute limits: Not set up</li>
             <li>Engineering execution: Not set up</li>
           </ul>
+          {state.projectsOff && <p>This start does not include project setup. Quit Confluxor, open <code>local-setup.command</code>,
+            choose 4 to stop, open it again and choose 7, then open Confluxor.</p>}
           {state.hasProject !== undefined && <p>Next step: {state.hasProject ? 'set up engineering execution' : 'create a project'}.</p>}
           <PracticeSetup workspace={state.workspace} project={state.projectId}>
             <button type="button" onClick={reload}>Check setup again</button>
