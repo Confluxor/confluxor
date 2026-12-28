@@ -1,5 +1,7 @@
 # Local portable acceptance - 3 December 2026
 
+> Historical private diagnostic receipts referenced in this record are not included in the public checkout. Their recorded paths and reported outcomes are preserved; this navigation update does not verify the receipt bytes.
+
 <!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
 Platform acceptance: [current evidence](platform-acceptance.md). Verified targets and outstanding native/hosted coverage are listed explicitly; the raw historical audit is retained separately from reconciled exact approvals.
 <!-- END ORCHESTRIX PLATFORM ACCEPTANCE -->
@@ -20,11 +22,11 @@ It updates earlier statements that all portable live/container acceptance was pe
 
 | Scope | Recorded result | Evidence |
 | --- | --- | --- |
-| Default portable PostgreSQL identity | Provisioning, migrations 1001/1002, validation, repeat apply, runtime transaction/rollback, metadata denial and SCRAM checks passed. | [Operator summary](../../diagnostics/portable-postgresql-local-20261203T132037Z-summary.md) |
-| Custom PostgreSQL identity | Migration, runtime, transaction/rollback and four privilege-denial checks passed. Test container removal recorded. | [diagnostics/portable-custom-20261203T133055Z-d49791/result.json](../../diagnostics/portable-custom-20261203T133055Z-d49791/result.json) |
-| Application container | Linux ARM64, UID 1654, default and read-only public-configuration probes, and four notice files verified. | [diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json](../../diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json) |
-| Linux portable suites | 25 baseline and 14 P.2 tests passed; zero failed. One macOS-only ACL case was skipped. | [diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json](../../diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json) |
-| Real mounted credentials | Migrations and runtime connections used a read-only Docker tmpfs volume. Wrong credentials, unsafe permissions and symlinks were refused; recovery and atomic replacement after password rotation passed. | [diagnostics/mounted-secret-acceptance-20261203T141532Z-cd46d86b35c1/result.json](../../diagnostics/mounted-secret-acceptance-20261203T141532Z-cd46d86b35c1/result.json) plus [diagnostics/mounted-secret-resume-20261203T142025Z-7697c9dfcee5/result.json](../../diagnostics/mounted-secret-resume-20261203T142025Z-7697c9dfcee5/result.json) |
+| Default portable PostgreSQL identity | Provisioning, migrations 1001/1002, validation, repeat apply, runtime transaction/rollback, metadata denial and SCRAM checks passed. | Operator summary (`diagnostics/portable-postgresql-local-20261203T132037Z-summary.md`; historical private receipt, not in this checkout) |
+| Custom PostgreSQL identity | Migration, runtime, transaction/rollback and four privilege-denial checks passed. Test container removal recorded. | diagnostics/portable-custom-20261203T133055Z-d49791/result.json (`diagnostics/portable-custom-20261203T133055Z-d49791/result.json`; historical private receipt, not in this checkout) |
+| Application container | Linux ARM64, UID 1654, default and read-only public-configuration probes, and four notice files verified. | diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json (`diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json`; historical private receipt, not in this checkout) |
+| Linux portable suites | 25 baseline and 14 P.2 tests passed; zero failed. One macOS-only ACL case was skipped. | diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json (`diagnostics/container-acceptance-20261203T140048Z-ef5b51636d92/result.json`; historical private receipt, not in this checkout) |
+| Real mounted credentials | Migrations and runtime connections used a read-only Docker tmpfs volume. Wrong credentials, unsafe permissions and symlinks were refused; recovery and atomic replacement after password rotation passed. | diagnostics/mounted-secret-acceptance-20261203T141532Z-cd46d86b35c1/result.json (`diagnostics/mounted-secret-acceptance-20261203T141532Z-cd46d86b35c1/result.json`; historical private receipt, not in this checkout) plus diagnostics/mounted-secret-resume-20261203T142025Z-7697c9dfcee5/result.json (`diagnostics/mounted-secret-resume-20261203T142025Z-7697c9dfcee5/result.json`; historical private receipt, not in this checkout) |
 
 The default-identity summary is operator-recorded evidence. The other rows are supported by saved JSON receipts and step logs; consolidation checks their consistency and does not rerun those tests.
 

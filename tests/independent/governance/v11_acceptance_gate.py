@@ -85,7 +85,8 @@ class AcceptanceGateTests(unittest.TestCase):
             original = committed(name, baseline["baseline"])
             if digest(original) != expected:
                 raise AssertionError(f"Preserved strict policy differs: {name}")
-            files[name] = (committed(name) if name in baseline.get("approvedReplacements", {}) else original)
+            files[name] = (committed(name) if name in baseline.get("approvedReplacements", {}) or
+                           name in baseline.get("ownerApprovedReplacements", {}) else original)
             if digest(files[name]) != development.strict_baseline_hashes(baseline)[name]:
                 raise AssertionError(f"Approved strict policy differs: {name}")
         for name, contents in files.items():
@@ -127,6 +128,8 @@ class AcceptanceGateTests(unittest.TestCase):
             if rule["type"] == "required_status_checks":
                 for check in rule["parameters"]["required_status_checks"]:
                     check["integration_id"] = self.policy["publishers"][check["context"]]
+        self.run_sha = self.candidate[0]
+        self.job_status = "success"
         self.workflows_active = True
         self.public = True
         self.access = {"name": "Orchestrix main update access", "id": 12, "source": REPOSITORY,
@@ -153,6 +156,22 @@ class AcceptanceGateTests(unittest.TestCase):
             return wire(self.remote_rules)
         if request == "rulesets/12":
             return wire(self.access)
+        if request == "actions/runs/987":
+            return wire({"id": 987, "run_attempt": 1, "path": ".github/workflows/offline-regression.yml",
+                         "head_sha": self.run_sha, "head_branch": "main", "event": "workflow_dispatch",
+                         "status": "completed", "conclusion": "success"})
+        if request == "actions/runs/987/jobs?filter=latest&per_page=100":
+            names = ["Verify change scope", "Orchestrix Core dependencies", "Level 1 governance",
+                     "Orchestrix offline regression", "Orchestrix independent tests"]
+            names.extend(f"Level 2 independent offline ({i})" for i in range(4))
+            names.extend(f"Level 3 integration ({i})" for i in range(16))
+            names.extend(f"Level 3 qualified journeys ({i})" for i in range(8))
+            names.extend(f"Orchestrix portable host ({os})" for os in
+                         ("macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
+            return wire({"total_count": len(names), "jobs": [
+                {"name": name, "head_sha": self.run_sha, "run_id": 987, "run_attempt": 1,
+                 "status": "completed", "conclusion": self.job_status if i == 6 else "success"}
+                for i, name in enumerate(names)]})
         if request == "branches/main":
             return wire({"commit": {"sha": self.candidate[0]}})
         if request == "rules/branches/main":
@@ -188,7 +207,12 @@ class AcceptanceGateTests(unittest.TestCase):
         enforced = "strict-remote-enforcement" if stage == "release" else "strict-local-enforcement"
         evidence[enforced] = digest(self.evidence_bytes(stage))
         remote = {"status": "passed", "receiptSha256": evidence[enforced]} if stage == "release" else "pending"
-        return {"schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
+        extra = {}
+        if stage == "release":
+            extra["qualification"] = {"runId": 987, "attempt": 1, "packageInstallUpgrade": passed.copy(),
+                "privateRebinds": {name: passed.copy() for name in ("blocked_run", "mixed_review", "resumable_run",
+                    "terminal_run", "uncertain_stage_run", "unresolved_run", "waiting_revision_run")}}
+        return {**extra, "schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
                 "tree": self.candidate[1], "policySha256": digest(self.trust.read_bytes()),
                 "inputs": copy.deepcopy(self.inputs), "issuedUtc": (now - timedelta(minutes=1)).strftime(timestamp),
                 "expiresUtc": (now + timedelta(minutes=5)).strftime(timestamp), "controls": evidence,
@@ -244,6 +268,20 @@ class AcceptanceGateTests(unittest.TestCase):
         self.assertEqual((result["candidate"], result["tree"]), self.candidate)
         self.assertEqual(result["status"], "eligible-for-v13-operator-review")
         self.assertFalse(result["releaseAuthorized"])
+
+        self.run_sha = "0" * 40
+        with self.assertRaisesRegex(ValueError, "hosted qualification"):
+            self.check("release")
+        self.run_sha = self.candidate[0]
+        for status in ("skipped", "cancelled", "failure"):
+            self.job_status = status
+            with self.assertRaisesRegex(ValueError, "qualification jobs"):
+                self.check("release")
+        receipt = self.receipt("release")
+        del receipt["qualification"]["privateRebinds"]["blocked_run"]
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "private or package"):
+            self.check("release")
 
     def test_freeze_rejects_missing_retained_suite_transfer_or_canonical_requirement(self):
         for section in ("retainedSuites", "transferred", "canonicalRequirements"):

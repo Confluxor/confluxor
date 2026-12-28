@@ -1,6 +1,6 @@
 # Local token accounting for metered inference
 
-[V1-009](https://github.com/mmeshref/confluxor/issues/38) adds local input accounting to the existing dedicated Bedrock metered sender. A route selects one accounting mechanism in its signed gateway and sender configuration. An eligible local route uses the sender credential and the committed dispatch authority. The original remote-count route still uses separate counter and sender credentials and requires equality for accepted input usage. Subscription-first routing and the ChatGPT subscription path retain their existing controls.
+[V1-009](https://github.com/Confluxor/confluxor/issues/38) adds local input accounting to the existing dedicated Bedrock metered sender. A route selects one accounting mechanism in its signed gateway and sender configuration. An eligible local route uses the sender credential and the committed dispatch authority. The original remote-count route still uses separate counter and sender credentials and requires equality for accepted input usage. Subscription-first routing and the ChatGPT subscription path retain their existing controls.
 
 ## Wire and funding contract
 

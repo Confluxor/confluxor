@@ -6,7 +6,7 @@ page covers installation from a source checkout.
 
 On macOS, keep the published runtime configuration beside the app binaries when installing or replacing the Worker, engineer CLI or standalone migrator. Launchd uses the same Worker artifact as manual startup. The portable file-based tools select the outbound .NET 10 TLS backend during startup. [Transport prerequisites](adr/0044-macos-client-transport-initialization.md)
 
-The personal product target is distinct from developer tool installation. The personal runtime uses an ordinary OS account and protected local sessions. OS authorization for a system package or tool installation is a separate exact operation. V09 local installed acceptance is closed at its accepted candidate. V09.1 provider, V09.2 hosted and V09.3 remediation gates remain separate and open. [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
+The personal product target is distinct from developer tool installation. The personal runtime uses an ordinary OS account and protected local sessions. OS authorization for a system package or tool installation is a separate exact operation. V09 local installed acceptance is closed at its accepted candidate. The retained V09.1 provider, V09.2 hosted engineering and V09.3 remediation scopes are accepted at their historical revisions. Final actual provider, hosted and integrated acceptance remains under V12.1; see [current status](current-status.md). [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
 
 ## Prerequisites
 
