@@ -11,7 +11,8 @@
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
 - `local status` reports each part of a local Mac profile separately, with a stable code and a
-  next step for every problem. It only reads, and it works while the portal window or another
+  next step for every problem, and the error type and code behind an unexpected failure. It only
+  reads, and it works while the portal window or another
   local command is open. `local stop` also works while the portal window is open (Refs #52).
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50

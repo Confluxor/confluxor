@@ -453,7 +453,10 @@ stage or any unrelated unsettled operation.
 
 `local status` (option 3 in Local Setup) lists each part of the selected profile. It changes
 nothing. Exit 0 means the profile is ready or cleanly stopped. Exit 2 means at least one part
-has a problem. Every problem has a code in brackets and a `Next:` line.
+has a problem. Every problem has a code in brackets and a `Next:` line. If an unexpected error is
+behind the problem, a `Cause:` line gives its type and a code, for example
+`SocketException, ConnectionRefused`. It never shows the error message, which can hold paths. Copy
+this line into a bug report.
 
 | Code | Meaning |
 | --- | --- |

@@ -558,7 +558,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
 
     private enum StatusState { Ok, Stopped, Info, Problem }
 
-    private sealed record StatusLine(string Component, StatusState State, string Detail, string? Code = null, string? Next = null);
+    private sealed record StatusLine(string Component, StatusState State, string Detail, string? Code = null, string? Next = null, string? Cause = null);
 
     // Codes are stable. Details name files and services, never their content.
     [SupportedOSPlatform("macos")]
@@ -574,6 +574,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         {
             Console.WriteLine($"[{line.State.ToString().ToLowerInvariant()}] {line.Component}: {line.Detail}" +
                 (line.Code is null ? "" : $" ({line.Code})"));
+            if (line.Cause is not null) Console.WriteLine($"    Cause: {line.Cause}");
             if (line.Next is not null) Console.WriteLine($"    Next: {line.Next}");
         }
 
@@ -593,8 +594,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private async Task<(bool Prepared, (string Bin, int PostgresPort, int WorkerPort, bool Rehearsal)? Configuration)?> ReadStatusProfile(
         List<StatusLine> lines, CancellationToken token)
     {
-        void Problem(string component, string code, string detail, string next) =>
-            lines.Add(new(component, StatusState.Problem, detail, code, next));
+        void Problem(string component, string code, string detail, string next, Exception? error = null) =>
+            lines.Add(new(component, StatusState.Problem, detail, code, next, StatusCause(error)));
 
         try
         {
@@ -603,7 +604,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         catch (Exception error) when (StatusFailure(error))
         {
             Problem("Profile", "PROFILE_PERMISSIONS", error is LocalSetupException ? error.Message : "The profile directories could not be checked.",
-                "Restore your ownership and mode 0700 on the profile directories.");
+                "Restore your ownership and mode 0700 on the profile directories.", error);
             return null;
         }
         if (!Directory.Exists(root))
@@ -624,7 +625,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         catch (Exception error) when (StatusFailure(error))
         {
             Problem("Profile", "PROFILE_MARKER_UNREADABLE", "The private installation marker is missing or its permissions are not owner-only.",
-                "Restore the installation file in the profile directory with mode 0600.");
+                "Restore the installation file in the profile directory with mode 0600.", error);
             return null;
         }
         lines.Add(new("Profile", StatusState.Ok, "The installation marker matches."));
@@ -645,7 +646,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         catch (Exception error) when (StatusFailure(error))
         {
             Problem("Configuration", "CONFIGURATION_INVALID", "The local-settings file is damaged, unreadable or does not match the database directory.",
-                "Restore local-settings from a backup of this profile with mode 0600.");
+                "Restore local-settings from a backup of this profile with mode 0600.", error);
             return (true, null);
         }
     }
@@ -654,8 +655,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private async Task ReadStatusServices(List<StatusLine> lines,
         (string Bin, int PostgresPort, int WorkerPort, bool Rehearsal)? configuration, CancellationToken token)
     {
-        void Problem(string component, string code, string detail, string next) =>
-            lines.Add(new(component, StatusState.Problem, detail, code, next));
+        void Problem(string component, string code, string detail, string next, Exception? error = null) =>
+            lines.Add(new(component, StatusState.Problem, detail, code, next, StatusCause(error)));
 
         string[] credentials = ["management.frames", "runtime/" + MacLocalPostgreSql.RuntimeCredential(configuration?.Rehearsal == true)];
         string[] certificates = ["management.pem", "management.key", "management-ca.pem", "postgres-ca.pem"];
@@ -682,7 +683,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             try { holdsState = WorkerOwnsState(); }
             catch (Exception error) when (StatusFailure(error))
             {
-                Problem("Worker", "WORKER_STATE_UNREADABLE", "The Worker state lock could not be checked.", "Restore your ownership and mode 0700 on the profile's state directory.");
+                Problem("Worker", "WORKER_STATE_UNREADABLE", "The Worker state lock could not be checked.", "Restore your ownership and mode 0700 on the profile's state directory.", error);
             }
             if (workerRunning)
                 lines.Add(new("Worker", StatusState.Ok, "The process is running."));
@@ -732,7 +733,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         catch (Exception error) when (StatusFailure(error))
         {
             Problem("Identity", "SERVICE_SETTINGS_UNREADABLE", "The settings of the running Worker could not be read.",
-                "Run local stop and start again to write them again.");
+                "Run local stop and start again to write them again.", error);
         }
 
         bool StatusFiles(string component, string code, string[] names)
@@ -781,11 +782,11 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                     return true;
                 }
             }
-            catch (Exception error) when (StatusFailure(error)) { Invalid(); }
+            catch (Exception error) when (StatusFailure(error)) { Invalid(error); }
             return false;
 
-            void Invalid() => Problem("TLS files", "TLS_INVALID", "The management certificate, key and trust anchor do not belong together.",
-                "Restore management.pem, management.key and management-ca.pem together from one backup of this profile.");
+            void Invalid(Exception? error = null) => Problem("TLS files", "TLS_INVALID", "The management certificate, key and trust anchor do not belong together.",
+                "Restore management.pem, management.key and management-ca.pem together from one backup of this profile.", error);
         }
 
         async Task<(bool Loaded, ProcessIdentity? Process)?> StatusJob(string component, string code, string label)
@@ -794,7 +795,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             catch (Exception error) when (StatusFailure(error))
             {
                 Problem(component, code + "_FOREIGN", error is LocalSetupException ? error.Message : "The launchd job could not be inspected.",
-                    $"Review it with: launchctl print {Domain}/{label}. Do not start or stop this profile until its origin is clear.");
+                    $"Review it with: launchctl print {Domain}/{label}. Do not start or stop this profile until its origin is clear.", error);
                 return null;
             }
         }
@@ -820,7 +821,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             catch (Exception error) when (StatusFailure(error))
             {
                 Problem(component, "POSTGRESQL_UNVERIFIED", "The PostgreSQL PID file does not identify this profile's database.",
-                    "Keep the database directory unchanged and restore the matching local-settings and postgres directory from one backup.");
+                    "Keep the database directory unchanged and restore the matching local-settings and postgres directory from one backup.", error);
                 return false;
             }
 
@@ -846,7 +847,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 catch (Exception error) when (StatusFailure(error))
                 {
                     Problem(component, "POSTGRESQL_CHECK_FAILED", error is LocalSetupException ? error.Message : "The runtime connection could not be verified.",
-                        $"Read {DatabaseLabel}.log in the profile directory for the matching error.");
+                        $"Read {DatabaseLabel}.log in the profile directory for the matching error.", error);
                 }
                 return true;
             }
@@ -880,21 +881,21 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             catch (Exception error) when (error is SocketException or OperationCanceledException && !token.IsCancellationRequested)
             {
                 Problem(component, "HTTPS_UNREACHABLE", $"Nothing accepts connections on {Host}:{port}.",
-                    $"If Confluxor has only just started, wait a few seconds. Otherwise read {WorkerLabel}.log in the profile directory.");
+                    $"If Confluxor has only just started, wait a few seconds. Otherwise read {WorkerLabel}.log in the profile directory.", error);
                 return;
             }
             var ready = await Process(Worker, ["ready"], token, environment: ReadinessEnvironment(port));
             if (ready.Code == 0)
                 lines.Add(new(component, StatusState.Ok, "The listener is trusted and ready."));
-            else if (await UntrustedListener(port))
+            else if (await ProbeListener(port) is var (untrusted, failure) && untrusted)
                 Problem(component, "HTTPS_UNTRUSTED", "The listener does not present this profile's certificate.",
-                    $"Another program may be using the port. Find it with: /usr/sbin/lsof -nP -iTCP:{port} -sTCP:LISTEN");
+                    $"Another program may be using the port. Find it with: /usr/sbin/lsof -nP -iTCP:{port} -sTCP:LISTEN", failure);
             else
                 Problem(component, "HTTPS_NOT_READY", "The Worker is running but does not report ready.",
-                    $"Correct any PostgreSQL problem above first. Otherwise read {WorkerLabel}.log in the profile directory.");
+                    $"Correct any PostgreSQL problem above first. Otherwise read {WorkerLabel}.log in the profile directory.", failure);
         }
 
-        async Task<bool> UntrustedListener(int port)
+        async Task<(bool Untrusted, Exception? Failure)> ProbeListener(int port)
         {
             try
             {
@@ -908,10 +909,10 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 {
                     TargetHost = Host, CertificateChainPolicy = StatusTrust(anchor)
                 }, deadline.Token);
-                return false;
+                return (false, null);
             }
-            catch (AuthenticationException) { return true; }
-            catch (Exception error) when (StatusFailure(error) || error is OperationCanceledException && !token.IsCancellationRequested) { return false; }
+            catch (AuthenticationException error) { return (true, error); }
+            catch (Exception error) when (StatusFailure(error) || error is OperationCanceledException && !token.IsCancellationRequested) { return (false, error); }
         }
     }
 
@@ -920,6 +921,21 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { anchor },
         RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = true
     };
+
+    // Type and code only. An exception message can hold paths or file content.
+    private static string? StatusCause(Exception? error)
+    {
+        // The text of a local setup exception is our own. Only an exception behind it adds a cause.
+        if (error is LocalSetupException) error = error.InnerException;
+        if (error is null) return null;
+        for (var cause = error; ; cause = cause.InnerException)
+        {
+            if (MacLocalPostgreSql.ServerErrorCode(cause) is { } state) return $"{cause.GetType().Name}, {state}";
+            if (cause is SocketException socket) return $"{nameof(SocketException)}, {socket.SocketErrorCode}";
+            if (cause is Win32Exception system) return string.Create(CultureInfo.InvariantCulture, $"{system.GetType().Name}, {system.NativeErrorCode}");
+            if (cause.InnerException is null) return string.Create(CultureInfo.InvariantCulture, $"{cause.GetType().Name}, 0x{cause.HResult:X8}");
+        }
+    }
 
     private static bool StatusFailure(Exception error) => error is LocalSetupException or IOException or UnauthorizedAccessException or
         InvalidOperationException or CryptographicException or SocketException or Win32Exception or JsonException or
@@ -1962,4 +1978,4 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     private static extern uint EffectiveUser();
 }
 
-internal sealed class LocalSetupException(string message) : Exception(message);
+internal sealed class LocalSetupException(string message, Exception? cause = null) : Exception(message, cause);

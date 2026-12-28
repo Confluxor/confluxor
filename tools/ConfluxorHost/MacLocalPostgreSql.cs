@@ -1245,7 +1245,7 @@ internal static class MacLocalPostgreSql
                 CryptographicException or AuthenticationException or IOException or UnauthorizedAccessException)
             {
                 if (!wait || attempt == 9 || !ListenerUnavailable(error))
-                    throw new LocalSetupException(RuntimeFailure(error));
+                    throw new LocalSetupException(RuntimeFailure(error), error);
                 await Task.Delay(300, token);
             }
         }
@@ -1262,6 +1262,10 @@ internal static class MacLocalPostgreSql
             }
         return false;
     }
+
+    // Only the states that RuntimeFailure tells apart are named.
+    internal static string? ServerErrorCode(Exception error) => error is not PostgresException server ? null
+        : server.SqlState is "28000" or "28P01" or "42501" or "3D000" or "57P03" ? server.SqlState : "other";
 
     internal static string RuntimeFailure(Exception error)
     {

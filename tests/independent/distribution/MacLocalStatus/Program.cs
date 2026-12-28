@@ -8,6 +8,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Confluxor.Host;
 
 [assembly: SupportedOSPlatform("macos")]
@@ -117,6 +118,7 @@ await Check("Damaged settings do not hide the other components", async () =>
     var status = await profile.Run("status");
     Problem(status, "CONFIGURATION_INVALID");
     Require(status.Output.Contains("PostgreSQL") && status.Output.Contains("Worker") && !status.Output.Contains("prepared and stopped"), status);
+    Require(status.Output.Contains("Cause: Json") && !status.All.Contains("LineNumber"), status);
 });
 
 await Check("A credential file with shared permissions is named without its content", async () =>
@@ -146,7 +148,9 @@ await Check("Missing, invalid and expired TLS material are distinct", async () =
     using (var profile = new Fixture(parent))
     {
         File.WriteAllText(Path.Combine(profile.Profile, "management.pem"), "not a certificate");
-        Problem(await profile.Run("status"), "TLS_INVALID");
+        var status = await profile.Run("status");
+        Problem(status, "TLS_INVALID");
+        Require(status.Output.Contains("Cause: "), status);
     }
     using (var profile = new Fixture(parent))
     {
@@ -239,7 +243,9 @@ await Check("Closed port, failed readiness and wrong certificate are distinct", 
 {
     using var profile = new Fixture(parent);
     using var worker = profile.StartWorker(listen: false, ready: false);
-    Problem(await profile.Run("status"), "HTTPS_UNREACHABLE");
+    var closed = await profile.Run("status");
+    Problem(closed, "HTTPS_UNREACHABLE");
+    Require(closed.Output.Contains("Cause: SocketException, ConnectionRefused"), closed);
     using (var listener = profile.Listen())
         Problem(await profile.Run("status"), "HTTPS_NOT_READY");
     using var other = new Fixture(parent);
@@ -275,6 +281,7 @@ if (args.Length == 2)
         File.WriteAllText(password, "wrong-fixture-password");
         var refused = await profile.Run("status");
         Problem(refused, "POSTGRESQL_CHECK_FAILED");
+        Require(refused.Output.Contains("Cause: PostgresException, 28P01"), refused);
         Require(!refused.All.Contains("wrong-fixture-password") && refused.Output.Contains("[ok] Worker"), refused);
         File.WriteAllText(password, original);
 
@@ -313,6 +320,9 @@ static void Problem(Result result, string code)
     Require(result.Error is LocalSetupException && result.Output.Contains($"({code})") && result.Output.Contains("Next:"), result);
     Require(!result.All.Contains("Inspect local status", StringComparison.OrdinalIgnoreCase) &&
         !result.All.Contains("is ready at"), result);
+    // A cause is a type and a code. A path, a message or file content does not fit this form.
+    Require(result.Output.Split('\n').Where(line => line.Contains("Cause:")).All(line =>
+        Regex.IsMatch(line, "^    Cause: [A-Za-z0-9]+, [A-Za-z0-9]+$")), result);
 }
 
 static int FinishedProcess()
