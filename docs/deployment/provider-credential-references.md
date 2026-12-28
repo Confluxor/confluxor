@@ -41,6 +41,51 @@ dotnet Confluxor.Worker.dll provider-credential-version verify-active \
 
 This command tests file custody and cryptographic identity under the provider epoch lock. Successful verification prints `provider-custody-version-verified`. It never returns an envelope or commitment. The operator still stages replacement versions independently, requests the approved fence, obtains independent transition evidence and activates or rolls back using the established credential epoch procedure. Remote custody verification only observes the deployed private version. Rotation and upstream authentication retain their own authority. Provider-side sign-in, issuer revocation and upstream credential validity need their separately authorized operator procedures.
 
+## Signing out of a ChatGPT registration
+
+The host operator can remove the saved subscription grant from its private registration directory on Linux or macOS:
+
+```sh
+dotnet Confluxor.Worker.dll provider-logout "$REGISTRATION_DIRECTORY" "$PROVIDER_ID" "$MODEL"
+```
+
+Use the same directory, provider and model as at sign-in. The command takes the registration lock and removes the
+session, its staged and temporary copies and any pending refresh marker for that provider and model. A grant for
+another model in the same directory is kept and reported. It keeps the host identity and, when readable, the issued
+client identifier, so a later `provider-login` or `provider-reauthorize` does not register a second client. It
+contacts no provider and prints no identity or token values. It refuses a model that does not match the files present, a readable grant bound to
+another host, a linked or non-private path, a directory that never held a registration and a directory in use by
+sign-in or refresh. A session file with loosened permissions is refused; set it back to mode 0600 first. A session
+file with unreadable content is still removed. An unusable client checkpoint is cleared. A host file with invalid content is
+cleared once no other grant remains in the directory, so sign-in can start again. If the host identity or the client
+was cleared, an existing sender no longer matches the new sign-in and must be bound again before activation. If the command is interrupted, run it again.
+
+Limits:
+
+- After sign-out the next sign-in is not checked against the previous account. Use a new registration identifier for
+  a different account.
+- Sign-out also removes a pending refresh record and says so. This is an exception to preserving incomplete records
+  for reconciliation: keep a copy first if you need to reconcile what the provider may have issued.
+- A host file that cannot be read because of its permissions or type is kept and reported. Only a host file with
+  invalid content is removed, and the output says so.
+- Every refusal prints the same message. Check the provider and model, that no sign-in or refresh is running, the file
+  modes (0600, directory 0700) and the path.
+- Access at the provider is not revoked.
+- Removal deletes files. It is not secure erasure, and backups or snapshots can still hold the refresh token.
+- A dedicated sender that was already activated holds its own copy of the access token and can use it until it
+  expires. On a personal macOS installation, stop the installation and see the usage of
+  `ConfluxorHost local --profile NAME withdraw-subscription-authority`, which withdraws the database authority. It
+  does not delete the sender's token copy. A route that reads the registration
+  directory directly stops at its next request.
+- If the provider rejects the retained client at the next sign-in (not tested), use a different registration
+  identifier for a separate account.
+- If `host.json` was lost and a sign-in was attempted before signing out, the new host identity no longer matches the
+  saved grant and both commands refuse. After confirming the directory is yours, move the new `host.json` aside and
+  run `provider-logout` again.
+- There is no portal control for this yet.
+
+Verified on Linux with synthetic grants only. It was not run on macOS, and no real provider sign-out was exercised.
+
 ## ChatGPT OAuth certificate revocation
 
 The native macOS chain evaluator may return unknown revocation status for a

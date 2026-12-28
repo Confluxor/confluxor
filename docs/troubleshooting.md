@@ -1376,3 +1376,8 @@ an integrity fault. Older runtimes could block the run permanently. Inspect
 the run's `engineering_runs` state and its governance events before deploying
 a corrected runtime.
 
+## ChatGPT local sign-out reports a refusal or a removed refresh record
+
+`provider-logout` prints one message for every refusal. See the
+[sign-out limits](deployment/provider-credential-references.md#signing-out-of-a-chatgpt-registration). If it reports a
+removed refresh record, treat a newer grant at the provider as possible and review the account's connected apps.

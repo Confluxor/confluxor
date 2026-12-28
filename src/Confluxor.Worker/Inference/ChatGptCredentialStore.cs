@@ -220,6 +220,153 @@ internal sealed class ChatGptCredentialStore
         }
     }
 
+    /// <summary>Local sign-out: removes the saved grant from this custody directory. It contacts no provider,
+    /// keeps the host identity and issued client for a later sign-in, and cannot withdraw copies already activated.</summary>
+    internal static int Logout(string directory, string id, string model)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
+            var route = new NativeInferenceRoute(id, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
+            route.Validate();
+            var store = new ChatGptCredentialStore(directory, route);
+            // Do not report a clean sign-out, or leave a lock behind, in a directory that never held a registration.
+            if (!File.Exists(Path.Combine(directory, "host.json")) && !GrantEntries(directory).Any())
+                throw ChatGptRegistration.Invalid();
+            var lockPath = Path.Combine(directory, ".registration.lock");
+            if (new FileInfo(lockPath).LinkTarget != null) throw ChatGptRegistration.Invalid();
+            // The same exclusive lock as sign-in and refresh, so no other command can save a grant meanwhile.
+            using var exclusive = new FileStream(lockPath, new FileStreamOptions { Mode = FileMode.OpenOrCreate,
+                Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = PrivateFile });
+            var (removed, others, notes) = store.RemoveGrant();
+            Console.WriteLine((removed
+                ? "Removed the saved credential files for this provider and model. Access at the provider is not revoked, and an activated sender can keep its copy until it expires."
+                : "No saved credential files were present for this provider and model.") +
+                (others ? " This directory still holds a saved grant for another provider or model." : "") +
+                string.Concat(notes));
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            Console.Error.WriteLine(FormatFailure(ChatGptOAuthStage.CredentialStore, error));
+            return 1;
+        }
+    }
+
+    private static IEnumerable<string> GrantEntries(string directory) =>
+        Directory.EnumerateFiles(directory).Select(path => Path.GetFileName(path))
+            .Where(name => name.TrimStart('.').StartsWith("CONFLUXOR_INFERENCE_", StringComparison.Ordinal));
+
+    [UnsupportedOSPlatform("windows")]
+    private (bool Removed, bool OtherGrants, List<string> Notes) RemoveGrant()
+    {
+        using var directory = PosixPrivateStorage.OpenDirectory(root);
+        PosixPrivateStorage.RequireExclusiveAcl(directory);
+        var sessionName = Path.GetFileName(SessionPath);
+        bool Own(string name) => name.TrimStart('.').StartsWith(sessionName, StringComparison.Ordinal);
+        var entries = GrantEntries(root).ToArray();
+        // File names derive from the provider and model. A mistyped value must not report a clean sign-out.
+        if (!entries.Any(Own) && entries.Length != 0) throw ChatGptRegistration.Invalid();
+
+        // Opening refuses a linked, shared or foreign-owned file.
+        bool present;
+        using (var saved = PosixPrivateStorage.OpenReceipt(directory, sessionName)) present = saved is not null;
+        ChatGptRegistration.Session? session = null;
+        string? host = null;
+        var notes = new List<string>();
+        var hostPath = Path.Combine(root, "host.json");
+        var hostFile = new FileInfo(hostPath);
+        // A host file with the wrong permissions or type may still be valid, so it is kept for repair.
+        var hostBlocked = hostFile.LinkTarget != null || hostFile.Exists && File.GetUnixFileMode(hostPath) != PrivateFile;
+        // Empty or oversized content can never be a host identity.
+        var hostDamaged = !hostBlocked && hostFile.Exists && hostFile.Length is 0 or > 128;
+        // A damaged registration must still be removable, so unreadable content does not block it.
+        if (!hostBlocked && !hostDamaged && hostFile.Exists)
+        {
+            try { host = JsonSerializer.Deserialize<string>(DedicatedProviderSender.Read(directory, "host.json", 128)); }
+            catch (Exception error) when (error is JsonException) { hostDamaged = true; }
+            catch (Exception error) when (error is IOException or InvalidDataException) { hostBlocked = true; }
+            hostDamaged |= !hostBlocked && host is null;
+        }
+        if (hostBlocked)
+            notes.Add(" host.json could not be read and was kept. Set it to a private regular file (mode 0600) before the next sign-in.");
+        if (present)
+        {
+            try { session = JsonSerializer.Deserialize<ChatGptRegistration.Session>(
+                DedicatedProviderSender.Read(directory, sessionName, 65536), QualifiedGateway.Json); }
+            catch (Exception error) when (error is IOException or InvalidDataException or JsonException) { }
+            // A readable grant that belongs to another registration, model or host is refused.
+            if (session?.Provider is not null && (session.Provider != route.Id || session.Model != route.Model ||
+                host is not null && session.HostId != host))
+                throw ChatGptRegistration.Invalid();
+        }
+
+        // Keep only a checkpoint that the next sign-in can read with this host. Any other one would block it.
+        var usable = false;
+        if (host is not null)
+        {
+            try { usable = ReadPendingIssuedClient(host) is not null; }
+            catch (Exception error) when (error is IOException or InvalidDataException or JsonException or
+                UnauthorizedAccessException or ArgumentException) { }
+        }
+        if (hostBlocked) usable = File.Exists(PendingClientPath);
+        else if (!usable) PosixPrivateStorage.RemoveReceipt(directory, Path.GetFileName(PendingClientPath));
+        // The issued client identifier is not a secret. Keeping it avoids a second dynamic registration,
+        // but failing to keep it must not leave the secret on disk.
+        var forgotten = false;
+        if (!usable && present)
+        {
+            forgotten = true;
+            var bound = hostBlocked ? session?.HostId : host;
+            if (bound is not null && session?.HostId == bound)
+            {
+                try
+                {
+                    RetainIssuedClient(bound, session.IssuedClientId);
+                    forgotten = false;
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or
+                    UnauthorizedAccessException or ArgumentException) { }
+            }
+        }
+        if (forgotten)
+            notes.Add(" The issued client identifier could not be kept, so the next sign-in may register a new client.");
+        PosixPrivateStorage.Sync(directory);
+
+        var removed = false;
+        void Remove(string name)
+        {
+            removed |= File.Exists(Path.Combine(root, name));
+            PosixPrivateStorage.RemoveReceipt(directory, name);
+        }
+        // A staged replacement or an unfinished temporary file can also hold a grant.
+        Remove(sessionName);
+        Remove("." + sessionName + ".stage");
+        foreach (var name in Directory.EnumerateFiles(root, "*.tmp").Select(path => Path.GetFileName(path)).ToArray())
+            if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _)) Remove(name);
+        PosixPrivateStorage.Sync(directory);
+        // Cleared only after the old grant is gone, so it can never be replayed.
+        if (File.Exists(Path.Combine(root, sessionName + ".refresh-pending")))
+            notes.Add(" An unfinished token refresh record was removed. The provider may hold a newer grant that this host never saved.");
+        Remove(sessionName + ".refresh-pending");
+        Remove("." + sessionName + ".refresh-pending.stage");
+        PosixPrivateStorage.Sync(directory);
+        RequireSelectedRegistrationDirectory(directory);
+        var others = GrantEntries(root).Any(name => !Own(name) &&
+            (name.EndsWith(".json", StringComparison.Ordinal) || name.EndsWith(".json.stage", StringComparison.Ordinal)));
+        // An unreadable host identity would block every later sign-in. Remove it only when no other grant relies on it.
+        if (hostDamaged && others)
+            notes.Add(" The damaged host.json was kept while another grant remains. Sign that one out too before signing in again.");
+        if (hostDamaged && !others)
+        {
+            PosixPrivateStorage.RemoveReceipt(directory, "host.json");
+            PosixPrivateStorage.Sync(directory);
+            notes.Add(" The damaged host.json was removed, so the next sign-in creates a new host identity.");
+        }
+        return (removed, others, notes);
+    }
+
     internal static async Task<int> Run(string action, string directory, string id, string model,
         Func<Uri, HttpMessageHandler>? testTransport = null, Func<Uri, CancellationToken, Task>? testBrowser = null,
         (string Path, string Pin)? buildPolicyInventory = null, TimeProvider? clock = null)
