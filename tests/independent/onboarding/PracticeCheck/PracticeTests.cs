@@ -33,6 +33,10 @@ internal sealed partial class MacLocalInstallation
             ("KeepsHandMadeFilesAfterAnInterruptedAttempt", KeepsAfterInterruption, true),
             ("RefusesAFolderItWouldWriteOver", RefusesOccupiedNames, true),
             ("UsesTheBuildSocketWhateverTheActiveContextIs", IgnoresTheActiveContext, true),
+            ("FindsTheDockerCommandInTheUsersHome", DockerInHome, false),
+            ("RefusesABadImageBeforeLookingForDocker", ImageBeforeDocker, false),
+            ("AcceptsOnlyNamesTheWorkerCanCapture", WorkerNames, false),
+            ("NamesAChosenFileItCannotCapture", UncapturableChoice, false),
         };
         var passed = 0;
         var blocked = 0;
@@ -66,11 +70,47 @@ internal sealed partial class MacLocalInstallation
     {
         try
         {
-            var docker = new[] { "/usr/local/bin/docker", "/opt/homebrew/bin/docker" }.First(File.Exists);
-            await PracticeTool(docker, default, "image", "inspect", "--format", "{{.Id}}", PracticeImage);
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            await PracticeTool(PracticeDocker(home, File.Exists)!, default, "--host", "unix://" + PracticeSocket(home, File.Exists),
+                "image", "inspect", "--format", "{{.Id}}", PracticeImage);
             return true;
         }
         catch (Exception) { return false; }
+    }
+
+    private static Task DockerInHome(string directory)
+    {
+        var mine = Path.Combine(directory, ".docker/bin/docker");
+        Check(PracticeDocker(directory, path => path == mine) == mine, "Docker Desktop's command in the home was not found.");
+        Check(PracticeDocker(directory, _ => false) is null, "A command was found where none exists.");
+        return Task.CompletedTask;
+    }
+
+    private static Task ImageBeforeDocker(string directory)
+    {
+        var installation = Installation(directory);
+        installation.practiceExists = _ => false;
+        return Refused(() => installation.ComposePractice(Guid.NewGuid(), Sample("debian:latest"), default), "by digest");
+    }
+
+    // Fails when the Worker changes which names it captures and setup does not follow it.
+    private static Task WorkerNames(string _)
+    {
+        var worker = typeof(DockerBuildBackend).Assembly.GetType("Confluxor.Worker.Workflows.LocalDirectorySourceCapture", true)!
+            .GetMethod("AllowedPath", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        foreach (var path in new[] { "src/a.py", "src/pkg/__init__.py", "src/_private/a.py", "src/-a.py", "src/my file.py",
+            "src/dir./a.py", "src/café.py", "src/a(1).py", "src/con/a.py", "src/a-b_c.d.py", "src/" + new string('a', 120) + ".py" })
+            Check(PracticeSourcePath(path) == (bool)worker.Invoke(null, [path])!, $"Setup and the Worker disagree on {path}.");
+        return Task.CompletedTask;
+    }
+
+    private static async Task UncapturableChoice(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/pkg/__init__.py", ""));
+        var installation = Installation(directory);
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/pkg/__init__.py"]), default), "src/pkg/__init__.py");
+        var read = await installation.ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(read.Read is ["src/a.py"], "A file the Worker would refuse was captured.");
     }
 
     private static void Check(bool condition, string what)
@@ -362,6 +402,12 @@ internal sealed partial class MacLocalInstallation
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(home, socket))!);
             File.CreateSymbolicLink(Path.Combine(home, socket), Path.Combine(real, socket));
+        }
+        var command = Path.Combine(real, ".docker/bin/docker");
+        if (File.Exists(command))
+        {
+            Directory.CreateDirectory(Path.Combine(home, ".docker/bin"));
+            File.CreateSymbolicLink(Path.Combine(home, ".docker/bin/docker"), command);
         }
         Directory.CreateDirectory(Path.Combine(home, ".docker"));
         File.WriteAllText(Path.Combine(home, ".docker/config.json"), """{"currentContext":"elsewhere"}""");

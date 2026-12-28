@@ -123,11 +123,28 @@ internal sealed partial class MacLocalInstallation
         }
     }
 
+    // Replaced by checks that need a Mac without Docker.
+    private Func<string, bool> practiceExists = File.Exists;
+
+    private static string? PracticeDocker(string home, Func<string, bool> exists) =>
+        new[] { "/usr/local/bin/docker", "/opt/homebrew/bin/docker", Path.Combine(home, ".docker/bin/docker") }.FirstOrDefault(exists);
+
+    private static string? PracticeSocket(string home, Func<string, bool> exists) =>
+        new[] { Path.Combine(home, ".docker/run/docker.sock"), Path.Combine(home, ".orbstack/run/docker.sock"), "/var/run/docker.sock" }
+            .FirstOrDefault(exists);
+
     private static bool PracticeSourcePath(string path) =>
         path.Length <= 240 && path.StartsWith("src/", StringComparison.Ordinal) &&
-        path.Split('/').All(part => part.Length > 0 && part[0] != '.') && !path.Any(c => char.IsControl(c) || c == '\\') &&
+        path.Split('/').All(CapturableName) &&
         Path.GetExtension(path) is ".py" or ".cs" or ".go" or ".rs" or ".java" or ".js" or ".ts" or ".tsx" or ".jsx" or
             ".cpp" or ".c" or ".h" or ".hpp";
+
+    // The Worker captures only these names, so setup must not accept others: the setup cannot be edited afterwards.
+    private static bool CapturableName(string part) =>
+        part is { Length: > 0 and <= 100 } && char.IsAsciiLetterOrDigit(part[0]) && part[^1] != '.' &&
+        part.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-') &&
+        part.ToLowerInvariant() is var name && name is not ("secrets.json" or "credentials.json" or "id_ed25519" or "id_rsa"
+            or "con" or "prn" or "nul" or "aux") && Path.GetExtension(name) is not (".pem" or ".key" or ".pfx" or ".p12");
 
     // The user's own folder: which files are captured, how, and the sample change the offline provider will propose.
     private async Task<(string[] Read, bool Git, string Request)> ReadPracticeFolder(PracticeRequest request, CancellationToken token)
@@ -136,6 +153,9 @@ internal sealed partial class MacLocalInstallation
         if (!Directory.Exists(folder) || (folder + "/").StartsWith(root + "/", StringComparison.Ordinal))
             throw new LocalSetupException("Choose your project folder again.");
         var write = request.Write!;
+        if (write.FirstOrDefault(path => path.StartsWith("src/", StringComparison.Ordinal) && !path.Split('/').All(CapturableName)) is { } name)
+            throw new LocalSetupException($"Confluxor cannot capture {name}. Every part of a name must start with a letter or digit " +
+                "and use only letters, digits, dots, dashes and underscores.");
         if (write.Length is 0 or > 32 || !write.All(PracticeSourcePath) || write.Distinct(StringComparer.OrdinalIgnoreCase).Count() != write.Length)
             throw new LocalSetupException("Choose between 1 and 32 code files under src.");
         if (string.IsNullOrWhiteSpace(request.Check) || request.Check.Length > 1000 || request.Check.Contains('\0'))
@@ -175,14 +195,14 @@ internal sealed partial class MacLocalInstallation
     private async Task<PracticeSetup> ComposePractice(Guid installation, PracticeRequest request, CancellationToken token)
     {
         var (workspace, project) = (request.Workspace, request.Project);
-        var docker = new[] { "/usr/local/bin/docker", "/opt/homebrew/bin/docker" }.FirstOrDefault(File.Exists)
-            ?? throw new LocalSetupException("A practice run needs Docker. Install and start it, then try again.");
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var socket = new[] { Path.Combine(home, ".docker/run/docker.sock"), Path.Combine(home, ".orbstack/run/docker.sock"), "/var/run/docker.sock" }
-            .FirstOrDefault(File.Exists) ?? throw new LocalSetupException("Docker is not running. Start it, then try again.");
         var image = string.IsNullOrWhiteSpace(request.Image) ? PracticeImage : request.Image.Trim();
         if (image.Split("@sha256:") is not [{ Length: > 0 }, { Length: 64 }] || image.StartsWith('-') || image.Any(char.IsWhiteSpace))
             throw new LocalSetupException("Name the container image by digest: name@sha256:...");
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var docker = PracticeDocker(home, practiceExists)
+            ?? throw new LocalSetupException("A practice run needs Docker. Install and start it, then try again.");
+        var socket = PracticeSocket(home, practiceExists)
+            ?? throw new LocalSetupException("Docker is not running. Start it, then try again.");
         // The Build uses this socket, so the setup asks the same engine whatever Docker context is active.
         var daemon = "unix://" + socket;
         string engine;
