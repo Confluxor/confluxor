@@ -489,7 +489,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]' || '["macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]') }}
     env:
       CONFLUXOR_HOST_SCOPE: ${{ github.event_name != 'pull_request' && needs.scope.outputs.level == 'full' && 'full' || 'smoke' }}
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
