@@ -98,7 +98,8 @@ JOURNEYS = {
 }
 NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
-PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
+MACOS_LIFECYCLE = "tests/independent/distribution/test_macos_lifecycle.py"
+PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, MACOS_LIFECYCLE, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
 def inventory(suite, python):

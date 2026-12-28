@@ -851,5 +851,12 @@
       "CONFLUXOR_PERSONAL_TEST_CLI",
       "CONFLUXOR_PERSONAL_TEST_POSTGRES_BIN"
     ]
+  },
+  {
+    "id": "v1-43-macos-uninstaller-contract",
+    "count": 5,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/test_macos_lifecycle.py", "-v"]
   }
 ]
