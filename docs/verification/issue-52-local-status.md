@@ -31,6 +31,15 @@ Use a scratch directory whose parents are not writable by other accounts.
 | `MacLocalSetup --offline` | exit 0: 8 groups passed |
 | `scripts/verify.sh` | exit 0, including 231/231 application tests |
 
+On 28 December 2026 a check was added that certificate dates do not follow the calendar of the Mac's
+region. This run used the PR branch after its merge with `dev` (`4a2e126c`), on the same kind of Mac.
+The Saudi region was set inside the test. The other suites were not repeated.
+
+| Check on 28 December 2026 | Result |
+| --- | --- |
+| All status checks after the date change, with PostgreSQL | exit 0: 23 passed, 0 failed |
+| The same checks without the date change, with PostgreSQL | exit 1: 22 passed, 1 failed (the new date check) |
+
 ## Not verified
 
 - The installed application, the real portal window, real launchd jobs and a real Worker.
