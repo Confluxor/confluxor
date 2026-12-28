@@ -242,14 +242,19 @@ foreach (var damage in new[] { "missing-host", "damaged-host", "empty-host", "ov
         Require(await OpenSignIn(fixture) is not null, "the next sign-in was blocked");
     });
 
-await Check("removing an unfinished refresh record is reported", fixture =>
+await Check("an unfinished refresh record is kept aside and reported", fixture =>
 {
     Save(fixture);
     Require(!Logout(fixture.Path).Out.Contains("unfinished token refresh"), "notice without a record");
     Save(fixture);
     fixture.Write(sessionName + ".refresh-pending", "pending");
     var result = Logout(fixture.Path);
-    Require(result.Code == 0 && result.Out.Contains("unfinished token refresh"), "lost record was not reported");
+    Require(result.Code == 0 && result.Out.Contains("unfinished token refresh"), "record was not reported");
+    var kept = Directory.GetFiles(fixture.Path, sessionName + ".refresh-signed-out-*");
+    Require(kept.Length == 1 && File.ReadAllText(kept[0]) == "pending" && !fixture.Exists(sessionName + ".refresh-pending"),
+        "record was not kept aside");
+    Require(result.Out.Contains(System.IO.Path.GetFileName(kept[0])), "kept name was not reported");
+    Require(Logout(fixture.Path).Code == 0 && File.Exists(kept[0]), "a later sign-out touched the record");
     return Task.CompletedTask;
 });
 

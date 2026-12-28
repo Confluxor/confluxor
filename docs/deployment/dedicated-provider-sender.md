@@ -191,8 +191,6 @@ the recorded configuration digest and the private grant under service
 custody before resuming permit issuance. Preserve incomplete refresh and
 activation records for reconciliation.
 
-The one exception is an explicit [local sign-out](provider-credential-references.md#signing-out-of-a-chatgpt-registration), which removes a pending refresh record and reports it.
-
 ### Local recovery with an expired grant
 
 A personal access token can expire while a dispatch is still uncertain. When

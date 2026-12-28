@@ -240,7 +240,7 @@ internal sealed class ChatGptCredentialStore
                 Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = PrivateFile });
             var (removed, others, notes) = store.RemoveGrant();
             Console.WriteLine((removed
-                ? "Removed the saved credential files for this provider and model. Access at the provider is not revoked, and an activated sender can keep its copy until it expires."
+                ? "Removed the saved credential files for this provider and model. Access at the provider is not revoked, and an activated sender holds its own copy and can keep making requests with it until it expires."
                 : "No saved credential files were present for this provider and model.") +
                 (others ? " This directory still holds a saved grant for another provider or model." : "") +
                 string.Concat(notes));
@@ -347,9 +347,16 @@ internal sealed class ChatGptCredentialStore
             if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _)) Remove(name);
         PosixPrivateStorage.Sync(directory);
         // Cleared only after the old grant is gone, so it can never be replayed.
-        if (File.Exists(Path.Combine(root, sessionName + ".refresh-pending")))
-            notes.Add(" An unfinished token refresh record was removed. The provider may hold a newer grant that this host never saved.");
-        Remove(sessionName + ".refresh-pending");
+        // The record holds no token. It is kept for reconciliation under a name that sign-in does not read.
+        var refresh = Path.Combine(root, sessionName + ".refresh-pending");
+        if (File.Exists(refresh))
+        {
+            var kept = sessionName + ".refresh-signed-out-" + Guid.NewGuid().ToString("N");
+            File.Move(refresh, Path.Combine(root, kept), overwrite: false);
+            removed = true;
+            notes.Add(" An unfinished token refresh record was kept as " + kept +
+                ". The provider may hold a newer grant that this host never saved.");
+        }
         Remove("." + sessionName + ".refresh-pending.stage");
         PosixPrivateStorage.Sync(directory);
         RequireSelectedRegistrationDirectory(directory);

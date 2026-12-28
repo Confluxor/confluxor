@@ -50,7 +50,7 @@ dotnet Confluxor.Worker.dll provider-logout "$REGISTRATION_DIRECTORY" "$PROVIDER
 ```
 
 Use the same directory, provider and model as at sign-in. The command takes the registration lock and removes the
-session, its staged and temporary copies and any pending refresh marker for that provider and model. A grant for
+session, its staged and temporary copies for that provider and model, and sets any pending refresh marker aside. A grant for
 another model in the same directory is kept and reported. It keeps the host identity and, when readable, the issued
 client identifier, so a later `provider-login` or `provider-reauthorize` does not register a second client. It
 contacts no provider and prints no identity or token values. It refuses a model that does not match the files present, a readable grant bound to
@@ -64,16 +64,16 @@ Limits:
 
 - After sign-out the next sign-in is not checked against the previous account. Use a new registration identifier for
   a different account.
-- Sign-out also removes a pending refresh record and says so. This is an exception to preserving incomplete records
-  for reconciliation: keep a copy first if you need to reconcile what the provider may have issued.
+- A pending refresh record holds no token. Sign-out renames it to `<session>.refresh-signed-out-<id>` and says so.
+  Keep it until you have reconciled what the provider may have issued.
 - A host file that cannot be read because of its permissions or type is kept and reported. Only a host file with
   invalid content is removed, and the output says so.
 - Every refusal prints the same message. Check the provider and model, that no sign-in or refresh is running, the file
   modes (0600, directory 0700) and the path.
 - Access at the provider is not revoked.
 - Removal deletes files. It is not secure erasure, and backups or snapshots can still hold the refresh token.
-- A dedicated sender that was already activated holds its own copy of the access token and can use it until it
-  expires. On a personal macOS installation, stop the installation and see the usage of
+- A dedicated sender that was already activated holds its own copy of the access token and can keep making
+  requests with it until it expires. On a personal macOS installation, stop the installation and see the usage of
   `ConfluxorHost local --profile NAME withdraw-subscription-authority`, which withdraws the database authority. It
   does not delete the sender's token copy. A route that reads the registration
   directory directly stops at its next request.
