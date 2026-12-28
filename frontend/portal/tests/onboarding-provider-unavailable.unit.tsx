@@ -149,3 +149,16 @@ it('clears stale provider policy data if a refresh returns 503', async () => {
   expect(screen.queryByText(/Effective providers: fixture-provider/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Save provider restriction' })).toBeNull();
 });
+
+it('clears stale provider evidence if a refresh returns 503', async () => {
+  let available = true;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => available ? json(unavailableEvidence()) : json({}, 503));
+
+  dispose = mountScoped(<PersonalProviderEvidence task={TASK} run={RUN}/>);
+  expect(await screen.findByText('ProviderUnavailable')).toBeTruthy();
+
+  available = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh provider evidence' }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByRole('table', { name: 'Personal provider evidence' })).toBeNull();
+});
