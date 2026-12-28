@@ -111,6 +111,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;m
 .identifier{display:inline-flex;align-items:center;gap:4px;max-width:100%}
 .identifier>code{max-width:11ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identifier.digest>code{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+td .identifier.digest>code{min-width:32ch}
 dialog .identifier{flex-wrap:wrap}
 dialog .identifier>code{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .pager{margin-top:12px}
