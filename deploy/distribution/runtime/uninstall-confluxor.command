@@ -30,26 +30,43 @@ stop_profile() {
         "$host" local --profile "$1" stop
     fi
 }
-# The org.confluxor.local jobs whose Worker runs from this installation.
+# The label of a job gives its profile.
+profile_of() {
+    local name="${1#org.confluxor.local.}"
+    name="${name%.*}"
+    if [[ $1 == org.confluxor.local.named.* ]]; then printf '%s\n' "${name#named.}"; else printf 'default\n'; fi
+}
+# The loaded jobs of this installation's profiles. A profile belongs to another
+# installation when its Worker or a sender runs from somewhere else. A profile that
+# only has its database loaded cannot be told apart, so it counts as this one.
 installed_jobs() {
-    /bin/launchctl print "gui/$UID" 2>/dev/null |
-        grep -oE 'org\.confluxor\.local(\.named\.[^[:space:]]+)?\.management' | sort -u |
-        while IFS= read -r label; do
-            /bin/launchctl print "gui/$UID/$label" 2>/dev/null | grep -qF "program = $root/" && printf '%s\n' "$label"
-        done || true
+    local listing label details loaded="" foreign=" "
+    listing="$(/bin/launchctl print "gui/$UID")" || return 1
+    while IFS= read -r label; do
+        [[ -n $label ]] || continue
+        details="$(/bin/launchctl print "gui/$UID/$label" 2>/dev/null)" || continue
+        loaded="$loaded$label"$'\n'
+        [[ $label == *.postgres ]] || grep -qF "program = $root/" <<<"$details" || foreign="$foreign$(profile_of "$label") "
+    done < <(grep -oE 'org\.confluxor\.local(\.named\.[^[:space:]]+)?\.(management|postgres|sender-metered|sender-subscription)' <<<"$listing" | sort -u)
+    while IFS= read -r label; do
+        [[ -z $label || $foreign == *" $(profile_of "$label") "* ]] || printf '%s\n' "$label"
+    done <<<"$loaded"
+}
+unreadable() {
+    printf 'Could not read the running services. Nothing was removed.\n' >&2
+    exit 1
 }
 
-for label in $(installed_jobs); do
-    name="${label#org.confluxor.local.}"
-    name="${name%management}"
-    name="${name#named.}"
-    name="${name%.}"
-    stop_profile "${name:-default}"
+jobs="$(installed_jobs)" || unreadable
+profiles="$(while IFS= read -r label; do [[ -z $label ]] || profile_of "$label"; done <<<"$jobs" | sort -u)"
+for name in $profiles; do
+    stop_profile "$name"
 done
 
 # Stop must leave no job of this installation loaded; otherwise launchd would keep
-# running the Worker from files that are about to be removed.
-if installed_jobs | grep -qF 'org.confluxor.local'; then
+# running the services from files that are about to be removed.
+jobs="$(installed_jobs)" || unreadable
+if grep -qF 'org.confluxor.local' <<<"$jobs"; then
     printf 'Confluxor services are still loaded. Nothing was removed. Run local status and try again.\n' >&2
     exit 1
 fi

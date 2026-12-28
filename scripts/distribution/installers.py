@@ -174,33 +174,49 @@ user="$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
 if [[ -z $user || $user == root || ! -x $host ]]; then exit 0; fi
 uid="$(/usr/bin/id -u "$user")"
 as_user() { /bin/launchctl asuser "$uid" "$@"; }
-# The profiles whose Worker runs from the installation being replaced. Services of
-# another installation of Confluxor keep running and do not block this one.
-installed_profiles() {
-    as_user /bin/launchctl print "gui/$uid" 2>/dev/null |
-        /usr/bin/grep -oE 'org\\.confluxor\\.local(\\.named\\.[^[:space:]]+)?\\.management' | /usr/bin/sort -u |
-        while IFS= read -r label; do
-            as_user /bin/launchctl print "gui/$uid/$label" 2>/dev/null |
-                /usr/bin/grep -qF "program = $installed/" || continue
-            name="${label#org.confluxor.local.}"
-            name="${name%management}"
-            name="${name#named.}"
-            name="${name%.}"
-            printf '%s\\n' "${name:-default}"
-        done
+stop_profile() {
+    local command=("$host" local stop)
+    [[ $1 == default ]] || command=("$host" local --profile "$1" stop)
+    as_user /usr/bin/sudo -H -u "$user" "${command[@]}"
 }
-profiles="$(installed_profiles)"
-[[ -n $profiles ]] || exit 0
+# The label of a job gives its profile.
+profile_of() {
+    local name="${1#org.confluxor.local.}"
+    name="${name%.*}"
+    if [[ $1 == org.confluxor.local.named.* ]]; then printf '%s\\n' "${name#named.}"; else printf 'default\\n'; fi
+}
+# The loaded jobs of this installation's profiles. A profile belongs to another
+# installation when its Worker or a sender runs from somewhere else. A profile that
+# only has its database loaded cannot be told apart, so it counts as this one.
+installed_jobs() {
+    local listing label details loaded="" foreign=" "
+    listing="$(as_user /bin/launchctl print "gui/$uid")" || return 1
+    while IFS= read -r label; do
+        [[ -n $label ]] || continue
+        details="$(as_user /bin/launchctl print "gui/$uid/$label" 2>/dev/null)" || continue
+        loaded="$loaded$label"$'\\n'
+        [[ $label == *.postgres ]] || /usr/bin/grep -qF "program = $installed/" <<<"$details" || foreign="$foreign$(profile_of "$label") "
+    done < <(/usr/bin/grep -oE 'org\\.confluxor\\.local(\\.named\\.[^[:space:]]+)?\\.(management|postgres|sender-metered|sender-subscription)' <<<"$listing" | /usr/bin/sort -u)
+    while IFS= read -r label; do
+        [[ -z $label || $foreign == *" $(profile_of "$label") "* ]] || printf '%s\\n' "$label"
+    done <<<"$loaded"
+}
+unreadable() {
+    printf 'Could not read the running services. Nothing was replaced.\\n' >&2
+    exit 1
+}
+jobs="$(installed_jobs)" || unreadable
+[[ -n $jobs ]] || exit 0
 printf 'Stopping the running Confluxor service before installing the update.\\n'
+profiles="$(while IFS= read -r label; do profile_of "$label"; done <<<"$jobs" | /usr/bin/sort -u)"
 while IFS= read -r name; do
-    command=("$host" local stop)
-    [[ $name == default ]] || command=("$host" local --profile "$name" stop)
-    if ! as_user /usr/bin/sudo -H -u "$user" "${command[@]}"; then
+    if ! stop_profile "$name"; then
         printf 'Confluxor could not be stopped. Run local stop from Terminal, then install again. Nothing was replaced.\\n' >&2
         exit 1
     fi
 done <<<"$profiles"
-if [[ -n $(installed_profiles) ]]; then
+jobs="$(installed_jobs)" || unreadable
+if [[ -n $jobs ]]; then
     printf 'Confluxor services are still loaded. Nothing was replaced.\\n' >&2
     exit 1
 fi

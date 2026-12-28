@@ -12,6 +12,10 @@ UNINSTALLER = ROOT / "deploy/distribution/runtime/uninstall-confluxor.command"
 DEFAULT = "org.confluxor.local.management"
 NAMED = "org.confluxor.local.named.second.management"
 OTHER = "org.confluxor.local.named.devtree.management"
+DATABASE = "org.confluxor.local.postgres"
+SENDER = "org.confluxor.local.sender-subscription"
+NAMED_DATABASE = "org.confluxor.local.named.second.postgres"
+OTHER_DATABASE = "org.confluxor.local.named.devtree.postgres"
 
 
 def preinstall_text():
@@ -24,39 +28,50 @@ def preinstall_text():
 class Host:
     """A temporary installation whose host and launchd are small shell scripts."""
 
-    def __init__(self, base, jobs, stop_status=0):
+    def __init__(self, base, jobs, stop_status=0, stop_keeps=False, list_status=0):
         self.base = base
         self.installed = base / "Applications/Confluxor"
         (self.installed / "host").mkdir(parents=True)
         self.jobs = base / "jobs"
         self.calls = base / "calls"
         self.calls.write_text("")
+        self.removed = base / "removed"
+        self.removed.write_text("")
         other = base / "elsewhere"
-        self.jobs.write_text("".join(
-            f"{label} {other if label == OTHER else self.installed}/Confluxor.Worker\n" for label in jobs))
+        foreign = OTHER.removesuffix("management")
+
+        def program(label):
+            if label.endswith(".postgres"):
+                return "/opt/postgresql/bin/postgres"
+            return f"{other if label.startswith(foreign) else self.installed}/Confluxor.Worker"
+
+        self.jobs.write_text("".join(f"{label} {program(label)}\n" for label in jobs))
         self.program("launchctl", f"""
 if [[ $1 == asuser ]]; then shift 2; exec "$@"; fi
 if [[ $2 == */*/* ]]; then
     line="$(grep "^${{2##*/}} " "{self.jobs}")" || exit 113
     printf '\\tprogram = %s\\n' "${{line#* }}"
 else
+    [[ {list_status} == 0 ]] || exit {list_status}
     awk '{{ print "  1 0 " $1 }}' "{self.jobs}"
 fi
 """)
         self.program("sudo", """
 while [[ $1 == -* ]]; do if [[ $1 == -u ]]; then shift; fi; shift; done
-case $1 in /bin/rm|/usr/sbin/pkgutil) exit 0 ;; esac
+if [[ $1 == /bin/rm ]]; then echo "$*" >> "REMOVED"; exit 0; fi
+case $1 in /usr/sbin/pkgutil) exit 0 ;; esac
 exec "$@"
-""")
+""".replace("REMOVED", str(self.removed)))
         self.program("stat", "echo tester")
         self.program("id", "echo 501")
         self.program("uname", "echo 'Darwin arm64'")
         self.program("Applications/Confluxor/host/ConfluxorHost", f"""
 echo "$*" >> "{self.calls}"
 [[ {stop_status} == 0 ]] || exit {stop_status}
-label={DEFAULT}
-if [[ $2 == --profile ]]; then label=org.confluxor.local.named.$3.management; fi
-grep -v "^$label " "{self.jobs}" > "{self.jobs}.next" || true
+[[ {int(stop_keeps)} == 0 ]] || exit 0
+prefix='org\\.confluxor\\.local\\.'
+if [[ $2 == --profile ]]; then prefix="${{prefix}}named\\.$3\\."; fi
+grep -vE "^$prefix(management|postgres|sender-metered|sender-subscription) " "{self.jobs}" > "{self.jobs}.next" || true
 mv "{self.jobs}.next" "{self.jobs}"
 """)
 
@@ -81,15 +96,18 @@ mv "{self.jobs}.next" "{self.jobs}"
     def stopped(self):
         return sorted(self.calls.read_text().splitlines())
 
+    def removals(self):
+        return self.removed.read_text().splitlines()
+
     def left(self):
         return [line.split()[0] for line in self.jobs.read_text().splitlines()]
 
 
 class MacLifecycleBehaviourTests(unittest.TestCase):
-    def host(self, jobs, stop_status=0):
+    def host(self, jobs, **options):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        return Host(Path(folder.name).resolve(), jobs, stop_status)
+        return Host(Path(folder.name).resolve(), jobs, **options)
 
     def scripts(self):
         return {"preinstall": (preinstall_text(), ""),
@@ -118,6 +136,46 @@ class MacLifecycleBehaviourTests(unittest.TestCase):
                 result = self.host([DEFAULT], stop_status=1).run(text, answer)
                 self.assertNotEqual(0, result.returncode)
                 self.assertNotIn("was removed", result.stdout)
+
+    def refuses(self, jobs, **options):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host(jobs, **options)
+                result = host.run(text, answer)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual([], host.removals())
+
+    def test_jobs_left_by_a_partly_failed_stop_block_the_next_attempt(self):
+        for remaining in ([DATABASE], [SENDER], [SENDER, DATABASE], [NAMED_DATABASE]):
+            with self.subTest(remaining=remaining):
+                self.refuses(remaining, stop_status=1)
+
+    def test_jobs_left_by_a_partly_failed_stop_are_stopped_on_the_next_attempt(self):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host([SENDER, DATABASE, NAMED_DATABASE])
+                result = host.run(text, answer)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(["local --profile second stop", "local stop"], host.stopped())
+                self.assertEqual([], host.left())
+
+    def test_a_job_that_stays_loaded_after_stop_blocks_the_change(self):
+        self.refuses([DEFAULT, DATABASE], stop_keeps=True)
+
+    def test_nothing_is_removed_before_the_services_are_stopped(self):
+        self.refuses([DEFAULT], stop_status=1)
+
+    def test_services_that_cannot_be_listed_block_the_change(self):
+        self.refuses([DEFAULT], list_status=1)
+
+    def test_every_job_of_another_installation_is_left_alone(self):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host([OTHER, OTHER_DATABASE])
+                result = host.run(text, answer)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual([], host.stopped())
+                self.assertEqual([OTHER, OTHER_DATABASE], host.left())
 
 
 if __name__ == "__main__":

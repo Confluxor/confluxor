@@ -31,6 +31,7 @@
 <p>An administrator can also supply a prepared issuer profile and public CLI registration through the operator-prepared start option.</p>
 <p>To retry after a preparation failure, choose <strong>Prepare</strong> again. Setup preserves previous attempts separately. Use <strong>Check local status</strong> after a start failure and inspect the private log in the local profile.</p>
 <p>For a different local operating system or a separately managed service, use the <a href="deployment-guide.txt">native deployment steps</a> for prepared prerequisites.</p>
+<p>After installing a newer package, start Confluxor again: the upgrade stops it. To remove it, run <code>uninstall-confluxor.command</code> in the Confluxor folder; your local data is kept. Both handle only your own macOS account, so stop Confluxor in any other logged-in account first.</p>
 <h2>Provider and funding</h2>
 <p>After sign-in, use the existing installation administration console to see which provider adapters and credential backends are enabled. Follow the selected adapter’s sign-in or credential custody flow. Use the installation’s funding settings to select an eligible mechanism and set any required ceilings and workspace grants. Until a funding mechanism and its required authority exist, keep inference disabled.</p>
 </details>
