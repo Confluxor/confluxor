@@ -1,5 +1,7 @@
 # Owner service-role steps
 
+> **Historical repository binding:** The configured legacy repository identities below are retained because they describe the actual staged IAM contract, not a migrated public deployment. The canonical repository is now `Confluxor/confluxor`; a new trust policy and exact workflow pins require independent approval and verification before use. Do not substitute a new identity into the old procedure without that review.
+
 Use these two stages from `web/infra` in the consolidated IAM bootstrap. The website infrastructure role can inspect the two named IAM roles. Its only IAM delegation is `iam:PassRole` on the alert role to `events.amazonaws.com`. Role creation, permissions and trust changes remain with the account owner. Terraform reads the imported roles and inline policies and rejects any plan that would change IAM. The owner installs the alert role before the first bootstrap plan and the deployment role after hosting. [AWS PassRole](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html) · [Terraform inline policy import](https://registry.terraform.io/providers/hashicorp/aws/6.30.0/docs/resources/iam_role_policy#import)
 
 ### 1. Before the first bootstrap plan

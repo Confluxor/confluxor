@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "governance"))
 import acceptance_gate
 import development
+import release_completeness as completeness
 
 REPOSITORY = "mmeshref/confluxor"
 NAMESPACE = "v1-acceptance@confluxor.org"
@@ -77,17 +78,22 @@ class AcceptanceGateTests(unittest.TestCase):
         # historical policy bytes. It never has a remote or executes any workflow.
         profile = json.loads(committed(POLICY_FILE))
         profile["profile"] = "strict"
+        synthetic_counts = wire({line.split()[0]: 1 for line in inventory_rows})
         files = {TRANSFER_FILE: matrix, REQUIREMENT_FILE: requirements, GOVERNANCE_TRANSFER_FILE: governance,
                  POLICY_FILE: wire(profile),
                  BASELINE_FILE: committed(BASELINE_FILE),
-                 "scripts/verify-v02.py": f"import sys\nsys.stdout.buffer.write({inventory!r})\n".encode()}
+                 "scripts/verify-v02.py": f"import sys\nsys.stdout.buffer.write({synthetic_counts!r} if '--release-counts' in sys.argv else {inventory!r})\n".encode()}
         for name, expected in baseline["sha256"].items():
             original = committed(name, baseline["baseline"])
             if digest(original) != expected:
                 raise AssertionError(f"Preserved strict policy differs: {name}")
-            files[name] = (committed(name) if name in baseline.get("approvedReplacements", {}) else original)
+            files[name] = (committed(name) if name in baseline.get("approvedReplacements", {}) or
+                           name in baseline.get("ownerApprovedReplacements", {}) else original)
             if digest(files[name]) != development.strict_baseline_hashes(baseline)[name]:
                 raise AssertionError(f"Approved strict policy differs: {name}")
+        files["governance/release_completeness.py"] = committed("governance/release_completeness.py")
+        files["tests/test_synthetic.py"] = b"def test_sample(): pass"
+        files.update({path: b"# synthetic pilot check" for path in completeness.PRIVATE.values()})
         for name, contents in files.items():
             target = cls.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -127,6 +133,8 @@ class AcceptanceGateTests(unittest.TestCase):
             if rule["type"] == "required_status_checks":
                 for check in rule["parameters"]["required_status_checks"]:
                     check["integration_id"] = self.policy["publishers"][check["context"]]
+        self.run_sha = self.candidate[0]
+        self.job_status = "success"
         self.workflows_active = True
         self.public = True
         self.access = {"name": "Orchestrix main update access", "id": 12, "source": REPOSITORY,
@@ -153,6 +161,22 @@ class AcceptanceGateTests(unittest.TestCase):
             return wire(self.remote_rules)
         if request == "rulesets/12":
             return wire(self.access)
+        if request == "actions/runs/987":
+            return wire({"id": 987, "run_attempt": 1, "path": ".github/workflows/offline-regression.yml",
+                         "head_sha": self.run_sha, "head_branch": "main", "event": "workflow_dispatch",
+                         "status": "completed", "conclusion": "success"})
+        if request == "actions/runs/987/jobs?filter=latest&per_page=100":
+            names = ["Verify change scope", "Orchestrix Core dependencies", "Level 1 governance",
+                     "Orchestrix offline regression", "Orchestrix independent tests"]
+            names.extend(f"Level 2 independent offline ({i})" for i in range(4))
+            names.extend(f"Level 3 integration ({i})" for i in range(16))
+            names.extend(f"Level 3 qualified journeys ({i})" for i in range(8))
+            names.extend(f"Orchestrix portable host ({os})" for os in
+                         ("macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
+            return wire({"total_count": len(names), "jobs": [
+                {"name": name, "head_sha": self.run_sha, "run_id": 987, "run_attempt": 1,
+                 "status": "completed", "conclusion": self.job_status if i == 6 else "success"}
+                for i, name in enumerate(names)]})
         if request == "branches/main":
             return wire({"commit": {"sha": self.candidate[0]}})
         if request == "rules/branches/main":
@@ -188,13 +212,101 @@ class AcceptanceGateTests(unittest.TestCase):
         enforced = "strict-remote-enforcement" if stage == "release" else "strict-local-enforcement"
         evidence[enforced] = digest(self.evidence_bytes(stage))
         remote = {"status": "passed", "receiptSha256": evidence[enforced]} if stage == "release" else "pending"
-        return {"schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
+        extra = {}
+        if stage == "release":
+            extra["qualification"] = {"runId": 987, "attempt": 1, "packageInstallUpgrade": passed.copy(),
+                "privateRebinds": {name: passed.copy() for name in ("blocked_run", "mixed_review", "resumable_run",
+                    "terminal_run", "uncertain_stage_run", "unresolved_run", "waiting_revision_run")}}
+        receipt = {**extra, "schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
                 "tree": self.candidate[1], "policySha256": digest(self.trust.read_bytes()),
                 "inputs": copy.deepcopy(self.inputs), "issuedUtc": (now - timedelta(minutes=1)).strftime(timestamp),
                 "expiresUtc": (now + timedelta(minutes=5)).strftime(timestamp), "controls": evidence,
                 "retainedSuites": {name: passed.copy() for name in self.retained},
                 "canonicalRequirements": {name: digest(name.encode()) for name in self.requirements},
                 "transferred": {name: "pending" if stage == "freeze" else passed.copy() for name in self.transferred}}
+
+        if stage == "release":
+            self.attach_execution(receipt)
+        return receipt
+
+    def attach_execution(self, receipt):
+        plan = completeness.candidate_plan(self.repo, self.candidate[0])
+        catalog, reports = {}, {}
+        directory = self.packet.with_name("packet.json.evidence")
+        directory.mkdir(exist_ok=True)
+        for suite in plan["suites"]:
+            path = completeness.PRIVATE.get(suite, "tests/test_synthetic.py::test_sample")
+            catalog[suite] = {path: [path]}
+            header = dict(suite=suite, commit=plan["commit"], tree=plan["tree"], runId=987, attempt=1,
+                          discoverySha256=completeness.fingerprint(catalog[suite]))
+            artifact = b"\n".join(map(wire, [header, dict(case=path, status="passed"),
+                                               dict(status="completed", exitCode=0)]))
+            (directory / digest(artifact)).write_bytes(artifact)
+            reports[suite] = completeness.parse_events(artifact)
+        proof = receipt["qualification"]
+        def passed(name):
+            return dict(status="passed", receiptSha256=reports[name]["evidenceSha256"])
+
+        for name in receipt["retainedSuites"]:
+            receipt["retainedSuites"][name] = passed(name)
+        for name in EXTERNAL:
+            receipt["transferred"][name] = passed(name)
+        for name in proof["privateRebinds"]:
+            proof["privateRebinds"][name] = passed("private/" + name)
+        proof["packageInstallUpgrade"] = passed("package/install-upgrade")
+        bundle = wire(dict(inventorySha256=completeness.fingerprint(plan), catalog=catalog, reports=reports))
+        self.packet.with_name("packet.json.tests.json").write_bytes(bundle)
+        receipt["testCompletenessSha256"] = digest(bundle)
+
+    def test_release_rejects_unverified_case_evidence(self):
+        receipt = self.receipt("release")
+        self.sign(receipt)
+        path = self.packet.with_name("packet.json.tests.json")
+        data = path.read_bytes()
+        cli = [sys.executable, "-I", "-B", str(self.repo / "governance/release_completeness.py")]
+        catalog = self.directory / "catalog.json"
+        catalog.write_bytes(wire(json.loads(data)["catalog"]))
+        inventory = self.directory / "inventory.json"
+        assembled = self.directory / "assembled.json.tests.json"
+        real_command(cli + ["inventory", "--output", str(inventory)], cwd=self.repo, timeout=30)
+        self.assertEqual(completeness.fingerprint(json.loads(inventory.read_bytes())),
+                         json.loads(data)["inventorySha256"])
+        real_command(cli + ["assemble", "--output", str(assembled), "--catalog", str(catalog),
+                            "--events", str(self.directory / "packet.json.evidence"),
+                            "--run", "987", "--attempt", "1"], cwd=self.repo, timeout=30)
+        self.assertEqual(json.loads(assembled.read_bytes()), json.loads(data))
+        private = receipt["qualification"]["privateRebinds"]["blocked_run"]
+        artifact = self.packet.with_name("packet.json.evidence") / private["receiptSha256"]
+        original = artifact.read_bytes()
+        start, event, finish = original.splitlines()
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            completeness.parse_events(b"\n".join([start, event, event, finish]))
+        with self.assertRaises(ValueError):
+            completeness.parse_events(b"\n".join([start, event]))
+        artifact.write_bytes(b"substituted")
+        with self.assertRaisesRegex(ValueError, "altered execution artifact"):
+            self.check("release")
+        artifact.write_bytes(original)
+        path.write_bytes(data + b" ")
+        with self.assertRaisesRegex(ValueError, "signed digest"):
+            self.check("release")
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "missing regular"):
+            self.check("release")
+        for failure in ("cancelled", "skipped", "failed", "not-run"):
+            bundle = json.loads(data)
+            report = bundle["reports"]["private/blocked_run"]
+            report["results"][next(iter(report["results"]))] = failure
+            path.write_bytes(wire(bundle))
+            receipt["testCompletenessSha256"] = digest(path.read_bytes())
+            self.sign(receipt)
+            with self.assertRaisesRegex(ValueError, "unsuccessful case"):
+                self.check("release")
+        receipt = self.receipt("release")
+        receipt["qualification"]["privateRebinds"]["blocked_run"]["receiptSha256"] = "1" * 64
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "execution receipt mismatch"):
+            self.check("release")
 
     def sign(self, receipt, *, forged_role=None):
         self.packet.write_bytes(wire(receipt))
@@ -244,6 +356,20 @@ class AcceptanceGateTests(unittest.TestCase):
         self.assertEqual((result["candidate"], result["tree"]), self.candidate)
         self.assertEqual(result["status"], "eligible-for-v13-operator-review")
         self.assertFalse(result["releaseAuthorized"])
+
+        self.run_sha = "0" * 40
+        with self.assertRaisesRegex(ValueError, "hosted qualification"):
+            self.check("release")
+        self.run_sha = self.candidate[0]
+        for status in ("skipped", "cancelled", "failure"):
+            self.job_status = status
+            with self.assertRaisesRegex(ValueError, "qualification jobs"):
+                self.check("release")
+        receipt = self.receipt("release")
+        del receipt["qualification"]["privateRebinds"]["blocked_run"]
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "private or package"):
+            self.check("release")
 
     def test_freeze_rejects_missing_retained_suite_transfer_or_canonical_requirement(self):
         for section in ("retainedSuites", "transferred", "canonicalRequirements"):

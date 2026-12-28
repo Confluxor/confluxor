@@ -33,6 +33,11 @@ tar -xf "$output/baseline.tar" -C "$output/baseline"
 cat > "$output/verify-cli" <<'EOF'
 #!/bin/sh
 set -eu
+# .NET named mutexes use /tmp even when TMPDIR is set. The image aliases
+# /tmp to a private directory on the existing size-bounded workspace tmpfs.
+# No additional mount or writable root filesystem is required.
+mkdir -m 700 /workspace/.dotnet-tmp
+chmod 1777 /workspace/.dotnet-tmp
 # Copy pinned build inputs, then overlay the candidate archive held in tmpfs.
 mkdir /workspace/.verification
 cp -R /opt/confluxor-baseline/. /workspace/.verification/
@@ -50,7 +55,7 @@ printf 'FROM %s AS sdk\nFROM %s\n' "$sdk" "$python_image" > "$output/Dockerfile"
 cat >> "$output/Dockerfile" <<'EOF'
 COPY --from=sdk /usr/share/dotnet /usr/share/dotnet
 ENV PATH=/usr/share/dotnet:$PATH DOTNET_ROOT=/usr/share/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_PROCESSOR_COUNT=1
-RUN mkdir /opt/offline-packages
+RUN mkdir /opt/offline-packages && rm -rf /tmp && ln -s /workspace/.dotnet-tmp /tmp
 COPY --chmod=755 verify-cli /opt/verify-cli
 COPY baseline/ /opt/confluxor-baseline/
 RUN chmod -R a+rX /opt/confluxor-baseline

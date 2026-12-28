@@ -1,5 +1,7 @@
 # Managed engineering on a personal Mac
 
+> **Current scope:** This is the personal installation runbook, not a deployment of the shared AWS Team form factor. The integrated [Build lifecycle](../architecture/build-lifecycle-current.md) adds optional sealed checks and review policy, bounded revisions and typed recovery. Use current qualification receipts, not example limits or identities, to select a route. Evidence of one live draft journey is recorded in [current status](../current-status.md).
+
 The opt-in personal engineering profile uses the existing managed GitHub
 source, backlog, draft and provider paths over the private native listener. It
 uses the existing macOS account principal. A claimed workspace and a project
@@ -99,7 +101,7 @@ installation UUID and principal.
 ```sh
 "$cli" local --profile "$profile" --owner bootstrap bootstrap personal-workspace \
   "$(uid_for_operation)" "$owner" Confluxor
-"$cli" local --profile "$profile" project create personal mmeshref/confluxor "$(uid_for_operation)"
+"$cli" local --profile "$profile" project create personal Confluxor/confluxor "$(uid_for_operation)"
 ```
 
 For a profile which has never been prepared, run `"$host" local --profile
@@ -500,8 +502,7 @@ selection="$engineering/selection.json"
    `candidate manifest TASK RUN`. Use the interactive approval flow to
    approve that exact digest. The CLI commands are `candidate approve TASK
    RUN` and then `candidate publish TASK RUN DIGEST` in the interactive
-   `confluxor local --profile confluxor-production` session. Review and merge
-   the resulting draft using the repository's normal GitHub process.
+   `confluxor local --profile confluxor-production` session. The resulting draft remains subject to independent human review and the repository's protected PR process; publication never authorizes a merge.
 
 ### Rehearse an imported Build with separate review
 
@@ -516,6 +517,8 @@ author and reviewer round under the same task and source pins. The version 3
 review response binds the exact policy and diff. It can accept, request a
 revision or reject. A revision or rejection names a changed path and includes
 a finding. An accepted proposal still runs the deployment's pinned checks.
+The one-revision rehearsal above is a specific fixture, not the current maximum. For a policy-bound Build with several sealed rounds, provision for the full admitted graph and the global/provider local-verification capacity. Use [current sealed options](../architecture/build-lifecycle-current.md#sealed-build-policy-options); do not reuse the example four-call or five-lease sizing when a different graph is approved.
+
 ### Configure a qualified local imported Build
 
 Use a pinned version 3 Build policy with `reviewImportedBuild: true`.

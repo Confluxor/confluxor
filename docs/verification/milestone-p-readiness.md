@@ -1,4 +1,6 @@
 <!-- ORCHESTRIX P READINESS GENERATED v1 -->
+
+> Historical private diagnostic receipts referenced in this record are not included in the public checkout. Their recorded paths and reported outcomes are preserved; this navigation update does not verify the receipt bytes.
 # Milestone P local integration readiness
 
 <!-- BEGIN ORCHESTRIX PLATFORM ACCEPTANCE -->
@@ -51,7 +53,7 @@ The trusted audit remains exit 1 against the historical base. Its ten protected 
 
 ## Evidence and preservation
 
-[Integration readiness report](../../diagnostics/milestone-p-local-20261203T154928Z-7efe28e7/readiness-report.md) records the commands, raw integrity status, counts and receipt hashes. Detailed logs remain local diagnostics; preserve them before moving machines or publishing claims.
+Integration readiness report (`diagnostics/milestone-p-local-20261203T154928Z-7efe28e7/readiness-report.md`; historical private receipt, not in this checkout) records the commands, raw integrity status, counts and receipt hashes. Detailed logs remain local diagnostics; preserve them before moving machines or publishing claims.
 
 | Receipt | SHA-256 |
 | --- | --- |

@@ -1,5 +1,7 @@
 # Confluxor website handoff
 
+> **Historical website handoff.** The original repository identities and target date below describe the recorded handoff, not current onboarding. The current canonical product repository is `Confluxor/confluxor`. Do not reuse historical workflow/OIDC repository bindings without independently reviewing the actual deployment and approved trust configuration. Website and product release authority remain separate. [Current product status](../../docs/current-status.md).
+
 The public website uses Confluxor, `https://confluxor.io` and a permanent WWW redirect. The product uses the Orchestrix runtime identifiers and the private `mmeshref/orchestrix` repository through V06/V06.1. The launch target stays at `2026-12-20T23:59:59Z`. Website publication and product release each require exact owner approval.
 
 The reviewed commit `36832c45504c360be88279ab6fe220ee928f2348` and the pre-integration website commit `b9185d806990185d7624d0340e1da07fbebf095a` have identical trees under `web/` and both website workflow paths. This publication branch extracts those paths on top of qualified website checkpoint `6687fd87755467e93aa91f1662fe0e7c5c52df90`. Website tests, the two dormant workflow templates and their private operations instructions are in scope. The integration checkpoint remains in its original checkout. Website pre-launch qualification uses only the website acceptance inventory.

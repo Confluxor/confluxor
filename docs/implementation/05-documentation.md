@@ -1,6 +1,8 @@
 # Phase 5 · Documentation and reproducibility
 
-Created the repository guides, implementation history, verification record and seven architecture decisions. The [original bootstrap](../../bootstrap-orchestrix.sh) is retained as historical scaffolding. The new scripts locate an existing checkout relative to the script path.
+> Navigation note: historical source references below are linked to verified Git objects at the legacy paths. This does not update the original evidence or rerun its checks. Unless the exact audit revision is identified, these historical links provide navigation, not proof of the revision tested.
+
+Created the repository guides, implementation history, verification record and seven architecture decisions. The [original bootstrap](https://github.com/Confluxor/confluxor/blob/75835e85cde91b23fcdb295d42ea5ba00b677b2a/bootstrap-orchestrix.sh) is retained as historical scaffolding. The new scripts locate an existing checkout relative to the script path.
 
 - [Bootstrap](../../scripts/bootstrap.sh) installs missing baseline tools on Apple Silicon macOS and verifies tool selection in a fresh zsh. It uses the versioned `dotnet@10` formula when a compatible SDK is missing. Package installation and fresh-shell setup are independent of checkout location.
 - [Doctor](../../scripts/doctor.sh) checks the required project manifests and baseline tools, reports sanitised ChatGPT login and PostgreSQL readiness, and detects the optional AWS CLI by executable presence. It returns 1 for required failures.
