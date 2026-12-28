@@ -51,7 +51,7 @@ if (args.Length != 0)
         await Test(prefix + "FreshMigrationReplayAndChecksumValidation", async () =>
         {
             var runner = new MigrationRunner(MigrationCatalog.LoadEmbedded(lineage));
-            var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 52)
+            var expected = Enumerable.Range(lineage == PostgreSqlMigrationLineage.Legacy ? 1 : 1001, 61)
                 .Select(id => (long)id).ToArray();
             var plan = await runner.RunAsync(migrationSource, new(MigrationAction.Plan));
             Check(plan.Error == MigrationError.None && plan.Plan!.Applied.IsEmpty &&

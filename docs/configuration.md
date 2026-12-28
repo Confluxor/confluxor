@@ -1,5 +1,7 @@
 # Configuration
 
+For the integrated sealed Build options and their dependencies, see [current Build lifecycle](architecture/build-lifecycle-current.md#sealed-build-policy-options). Distinguish configuration examples from qualified operational settings; the current source and release status is [here](current-status.md).
+
 See [metered local token accounting](deployment/metered-local-token-accounting.md)
 for signed accounting fields, prerequisites and readiness checks for dedicated Bedrock routes.
 

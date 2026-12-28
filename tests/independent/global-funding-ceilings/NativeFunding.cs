@@ -42,7 +42,8 @@ internal static class NativeFunding
         check(wins.Select(x => x.Status).Order().SequenceEqual([201, 409]), "simultaneous native edits serialize with one CAS winner");
         while (await store.AdvanceFundingWaitersAsync(default)) { }
         var task = "funding-" + Guid.NewGuid().ToString("N");
-        var now = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var utc = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var now = utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond));
         await store.RegisterTaskAsync(new(task, null, now), default);
         var ids = new List<Guid>();
         for (var n = 0; n < 130; n++)

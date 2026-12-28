@@ -1,5 +1,7 @@
 # Architecture overview
 
+> **Current status:** The [current Build lifecycle contract](build-lifecycle-current.md) summarizes the integrated stage, policy, verification, recovery and publication changes through the Issue #50 integration. Older architecture paragraphs retain their original scope; use [current status](../current-status.md) for acceptance, not historical milestone labels.
+
 Disabled subscription-sender rotation checks the complete retained mixed
 history before changing its qualification. An explicitly listed uncertain
 reviewer requires a terminally settled same-run author; the original reviewer
@@ -754,6 +756,8 @@ admission. The receiver enforces the original permit deadline after handoff.
 See [Personal imported Build budgets](../deployment/dedicated-provider-sender.md#personal-imported-build-budgets).
 
 ## V1 Build lifecycle foundation
+
+For the later integrated Build options and actual issue-to-draft evidence, see [Current governed Build lifecycle](build-lifecycle-current.md).
 
 The Build lifecycle policy and transition contracts separate workflow progress
 from provider attempts and local verification. Migration 1052 adds the durable
