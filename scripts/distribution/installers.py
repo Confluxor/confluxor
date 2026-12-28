@@ -162,6 +162,35 @@ def write_xml(root, destination):
     ET.ElementTree(root).write(destination, encoding="utf-8", xml_declaration=True)
 
 
+def macos_runtime_preinstall():
+    # Runs before the runtime package replaces files. A Worker still loaded from
+    # the old files would keep serving the previous version, so stop it first and
+    # refuse to install over a service that cannot be stopped.
+    return """#!/bin/bash
+set -u
+installed=/Applications/Confluxor
+host="$installed/host/ConfluxorHost"
+user="$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
+if [[ -z $user || $user == root || ! -x $host ]]; then exit 0; fi
+uid="$(/usr/bin/id -u "$user")"
+loaded() {
+    /bin/launchctl asuser "$uid" /bin/launchctl print "gui/$uid" 2>/dev/null |
+        /usr/bin/grep -qF 'org.confluxor.local'
+}
+loaded || exit 0
+printf 'Stopping the running Confluxor service before installing the update.\\n'
+if ! /bin/launchctl asuser "$uid" /usr/bin/sudo -H -u "$user" "$host" local stop; then
+    printf 'Confluxor could not be stopped. Run local stop from Terminal, then install again. Nothing was replaced.\\n' >&2
+    exit 1
+fi
+if loaded; then
+    printf 'Confluxor services are still loaded. Nothing was replaced.\\n' >&2
+    exit 1
+fi
+exit 0
+"""
+
+
 def build_macos(source, product, version, arch, work, output):
     name, _ = PRODUCTS[product]
     root = work / "root"
@@ -175,8 +204,16 @@ def build_macos(source, product, version, arch, work, output):
     normalize_unix_modes(root)
     identifier = f"{APPLE_PACKAGE_PREFIX}.{product}"
     component = work / f"{product}.pkg"
+    arguments = []
+    if product == "runtime":
+        scripts = work / "scripts"
+        scripts.mkdir()
+        preinstall = scripts / "preinstall"
+        preinstall.write_text(macos_runtime_preinstall(), encoding="ascii")
+        preinstall.chmod(0o755)
+        arguments = ["--scripts", scripts]
     run("pkgbuild", "--root", root, "--identifier", identifier, "--version", version,
-        "--ownership", "recommended", "--install-location", "/", component,
+        "--ownership", "recommended", "--install-location", "/", *arguments, component,
         env={**os.environ, "COPYFILE_DISABLE": "1"})
 
     distribution = ET.Element("installer-gui-script", minSpecVersion="2")

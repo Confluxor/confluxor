@@ -184,7 +184,11 @@ class InstallerTests(unittest.TestCase):
             package_info = ET.parse(component / "PackageInfo").getroot()
             self.assertEqual(f"io.github.mmeshref.confluxor.{product}", package_info.get("identifier"))
             self.assertEqual("0.7.1", package_info.get("version"))
-            self.assertIsNone(package_info.find("scripts"))
+            scripts = package_info.find("scripts")
+            if product == "cli":
+                self.assertIsNone(scripts)
+            else:
+                self.assertEqual("./preinstall", scripts.find("preinstall").get("file"))
             if product == "cli":
                 self.assertIn("./private/etc/paths.d/confluxor-cli", files)
                 self.assertNotIn("onboarding.html", files)

@@ -44,5 +44,22 @@ class MacLifecycleTests(unittest.TestCase):
         self.assertIn('[[ $root == /Applications/Confluxor ]]', text)
 
 
+    def test_runtime_preinstall_stops_the_running_service_before_files_are_replaced(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "distribution_installers", ROOT / "scripts/distribution/installers.py")
+        installers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installers)
+        text = installers.macos_runtime_preinstall()
+        self.assertTrue(text.startswith("#!/bin/bash"))
+        self.assertIn("launchctl asuser", text)
+        self.assertIn("local stop", text)
+        self.assertIn("org.confluxor.local", text)
+        self.assertIn("exit 1", text)
+        self.assertNotIn("rm -rf", text)
+        stop = text.index("local stop")
+        self.assertLess(stop, text.index("exit 1"))
+
+
 if __name__ == "__main__":
     unittest.main()
