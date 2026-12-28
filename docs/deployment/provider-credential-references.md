@@ -49,7 +49,8 @@ The host operator can remove the saved subscription grant from its private regis
 dotnet Confluxor.Worker.dll provider-logout "$REGISTRATION_DIRECTORY" "$PROVIDER_ID" "$MODEL"
 ```
 
-Use the same directory, provider and model as at sign-in. The command takes the registration lock and removes the
+Use the same directory, provider and model as at sign-in. Give the directory as an absolute path with no trailing
+slash and no symbolic link anywhere in it (on macOS `/var` is a link, so use `/private/var`). The command takes the registration lock and removes the
 session, its staged and temporary copies for that provider and model, and sets any pending refresh marker aside. A grant for
 another model in the same directory is kept and reported. It keeps the host identity and, when readable, the issued
 client identifier, so a later `provider-login` or `provider-reauthorize` does not register a second client. It
@@ -69,7 +70,7 @@ Limits:
 - A host file that cannot be read because of its permissions or type is kept and reported. Only a host file with
   invalid content is removed, and the output says so.
 - Every refusal prints the same message. Check the provider and model, that no sign-in or refresh is running, the file
-  modes (0600, directory 0700) and the path.
+  modes (0600, directory 0700), extended ACLs and the path.
 - Access at the provider is not revoked.
 - Removal deletes files. It is not secure erasure, and backups or snapshots can still hold the refresh token.
 - A dedicated sender that was already activated holds its own copy of the access token and can keep making
@@ -84,7 +85,7 @@ Limits:
   run `provider-logout` again.
 - There is no portal control for this yet.
 
-Verified on Linux with synthetic grants only. It was not run on macOS, and no real provider sign-out was exercised.
+Verified with synthetic grants only, on Linux and on macOS (Apple Silicon). No real provider sign-out was exercised.
 
 ## ChatGPT OAuth certificate revocation
 
