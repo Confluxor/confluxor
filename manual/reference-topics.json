@@ -1,0 +1,529 @@
+{
+  "31": [
+    {
+      "title": "Contribute through protected review",
+      "subtitle": "Public source availability does not grant permission to change protected branches.",
+      "sections": [
+        [
+          "Repository workflow",
+          "Use an issue-specific branch and the agreed target. Review the requested change, verify protected checks, and submit a PR. Do not force-push shared history, bypass branch controls, modify protected assertions without authority or merge on behalf of another contributor."
+        ],
+        [
+          "Rights and disclosure",
+          "The proposed Confluxor Public License 1.1 and ICLA/CCLA 1.1 define the terms. It is a source-available licence, not Apache 2.0 itself. Compliant customer-directed inference is permitted subject to the actual terms; provider-independent use, training or improvement outside those terms is not authorized. Identify third-party material and AI use."
+        ],
+        [
+          "CLA and integration",
+          "For non-admin contributions, verify the required signed agreement, identity and applicable rights against the exact PR head before merging. Keep signatures and the register in private owner-controlled storage. Automated CLA enforcement and effective branch protection require independent evidence; a signed agreement does not waive CI or review."
+        ],
+        [
+          "Authority boundary",
+          "Repository contribution is not permission for native elevation, production access, paid inference, publication or release. Check the current contribution guide and live rules before acting."
+        ]
+      ],
+      "sources": [
+        "CONTRIBUTING.md",
+        "docs/legal/README.md",
+        "docs/legal/cla/SIGNING-PROCEDURE.md",
+        "docs/current-status.md"
+      ]
+    }
+  ],
+  "39": [
+    {
+      "title": "Sealed Build policy and revision control",
+      "subtitle": "The admitted run fixes the contract, stage topology, provider limits and revision behavior.",
+      "sections": [
+        [
+          "maximumRevisionRounds · compactRevisions",
+          "0-8 rounds, constrained by sealed grants and parent capacity. Compact revisions require at least one round. Numbered stages use author-revision-2 through -8 and corresponding review roles; repeated rounds use the sealed revision grants."
+        ],
+        [
+          "continuePredecessor · reviewHistory",
+          "Explicit supersession can continue from a compatible last reviewed candidate and its open findings. Bounded history supplies earlier findings to the reviser and reviewer; reviewHistory requires compactRevisions."
+        ],
+        [
+          "candidateChecks · excerptContext",
+          "With compactRevisions, run optional pre-review checks for each exact candidate and bind the result to the candidate digest and author dispatch. Excerpts supply read-only surrounding context; write grants do not expand."
+        ],
+        [
+          "warningsDoNotBlock · openErrorsFromRound",
+          "Requires candidateChecks for the warning policy. A checked complete candidate may proceed under the sealed warning policy; opt-in openErrorsFromRound permits identified open errors from a chosen round, not hidden findings. Explicit rejection, incomplete change or failed required checks block. Final contained verification and independent human approval are mandatory."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Core/BuildLifecycle/BuildExecutionPolicy.cs",
+        "src/Confluxor.Core/EngineeringWorkflowService.GeneratedBuild.cs",
+        "docs/architecture/build-lifecycle-current.md"
+      ]
+    }
+  ],
+  "40": [
+    {
+      "title": "Compact revision and candidate evidence",
+      "subtitle": "A revision modifies an approved candidate, not the original captured source or write grant.",
+      "sections": [
+        [
+          "Compact edit wire contract",
+          "Use 1-256 exact find/replace pairs per edit against previousEdits. Omitted files retain their previous state. Missing, ambiguous and overlapping finds are reported as unappliedEdits; incomplete candidate output cannot pass. Writable excerpts cannot rename or delete."
+        ],
+        [
+          "Candidate materialization",
+          "Verify source and original blob identities; reconstruct the complete candidate deterministically; record digest, author dispatch and evidence. Do not count partial edits as a successful proposal."
+        ],
+        [
+          "Review and final checks",
+          "A pre-review check can provide candidate-bound findings but never replaces final verification. An unavailable verifier blocks the transition. Required tests run in approved containment against exact candidate bytes. Review rejection is terminal; eligible revisions remain constrained by the seal."
+        ],
+        [
+          "Delivery",
+          "Accepted candidate, report, required checks, outstanding findings and Git base bind exact approval. Local apply and remote draft are distinct effects. A draft is not merge authority."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Core/EngineeringWorkflowService.GeneratedBuild.cs",
+        "src/Confluxor.Core/BuildLifecycle/BuildExecutionPolicy.cs",
+        "src/Confluxor.Core/BuildLifecycle/BuildCandidateChecks.cs"
+      ]
+    }
+  ],
+  "45": [
+    {
+      "title": "Typed continuation and recovery",
+      "subtitle": "Recover an existing effect under durable recorded authority; never blindly repeat a dispatch or publish.",
+      "sections": [
+        [
+          "Never-sent or completed stage",
+          "A verified never-sent refusal is eligible for recorded renewal without charging an attempt. A completed author may be adopted only under compatible sealed recovery and verified evidence. Review or stage renewal does not itself launch an effect."
+        ],
+        [
+          "Sent but unresolved",
+          "Retain the original conservative reservation and dispatch identity. Explicitly authorized continuation may bind the predecessor, original dispatch, successor, attempt and expiry. No release of an unresolved debit is implied."
+        ],
+        [
+          "Review renewal and revocation",
+          "Use the run-specific renew-admitted-review or renew-admitted-stage operation with workspace administrative authority. Revocation or invalid policy stops further effects. Inspect graph and history for retainedAuthorAttempt and adoptedAuthor when available."
+        ],
+        [
+          "Publication",
+          "Reconcile the original manifest digest and remote refs/PR. A mismatched head, branch or receipt stays unresolved. Never issue another branch or pull request solely because an acknowledgement was lost."
+        ]
+      ],
+      "sources": [
+        "docs/architecture/build-lifecycle-current.md",
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.cs",
+        "docs/deployment/dedicated-provider-sender.md"
+      ]
+    }
+  ],
+  "48": [
+    {
+      "title": "Personal subscription and metered sender",
+      "subtitle": "Effective input, spend and time are enforced against the selected sealed route, not universal defaults.",
+      "sections": [
+        [
+          "Subscription",
+          "The configured qualified personal route can allow up to 786,432 serialized bytes and transport up to 900 seconds. Apply the actual route, stage grant, lease, output and account limits; these are ceilings, not default entitlements. Reject oversize requests before a permit is consumed."
+        ],
+        [
+          "Metered request accounting",
+          "Qualified local accounting binds a conservative input limit and fences Converse. The remote-count path fences both CountTokens and Converse on the exact request. The selected model and region, signed qualification, provider generation cap and tariff bind preventive monetary liability."
+        ],
+        [
+          "Sender and settlement",
+          "A dedicated sender checks single-use permits, recipient/credential generation, exact request digest, reservation and expiry. Preserve measured actuals or the unresolved hold. A qualified pending-debit author may release execution occupancy without releasing the original money/usage hold."
+        ],
+        [
+          "Provider evidence",
+          "Local capability, subscription sign-in or an AWS token is not a qualified route or live acceptance. No automatic paid fallback; independent target receipts are required."
+        ]
+      ],
+      "sources": [
+        "docs/deployment/dedicated-provider-sender.md",
+        "docs/deployment/metered-local-token-accounting.md",
+        "docs/architecture/build-lifecycle-current.md"
+      ]
+    }
+  ],
+  "61": [
+    {
+      "title": "Migration catalogue 1041-1061",
+      "subtitle": "Continue the same immutable portable lineage; the legacy catalogue has corresponding IDs 41-61.",
+      "sections": [
+        [
+          "1041-1050",
+          "Subscription and metered sender limits, sender authority, recovery, budget and flags. These extend authorization and accounting records without rewriting the earlier migration hashes."
+        ],
+        [
+          "1051-1055",
+          "Task heads and supersession; typed Build policy and lifecycle; typed sender authority; legacy author adoption; admitted review renewal. Preserve predecessor identity, evidence and sealed policy digests."
+        ],
+        [
+          "1056-1061",
+          "Sender refusal reasons, execution-window bound (1057), input-limit reason (1058), revision rounds, verification failures (1060) and durable per-candidate checks (1061)."
+        ],
+        [
+          "Apply and privilege boundaries",
+          "Verify history as a prefix of the embedded catalogue using exact SHA-256 digests. Preserve owner, migrator and runtime grants. Never use the runtime account to rewrite migration history or apply an unapproved schema change."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Persistence.PostgreSql/Migrations/MigrationCatalog.cs",
+        "docs/deployment/portable-postgresql.md",
+        "docs/architecture/database-security.md"
+      ]
+    }
+  ],
+  "70": [
+    {
+      "title": "Durable Build lifecycle records",
+      "subtitle": "The orchestration schema extends the run and evidence model with typed lifecycle and append-only candidate evidence.",
+      "sections": [
+        [
+          "Task and policy identity",
+          "engineering_task_heads: task_key primary key, unique run_id, positive version. engineering_run_supersessions: predecessor primary key, unique successor, task/workspace. execution_policies: digest primary key, version 1 canonical JSONB."
+        ],
+        [
+          "Run and stage output",
+          "engineering_runs: run primary key, typed state/stage/ordinal, blocked reason, resume, policy digest and version. engineering_stage_outputs: (run, stage, ordinal) key, unique job, attempt, digests and artifact. engineering_revocations: scoped ID, actor, reason and time."
+        ],
+        [
+          "Verification failures",
+          "engineering_verification_failures: (run, ordinal 0-7), candidate, author and review IDs, report 1-4096 bytes and SHA-256. Preserve failures rather than mutating prior evidence."
+        ],
+        [
+          "Candidate checks",
+          "engineering_candidate_checks: (run, ordinal 0-8), candidate and author dispatch, pass/report 1-24576 bytes and SHA-256. Runtime inserts append-only evidence; final verification remains independently required."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Persistence.PostgreSql/Migrations/MigrationCatalog.cs",
+        "src/Confluxor.Persistence.PostgreSql/PostgreSqlBuildCandidateChecks.cs",
+        "src/Confluxor.Core/BuildLifecycle/BuildCandidateChecks.cs"
+      ]
+    }
+  ],
+  "79": [
+    {
+      "title": "Imported intent and remote candidate review",
+      "subtitle": "Use the same operation and task revision; remote review/export and local apply have different authority.",
+      "sections": [
+        [
+          "Intent and graph",
+          "POST W/engineering/intents can include optional supersedes UUID for an authorized predecessor. A conflicting task execution or lifecycle returns 409 with reason. The execute response may expose admissionRefusalCode. Graph representation can expose lineage, lifecycle, attempts, retainedAuthorAttempt and adoptedAuthor."
+        ],
+        [
+          "Candidate review and export",
+          "GET I/candidate reads the verified candidate under authorized scope. Explicitly enabled remote-git review can be read remotely; remote deliveryCompleted is null. GET I/candidate/export provides exact remote reviewed bytes only on trusted private loopback with remote review enabled. The local apply route remains loopback-only."
+        ],
+        [
+          "Separate human decisions",
+          "GET R/candidate/publication binds exact manifest. Approve the reviewed digest, then separately publish or reconcile it. Imported remote-git Build requires qualified stage graph and authority. A 201 draft creation does not grant merge permission."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.Intents.cs",
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.LocalDelivery.cs",
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.cs"
+      ]
+    }
+  ],
+  "88": [
+    {
+      "title": "Installation maintenance and provider limits",
+      "subtitle": "Installation-wide controls require their specific grants, revisions and exact operation identities.",
+      "sections": [
+        [
+          "Maintenance state",
+          "GET /api/v1/platform/configuration/maintenance reads status. POST performs an authorized maintenance begin/end transition against expected epoch. Refuse active leases or obsolete epoch; close admission and dispatch before maintenance."
+        ],
+        [
+          "Provider input limits",
+          "GET /api/v1/platform/provider-configuration/input-limits reads version, revision and routes. POST requires version=1, operation UUID, expectedRevision 0..long.MaxValue-1, provider, maximumWords and maximumSerializedBytes. Route result includes effective limit/source, optional storedOverride and qualifiedBuildBudget."
+        ],
+        [
+          "Error and capacity boundaries",
+          "Invalid body 400; unknown/ineligible route 422; missing storage 409; expired authority 403. GET /api/v1/platform/finance/personal-capacity needs enrolled owner principal equal to deployment, finance read scope and no body/query; denied 403, missing reader 503."
+        ],
+        [
+          "Implementation reference",
+          "Use the handler DTO and actual current grant. Neither configured limit nor capacity observation grants permission to spend."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/InstallationProviderConfiguration.cs",
+        "docs/architecture/build-lifecycle-current.md",
+        "docs/development/session-initialization.md"
+      ]
+    }
+  ],
+  "94": [
+    {
+      "title": "Stage outcomes and accounting observability",
+      "subtitle": "Use recorded stage and debit evidence rather than inferring success from a completed job.",
+      "sections": [
+        [
+          "Graph fields",
+          "Stage graph can distinguish billingState, outcomeVerified, billingFinal, privatePolicy, providerRequest, observedInputTokens, observedOutputTokens, nonterminalEvent, finalDebit and priceVersion. Treat null fields as missing evidence, not zero values."
+        ],
+        [
+          "Revision rounds",
+          "Numbered revision and review stages are distinct bounded effects; associate job, dispatch, reservation, author and candidate identities. Keep open findings and candidate checks separate from final checks."
+        ],
+        [
+          "Accounting",
+          "A pending debit can retain the original monetary and usage reservation even when execution occupancy is released. Settlement records, provider evidence and disclosure scope determine attributable usage. Do not retry a provider effect from dashboard state alone."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/WorkspaceObservabilityApi.cs",
+        "docs/deployment/metered-local-token-accounting.md",
+        "docs/architecture/build-lifecycle-current.md"
+      ]
+    }
+  ],
+  "101": [
+    {
+      "title": "Run lifecycle HTTP operations",
+      "subtitle": "R = /api/v1/workspaces/{workspace}/backlog/{task}/runs/{run}; I = the admitted intent path.",
+      "sections": [
+        [
+          "Candidate",
+          "GET I/candidate/export: private loopback exact reviewed remote Build bytes. POST intent supports optional supersedes. GET R/graph exposes typed lifecycle and continuation fields when present."
+        ],
+        [
+          "Recovery operations",
+          "POST R/adopt-legacy-author; POST R/renew-admitted-review?operation=UUID (optional bounded UTF-8 text/plain evidence, nonblank, at most 4096 bytes, no NUL or credential-like text); POST R/renew-admitted-stage?operation=UUID&dispatch=UUID (dispatch optional)."
+        ],
+        [
+          "Explicit continuation",
+          "POST R/continue/recovery binds approval, predecessor, dispatch, version, successor, attempt, expiresAt and optional uncertain=true. POST R/revoke?operation=UUID. Workspace-admin and workflow run authorization apply. Client timeout on continue does not cancel a committed effect; inspect durable state."
+        ],
+        [
+          "Source synchronization",
+          "A pending incremental scan followed by explicit full reconciliation can still return more=true after its final incremental page. Continue until the full reconciliation is complete."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.cs",
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.Intents.cs",
+        "src/Confluxor.Worker/Management/EngineeringWorkflowApi.LocalDelivery.cs"
+      ]
+    }
+  ],
+  "112": [
+    {
+      "title": "Installation HTTP operations",
+      "subtitle": "Registered management paths require the actual platform grant and enabled composition.",
+      "sections": [
+        [
+          "Maintenance",
+          "GET /api/v1/platform/configuration/maintenance; POST same path. Inspect exact versioned transition; active leases or obsolete epoch block the change."
+        ],
+        [
+          "Provider configuration",
+          "GET /api/v1/platform/provider-configuration/input-limits; POST same path. Use current expectedRevision and six-field contract. Read workspace eligibility through the exact workspace/admin and installation-grant path."
+        ],
+        [
+          "Funding and capacity",
+          "GET /api/v1/platform/finance/personal-capacity for enrolled personal owner and finance read. For workspace funding-allowances/{operation:guid}, the GUID identifies the existing capacity allocation; do not manufacture it."
+        ],
+        [
+          "Registration inventory",
+          "The linked current management source is authoritative for all additional registered paths, query validation, route and eligibility. This directory is not OpenAPI or a universal enabled-route inventory."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/InstallationProviderConfiguration.cs",
+        "src/Confluxor.Worker/Management/WorkspaceApi.cs",
+        "tools/ConfluxorCli/CommandHelp.cs"
+      ]
+    }
+  ],
+  "121": [
+    {
+      "title": "Intent, source and recovery CLI",
+      "subtitle": "Use offline help for exact operands and protect operation, task and run identities.",
+      "sections": [
+        [
+          "Task assignment and source",
+          "task assign TASK BACKLOG_REVISION ASSIGNEE DELEGATE?\nsource status CONNECTION CONTAINER\nsource sync CONNECTION CONTAINER\nsource reconcile CONNECTION CONTAINER"
+        ],
+        [
+          "Run and export",
+          "run intent PROJECT PROFILE PROFILE_REVISION Build OPERATION task TASK TASK_REVISION --supersedes PREDECESSOR_RUN\nrun export-intent INTENT_OPERATION\nUse trusted private loopback for export. Preserve operation and task identities."
+        ],
+        [
+          "Workspace limits",
+          "workspace provider-input-limits OPERATION REVISION INSTALLATION_SHA256 PROVIDERS_CSV LIMITS*\nSet more restrictive subscription input limits. Honour current installation baseline."
+        ],
+        [
+          "Help",
+          "confluxor help TOPIC works offline. Use leading help rather than appending --help to a path or variadic operand. Exact help reflects the installed binary; do not assume an available command grants authority."
+        ]
+      ],
+      "sources": [
+        "tools/ConfluxorCli/CommandHelp.cs",
+        "tools/ConfluxorCli/README.md"
+      ]
+    },
+    {
+      "title": "Maintenance and provider CLI",
+      "subtitle": "Read the current revision, authority and eligibility before a mutation.",
+      "sections": [
+        [
+          "Maintenance",
+          "platform maintenance status\nplatform maintenance begin OPERATION MAINTENANCE_EPOCH\nplatform maintenance end OPERATION MAINTENANCE_EPOCH\nNo active leases for begin; use the exact observed epoch."
+        ],
+        [
+          "Personal capacity and qualification",
+          "platform finance personal-capacity\nplatform qualification start OPERATION\nplatform qualification status QUALIFICATION_OPERATION\nUse the original qualification operation. Start can consume authorized provider capacity."
+        ],
+        [
+          "Installation input limits",
+          "platform provider-config input-limits\nplatform provider-config input-limits set OPERATION REVISION PROVIDER WORDS BYTES\nSet eligible provider limits against current revision; lower effective limits still apply."
+        ],
+        [
+          "Funding",
+          "workspace allowance ALLOCATION FUNDING LIMIT_USD OPENING_USD\nReuse an existing allocation UUID, not a new operation. This sets allowance; it does not create funding."
+        ]
+      ],
+      "sources": [
+        "tools/ConfluxorCli/CommandHelp.cs",
+        "tools/ConfluxorCli/README.md"
+      ]
+    }
+  ],
+  "136": [
+    {
+      "title": "Private native operator commands",
+      "subtitle": "These commands are for approved private profiles, not ordinary contributor setup.",
+      "sections": [
+        [
+          "Host profile",
+          "switch-personal-build ABSOLUTE_FILE --sha256 SHA256; enroll-personal-receiver RECEIVER_SHA256 INVENTORY_SHA256 --closed-sha256 SHA256. Sender enrollment, login preparation, authority enable/withdraw, output narrowing/restoration and rebind use exact owner-approved pinned selection and closed profile."
+        ],
+        [
+          "Worker registration and receiver",
+          "provider-reauthorize DIRECTORY PROVIDER MODEL; provider-refresh DIRECTORY PROVIDER MODEL --build-policies INVENTORY_PATH INVENTORY_PIN; provider-check-registered-model DIRECTORY PROVIDER MODEL. provider-check-subscription-receiver, provider-check-metered-receiver, provider-serve-subscription, provider-serve-metered accept RECEIVER_DIRECTORY."
+        ],
+        [
+          "Personal and source verification",
+          "provider-check-personal-subscription, provider-serve-personal-subscription, provider-check-recovery-personal-subscription: RECEIVER SETTINGS_PIN [--transport-sha256 TRANSPORT_PIN]. Personal metered forms omit transport flag. verify-protected-remote-source POLICY_DIR SCRATCH_DIR POLICY_PIN WORKSPACE REPOSITORY PRINCIPAL EXPECTED_TREE: exit 0 match, 1 unavailable/mismatch, 2 invalid."
+        ],
+        [
+          "Custody",
+          "Use only the exact approved installed profile, pinned settings and bounded target. No credentials in command history or shared logs."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Program.cs",
+        "tools/ConfluxorHost/MacLocalInstallation.cs",
+        "docs/deployment/dedicated-provider-sender.md"
+      ]
+    }
+  ],
+  "141": [
+    {
+      "title": "Managed personal configuration",
+      "subtitle": "Use CONFLUXOR_MANAGEMENT_ before these suffixes. Managed profile validation is conjunctive.",
+      "sections": [
+        [
+          "LOCAL_ENGINEERING_MANAGED",
+          "enabled needs account-backed enrolled owner principal equal to deployment, production DB and installation grants. LOCAL_ENGINEERING_PRE_SUBMIT=enabled is macOS only, managed, all three effect switches disabled, no LOCAL_ENGINEERING_APPLY/LOCAL_BUILD pair/LOCAL_SOURCE_POLICY_DIR; requires pinned remote source policy, artifact directory, publisher, catalogue and provisioning."
+        ],
+        [
+          "LOCAL_QUALIFICATION / LOCAL_PROVIDER_EPOCH",
+          "Qualification FILE/SHA256 pair only in closed native pre-submit with absolute file and valid pin. Provider epoch pair only managed profile or isolated personal catalogue rehearsal; mutually exclusive with general epoch."
+        ],
+        [
+          "LOCAL_PERSONAL_CATALOGUE_DIRECTORY",
+          "Must match identity engineering/senders/subscription path; SETTINGS_SHA256 required; optional INGRESS_PREDECESSOR_SHA256 pins receiver predecessor. DIRECT_LOCAL_ENGINEERING=disabled denies local operations even on loopback; enabled/default still requires private direct listener without ingress/public origin."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/ManagementHost.cs",
+        "src/Confluxor.Worker/Management/LocalPersonalEngineering.cs"
+      ]
+    }
+  ],
+  "144": [
+    {
+      "title": "Qualification and output custody settings",
+      "subtitle": "File and SHA256 selections are pinned; missing, invalid or contradictory selections refuse activation.",
+      "sections": [
+        [
+          "Qualification quarantine",
+          "LOCAL_QUALIFICATION_QUARANTINE and LOCAL_ADDITIONAL/THIRD/FOURTH/FIFTH_QUALIFICATION_QUARANTINE each use FILE/SHA256 pairs. Select contiguous cases with distinct operations and dispatches for the same installation route. macOS managed or rehearsal qualification catalogue only."
+        ],
+        [
+          "Output admission",
+          "LOCAL_PERSONAL_OUTPUT FILE/SHA256 pair pins admission policy matching owner, workspace and provider. Route and stage limits still bound accepted outputs. Do not use an output override as a grant."
+        ],
+        [
+          "Managed work source credentials",
+          "WORK_SOURCE_CREDENTIAL_DIRECTORY supplies private mounted credential files for managed personal source connections; lowercase reference names. Distinguish source credential and provider sender custody. Avoid disclosing credentials in configuration logs."
+        ]
+      ],
+      "sources": [
+        "src/Confluxor.Worker/Management/ManagementHost.cs",
+        "src/Confluxor.Worker/Management/LocalPersonalEngineering.cs",
+        "docs/configuration.md"
+      ]
+    }
+  ],
+  "162": [
+    {
+      "title": "Release obligations and issue register",
+      "subtitle": "Public repository visibility is not release qualification. Each gate has an independent exact-candidate receipt.",
+      "sections": [
+        [
+          "Demonstrated scope",
+          "Issue #50 closed after PR #60 merged on 25 December: one subscription-backed Build, contained verification, independent review and human-approved draft. Three review warnings remained. Does not close #55 or #56 or generalize to a shared AWS Team deployment."
+        ],
+        [
+          "Current blockers at 27 December",
+          "Open release-blocker issues #42-49, #51-52, #55-56; pre-V1 #20-22, #40, #54, #59. Verify live issue status and current checks before closing work. #57 automatic publication and #58 AWS Context are post-V1. AWS Context is not Bedrock inference."
+        ],
+        [
+          "Governance and live acceptance",
+          "V11 strict local controls and deterministic approved remote configuration; V12 independently assesses exact candidate; V12.1 actual local, provider and hosted evidence; V13-G01 independently verifies actual remote ruleset, mandatory workflow publisher and enforcement before distribution."
+        ],
+        [
+          "Distribution",
+          "Reconcile signing/notarization, actual published bytes, independent verification, owner approval, maintenance/rollback. No automatic merge or release on the basis of a passing historical receipt."
+        ]
+      ],
+      "sources": [
+        "docs/current-status.md",
+        "docs/audit/v13-governance-transfer.csv",
+        "milestones/milestone-v13-execution.md"
+      ]
+    }
+  ],
+  "200": [
+    {
+      "title": "Provider boundary and release decisions",
+      "subtitle": "Architecture decisions complete the source-derived traceability index.",
+      "sections": [
+        [
+          "ADR 0050",
+          "Provider control boundary for bounded live inference: separate provider authority, preventive bounds, evidence and recovery for qualified execution. No unrestricted sender credential or automatic paid fallback."
+        ],
+        [
+          "ADR 0051",
+          "Consolidated live release acceptance: scoped real-target checks and release governance remain distinct from deterministic engineering; use exact transfer criteria, independent evidence and owner release decision."
+        ],
+        [
+          "Traceability",
+          "Read each decision, current source and associated verification ledger. The 248 requirement IDs retain their original engineering intent; a requirement entry alone is not proof of acceptance."
+        ]
+      ],
+      "sources": [
+        "docs/adr/0050-provider-control-boundary-for-bounded-live-inference.md",
+        "docs/adr/0051-consolidated-live-release-acceptance.md",
+        "docs/audit/v1-requirements-matrix.csv"
+      ]
+    }
+  ]
+}

@@ -103,6 +103,10 @@ class _StockLocalJourney:
             @classmethod
             def prepare_databases(runtime):
                 super().prepare_databases()
+                # Collect planner statistics after migrations, before the short-lived
+                # disposable server starts servicing repeated catalog checks.
+                if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true":
+                    runtime.sql("orchestrix_test", "ANALYZE;")
                 for label, binary in (("worker", "worker/Confluxor.Worker.dll"), ("cli", "cli/confluxor.dll")):
                     print(f"installed-artifact {label} sha256={_local_digest((runtime.root / binary).read_bytes())}")
 
@@ -382,10 +386,11 @@ class LocalSourceDelivery(_StockLocalJourney, unittest.TestCase):
 
 
 _DOTNET_IMAGE = "mcr.microsoft.com/dotnet/sdk@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71"
-_DOTNET_CHECK = """export XDG_DATA_HOME=/workspace/.local/share
+_DOTNET_CHECK = """export XDG_DATA_HOME=$PWD/.local/share DOTNET_PROCESSOR_COUNT=1
 mkdir -p "$XDG_DATA_HOME/NuGet/Migrations"
 : > "$XDG_DATA_HOME/NuGet/Migrations/1"
-export DOTNET_CLI_HOME=/workspace DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_HOME=$PWD DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+sdk=/usr/share/dotnet/sdk/10.0.100
 test "$(/usr/share/dotnet/dotnet --version)" = 10.0.100
 cat > /workspace/Verify.csproj <<'XML'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -396,8 +401,8 @@ XML
 cat > /workspace/Verifier.cs <<'CS'
 return !Bounds.Includes(0, 0, 2) || Bounds.Includes(2, 0, 2) || Rules.Twice(4) != 8 ? 1 : 0;
 CS
-/usr/share/dotnet/dotnet build /workspace/Verify.csproj --disable-build-servers -m:1 -p:NuGetAudit=false -p:RestoreSources=/workspace -nologo
-/usr/share/dotnet/dotnet /workspace/bin/Debug/net10.0/Verify.dll
+/usr/share/dotnet/dotnet "$sdk/MSBuild.dll" Verify.csproj -restore -nr:false -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false -p:RestoreSources=/workspace -nologo
+/usr/share/dotnet/dotnet bin/Debug/net10.0/Verify.dll
 """
 _BOUNDARY_CANARIES = """import errno, os, pathlib, socket
 assert not pathlib.Path('/var/run/docker.sock').exists()
@@ -679,12 +684,24 @@ class _StockRemoteJourney:
         return [f.tools["dotnet"], str(f.root / "cli/confluxor.dll"), "--loopback-ca", str(f.tls_cert),
                 "--origin", f"https://127.0.0.1:{f.web_port}", "--workspace", self.subject_workspaces.get(subject, f.workspace), "--token-stdin", "--json", *argv]
 
+    def publication_timing(self, started):
+        # Fixed aggregate diagnostics only. Never emit paths, headers or responses.
+        path = Path(self.peer["publicationRequests"])
+        requests = path.read_text().splitlines() if path.exists() else []
+        reads = requests.count("GET /repos/team/source/git/ref/heads/main")
+        pushes = requests.count("POST /team/source.git/git-receive-pack")
+        drafts = requests.count("POST /repos/team/source/pulls")
+        print(f"v08-publication ms={int((time.monotonic() - started)*1000)} bases={reads} pushes={pushes} drafts={drafts}")
+
     def result(self, *argv, subject="owner", include_exit=False):
         f = self.runtime
+        started = time.monotonic()
         proc = subprocess.run(self.command(*argv, subject=subject), input=f.jwt(subject) + "\n", text=True, capture_output=True,
             timeout=160, cwd=f.root, env={"HOME": str(f.root), "PATH": os.defpath})
         self.assertTrue(proc.stdout, "CLI produced no result for " + " ".join(argv[:2]))
         response = json.loads(proc.stdout)
+        if argv[:2] == ("candidate", "publish"):
+            self.publication_timing(started)
         if response["httpStatus"] == 202:
             self.assertIn(proc.returncode, (0, 3))
             self.assertIn(response["status"], ("ok", "waiting"))
@@ -1061,9 +1078,11 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
                     scmState=self.peer["state"], scmRequests=self.peer["requests"], scmWrites=self.peer["gitWrites"],
                     scmPulls=self.peer["pulls"])
         driver = Path(__file__).with_name("portal_intent_fixture.mjs")
+        started = time.monotonic()
         result = subprocess.run([node, str(driver)], input=json.dumps(data), capture_output=True, text=True,
                                 timeout=360, env={**os.environ, **fixture.env,
                                                   "PLAYWRIGHT_MODULE": str(playwright)})
+        self.publication_timing(started)
         if result.returncode == 75:
             self.fail("Owner-native Chromium startup was blocked before a case entered.")
         self.assertEqual(0, result.returncode, result.stderr.strip())
@@ -1480,8 +1499,19 @@ END; $barrier$;
         self.state(loseNextDraftReply=True)
         code, _, status = self.result("candidate", "publish", *args)
         self.assertEqual((503, "unavailable"), (code, status))
-        self.assertEqual(1, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
+        # Check each externally observable effect separately. Only the failing
+        # assertion location is emitted by the focused runner, never request data.
+        self.assertTrue(Path(self.peer["publicationRequests"]).exists())
+        requests = Path(self.peer["publicationRequests"]).read_text().splitlines()
+        self.assertIn("GET /repos/team/source", requests)
+        self.assertIn("GET /repos/team/source/git/ref/heads/main", requests)
+        self.assertIn("GET /repos/team/source/pulls", requests)
+        self.assertTrue(any(line.startswith("GET /repos/team/source/git/ref/heads/orchestrix/draft/") for line in requests))
+        self.assertIn("GET /team/source.git/info/refs", requests)
+        self.assertIn("POST /team/source.git/git-receive-pack", requests)
         self.assertEqual(1, len(Path(self.peer["gitWrites"]).read_text().splitlines()))
+        self.assertEqual(1, requests.count("POST /repos/team/source/pulls"))
+        self.assertEqual(1, len(json.loads(Path(self.peer["pulls"]).read_bytes())))
         self.assertEqual("1|0", self.publication_counts(digest))
         return args, manifest
 

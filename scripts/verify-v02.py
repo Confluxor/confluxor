@@ -27,6 +27,17 @@ import postgres_fixture
 PYTHON = [sys.executable, "-I", "-B"]
 CASES = r"([1-9][0-9]*) passed, 0 failed, 0 skipped\."
 LINUX_P2_ACL_SKIP = "P2 SKIP MountedBackendRejectsMacAclGrants (platform-specific case)"
+WINDOWS_G_QUEUE_SKIP = "SKIP queue lifecycle on Windows: no verified private state directory adapter"
+WINDOWS_P2_SKIPS = tuple(
+    f"P2 SKIP {name} (platform-specific case)"
+    for name in (
+        "MountedBackendReadsOnlySyntheticCredentialForSelectedPurpose",
+        "MountedBackendRejectsSymlinkAtAnyPathComponent",
+        "MountedBackendRejectsUnexpectedPermissionsAndFiles",
+        "MountedBackendRejectsMacAclGrants",
+        "MountedBackendRejectsInvalidOrOversizedContentWithoutDisclosure",
+    )
+)
 MACOS_PRIVATE_GIT_SCRATCH = {
     "integrated-workspace-delegation-native",
     "v09-managed-work-source-transport",
@@ -72,6 +83,7 @@ tests/independent/identity/test_issuer_lifecycle.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
+tests/independent/governance/test_trusted_gate_targets.py
 tests/independent/governance/test_milestone_branch.py
 tests/independent/governance/test_postgres_fixture.py
 tests/independent/governance/test_regression_runner.py
@@ -228,6 +240,19 @@ def inventory():
             summaries = {
                 name: r"Milestone P\.2 independent \.NET tests: (14) passed, 0 failed, 1 skipped\.",
                 "expected_platform_skip": re.escape(LINUX_P2_ACL_SKIP),
+            }
+        if name == "MilestoneG" and sys.platform == "win32":
+            # The existing fixture explicitly excludes its Unix queue adapter.
+            # Still require its real credential-selection test and exact skip reason.
+            summaries = {
+                name: "PASS credential selection and grants",
+                "expected_platform_skip": re.escape(WINDOWS_G_QUEUE_SKIP),
+            }
+        if name == "MilestoneP2" and sys.platform == "win32":
+            summaries = {
+                name: r"Milestone P\.2 independent \.NET tests: (10) passed, 0 failed, 5 skipped\.",
+                **{f"expected_platform_skip_{index}": re.escape(line)
+                   for index, line in enumerate(WINDOWS_P2_SKIPS)},
             }
         if name == "T05DraftPublisher" and os.name == "posix":
             for fmt in ("sha1","sha256"):
@@ -995,10 +1020,16 @@ def corroborate(suite, output):
         matches = list(re.finditer(r"^[ \t]*(?:"+pattern+r")[ \t]*$",output,re.M))
         if len(matches)!=1:
             raise ValueError(f"expected exactly one successful {label} summary, found {len(matches)}")
-        if label not in ("result", "expected_platform_skip"):
+        if label != "result" and not label.startswith("expected_platform_skip"):
             counts[label]=int(matches[0][1]) if matches[0].lastindex else 1
+    allowed = ()
     if suite.name == "portable-MilestoneP2" and sys.platform == "linux":
         allowed = (LINUX_P2_ACL_SKIP, "Milestone P.2 independent .NET tests: 14 passed, 0 failed, 1 skipped.")
+    elif suite.name == "portable-MilestoneP2" and sys.platform == "win32":
+        allowed = (*WINDOWS_P2_SKIPS, "Milestone P.2 independent .NET tests: 10 passed, 0 failed, 5 skipped.")
+    elif suite.name == "portable-MilestoneG" and sys.platform == "win32":
+        allowed = (WINDOWS_G_QUEUE_SKIP,)
+    if allowed:
         output = "\n".join(line for line in output.splitlines() if line.strip() not in allowed)
     if re.search(r"^(?:[\w-]+ )?SKIP\b|\b[1-9][0-9]* skipped\b", output,re.M):
         raise ValueError("unexpected skip")
@@ -1040,6 +1071,10 @@ def native_hybrid_scratch():
 
 
 def missing_prerequisites(suite):
+    if suite.name == "native-apple-foundation-models" and not (
+            sys.platform == "darwin" and platform.machine() == "arm64"
+            and int(platform.mac_ver()[0].split(".")[0]) >= 27):
+        return "Requires macOS 27+ arm64"
     extra_pg = [tool for tool in suite.tools if tool in ("pg_dump", "pg_restore")]
     if extra_pg:
         try:
@@ -1123,6 +1158,12 @@ def cumulative_inventory(receipts=None):
     import v1_additive
 
     suites = [*reference_inventory(), *retained_v07_inventory(), *v1_reference_extensions.inventory(Suite, PYTHON)]
+    # The historical selector records platform exclusion. Cumulative verification
+    # must instead report unavailable Apple hardware as a blocking prerequisite.
+    suites = [replace(s, prerequisite="") if (
+        s.name == "native-apple-foundation-models" and s.kind == "platform-specific"
+        and s.prerequisite == "Requires macOS 27+ arm64"
+        and s.command == PYTHON + ["scripts/verify_apple_model.py"]) else s for s in suites]
     for name, count, applicability in v09_installed_inventory():
         command = PYTHON + ["scripts/platform/v09-focused-suite.py", name]
         if receipts:

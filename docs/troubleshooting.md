@@ -1,5 +1,7 @@
 # Troubleshooting
 
+For current Build configuration, review findings, bounded revision and recovery semantics, see [current Build lifecycle](architecture/build-lifecycle-current.md). A GitHub repository transfer can invalidate exact pinned repository names and branch policies even if a legacy URL redirects. Verify the numeric repository ID, the canonical `Confluxor/confluxor` name, selected branch/commit, enrolled identity and independently approved source/publication selection; do not bypass signature, source revision or credential checks. Private checkpoint and governance commands still contain historical identifiers and require a separately authorized tooling migration.
+
 ## Codex adapter tests fail with `Codex app-server exited` or `AuthenticationUnavailable` on macOS
 
 Cause: .NET is installed outside `/usr/local/share/dotnet`, for example by Homebrew. The test
