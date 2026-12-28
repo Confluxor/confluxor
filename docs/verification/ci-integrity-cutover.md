@@ -51,3 +51,43 @@ Dispatch **Offline verification** on the exact main release commit. Use a comple
 In the independently signed release packet include a `qualification` object with positive integer `runId` and `attempt`, a `packageInstallUpgrade` result for the signed package and a `privateRebinds` map. The seven keys are `blocked_run`, `mixed_review`, `resumable_run`, `terminal_run`, `uncertain_stage_run`, `unresolved_run` and `waiting_revision_run`. Each result requires `status` equal to `passed` and `receiptSha256` for the actual evidence. Run these on an authorised isolated copy of the stopped pilot. Keep pilot data and original receipts private. The reviewer and verifier must inspect them before signing.
 
 This is an additional prerequisite for the existing release command. Strict governance, separately adopted trust, remote rules verification and explicit publication approval still apply. The historical V13 personal-owner ruleset and repository binding must be reconciled with the organisation before release. The workflow cannot itself publish a release.
+
+### Mandatory test completeness for release
+
+The release command checks case evidence after the hosted qualification check. The freeze and PR levels do not collect private evidence. A green hosted workflow alone cannot qualify a release. Use Python 3.11 or newer and a clean checkout of the exact candidate. Keep all evidence in an owner-only directory outside the checkout.
+
+```sh
+umask 077
+python3 -I -B governance/release_completeness.py inventory --output "$PRIVATE/inventory.json"
+```
+
+1. Before running tests, save the complete discovery output from each framework or bespoke runner. Build `catalog.json` as a map from every inventory suite to a map of case ID to source ID array. Include all parameter instances, installed and external tests, package/install-upgrade and each private pilot suite. Use the exact source ID for a named declaration, with an optional nonempty `[parameter]` suffix. For file-level harnesses use stable runner case IDs. Put the primary source first and include any supporting files in the array. Every inventory source must be accounted for. A null suite count means discovery supplies the count. Never infer the expected list from successful results.
+2. Execute on the same commit and tree. Retain original logs and independent discovery in private storage. Each runner must export a JSON record with the following fields. Replace the sample identifiers with actual values. Compute discoverySha256 from that suite's catalog object using Python `hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()`. Hash files over their exact bytes.
+
+```json
+{
+  "suite": "example",
+  "commit": "<candidate SHA>",
+  "tree": "<tree SHA>",
+  "runId": 123,
+  "attempt": 1,
+  "discoverySha256": "<suite discovery SHA-256>",
+  "status": "completed",
+  "exitCode": 0,
+  "results": {"tests/example.py::test_one": "passed"},
+  "rawSha256": "<original runner output SHA-256>"
+}
+```
+
+3. Store the record and its nonempty original output separately under `packet.json.evidence/`, each named by its own SHA-256. In `reports.json` map each suite to its record with rawSha256 replaced by evidenceSha256 (the record file hash). Missing, duplicate, failed, cancelled or skipped cases block qualification. Re-run the full qualification after a change or partial retry.
+4. Assemble the bundle using the actual hosted run and attempt.
+
+```sh
+python3 -I -B governance/release_completeness.py assemble \
+  --catalog "$PRIVATE/catalog.json" --reports "$PRIVATE/reports.json" \
+  --run "$RUN_ID" --attempt "$ATTEMPT" --output "$PRIVATE/packet.json.tests.json"
+```
+
+5. Use the printed receipt hashes for the corresponding packet receiptSha256 fields and the final digest for top-level testCompletenessSha256 in packet.json. Both independent signers must check discovery against the candidate, inspect the original outputs including the seven private rebinds, verify all mappings and sign the same packet before running the existing release command. Never upload pilot evidence. Only the authenticated release check returns verifiedTestCases. Inventory and assembly cannot authorise publication.
+
+Static discovery reads committed files and common Python, .NET and JavaScript/TypeScript declarations. Runtime-generated cases and custom harnesses require runner enumeration and independent reconciliation. Missing runner exports block release. A file-level match alone cannot establish how many cases a custom runner should emit.

@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "governance"))
 import acceptance_gate
 import development
+import release_completeness as completeness
 
 REPOSITORY = "mmeshref/confluxor"
 NAMESPACE = "v1-acceptance@confluxor.org"
@@ -77,10 +78,11 @@ class AcceptanceGateTests(unittest.TestCase):
         # historical policy bytes. It never has a remote or executes any workflow.
         profile = json.loads(committed(POLICY_FILE))
         profile["profile"] = "strict"
+        synthetic_counts = wire({line.split()[0]: 1 for line in inventory_rows})
         files = {TRANSFER_FILE: matrix, REQUIREMENT_FILE: requirements, GOVERNANCE_TRANSFER_FILE: governance,
                  POLICY_FILE: wire(profile),
                  BASELINE_FILE: committed(BASELINE_FILE),
-                 "scripts/verify-v02.py": f"import sys\nsys.stdout.buffer.write({inventory!r})\n".encode()}
+                 "scripts/verify-v02.py": f"import sys\nsys.stdout.buffer.write({synthetic_counts!r} if '--release-counts' in sys.argv else {inventory!r})\n".encode()}
         for name, expected in baseline["sha256"].items():
             original = committed(name, baseline["baseline"])
             if digest(original) != expected:
@@ -89,6 +91,8 @@ class AcceptanceGateTests(unittest.TestCase):
                            name in baseline.get("ownerApprovedReplacements", {}) else original)
             if digest(files[name]) != development.strict_baseline_hashes(baseline)[name]:
                 raise AssertionError(f"Approved strict policy differs: {name}")
+        files["tests/test_synthetic.py"] = b"def test_sample(): pass"
+        files.update({path: b"# synthetic pilot check" for path in completeness.PRIVATE.values()})
         for name, contents in files.items():
             target = cls.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -212,13 +216,82 @@ class AcceptanceGateTests(unittest.TestCase):
             extra["qualification"] = {"runId": 987, "attempt": 1, "packageInstallUpgrade": passed.copy(),
                 "privateRebinds": {name: passed.copy() for name in ("blocked_run", "mixed_review", "resumable_run",
                     "terminal_run", "uncertain_stage_run", "unresolved_run", "waiting_revision_run")}}
-        return {**extra, "schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
+        receipt = {**extra, "schema": 2, "remoteGovernance": {"V13-G01": remote}, "repository": REPOSITORY, "phase": stage, "commit": self.candidate[0],
                 "tree": self.candidate[1], "policySha256": digest(self.trust.read_bytes()),
                 "inputs": copy.deepcopy(self.inputs), "issuedUtc": (now - timedelta(minutes=1)).strftime(timestamp),
                 "expiresUtc": (now + timedelta(minutes=5)).strftime(timestamp), "controls": evidence,
                 "retainedSuites": {name: passed.copy() for name in self.retained},
                 "canonicalRequirements": {name: digest(name.encode()) for name in self.requirements},
                 "transferred": {name: "pending" if stage == "freeze" else passed.copy() for name in self.transferred}}
+
+        if stage == "release":
+            self.attach_execution(receipt)
+        return receipt
+
+    def attach_execution(self, receipt):
+        plan = completeness.candidate_plan(self.repo, self.candidate[0])
+        catalog, reports = {}, {}
+        directory = self.packet.with_name("packet.json.evidence")
+        directory.mkdir(exist_ok=True)
+        for suite in plan["suites"]:
+            path = completeness.PRIVATE.get(suite, "tests/test_synthetic.py::test_sample")
+            catalog[suite] = {path: [path]}
+            artifact = wire([suite, plan["commit"], path, "passed"])
+            (directory / digest(artifact)).write_bytes(artifact)
+            reports[suite] = dict(suite=suite, commit=plan["commit"], tree=plan["tree"],
+                                  runId=987, attempt=1, status="completed", exitCode=0,
+                                  discoverySha256=completeness.fingerprint(catalog[suite]),
+                                  results={path: "passed"})
+            record = wire(dict(reports[suite], rawSha256=digest(artifact)))
+            (directory / digest(record)).write_bytes(record)
+            reports[suite]["evidenceSha256"] = digest(record)
+        proof = receipt["qualification"]
+        def passed(name):
+            return dict(status="passed", receiptSha256=reports[name]["evidenceSha256"])
+
+        for name in receipt["retainedSuites"]:
+            receipt["retainedSuites"][name] = passed(name)
+        for name in EXTERNAL:
+            receipt["transferred"][name] = passed(name)
+        for name in proof["privateRebinds"]:
+            proof["privateRebinds"][name] = passed("private/" + name)
+        proof["packageInstallUpgrade"] = passed("package/install-upgrade")
+        bundle = wire(dict(inventorySha256=completeness.fingerprint(plan), catalog=catalog, reports=reports))
+        self.packet.with_name("packet.json.tests.json").write_bytes(bundle)
+        receipt["testCompletenessSha256"] = digest(bundle)
+
+    def test_release_rejects_unverified_case_evidence(self):
+        receipt = self.receipt("release")
+        self.sign(receipt)
+        path = self.packet.with_name("packet.json.tests.json")
+        data = path.read_bytes()
+        private = receipt["qualification"]["privateRebinds"]["blocked_run"]
+        artifact = self.packet.with_name("packet.json.evidence") / private["receiptSha256"]
+        original = artifact.read_bytes()
+        artifact.write_bytes(b"substituted")
+        with self.assertRaisesRegex(ValueError, "altered execution artifact"):
+            self.check("release")
+        artifact.write_bytes(original)
+        path.write_bytes(data + b" ")
+        with self.assertRaisesRegex(ValueError, "signed digest"):
+            self.check("release")
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "missing regular"):
+            self.check("release")
+        for failure in ("cancelled", "skipped", "failed", "not-run"):
+            bundle = json.loads(data)
+            report = bundle["reports"]["private/blocked_run"]
+            report["results"][next(iter(report["results"]))] = failure
+            path.write_bytes(wire(bundle))
+            receipt["testCompletenessSha256"] = digest(path.read_bytes())
+            self.sign(receipt)
+            with self.assertRaisesRegex(ValueError, "unsuccessful case"):
+                self.check("release")
+        receipt = self.receipt("release")
+        receipt["qualification"]["privateRebinds"]["blocked_run"]["receiptSha256"] = "1" * 64
+        self.sign(receipt)
+        with self.assertRaisesRegex(ValueError, "execution receipt mismatch"):
+            self.check("release")
 
     def sign(self, receipt, *, forged_role=None):
         self.packet.write_bytes(wire(receipt))

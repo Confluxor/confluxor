@@ -311,7 +311,11 @@ def check(repo, stage, evidence, trust, policy, candidate, strict_receipt):
             "strict verification record is not bound to the authenticated packet")
     if stage == "release":
         verify_qualification(repo, receipt, candidate[0])
+        from release_completeness import verify
+        total = verify(repo, evidence, receipt)
+        require(total > 0, "release requires executed test cases")
     return {"candidate": candidate[0], "tree": candidate[1], "profile": "strict",
+            **({"verifiedTestCases": total} if stage == "release" else {}),
             "status": "assurance-freeze-eligible" if stage == "freeze" else "eligible-for-v13-operator-review",
             "remoteEnforcement": "verified" if stage == "release" else "pending-v13",
             "releaseAuthorized": False}
