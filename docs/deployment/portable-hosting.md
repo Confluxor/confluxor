@@ -1,5 +1,7 @@
 # Portable hosting and verification
 
+> **Current status (2026-12-27):** This guide includes historical platform verification and deployment targets. Those receipts do not establish current release readiness or live deployment qualification. See [current implementation and qualification status](../current-status.md).
+
 The [personal V09 target](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) uses protected local sessions under an ordinary OS account. Operator-prepared shared or remote services retain explicit managed authentication. Service supervision, privilege authorization, TLS and workload containment remain separate controls.
 
 ## Native operation

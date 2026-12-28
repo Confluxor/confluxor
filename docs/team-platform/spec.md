@@ -1,5 +1,7 @@
 # Confluxor team platform and Builvero release pilot
 
+> **Current status (2026-12-27):** This is the dated design and acceptance specification, not a current release or deployment certification. See [current implementation and qualification status](../current-status.md) for the integrated Build path, remaining qualification and team deployment boundaries.
+
 **Product and engineering specification | Review edition 2 | 4 December 2026**
 
 An engineer should be able to take a real release blocker from their assigned backlog, ask for an analysis, guided help or an automated build, and get back evidence they can review. If the ticket does not specify the expected behaviour, Confluxor must stop and ask. The pilot succeeds when that entire journey works from either the optional portal or the CLI, including after a restart, without losing ownership, money or human control over publication.
