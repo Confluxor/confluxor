@@ -1,5 +1,7 @@
 # Changelog
 
+- Add the portal panel and Worker API for ChatGPT sign-in, renewal, confirmation, cancel and sign-out (Issue #45). They call a separate credential guard and never receive a credential. The guard (Issue #55) is not available yet, so a normal installation does not show the panel. [ChatGPT sign-in](docs/frontend/v06.1/provider-sign-in.md)
+
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
 - Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
