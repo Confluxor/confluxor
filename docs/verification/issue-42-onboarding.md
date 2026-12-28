@@ -44,6 +44,11 @@ writes no general approval, the Worker approves the practice settings only for a
 practice, mixing both approvals is rejected, and each outward route ends the isolation. `PracticeCheck`:
 28 passed, 0 failed, 0 blocked.
 
+Osama Shtayat's review of that change then found that an ordinary clone and some file names were refused
+only after setup, and that a catalogue listing a provider route still got the exception. Five more tests
+failed before the fix and pass after it. `PracticeCheck`: 33 passed, 0 failed, 0 blocked. A full practice
+Build from the portal window was not repeated.
+
 ## Shown to fail without the fix
 
 The check of an own folder first ran as root on a writable system. The new test for a

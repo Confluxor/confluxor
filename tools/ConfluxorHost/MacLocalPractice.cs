@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Confluxor.Core.Workflows;
 
 namespace Confluxor.Host;
 
@@ -158,6 +159,9 @@ internal sealed partial class MacLocalInstallation
                 "and use only letters, digits, dots, dashes and underscores.");
         if (write.Length is 0 or > 32 || !write.All(PracticeSourcePath) || write.Distinct(StringComparer.OrdinalIgnoreCase).Count() != write.Length)
             throw new LocalSetupException("Choose between 1 and 32 code files under src.");
+        if (write.FirstOrDefault(path => !GeneratedBuildPolicy.IsSourcePath(path)) is { } refused)
+            throw new LocalSetupException($"A Build never changes {refused}: names that look like tests, checks, secrets or " +
+                "build tooling are protected. Choose other files.");
         if (string.IsNullOrWhiteSpace(request.Check) || request.Check.Length > 1000 || request.Check.Contains('\0'))
             throw new LocalSetupException("Enter a check command of up to 1000 characters.");
         if (!Directory.Exists(Path.Combine(folder, "src")))
@@ -171,7 +175,9 @@ internal sealed partial class MacLocalInstallation
             : Directory.EnumerateFiles(Path.Combine(folder, "src"), "*", new EnumerationOptions { RecurseSubdirectories = true,
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden })
                 .Select(path => Path.GetRelativePath(folder, path)).ToArray();
-        var eligible = listed.Where(PracticeSourcePath).Order(StringComparer.Ordinal).ToArray();
+        // The Build refuses a snapshot that holds a protected name, so such files are left out.
+        var eligible = listed.Where(path => PracticeSourcePath(path) && GeneratedBuildPolicy.IsSourcePath(path))
+            .Order(StringComparer.Ordinal).ToArray();
         if (write.Except(eligible, StringComparer.Ordinal).Any())
             throw new LocalSetupException(git ? "Every chosen file must be committed in Git." : "A chosen file is no longer there.");
         var read = eligible.Length <= 32 ? eligible : write;
@@ -186,9 +192,31 @@ internal sealed partial class MacLocalInstallation
             {
                 ["operations"] = new JsonArray(new JsonObject { ["path"] = path, ["utf8"] = $"{text}\n{comment} Confluxor practice change\n" })
             }.ToJsonString();
-            if (Encoding.UTF8.GetByteCount(directive) <= 8192) return (read, git, directive);
+            if (Encoding.UTF8.GetByteCount(directive) > 8192) continue;
+            RequireOneBuildRequest(folder, read, write, directive);
+            return (read, git, directive);
         }
         throw new LocalSetupException("A practice run needs one editable text file smaller than about 6 KiB.");
+    }
+
+    // A Build sends every captured file in one request of at most 64 KiB, so a larger folder is refused before anything is saved.
+    private static void RequireOneBuildRequest(string folder, string[] read, string[] write, string directive)
+    {
+        var request = new JsonObject
+        {
+            ["writable"] = new JsonArray([.. write.Select(path => (JsonNode)new JsonObject
+                { ["path"] = path, ["beforeSha256"] = new string('0', 64) })]),
+            ["task"] = new JsonObject
+            {
+                ["description"] = directive,
+                ["files"] = new JsonArray([.. read.Select(path => (JsonNode)new JsonObject
+                    { ["path"] = path, ["text"] = File.ReadAllText(Path.Combine(folder, path)) })])
+            }
+        }.ToJsonString();
+        // The rest of the request is a few hundred bytes of identifiers.
+        if (Encoding.UTF8.GetByteCount(request) > 65536 - 1024)
+            throw new LocalSetupException("The code under src is too large for one practice Build, which takes about 60 KiB " +
+                "altogether. Choose a smaller project folder.");
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("macos")]

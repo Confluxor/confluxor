@@ -23,6 +23,8 @@
   the practice code profile, and the native window gains an Edit menu so keyboard paste works. A practice setup sends a
   ready-made sample request, so any wording is accepted and nobody types its JSON. Its containment exception is
   enforced by the Worker: the written settings approve nothing outside an isolated offline practice.
+  A catalogue that also lists a provider route gets no exception. Setup leaves out files that a Build
+  refuses, names a chosen one, and refuses code too large for one request. A cloned repository can be used.
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.

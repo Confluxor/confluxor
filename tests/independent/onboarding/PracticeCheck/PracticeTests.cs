@@ -1,3 +1,6 @@
+using Confluxor.Core.Workflows;
+using Confluxor.Core;
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json.Nodes;
 using Confluxor.Worker.Workflows;
@@ -41,6 +44,11 @@ internal sealed partial class MacLocalInstallation
             ("IsApprovedByTheWorkerOnlyForIsolatedPractice", ApprovedOnlyIsolated, true),
             ("CannotMixAGeneralApprovalWithThePracticeException", NoMixedApproval, true),
             ("NeedsEveryOutwardRouteClosed", OutwardRoutes, false),
+            ("LetsTheWorkerCaptureAnOrdinaryClone", OrdinaryClone, false),
+            ("RefusesAChosenFileTheBuildWouldRefuse", ProtectedChoice, false),
+            ("LeavesOutFilesTheBuildWouldRefuse", ProtectedNeighbours, false),
+            ("RefusesCodeTooLargeForOneBuildRequest", OneRequest, false),
+            ("GivesNoPracticeExceptionBesideARealProvider", NoExceptionBesideARealProvider, true),
         };
         var passed = 0;
         var blocked = 0;
@@ -147,6 +155,150 @@ internal sealed partial class MacLocalInstallation
         for (var open = 0; open < 5; open++)
             Check(!Isolated(true, open == 0, open == 1, open == 2, open == 3, open == 4), $"Outward route {open} counts as isolated.");
         return Task.CompletedTask;
+    }
+
+    // A clone keeps its objects in a pack, and Git writes a reverse index beside it.
+    private static async Task OrdinaryClone(string _)
+    {
+        var directory = Directory.CreateDirectory("/private/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        try
+        {
+            var origin = Folder(directory, ("src/a.py", "a = 1\n"));
+            await Git(origin, "init", "-q");
+            await Git(origin, "add", ".");
+            await Git(origin, "commit", "-qm", "base");
+            var clone = Path.Combine(directory, "clone");
+            await Git(origin, "clone", "-q", "--no-local", origin, clone);
+            Check(Directory.EnumerateFiles(Path.Combine(clone, ".git/objects/pack"), "*.rev").Any(), "The clone has no reverse index.");
+
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic;
+            var assembly = typeof(DockerBuildBackend).Assembly;
+            var capture = assembly.GetType("Confluxor.Worker.Workflows.LocalDirectorySourceCapture", true)!;
+            var policy = capture.GetNestedType("Policy", hidden)!.GetConstructors()[0].Invoke(
+                [1, Guid.NewGuid(), clone, new[] { "src/a.py" }, false, null, "/usr/bin/git", null]);
+            var root = (IDisposable)assembly.GetType("Confluxor.Worker.Management.PosixPrivateStorage", true)!
+                .GetMethod("OpenDirectory", hidden | System.Reflection.BindingFlags.Static, [typeof(string), typeof(bool), typeof(bool)])!
+                .Invoke(null, [clone, false, false])!;
+            using (root)
+            {
+                var scratch = Directory.CreateDirectory(Path.Combine(directory, "scratch")).FullName;
+                Func<CancellationToken, Task<bool>> current = _ => Task.FromResult(true);
+                await (Task)capture.GetMethod("CopyGitObjectsAsync", hidden | System.Reflection.BindingFlags.Static)!
+                    .Invoke(null, [policy, root, scratch, current, CancellationToken.None])!;
+                Check(Directory.EnumerateFiles(Path.Combine(scratch, "objects/pack"), "*.pack").Any(), "The pack was not copied.");
+            }
+        }
+        finally
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static async Task ProtectedChoice(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/test_app.py", "b = 1\n"), ("src/token.py", "c = 1\n"));
+        var installation = Installation(directory);
+        foreach (var name in new[] { "src/test_app.py", "src/token.py" })
+            await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/a.py", name]), default), name);
+    }
+
+    private static async Task ProtectedNeighbours(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/test_app.py", "b = 1\n"), ("src/token.py", "c = 1\n"));
+        var read = await Installation(directory).ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(read.Read is ["src/a.py"], "Setup captured a file that the Build refuses.");
+    }
+
+    // The length of the request the Worker would really build from what setup accepted.
+    private static int BuildRequestBytes(string folder, string[] read, string[] write, string instruction)
+    {
+        var files = read.ToImmutableDictionary(path => path,
+            path => (ImmutableArray<byte>)[.. File.ReadAllBytes(Path.Combine(folder, path))], StringComparer.Ordinal);
+        var digest = new string('a', 64);
+        var job = new EngineeringBuildJob(Guid.NewGuid(), digest, ImmutableDictionary<string, string>.Empty.Add("repository", digest),
+            files, files, ImmutableHashSet.Create("your-check"), TimeSpan.FromMinutes(2));
+        var policy = new GeneratedBuildPolicy(job, write.ToImmutableHashSet(StringComparer.Ordinal))
+        {
+            ProposalVersion = 3, VerificationPolicyDigest = digest
+        };
+        var source = new EngineeringSourceBaseline(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), digest, digest);
+        var prompt = (string)typeof(DockerBuildBackend).Assembly.GetType("Confluxor.Worker.Workflows.StockEngineeringCatalog", true)!
+            .GetMethod("BuildIntentPrompt", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [policy, source, instruction, null])!;
+        return Encoding.UTF8.GetByteCount(prompt);
+    }
+
+    private static async Task OneRequest(string directory)
+    {
+        var installation = Installation(directory);
+        var large = Folder(directory, ("src/a.py", "a = 1\n"), ("src/b.py", new string('a', 40_000)), ("src/c.py", new string('a', 40_000)));
+        await Refused(() => installation.ReadPracticeFolder(Own(large, ["src/a.py"]), default), "too large");
+        // Some characters take six bytes in the request.
+        File.WriteAllText(Path.Combine(large, "src/b.py"), new string('<', 15_000));
+        File.WriteAllText(Path.Combine(large, "src/c.py"), "c = 1\n");
+        await Refused(() => installation.ReadPracticeFolder(Own(large, ["src/a.py"]), default), "too large");
+        foreach (var size in new[] { 40_000, 56_000, 60_000, 62_000, 63_000, 64_000, 65_000 })
+        {
+            File.WriteAllText(Path.Combine(large, "src/b.py"), new string('a', size));
+            try
+            {
+                var read = await installation.ReadPracticeFolder(Own(large, ["src/a.py"]), default);
+                var bytes = BuildRequestBytes(large, read.Read, ["src/a.py"], read.Request);
+                Check(bytes <= 65536, $"Setup accepted a folder whose Build request is {bytes} bytes.");
+            }
+            catch (LocalSetupException) when (size > 56_000) { }
+        }
+    }
+
+    // The exception must not reach a Worker that also lists a provider outside this Mac.
+    private static async Task NoExceptionBesideARealProvider(string _)
+    {
+        var directory = Directory.CreateDirectory("/private/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        try
+        {
+            var installation = Installation(directory);
+            await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+            Configure(installation);
+
+            var catalog = Read(installation, "catalog.json");
+            catalog["nativeRoutes"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "cloud", ["protocol"] = "openai-responses-v1", ["model"] = "some-model", ["authentication"] = "api-key",
+                ["inputBytes"] = 4096, ["outputTokens"] = 512, ["timeoutSeconds"] = 30
+            });
+            var text = catalog.ToJsonString();
+            File.WriteAllText(installation.FilePath("engineering/catalog.json"), text);
+            var build = Read(installation, "build.json");
+            build["catalog"] = Sha256(text);
+            File.WriteAllText(installation.FilePath("engineering/build.json"), build.ToJsonString());
+            try { Configure(installation); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("A practice Build was approved beside a real provider.");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static string Sha256(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // Configures the Build exactly as the Worker does for an isolated practice.
+    private static void Configure(MacLocalInstallation installation)
+    {
+        var path = installation.FilePath("engineering/build.json");
+        var catalog = StockEngineeringCatalog.Load(installation.FilePath("engineering/catalog.json"), null!, TimeProvider.System);
+        var configure = typeof(StockEngineeringCatalog).GetMethod("ConfigureLocalBuild",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        try
+        {
+            configure.Invoke(catalog, [path, Sha256(File.ReadAllText(path)), null, null, null, null,
+                new Confluxor.Core.ProviderRegistry(), true, false, null, true]);
+        }
+        catch (System.Reflection.TargetInvocationException error) when (error.InnerException is { } inner)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+        }
     }
 
     private static Task DockerInHome(string directory)
