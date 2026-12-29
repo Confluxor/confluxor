@@ -11,7 +11,7 @@ namespace Confluxor.Core.Workflows;
 public sealed partial class EngineeringWorkflowService
 {
     private async Task<SchedulingResult> ContinueGeneratedBuildAsync(Guid workspace, Guid task, Guid principal,
-        ScheduledJob parent, ClarificationEvent checkpoint, CancellationToken token, Func<bool>? hasCurrentIdentity,
+        ScheduledJob parent, ClarificationEvent checkpoint, ContinuationReading reading, CancellationToken token, Func<bool>? hasCurrentIdentity,
         Func<bool>? invocationCurrent = null, BuildStageRecovery? stageRecovery = null)
     {
         if (parent.State == ScheduledState.Deferred)
@@ -19,6 +19,7 @@ public sealed partial class EngineeringWorkflowService
             var wake = await scheduler.ApplyAsync(new SchedulingMutation.ResumeGeneratedBuild(parent), token);
             if (wake.Status != SchedulingStatus.Applied || wake.Job is null) return wake;
             parent = wake.Job;
+            reading.Observed = parent;
         }
         var work = parent.Work;
         if (parent.State == ScheduledState.Rejected || (parent.State == ScheduledState.Completed && parent.Reason == SchedulingReason.WorkUnavailable)) return new(SchedulingStatus.Denied, parent.Reason, parent);
@@ -37,6 +38,9 @@ public sealed partial class EngineeringWorkflowService
         var catalog = plans as IGeneratedEngineeringCatalog;
         var verifier = intent is null ? backend as IGeneratedBuildVerifier : intentPlans?.IntentBuildBackend(intent.Intent);
         var supplemental = intent is null ? executableCheck : null;
+        // Another worker already claimed this Build. It is in progress there, not refused.
+        if (parent.State is ScheduledState.Leased or ScheduledState.Dispatching)
+            return new(SchedulingStatus.Deferred, parent.Reason, parent);
         if (parent.State != ScheduledState.Queued || outputs is null ||
             (intent is null ? catalog is null || generatedCandidates is null : intentPlans is null) ||
             verifier?.ContainmentApproved != true || work.Funding != ExecutionFunding.Local) return Unavailable();
@@ -280,7 +284,8 @@ public sealed partial class EngineeringWorkflowService
         }
 
         // Contained, offline and without a claim: it proposes evidence for the review and never completes the run. Null when
-        // the authority or the container engine is not available, so that a later continuation tries again.
+        // the authority or the container engine is not available, or while the checks of another Build are running, so that
+        // a later continuation tries again.
         async Task<BuildCandidateChecks?> CheckCandidateAsync()
         {
             var output = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -295,9 +300,13 @@ public sealed partial class EngineeringWorkflowService
                 return null;
             }
             if (left < timeout) timeout = TimeSpan.FromSeconds(Math.Floor(left.TotalSeconds));
+            // Waiting for another Build must not count as time that the checks of this candidate used.
+            using var reservation = verifier.TryReserveCheck();
+            if (reservation is null) return null;
             var started = clock.GetTimestamp();
             var result = await EngineeringBuild.RunWithDiffAsync(verifier, candidate with
             {
+                CheckReservation = reservation,
                 Timeout = timeout, VerificationAttempt = Guid.NewGuid(), FailedCheckOutput = (name, text) => output[name] = text,
                 FailedCheckOutputBytes = BuildCandidateChecks.MaximumReportBytes
             }, async ct => VerificationAuthorityCurrent() && await SourceCurrentAsync(ct), token);
@@ -414,20 +423,25 @@ public sealed partial class EngineeringWorkflowService
             verificationLease = verificationDuration + (verificationWindow.GrantExpiresAt - verificationWindow.FinishBy);
             verificationFinishBy = verificationWindow.FinishBy;
         }
+        // While the checks of another Build are running, this one stays queued and keeps its claims for a later continuation.
+        using var checkReservation = verifier.TryReserveCheck();
+        if (checkReservation is null) return new(SchedulingStatus.Deferred, parent.Reason, parent);
         var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), verificationLease, intent, token);
         if (lease is not { Status: SchedulingStatus.Applied, Job: { } leased }) return lease;
+        reading.Observed = null;
         var remaining = verificationFinishBy - clock.GetUtcNow();
         if (remaining <= TimeSpan.Zero) return await VerificationTimedOutAsync();
         using var finish = remaining is { } budget ? new CancellationTokenSource(budget, clock) : null;
         using var verificationLifetime = finish is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, finish.Token);
         var verificationToken = verificationLifetime?.Token ?? token;
         var checkOutput = new Dictionary<string, string>(StringComparer.Ordinal);
-        var verificationJob = verificationFinishBy is null ? candidate : candidate with
-            { Timeout = verificationDuration, VerificationLeaseEpoch = leased.Lease!.Epoch,
+        var verificationJob = verificationFinishBy is null ? candidate with { CheckReservation = checkReservation } : candidate with
+            { CheckReservation = checkReservation, Timeout = verificationDuration, VerificationLeaseEpoch = leased.Lease!.Epoch,
               FailedCheckOutput = failures is null ? null : (name, text) => checkOutput[name] = text };
         try
         {
             var reviewed = await EngineeringBuild.RunWithDiffAsync(verifier, verificationJob, CurrentAsync, verificationToken);
+            checkReservation.Dispose();
             if (verificationFinishBy <= clock.GetUtcNow()) return await VerificationTimedOutAsync();
             if (localVerification && (reviewed is null ||
                 reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete)) &&
@@ -517,6 +531,7 @@ public sealed partial class EngineeringWorkflowService
                 ? await scheduler.ApplyAsync(new SchedulingMutation.RejectBuildOutput(parent, checkpoint.Id, intent!,
                     stageJob.Work.Id, dispatch, stage.Stage, reason, () => hasCurrentIdentity?.Invoke() != false), token)
                 : await storage.TransactAsync(tx => tx.RejectGeneratedBuild(parent), token);
+            if (result.Status == SchedulingStatus.Applied) reading.Observed = null;
             if (intent is null) return result;
             var terminal = result.Job ?? (await scheduler.ReadEngineeringRunAsync(work.Id, token)).Job;
             return terminal is { State: ScheduledState.Rejected, Reason: SchedulingReason.WorkUnavailable }

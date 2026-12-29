@@ -617,8 +617,12 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
             if (!remote || !existing.Review.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
                 return denied;
         }
-        var reviewed = await EngineeringBuild.RunVerifiedReviewAsync(selected.Backend, candidate,
-            _ => currentAuthority(), token);
+        // While the checks of another Build are running, a later continuation verifies this response.
+        using var checkReservation = selected.Backend.TryReserveCheck();
+        if (checkReservation is null) return new(new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred));
+        var reviewed = await EngineeringBuild.RunVerifiedReviewAsync(selected.Backend,
+            candidate with { CheckReservation = checkReservation }, _ => currentAuthority(), token);
+        checkReservation.Dispose();
         if (reviewed is null || !await currentAuthority() ||
             remote && reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
             return new(unavailable);

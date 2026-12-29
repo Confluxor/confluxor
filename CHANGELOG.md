@@ -1,5 +1,14 @@
 # Changelog
 
+- Answer "in progress" for a Build that another worker continues. `execute` returned 422 when
+  the background worker had claimed the Build or one of its steps first, and 404 when it did so
+  after the request had read the Build. Both now return 202 and the current state. A refusal is
+  only given for the current state, with every authority check repeated.
+- Accept a Build while another one is being checked. The Docker readiness question no longer
+  takes the lock of a running check, and a Build now reserves that lock before it claims its
+  final verification. While another Build holds it, the Build stays queued, keeps its claims
+  and continues by itself. One Build is still checked at a time.
+
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
 - Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
