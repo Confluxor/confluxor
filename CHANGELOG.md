@@ -1,5 +1,9 @@
 # Changelog
 
+- Evaluate the four function lookups of the runtime schema check once per query instead of once
+  per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
+  publication window before the Git push started (V08 AT03 and AT06).
+
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
 - Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
