@@ -182,6 +182,34 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     expect(location.search).toBe('');
     expect(fetch).not.toHaveBeenCalled();
   });
+  it.each([
+    ['an oversized code','?code='+'x'.repeat(4097)+'&state='+'s'.repeat(43)],
+    ['an error beside a valid code','?code=fixture-code&state='+'s'.repeat(43)+'&error=failed'],
+  ])('refuses a callback with %s before exchanging the code', async (_label,query) => {
+    transaction(); history.replaceState(null,'','/console/callback'+query);
+    const fetch = vi.spyOn(globalThis,'fetch');
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(location.search).toBe('');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('refuses an expired transaction before exchanging the code', async () => {
+    transaction({createdAt:Date.now()-600_001}); setCallback('s'.repeat(43));
+    const fetch = vi.spyOn(globalThis,'fetch');
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('does not redirect or store a transaction when sign-in is aborted after the issuer loads', async () => {
+    const controller = new AbortController();
+    const redirect = vi.fn();
+    const fetch = responseSequence(registration,metadata);
+    vi.spyOn(webcrypto.subtle,'digest').mockImplementationOnce(async () => { controller.abort(); return new ArrayBuffer(32); });
+    await expect(signIn(controller.signal,'session',false,redirect)).rejects.toMatchObject({name:'AbortError'});
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  });
   it('removes the transaction when code exchange fails', async () => {
     transaction(); setCallback('s'.repeat(43));
     responseSequence(registration,metadata,{token_type:'bearer',access_token:'bad token'});
