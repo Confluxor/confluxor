@@ -51,6 +51,7 @@ class MacGuideTests(unittest.TestCase):
         self.assertIn('APPLE_PACKAGE_PREFIX = "io.github.mmeshref.confluxor"', installers)
         for product in ("runtime", "cli"):
             self.assertIn(f"io.github.mmeshref.confluxor.{product}", guide)
+        self.assertIn("sudo rmdir /usr/local/lib/confluxor\n", guide)
 
     def test_build_steps_match_the_build_tools(self):
         guide = self.guide()
@@ -66,6 +67,18 @@ class MacGuideTests(unittest.TestCase):
         self.assertIn("CONFLUXOR_ENGINEERING_CUSTODY", guide)
         sdk = re.search(r'"version": "(\d+)', read("global.json")).group(1)
         self.assertIn(f".NET SDK {sdk}", guide)
+        bounds = re.search(r"(\d+) <= patch < (\d+) or (\d+) <= patch < (\d+)", tools).groups()
+        for first, end in (bounds[:2], bounds[2:]):
+            self.assertIn(f"10.0.{first} to 10.0.{int(end) - 1}", guide)
+        self.assertIn("Command Line Tools", guide)
+        outputs = re.findall(r'installers\.py build .*?--output "([^"]+)"', section.replace("\\\n", " "))
+        self.assertEqual(len(outputs), 2)
+        self.assertEqual(len(set(outputs)), 1, "seal reads both packages from one folder")
+        self.assertIn(f'installers.py seal --packages "{outputs[0]}"', section.replace("\\\n", " "))
+        for name in ("NATIVE-SHA256SUMS", "native-packages.json"):
+            self.assertIn(f'"{name}"', tools)
+            self.assertIn(name, guide)
+        self.assertIn("shasum -a 256 -c NATIVE-SHA256SUMS", guide)
 
     def test_guide_holds_no_developer_paths(self):
         self.assertNotIn("/Users/", self.guide())

@@ -7,15 +7,15 @@ This guide takes a Mac from nothing to a claimed personal workspace using the na
 - A Mac with Apple Silicon (`uname -m` prints `arm64`) and macOS 14 or later.
 - A regular macOS account. Do not run Confluxor as root. An administrator password is needed only to install or remove the packages.
 - PostgreSQL 17 tools. With Homebrew: `brew install postgresql@17`. Confluxor creates its own private database and does not use a running PostgreSQL service. It can be installed beside another version, such as 18, without `--postgres-bin`.
-- The packages, their `SHA256SUMS` and `distribution.json`, received over your trusted private channel, with the source revision you approved. There are no published releases yet; if nobody supplies them, [build them](#build-the-packages).
+- The packages, their `.receipt.json` files, `NATIVE-SHA256SUMS` and `native-packages.json`, received over your trusted private channel, with the source revision you approved. There are no published releases yet; if nobody supplies them, [build them](#build-the-packages).
 
 The packages are private, unsigned builds. Signing and public distribution are not available yet. Do not switch off Gatekeeper to work around this; if macOS refuses a package, stop and ask whoever supplied it. A maintainer builds them as described below and in the [distribution guide](distribution.md).
 
 ## Build the packages
 
-Skip this if you were given the packages. Building needs Git, Python 3 and .NET SDK 10; `brew install --cask dotnet-sdk` may install a newer major version, which this source does not accept. `--with-portal` also needs Node and npm.
+Skip this if you were given the packages. Building needs Git, Python 3 and .NET SDK 10; the build accepts only SDK 10.0.116 to 10.0.199 and 10.0.405 to 10.0.499 (check with `dotnet --version`), and `brew install --cask dotnet-sdk` may install a newer major version. It also needs Apple's Command Line Tools for `swiftc` (`xcode-select --install`). `--with-portal` also needs Node and npm.
 
-The checkout and both output folders must be inside one folder that only you can open (mode 700), named by `CONFLUXOR_ENGINEERING_CUSTODY`. It must not be in a temporary or cache location. From the checkout inside that folder:
+The checkout and the output folders must be inside one folder that only you can open (mode 700), named by `CONFLUXOR_ENGINEERING_CUSTODY`. It must not be in a temporary or cache location. From the checkout inside that folder:
 
 ```bash
 export CONFLUXOR_ENGINEERING_CUSTODY="$(cd .. && pwd)"
@@ -23,22 +23,26 @@ chmod 700 "$CONFLUXOR_ENGINEERING_CUSTODY"
 python3 -I -B scripts/distribution/build.py --version 0.7.0 --rid osx-arm64 --with-portal \
   --output "$CONFLUXOR_ENGINEERING_CUSTODY/build"
 python3 -I -B scripts/distribution/installers.py build --format pkg --product runtime --rid osx-arm64 --version 0.7.0 \
-  --payload "$CONFLUXOR_ENGINEERING_CUSTODY/build" --output "$CONFLUXOR_ENGINEERING_CUSTODY/packages-runtime"
+  --payload "$CONFLUXOR_ENGINEERING_CUSTODY/build" --output "$CONFLUXOR_ENGINEERING_CUSTODY/packages"
 python3 -I -B scripts/distribution/installers.py build --format pkg --product cli --rid osx-arm64 --version 0.7.0 \
-  --payload "$CONFLUXOR_ENGINEERING_CUSTODY/build" --output "$CONFLUXOR_ENGINEERING_CUSTODY/packages-cli"
+  --payload "$CONFLUXOR_ENGINEERING_CUSTODY/build" --output "$CONFLUXOR_ENGINEERING_CUSTODY/packages"
+python3 -I -B scripts/distribution/installers.py seal --packages "$CONFLUXOR_ENGINEERING_CUSTODY/packages" \
+  --output "$CONFLUXOR_ENGINEERING_CUSTODY/native"
 ```
 
-`--payload` is the whole build output folder, not a folder inside it. `distribution.json` and `SHA256SUMS` for the archives are in `build/artifacts`.
+`--payload` is the whole build output folder, not a folder inside it. `seal` copies both packages into `native` with their receipts, `native-packages.json` and `NATIVE-SHA256SUMS`: send that whole folder. It refuses to replace an existing `native` folder, and every build gives different checksums, so send the files of one build together. `distribution.json` and `SHA256SUMS` in `build/artifacts` cover the archives only.
 
 ## Verify what you received
 
-In the folder with the files and their `SHA256SUMS`:
+In the folder with the packages and `NATIVE-SHA256SUMS`:
 
 ```bash
-shasum -a 256 -c SHA256SUMS
+shasum -a 256 -c NATIVE-SHA256SUMS
 ```
 
-Every line must end with `OK`. If one does not, do not install. Compare the revision in `distribution.json` with the one you approved.
+Every line must end with `OK`. If one does not, do not install. Compare `sourceRevision` in `native-packages.json` with the revision you approved.
+
+If you received the archives instead, run `shasum -a 256 -c SHA256SUMS` in their folder and compare the revision in `distribution.json`. That file does not cover the packages.
 
 ## Install
 
@@ -120,6 +124,7 @@ For the command line client:
 
 ```bash
 sudo rm -rf /usr/local/lib/confluxor/cli /private/etc/paths.d/confluxor-cli
+sudo rmdir /usr/local/lib/confluxor
 sudo pkgutil --forget io.github.mmeshref.confluxor.cli
 ```
 
@@ -147,3 +152,10 @@ On 28 December 2026, at source revision `0d69ded2`, on macOS 27.2.1 (Apple Silic
 - run: checksum verification, the CLI from its archive (`--version`, `--help`), Local Setup choices 1 to 4 from the runtime archive, `bootstrap status`, `bootstrap personal-workspace` and `workspace list`;
 - inspected only: the contents and install paths of the CLI package;
 - not run at this revision: installing through the installer, the default profile, the portal, upgrade, rollback and removal.
+
+Other contributors ran later revisions on 29 December 2026:
+
+- at `f64be992`, on a clean Mac (macOS 27.2.1, M4 Pro): the guide end to end with the installer, the default profile, the portal, removal, and an upgrade that reinstalled the same version;
+- at `a956f1f3`, from a fresh clone (macOS 27.3, .NET SDK 10.0.405): the build commands as then written, `seal`, the `NATIVE-SHA256SUMS` check, both packages installed, a named profile (start, status, claim, list, stop, restart) and removal.
+
+Upgrade from an older version and rollback were not run.
