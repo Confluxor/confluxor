@@ -146,3 +146,46 @@ describe('fresh owner proof', () => {
     await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
   });
 });
+
+describe('issuer scope mapping', () => {
+  const provider = (scope: string) => 'https://api.example.test/'+scope;
+  const scopeMappings = Object.fromEntries(['identity:read','workspace:read','installation:bootstrap','governance:exception']
+    .map(scope => [provider(scope),scope]));
+  const requested = provider('workspace:read')+' '+provider('identity:read');
+  const ownerRegistration = { ...registration, scopeMappings, clientId:'fixture-owner', resource:'urn:owner', authenticationContext:'urn:assurance:owner' };
+  it('requests provider names and recognises mapped identity access', async () => {
+    popupFixture((url,source) => { expect(url.searchParams.get('scope')).toBe(requested); deliver(url,source); });
+    responseSequence({ ...registration, scope:requested, scopeMappings },metadata,secret);
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:true});
+  });
+  it.each([
+    { scope:provider('workspace:read') }, { scope:'identity:read' }, { scope:'https://other.example.test/identity:read' }, { scope:'constructor' },
+  ])('does not infer identity access from %o', async change => {
+    popupFixture((url,source) => deliver(url,source));
+    responseSequence({ ...registration, scopeMappings, ...change },metadata,secret);
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:false});
+  });
+  it('keeps unmapped behavior when the Worker serves a null map', async () => {
+    popupFixture((url,source) => deliver(url,source));
+    responseSequence({ ...registration, scopeMappings:null },metadata,secret);
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:true});
+  });
+  it.each([['bootstrap','installation:bootstrap'],['exception','governance:exception']] as const)('accepts the mapped %s owner scope', async (purpose,name) => {
+    const scope = provider(name);
+    popupFixture((url,source) => { expect(url.searchParams.get('scope')).toBe(scope); deliver(url,source); });
+    responseSequence({ ...ownerRegistration, scope },metadata,{ ...secret, scope });
+    await expect(signIn(new AbortController().signal,purpose)).resolves.toMatchObject({canReadIdentity:false});
+  });
+  it.each([provider('identity:read'), 'installation:bootstrap'])('rejects owner registration scope %s before redirect', async scope => {
+    const popup = popupFixture();
+    responseSequence({ ...ownerRegistration, scope });
+    await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
+    expect(popup.location.replace).not.toHaveBeenCalled();
+  });
+  it.each([provider('identity:read'), 'https://other.example.test/unmapped'])('rejects an owner token that also carries %s', async extra => {
+    const scope = provider('installation:bootstrap');
+    popupFixture((url,source) => deliver(url,source));
+    responseSequence({ ...ownerRegistration, scope },metadata,{ ...secret, scope:scope+' '+extra });
+    await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
+  });
+});
