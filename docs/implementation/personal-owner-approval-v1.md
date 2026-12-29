@@ -1,6 +1,6 @@
 # Owner approval for ChatGPT, version 1
 
-Status: format and native helper only ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). No guard accepts these approvals yet, nothing installs the new key, and no real Touch ID approval has been made.
+Status: built and tested offline ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). The guard accepts these approvals, but nothing installs the guard or the new key yet. The real prompt was tried by hand on one Mac with a temporary test key, not together with the real guard.
 
 The **guard** asks, the **helper** (`local-identity-signer`) shows the owner a macOS prompt for Touch ID or their password, and the guard checks the signed answer. There are two approvals:
 
@@ -119,7 +119,7 @@ python3 -I -B tests/independent/owner-approval/test_owner_approval.py
 
 They run offline on a Mac with a made-up owner, key, browser and guard. No prompt appears. They are not yet in the registered test inventory, which needs owner approval.
 
-The real prompt and the Secure Enclave need a person. `manual_check.py` beside them does that with a temporary test key, and has not been run yet:
+The real prompt and the Secure Enclave need a person. `manual_check.py` beside them does that with a temporary test key. On one Mac the approvals passed on 29 December 2026, and Cancel passed in a repeated try:
 
 ```bash
 python3 -I -B tests/independent/owner-approval/manual_check.py

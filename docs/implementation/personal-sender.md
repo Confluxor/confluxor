@@ -128,3 +128,18 @@ dotnet run --project tests/independent/personal-sender/PersonalSenderChecks
 ```
 
 Add `-- identity`, `-- guard`, `-- send`, `-- worker`, `-- start` or `-- launch` for one part. The last two need macOS. The checks run offline as the current user, with made-up values and a stand-in guard, scheduler and provider. The guard uses a real private socket. They cannot create a root-owned file or a second account. The checks are not yet in the registered test inventory, which needs owner approval.
+
+### The whole path
+
+```bash
+python3 -I -B tests/independent/personal-sender/WholePath/test_whole_path.py --library BRIDGE --library-sha256 HEX --openssl OPENSSL --openssl-sha256 HEX
+```
+
+macOS only, about 100 seconds. It runs one call through the owner's helper, the guard, the proof, the sender and the native library, with made-up credentials. OpenAI, its sign-in, Touch ID, the Secure Enclave and the browser are stand-ins on this computer. It also runs the important failures: no proof, an expired proof, a used permit, a wrong program hash, a sign-out, an administrator's stop, a killed guard, and a call of over 60 seconds with and without renewed proofs.
+
+It has only one account, which plays the owner at one door of the guard and the sender at another. It therefore does **not** show that three real accounts keep each other out. Real Touch ID, the Secure Enclave, the browser, the scheduler's database, the TLS program in front of the receiver, the installer's root-owned files and the Worker's own renewal are also not part of it.
+
+Two things that it showed, for whoever connects the Worker:
+
+- After a new sign-in, `renew` can answer `unavailable` for up to 15 seconds. The guard asks ChatGPT at most that often. Ask again instead of reporting an error.
+- When the sender's last proof has expired, it refuses a request with 403 and writes nothing in the ledger. The existing question for the outcome then settles the call as not sent.

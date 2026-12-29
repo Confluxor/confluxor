@@ -1,8 +1,8 @@
 # Personal credential guard
 
-Status: built and tested offline against a simulated OpenAI ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs or starts the guard, and no real account was used. The Worker, the portal and the sender do not use it yet. The hidden accounts it needs are still to be proven on an isolated test Mac.
+Status: built and tested offline against a simulated OpenAI ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs or starts the guard, and no real account was used. The [sender](personal-sender.md) has the code that uses it. The Worker does not ask it for proofs yet, and the portal does not use it yet. The hidden accounts it needs are still to be proven on an isolated test Mac.
 
-The **guard** is a separate small program for a personal Mac. When complete, it will keep the ChatGPT sign-in, sign the short sender proof and be the sender's only way out to OpenAI. Its code is in `src/Confluxor.CredentialGuard`. It does not load the Worker or its database client. It compiles two existing source files for the private file checks, and the [proof format](personal-sender-proof-v1.md) that the Worker and the sender also use.
+The **guard** is a separate small program for a personal Mac. It keeps the ChatGPT sign-in, signs the short sender proof and is meant to be the sender's only way out to OpenAI. Its code is in `src/Confluxor.CredentialGuard`. It does not load the Worker or its database client. It compiles two existing source files for the private file checks, and the [proof format](personal-sender-proof-v1.md) that the Worker and the sender also use.
 
 ## Who may ask for what
 

@@ -2,7 +2,7 @@
 
 Issue #55. The personal sender first asks the guard on a private Unix socket, and the same connection then carries the
 call to OpenAI. The native HTTPS library does this with `ox_curl_transfer_connected_v1` in
-[`deploy/crypto/hybrid-curl.c`](../../deploy/crypto/hybrid-curl.c). Nothing in the product uses it yet.
+[`deploy/crypto/hybrid-curl.c`](../../deploy/crypto/hybrid-curl.c). The [personal sender under its own account](personal-sender.md) uses it. Nothing installs that sender yet.
 
 It takes the open socket first, then the same arguments as `ox_curl_transfer_revocation_v2`. TLS 1.3, X25519MLKEM768, the
 certificate, name and revocation checks and the 1 to 900 second limit are the same.

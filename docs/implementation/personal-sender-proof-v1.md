@@ -1,6 +1,6 @@
 # Personal sender proof, version 1
 
-Status: format and offline verifier only, disabled by default ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). No installed route reads it, no guard signs it yet, and nothing here is live acceptance.
+Status: built and tested offline, disabled by default ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). The guard signs these proofs, and the sender checks them. Nothing installs the guard or this sender yet, the Worker does not ask for proofs yet, and nothing here is live acceptance.
 
 The **guard** signs a short proof that the ChatGPT sender is still trustworthy. The **Worker** and the **sender** check it. The shared code is `src/Confluxor.Worker/Inference/SenderProof.cs`. It uses only the .NET base library, so the guard can compile the same file instead of copying the rules.
 
