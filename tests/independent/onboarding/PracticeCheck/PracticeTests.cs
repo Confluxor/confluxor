@@ -1,3 +1,6 @@
+using Confluxor.Core.Workflows;
+using Confluxor.Core;
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json.Nodes;
 using Confluxor.Worker.Workflows;
@@ -26,6 +29,10 @@ internal sealed partial class MacLocalInstallation
             ("TriesTheCheckBeforeSettingAnythingUp", FailingCheck, true),
             ("RefusesACheckTheBuildContainerWouldFail", ReadOnlyCheck, true),
             ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild, false),
+            ("KeepsTheUsersDockerSettingsOutOfTheTrial", NoUserDockerSettings, true),
+            ("RefusesAnImageWithAVolumeBeforeTheTrial", VolumeImage, false),
+            ("RunsNoFileMonitorTheFolderNames", NoFileMonitor, false),
+            ("FetchesNothingForAPartialCloneFolder", NoLazyFetch, false),
             ("ReplacesAnInterruptedAttempt", Resumes, true),
             ("PreservesExistingEngineeringFiles", Preserves, true),
             ("KeepsHandMadeFilesWhenASetupFails", KeepsHandMadeFiles, false),
@@ -33,6 +40,21 @@ internal sealed partial class MacLocalInstallation
             ("KeepsHandMadeFilesAfterAnInterruptedAttempt", KeepsAfterInterruption, true),
             ("RefusesAFolderItWouldWriteOver", RefusesOccupiedNames, true),
             ("UsesTheBuildSocketWhateverTheActiveContextIs", IgnoresTheActiveContext, true),
+            ("FindsTheDockerCommandInTheUsersHome", DockerInHome, false),
+            ("RefusesABadImageBeforeLookingForDocker", ImageBeforeDocker, false),
+            ("AcceptsOnlyNamesTheWorkerCanCapture", WorkerNames, false),
+            ("NamesAChosenFileItCannotCapture", UncapturableChoice, false),
+            ("NeverWritesAGeneralContainmentApproval", NoGeneralApproval, true),
+            ("IsApprovedByTheWorkerOnlyForIsolatedPractice", ApprovedOnlyIsolated, true),
+            ("CannotMixAGeneralApprovalWithThePracticeException", NoMixedApproval, true),
+            ("NeedsEveryOutwardRouteClosed", OutwardRoutes, false),
+            ("LetsTheWorkerCaptureAnOrdinaryClone", OrdinaryClone, false),
+            ("RefusesAChosenFileTheBuildWouldRefuse", ProtectedChoice, false),
+            ("LeavesOutFilesTheBuildWouldRefuse", ProtectedNeighbours, false),
+            ("RefusesCodeTooLargeForOneBuildRequest", OneRequest, false),
+            ("GivesNoPracticeExceptionBesideARealProvider", NoExceptionBesideARealProvider, true),
+            ("RefusesAPortalRequestWithoutTheCommandLineClient", NoClient, false),
+            ("UsesTheCommandLineClientOfTheInstalledPackage", InstalledClient, false),
         };
         var passed = 0;
         var blocked = 0;
@@ -66,11 +88,258 @@ internal sealed partial class MacLocalInstallation
     {
         try
         {
-            var docker = new[] { "/usr/local/bin/docker", "/opt/homebrew/bin/docker" }.First(File.Exists);
-            await PracticeTool(docker, default, "image", "inspect", "--format", "{{.Id}}", PracticeImage);
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            await PracticeTool(PracticeDocker(home, File.Exists)!, default, "--host", "unix://" + PracticeSocket(home, File.Exists),
+                "image", "inspect", "--format", "{{.Id}}", PracticeImage);
             return true;
         }
         catch (Exception) { return false; }
+    }
+
+    // The exception covers the isolated practice only, so the file itself must approve nothing.
+    private static async Task NoGeneralApproval(string directory)
+    {
+        var installation = Installation(directory);
+        await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        var verification = Read(installation, "build.json")["verification"]!;
+        Check(!(bool)verification["containmentApproved"]!, "The file approves containment for any use.");
+        Check((bool?)verification["offlinePracticeOnly"] == true, "The file does not say it is for practice only.");
+    }
+
+    private static async Task<BuildBackendConfiguration> PracticeVerification(string directory)
+    {
+        var installation = Installation(directory);
+        await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        return System.Text.Json.JsonSerializer.Deserialize<BuildBackendConfiguration>(
+            Read(installation, "build.json")["verification"]!.ToJsonString(), System.Text.Json.JsonSerializerOptions.Web)!;
+    }
+
+    private static bool Approved(BuildBackendConfiguration configuration, bool isolated)
+    {
+        var method = typeof(BuildBackendConfiguration).GetMethod("CreateBackend",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(bool), typeof(bool)])
+            ?? throw new InvalidOperationException("The Worker cannot tell an isolated practice from any other use.");
+        var backend = method.Invoke(configuration, [false, isolated])!;
+        return (bool)backend.GetType().GetProperty("ContainmentApproved")!.GetValue(backend)!;
+    }
+
+    // The Worker refuses a Build whose state sits under Desktop or Documents, where the suite's temporary folder may be.
+    private static async Task ApprovedOnlyIsolated(string _)
+    {
+        var directory = Directory.CreateDirectory("/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        try { await ApprovedOnlyIsolatedIn(directory); }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static async Task ApprovedOnlyIsolatedIn(string directory)
+    {
+        var practice = await PracticeVerification(directory);
+        Check(Approved(practice, isolated: true), "The isolated practice was refused.");
+        Check(!Approved(practice, isolated: false), "Practice settings were approved outside the isolated practice.");
+        var backend = practice.CreateBackend()!;
+        Check(!(bool)backend.GetType().GetProperty("ContainmentApproved")!.GetValue(backend)!,
+            "Practice settings were approved by the general path.");
+    }
+
+    private static async Task NoMixedApproval(string directory)
+    {
+        var mixed = await PracticeVerification(directory) with { ContainmentApproved = true };
+        try { mixed.CreateBackend(); }
+        catch (InvalidOperationException) { return; }
+        throw new InvalidOperationException("A practice file with a general approval was accepted.");
+    }
+
+    private static Task OutwardRoutes(string directory)
+    {
+        var method = typeof(Confluxor.Worker.Management.ManagementHost).GetMethod("IsolatedPractice",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The Worker does not check what a practice could reach.");
+        bool Isolated(bool rehearsal, bool publication, bool publisher, bool remote, bool sources, bool trigger) =>
+            (bool)method.Invoke(null, [rehearsal, publication, publisher, remote, sources, trigger])!;
+        Check(Isolated(true, false, false, false, false, false), "A closed rehearsal is not isolated.");
+        Check(!Isolated(false, false, false, false, false, false), "A normal database counts as isolated.");
+        for (var open = 0; open < 5; open++)
+            Check(!Isolated(true, open == 0, open == 1, open == 2, open == 3, open == 4), $"Outward route {open} counts as isolated.");
+        return Task.CompletedTask;
+    }
+
+    // A clone keeps its objects in a pack, and Git writes a reverse index beside it.
+    private static async Task OrdinaryClone(string _)
+    {
+        var directory = Directory.CreateDirectory("/private/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        try
+        {
+            var origin = Folder(directory, ("src/a.py", "a = 1\n"));
+            await Git(origin, "init", "-q");
+            await Git(origin, "add", ".");
+            await Git(origin, "commit", "-qm", "base");
+            var clone = Path.Combine(directory, "clone");
+            await Git(origin, "clone", "-q", "--no-local", origin, clone);
+            Check(Directory.EnumerateFiles(Path.Combine(clone, ".git/objects/pack"), "*.rev").Any(), "The clone has no reverse index.");
+
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic;
+            var assembly = typeof(DockerBuildBackend).Assembly;
+            var capture = assembly.GetType("Confluxor.Worker.Workflows.LocalDirectorySourceCapture", true)!;
+            var policy = capture.GetNestedType("Policy", hidden)!.GetConstructors()[0].Invoke(
+                [1, Guid.NewGuid(), clone, new[] { "src/a.py" }, false, null, "/usr/bin/git", null]);
+            var root = (IDisposable)assembly.GetType("Confluxor.Worker.Management.PosixPrivateStorage", true)!
+                .GetMethod("OpenDirectory", hidden | System.Reflection.BindingFlags.Static, [typeof(string), typeof(bool), typeof(bool)])!
+                .Invoke(null, [clone, false, false])!;
+            using (root)
+            {
+                var scratch = Directory.CreateDirectory(Path.Combine(directory, "scratch")).FullName;
+                Func<CancellationToken, Task<bool>> current = _ => Task.FromResult(true);
+                await (Task)capture.GetMethod("CopyGitObjectsAsync", hidden | System.Reflection.BindingFlags.Static)!
+                    .Invoke(null, [policy, root, scratch, current, CancellationToken.None])!;
+                Check(Directory.EnumerateFiles(Path.Combine(scratch, "objects/pack"), "*.pack").Any(), "The pack was not copied.");
+            }
+        }
+        finally
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static async Task ProtectedChoice(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/test_app.py", "b = 1\n"), ("src/token.py", "c = 1\n"));
+        var installation = Installation(directory);
+        foreach (var name in new[] { "src/test_app.py", "src/token.py" })
+            await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/a.py", name]), default), name);
+    }
+
+    private static async Task ProtectedNeighbours(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/test_app.py", "b = 1\n"), ("src/token.py", "c = 1\n"));
+        var read = await Installation(directory).ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(read.Read is ["src/a.py"], "Setup captured a file that the Build refuses.");
+    }
+
+    // The length of the request the Worker would really build from what setup accepted.
+    private static int BuildRequestBytes(string folder, string[] read, string[] write, string instruction)
+    {
+        var files = read.ToImmutableDictionary(path => path,
+            path => (ImmutableArray<byte>)[.. File.ReadAllBytes(Path.Combine(folder, path))], StringComparer.Ordinal);
+        var digest = new string('a', 64);
+        var job = new EngineeringBuildJob(Guid.NewGuid(), digest, ImmutableDictionary<string, string>.Empty.Add("repository", digest),
+            files, files, ImmutableHashSet.Create("your-check"), TimeSpan.FromMinutes(2));
+        var policy = new GeneratedBuildPolicy(job, write.ToImmutableHashSet(StringComparer.Ordinal))
+        {
+            ProposalVersion = 3, VerificationPolicyDigest = digest
+        };
+        var source = new EngineeringSourceBaseline(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), digest, digest);
+        var prompt = (string)typeof(DockerBuildBackend).Assembly.GetType("Confluxor.Worker.Workflows.StockEngineeringCatalog", true)!
+            .GetMethod("BuildIntentPrompt", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [policy, source, instruction, null])!;
+        return Encoding.UTF8.GetByteCount(prompt);
+    }
+
+    private static async Task OneRequest(string directory)
+    {
+        var installation = Installation(directory);
+        var large = Folder(directory, ("src/a.py", "a = 1\n"), ("src/b.py", new string('a', 40_000)), ("src/c.py", new string('a', 40_000)));
+        await Refused(() => installation.ReadPracticeFolder(Own(large, ["src/a.py"]), default), "too large");
+        // Some characters take six bytes in the request.
+        File.WriteAllText(Path.Combine(large, "src/b.py"), new string('<', 15_000));
+        File.WriteAllText(Path.Combine(large, "src/c.py"), "c = 1\n");
+        await Refused(() => installation.ReadPracticeFolder(Own(large, ["src/a.py"]), default), "too large");
+        foreach (var size in new[] { 40_000, 56_000, 60_000, 62_000, 63_000, 64_000, 65_000 })
+        {
+            File.WriteAllText(Path.Combine(large, "src/b.py"), new string('a', size));
+            try
+            {
+                var read = await installation.ReadPracticeFolder(Own(large, ["src/a.py"]), default);
+                var bytes = BuildRequestBytes(large, read.Read, ["src/a.py"], read.Request);
+                Check(bytes <= 65536, $"Setup accepted a folder whose Build request is {bytes} bytes.");
+            }
+            catch (LocalSetupException) when (size > 56_000) { }
+        }
+    }
+
+    // The exception must not reach a Worker that also lists a provider outside this Mac.
+    private static async Task NoExceptionBesideARealProvider(string _)
+    {
+        var directory = Directory.CreateDirectory("/private/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        try
+        {
+            var installation = Installation(directory);
+            await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+            Configure(installation);
+
+            var catalog = Read(installation, "catalog.json");
+            catalog["nativeRoutes"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "cloud", ["protocol"] = "openai-responses-v1", ["model"] = "some-model", ["authentication"] = "api-key",
+                ["inputBytes"] = 4096, ["outputTokens"] = 512, ["timeoutSeconds"] = 30
+            });
+            var text = catalog.ToJsonString();
+            File.WriteAllText(installation.FilePath("engineering/catalog.json"), text);
+            var build = Read(installation, "build.json");
+            build["catalog"] = Sha256(text);
+            File.WriteAllText(installation.FilePath("engineering/build.json"), build.ToJsonString());
+            try { Configure(installation); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("A practice Build was approved beside a real provider.");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static string Sha256(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // Configures the Build exactly as the Worker does for an isolated practice.
+    private static void Configure(MacLocalInstallation installation)
+    {
+        var path = installation.FilePath("engineering/build.json");
+        var catalog = StockEngineeringCatalog.Load(installation.FilePath("engineering/catalog.json"), null!, TimeProvider.System);
+        var configure = typeof(StockEngineeringCatalog).GetMethod("ConfigureLocalBuild",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        try
+        {
+            configure.Invoke(catalog, [path, Sha256(File.ReadAllText(path)), null, null, null, null,
+                new Confluxor.Core.ProviderRegistry(), true, false, null, true]);
+        }
+        catch (System.Reflection.TargetInvocationException error) when (error.InnerException is { } inner)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+        }
+    }
+
+    private static Task DockerInHome(string directory)
+    {
+        var mine = Path.Combine(directory, ".docker/bin/docker");
+        Check(PracticeDocker(directory, path => path == mine) == mine, "Docker Desktop's command in the home was not found.");
+        Check(PracticeDocker(directory, _ => false) is null, "A command was found where none exists.");
+        return Task.CompletedTask;
+    }
+
+    private static Task ImageBeforeDocker(string directory)
+    {
+        var installation = Installation(directory);
+        installation.practiceExists = _ => false;
+        return Refused(() => installation.ComposePractice(Guid.NewGuid(), Sample("debian:latest"), default), "by digest");
+    }
+
+    // Fails when the Worker changes which names it captures and setup does not follow it.
+    private static Task WorkerNames(string _)
+    {
+        var worker = typeof(DockerBuildBackend).Assembly.GetType("Confluxor.Worker.Workflows.LocalDirectorySourceCapture", true)!
+            .GetMethod("AllowedPath", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        foreach (var path in new[] { "src/a.py", "src/pkg/__init__.py", "src/_private/a.py", "src/-a.py", "src/my file.py",
+            "src/dir./a.py", "src/café.py", "src/a(1).py", "src/con/a.py", "src/a-b_c.d.py", "src/" + new string('a', 120) + ".py" })
+            Check(PracticeSourcePath(path) == (bool)worker.Invoke(null, [path])!, $"Setup and the Worker disagree on {path}.");
+        return Task.CompletedTask;
+    }
+
+    private static async Task UncapturableChoice(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/pkg/__init__.py", ""));
+        var installation = Installation(directory);
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/pkg/__init__.py"]), default), "src/pkg/__init__.py");
+        var read = await installation.ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(read.Read is ["src/a.py"], "A file the Worker would refuse was captured.");
     }
 
     private static void Check(bool condition, string what)
@@ -252,6 +521,102 @@ internal sealed partial class MacLocalInstallation
         Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
     }
 
+    // Docker passes the proxies of a user's config.json into every container, passwords included.
+    private static async Task NoUserDockerSettings(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        var real = Environment.GetEnvironmentVariable("HOME");
+        // A socket path has a short limit, so this home sits directly under the temporary root.
+        var home = Directory.CreateDirectory("/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        // Docker may be installed only under the user's home, so the command and the sockets are linked in.
+        foreach (var name in new[] { ".docker/bin/docker", ".docker/run/docker.sock", ".orbstack/run/docker.sock" })
+            if (File.Exists(Path.Combine(real!, name)))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(home, name))!);
+                File.CreateSymbolicLink(Path.Combine(home, name), Path.Combine(real!, name));
+            }
+        Directory.CreateDirectory(Path.Combine(home, ".docker"));
+        File.WriteAllText(Path.Combine(home, ".docker/config.json"),
+            """{"proxies":{"default":{"httpProxy":"http://user:not-a-real-password@proxy.invalid:3128"}}}""");
+        Environment.SetEnvironmentVariable("HOME", home);
+        try
+        {
+            await installation.ComposePractice(Guid.NewGuid(),
+                Own(folder, ["src/a.py"], "test -z \"${HTTP_PROXY:-}${http_proxy:-}\""), default);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HOME", real);
+            Directory.Delete(home, true);
+        }
+    }
+
+    // Every Build refuses an image that declares a volume, and writes to one escape the workspace limit.
+    private static async Task VolumeImage(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        var real = Environment.GetEnvironmentVariable("HOME");
+        var home = Directory.CreateDirectory(Path.Combine(directory, "home", ".docker", "bin")).Parent!.Parent!.FullName;
+        var docker = Path.Combine(home, ".docker/bin/docker");
+        var calls = Path.Combine(directory, "calls");
+        File.WriteAllText(docker, $"#!/bin/sh\necho \"$*\" >> '{calls}'\ncase \"$*\" in *Volumes*) echo 1 ;; *) echo ok ;; esac\n");
+        File.SetUnixFileMode(docker, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        installation.practiceExists = path => path == docker || path == Path.Combine(home, ".docker/run/docker.sock");
+        Environment.SetEnvironmentVariable("HOME", home);
+        try
+        {
+            await Refused(() => installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"]), default), "declares a volume");
+        }
+        finally { Environment.SetEnvironmentVariable("HOME", real); }
+        Check(!File.ReadLines(calls).Any(line => line.Contains(" run ", StringComparison.Ordinal)), "The image was still run.");
+    }
+
+    // The chosen folder has its own Git settings, which must not start a program on the Mac.
+    private static async Task NoFileMonitor(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        await Git(folder, "init", "-q");
+        await Git(folder, "add", ".");
+        await Git(folder, "commit", "-qm", "base");
+        var (program, ran) = Program(directory);
+        await Git(folder, "config", "core.fsmonitor", program);
+        await Installation(directory).ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(!File.Exists(ran), "The folder's file monitor ran.");
+    }
+
+    // A missing object in a partial clone makes Git fetch it, through a command the folder chooses.
+    private static async Task NoLazyFetch(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("keep/k.txt", "k\n"));
+        await Git(folder, "init", "-q");
+        await Git(folder, "add", ".");
+        await Git(folder, "commit", "-qm", "base");
+        var tree = await PracticeTool("/usr/bin/git", default, "-C", folder, "rev-parse", "HEAD:src");
+        await Git(folder, "sparse-checkout", "set", "--cone", "--sparse-index", "keep");
+        var (program, ran) = Program(directory);
+        foreach (var (name, value) in new[] { ("core.repositoryformatversion", "1"), ("extensions.partialclone", "origin"),
+            ("remote.origin.url", folder), ("remote.origin.promisor", "true"), ("remote.origin.uploadpack", program) })
+            await Git(folder, "config", name, value);
+        File.Delete(Path.Combine(folder, ".git", "objects", tree[..2], tree[2..]));
+        Directory.CreateDirectory(Path.Combine(folder, "src"));
+        File.WriteAllText(Path.Combine(folder, "src/a.py"), "a = 1\n");
+        try { await Installation(directory).ReadPracticeFolder(Own(folder, ["src/a.py"]), default); }
+        catch (LocalSetupException) { }
+        Check(!File.Exists(ran), "The folder's upload command ran.");
+    }
+
+    // A harmless program that only records that it was started.
+    private static (string Path, string Ran) Program(string directory)
+    {
+        var program = Path.Combine(directory, "program");
+        var ran = Path.Combine(directory, "ran");
+        File.WriteAllText(program, $"#!/bin/sh\n: > '{ran}'\nexit 1\n");
+        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return (program, ran);
+    }
+
     // A Build runs read-only as an unprivileged user, so a check that needs more must be refused at setup.
     private static async Task ReadOnlyCheck(string directory)
     {
@@ -351,6 +716,32 @@ internal sealed partial class MacLocalInstallation
         Check(File.Exists(mine), "A hand-made file was deleted.");
     }
 
+    // The code profile is saved through the client, so without one the setup would end with nothing to run.
+    private static async Task NoClient(string directory)
+    {
+        var installation = Installation(directory);
+        installation.practiceExists = _ => false;
+        installation.TakePracticeAnswer($"practice {Guid.NewGuid():D} {Guid.NewGuid():D}");
+        Task<bool>? setup = null;
+        installation.ComposeRequestedPractice(Guid.NewGuid(), default, ref setup);
+        Check(await setup!, "The window was not reopened.");
+        Check(installation.practiceError?.Contains("command line client") == true, $"Unexpected reason: {installation.practiceError}");
+        Check(!File.Exists(installation.FilePath("engineering/selection.json")), "Settings were written.");
+    }
+
+    // The packages install the client apart from the runtime.
+    private static Task InstalledClient(string directory)
+    {
+        const string packaged = "/usr/local/lib/confluxor/cli/confluxor";
+        var installation = Installation(directory);
+        installation.practiceExists = path => path == packaged;
+        Check(installation.PracticeClient() == packaged, $"Found {installation.PracticeClient() ?? "nothing"}.");
+        var beside = Path.Combine(directory, "cli", "confluxor");
+        installation.practiceExists = path => path == beside || path == packaged;
+        Check(installation.PracticeClient() == beside, "The client beside the runtime was not preferred.");
+        return Task.CompletedTask;
+    }
+
     // A Build uses the local socket, so the setup must not follow a Docker context that points elsewhere.
     private static async Task IgnoresTheActiveContext(string directory)
     {
@@ -362,6 +753,12 @@ internal sealed partial class MacLocalInstallation
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(home, socket))!);
             File.CreateSymbolicLink(Path.Combine(home, socket), Path.Combine(real, socket));
+        }
+        var command = Path.Combine(real, ".docker/bin/docker");
+        if (File.Exists(command))
+        {
+            Directory.CreateDirectory(Path.Combine(home, ".docker/bin"));
+            File.CreateSymbolicLink(Path.Combine(home, ".docker/bin/docker"), command);
         }
         Directory.CreateDirectory(Path.Combine(home, ".docker"));
         File.WriteAllText(Path.Combine(home, ".docker/config.json"), """{"currentContext":"elsewhere"}""");

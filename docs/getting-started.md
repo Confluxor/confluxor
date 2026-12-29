@@ -40,7 +40,17 @@ targets and live-provider routes retain their own qualification gates.
 
 In a named profile that was prepared for offline rehearsal and has no
 engineering setup yet, the native portal offers a practice run once a
-workspace and project exist. It needs Docker and the check image.
+workspace and project exist. It needs Docker, the check image and the Confluxor
+command line client (on macOS, the `confluxor-cli` package).
+
+With the macOS runtime package, prepare and open such a profile from Terminal,
+using a name of your choice:
+
+```sh
+/Applications/Confluxor/host/ConfluxorHost local --profile practice prepare --rehearsal
+/Applications/Confluxor/host/ConfluxorHost local --profile practice start --engineering-setup
+/Applications/Confluxor/host/ConfluxorHost local --profile practice portal
+```
 
 1. Choose **Set up a practice run** for the built-in sample repository, or
    **Use my own folder** and choose your project folder in the macOS panel.

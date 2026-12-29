@@ -1,5 +1,7 @@
 # Changelog
 
+- A portal practice run now finds the command line client that the macOS package installs, and asks for it before setup when it is missing (refs #42).
+
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
 - Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
@@ -20,7 +22,11 @@
 - A rehearsal profile without engineering setup offers a practice run from the portal (issue
   #42): after a native macOS confirmation the host writes fixed offline settings for a built-in
   sample repository and restarts the service. The page supplies only workspace and project IDs. The host then saves
-  the practice code profile, and the native window gains an Edit menu so keyboard paste works.
+  the practice code profile, and the native window gains an Edit menu so keyboard paste works. A practice setup sends a
+  ready-made sample request, so any wording is accepted and nobody types its JSON. Its containment exception is
+  enforced by the Worker: the written settings approve nothing outside an isolated offline practice.
+  A catalogue that also lists a provider route gets no exception. Setup leaves out files that a Build
+  refuses, names a chosen one, and refuses code too large for one request. A cloned repository can be used.
 - Portal layout: form fields stay inside their fieldsets, table headings and buttons no longer break
   inside words, and project settings open from a labelled gear button with a tooltip.
 - Portal usability: one shared pagination row, shortened identifiers with a copy icon whose confirmation

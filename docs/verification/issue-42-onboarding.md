@@ -38,6 +38,17 @@ and setup asks the same Docker socket that the Build uses. Without a running eng
 pinned image, the suite reports the 11 tests that need them as blocked and exits with 77.
 The suite is now registered for `darwin-arm64` with `git` and `docker`.
 
+The owner approved the practice containment exception on 28 December on condition that it is technically
+enforced, documented and not reusable. Four more tests failed before the change and pass after it: setup
+writes no general approval, the Worker approves the practice settings only for an isolated offline
+practice, mixing both approvals is rejected, and each outward route ends the isolation. `PracticeCheck`:
+28 passed, 0 failed, 0 blocked.
+
+Osama Shtayat's review of that change then found that an ordinary clone and some file names were refused
+only after setup, and that a catalogue listing a provider route still got the exception. Five more tests
+failed before the fix and pass after it. `PracticeCheck`: 33 passed, 0 failed, 0 blocked. A full practice
+Build from the portal window was not repeated.
+
 ## Shown to fail without the fix
 
 The check of an own folder first ran as root on a writable system. The new test for a
@@ -65,7 +76,7 @@ files. No existing test was changed.
 - `tests/independent/onboarding/` checks are not in the solution. They are registered in
   `scripts/v1-additive-registrations.json` and run with `python3 -I -B scripts/v1_additive.py <id>`.
 - The container limits are written in the host and in the Worker; a host test fails if they
-  differ. An image that declares volumes passes the trial and is refused by a Build.
+  differ. An image that declares volumes is refused at setup, as a Build refuses it.
 - A practice setup cannot be edited afterwards.
 
 ## Follow-up: form and layout polish
