@@ -76,5 +76,5 @@ files. No existing test was changed.
 - `tests/independent/onboarding/` checks are not in the solution. They are registered in
   `scripts/v1-additive-registrations.json` and run with `python3 -I -B scripts/v1_additive.py <id>`.
 - The container limits are written in the host and in the Worker; a host test fails if they
-  differ. An image that declares volumes passes the trial and is refused by a Build.
+  differ. An image that declares volumes is refused at setup, as a Build refuses it.
 - A practice setup cannot be edited afterwards.

@@ -31,6 +31,8 @@ internal sealed partial class MacLocalInstallation
             ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild, false),
             ("KeepsTheUsersDockerSettingsOutOfTheTrial", NoUserDockerSettings, true),
             ("RefusesAnImageWithAVolumeBeforeTheTrial", VolumeImage, false),
+            ("RunsNoFileMonitorTheFolderNames", NoFileMonitor, false),
+            ("FetchesNothingForAPartialCloneFolder", NoLazyFetch, false),
             ("ReplacesAnInterruptedAttempt", Resumes, true),
             ("PreservesExistingEngineeringFiles", Preserves, true),
             ("KeepsHandMadeFilesWhenASetupFails", KeepsHandMadeFiles, false),
@@ -525,7 +527,16 @@ internal sealed partial class MacLocalInstallation
         var folder = Folder(directory, ("src/a.py", "a = 1\n"));
         var installation = Installation(directory);
         var real = Environment.GetEnvironmentVariable("HOME");
-        var home = Directory.CreateDirectory(Path.Combine(directory, "home", ".docker")).Parent!.FullName;
+        // A socket path has a short limit, so this home sits directly under the temporary root.
+        var home = Directory.CreateDirectory("/tmp/p" + Guid.NewGuid().ToString("N")[..8]).FullName;
+        // Docker may be installed only under the user's home, so the command and the sockets are linked in.
+        foreach (var name in new[] { ".docker/bin/docker", ".docker/run/docker.sock", ".orbstack/run/docker.sock" })
+            if (File.Exists(Path.Combine(real!, name)))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(home, name))!);
+                File.CreateSymbolicLink(Path.Combine(home, name), Path.Combine(real!, name));
+            }
+        Directory.CreateDirectory(Path.Combine(home, ".docker"));
         File.WriteAllText(Path.Combine(home, ".docker/config.json"),
             """{"proxies":{"default":{"httpProxy":"http://user:not-a-real-password@proxy.invalid:3128"}}}""");
         Environment.SetEnvironmentVariable("HOME", home);
@@ -534,7 +545,11 @@ internal sealed partial class MacLocalInstallation
             await installation.ComposePractice(Guid.NewGuid(),
                 Own(folder, ["src/a.py"], "test -z \"${HTTP_PROXY:-}${http_proxy:-}\""), default);
         }
-        finally { Environment.SetEnvironmentVariable("HOME", real); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HOME", real);
+            Directory.Delete(home, true);
+        }
     }
 
     // Every Build refuses an image that declares a volume, and writes to one escape the workspace limit.
@@ -556,6 +571,50 @@ internal sealed partial class MacLocalInstallation
         }
         finally { Environment.SetEnvironmentVariable("HOME", real); }
         Check(!File.ReadLines(calls).Any(line => line.Contains(" run ", StringComparison.Ordinal)), "The image was still run.");
+    }
+
+    // The chosen folder has its own Git settings, which must not start a program on the Mac.
+    private static async Task NoFileMonitor(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        await Git(folder, "init", "-q");
+        await Git(folder, "add", ".");
+        await Git(folder, "commit", "-qm", "base");
+        var (program, ran) = Program(directory);
+        await Git(folder, "config", "core.fsmonitor", program);
+        await Installation(directory).ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(!File.Exists(ran), "The folder's file monitor ran.");
+    }
+
+    // A missing object in a partial clone makes Git fetch it, through a command the folder chooses.
+    private static async Task NoLazyFetch(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("keep/k.txt", "k\n"));
+        await Git(folder, "init", "-q");
+        await Git(folder, "add", ".");
+        await Git(folder, "commit", "-qm", "base");
+        var tree = await PracticeTool("/usr/bin/git", default, "-C", folder, "rev-parse", "HEAD:src");
+        await Git(folder, "sparse-checkout", "set", "--cone", "--sparse-index", "keep");
+        var (program, ran) = Program(directory);
+        foreach (var (name, value) in new[] { ("core.repositoryformatversion", "1"), ("extensions.partialclone", "origin"),
+            ("remote.origin.url", folder), ("remote.origin.promisor", "true"), ("remote.origin.uploadpack", program) })
+            await Git(folder, "config", name, value);
+        File.Delete(Path.Combine(folder, ".git", "objects", tree[..2], tree[2..]));
+        Directory.CreateDirectory(Path.Combine(folder, "src"));
+        File.WriteAllText(Path.Combine(folder, "src/a.py"), "a = 1\n");
+        try { await Installation(directory).ReadPracticeFolder(Own(folder, ["src/a.py"]), default); }
+        catch (LocalSetupException) { }
+        Check(!File.Exists(ran), "The folder's upload command ran.");
+    }
+
+    // A harmless program that only records that it was started.
+    private static (string Path, string Ran) Program(string directory)
+    {
+        var program = Path.Combine(directory, "program");
+        var ran = Path.Combine(directory, "ran");
+        File.WriteAllText(program, $"#!/bin/sh\n: > '{ran}'\nexit 1\n");
+        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return (program, ran);
     }
 
     // A Build runs read-only as an unprivileged user, so a check that needs more must be refused at setup.

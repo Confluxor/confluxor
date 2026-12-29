@@ -184,8 +184,10 @@ internal sealed partial class MacLocalInstallation
         if (File.Exists(Path.Combine(folder, ".git")))
             throw new LocalSetupException("Choose the main checkout of your repository, not a Git worktree.");
         var git = Directory.Exists(Path.Combine(folder, ".git"));
+        // The folder's own Git settings must not start a program here, so its file monitor is off.
         var listed = git
-            ? (await PracticeTool("/usr/bin/git", token, "-C", folder, "-c", "core.quotePath=false", "ls-files", "--", "src"))
+            ? (await PracticeTool("/usr/bin/git", token, "-C", folder, "-c", "core.quotePath=false", "-c", "core.fsmonitor=false",
+                "ls-files", "--", "src"))
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             : Directory.EnumerateFiles(Path.Combine(folder, "src"), "*", new EnumerationOptions { RecurseSubdirectories = true,
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden })
@@ -518,6 +520,8 @@ internal sealed partial class MacLocalInstallation
         var (code, output) = await Process(executable, arguments, token, environment: new()
         {
             ["GIT_CONFIG_GLOBAL"] = "/dev/null", ["GIT_CONFIG_NOSYSTEM"] = "1",
+            // A partial clone would otherwise fetch a missing object through a command its own settings name.
+            ["GIT_NO_LAZY_FETCH"] = "1",
             ["HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         });
         return code == 0 ? output.Trim() : throw new LocalSetupException("A practice setup tool failed. Nothing was enabled.");
