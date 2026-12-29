@@ -27,6 +27,7 @@ internal sealed class GuardCall
         this.clock = clock;
         opened = clock.GetTimestamp();
         longest = permit.Deadline - clock.GetUtcNow();
+        if (longest > GuardPermit.MaximumCall) longest = GuardPermit.MaximumCall; // The clock may have been set back since the announcement.
         Ended = ended.Token;
     }
 

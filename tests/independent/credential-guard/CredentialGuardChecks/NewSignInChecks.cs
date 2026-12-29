@@ -16,7 +16,7 @@ internal static class NewSignInChecks
     private static readonly RSA Key = RSA.Create(2048), OtherKey = RSA.Create(2048), SmallKey = RSA.Create(1024);
 
     /// <summary>One sign-in in progress: what the browser was asked for, and what the simulated OpenAI answers.</summary>
-    private sealed class Flow
+    internal sealed class Flow
     {
         internal required Provider OpenAi { get; init; }
         internal required GuardSignIn Kept { get; init; }
@@ -38,7 +38,12 @@ internal static class NewSignInChecks
 
         internal string Begin()
         {
-            var address = New.Begin(43210);
+            return Follow(New.Begin(43210));
+        }
+
+        /// <summary>Opens the address, like the owner's browser.</summary>
+        internal string Follow(Uri address)
+        {
             SignInChecks.Require(address.GetLeftPart(UriPartial.Path) == "https://auth.openai.com/api/accounts/authorize", "address");
             Asked = address.Query[1..].Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => Uri.UnescapeDataString(pair[1]));
             OpenAi.Route = Answer;
@@ -64,7 +69,7 @@ internal static class NewSignInChecks
             var now = Clock.GetUtcNow().ToUnixTimeSeconds();
             var header = new JsonObject { ["alg"] = "RS256", ["kid"] = "key-1" };
             var claims = new JsonObject { ["iss"] = "https://auth.openai.com", ["aud"] = Client, ["sub"] = Subject,
-                ["nonce"] = Asked["nonce"], ["iat"] = now - 1, ["exp"] = now + 600 };
+                ["nonce"] = Asked["nonce"], ["iat"] = now - 1, ["exp"] = now + 600, ["email"] = "owner+test@example.com", ["email_verified"] = true };
             Header(header);
             Claims(claims);
             var signed = Encode(header) + "." + Encode(claims);
@@ -141,7 +146,7 @@ internal static class NewSignInChecks
             flow.Begin();
             var sent = openAi.Requests.Count;
             var other = new Uri(flow.Callback().AbsoluteUri.Replace("client-1", "client-2"));
-            SignInChecks.Require(await flow.Complete(other) == NewSignInResult.Failed && openAi.Requests.Count == sent, "another client was used");
+            SignInChecks.Require(await flow.Complete(other) == NewSignInResult.Ignored && openAi.Requests.Count == sent, "another client was used");
         }));
 
         // What comes back from the browser
@@ -164,7 +169,7 @@ internal static class NewSignInChecks
             await SignInChecks.Check($"a return with {reason} is ignored, and the real one still works", () => With(async flow =>
             {
                 flow.Begin();
-                SignInChecks.Require(await flow.Complete(change(flow)) == NewSignInResult.Failed && openAi.Attempts == 0, "accepted");
+                SignInChecks.Require(await flow.Complete(change(flow)) == NewSignInResult.Ignored && openAi.Attempts == 0, "accepted");
                 SignInChecks.Require(await flow.Complete() == NewSignInResult.Done, "the real one was lost");
             }));
         await SignInChecks.Check("a return works once, only for the latest sign-in and only for five minutes", () => With(async flow =>
@@ -172,19 +177,19 @@ internal static class NewSignInChecks
             flow.Begin();
             var old = flow.Callback();
             flow.Begin();
-            SignInChecks.Require(await flow.Complete(old) == NewSignInResult.Failed, "an earlier sign-in");
+            SignInChecks.Require(await flow.Complete(old) == NewSignInResult.Ignored, "an earlier sign-in");
             var real = flow.Callback();
-            SignInChecks.Require(await flow.Complete(real) == NewSignInResult.Done && await flow.Complete(real) == NewSignInResult.Failed, "twice");
+            SignInChecks.Require(await flow.Complete(real) == NewSignInResult.Done && await flow.Complete(real) == NewSignInResult.Ignored, "twice");
             flow.Begin();
             flow.Clock.Move(TimeSpan.FromMinutes(5));
-            SignInChecks.Require(await flow.Complete() == NewSignInResult.Failed && openAi.Requests.Count == 2, "too late");
+            SignInChecks.Require(await flow.Complete() == NewSignInResult.Ignored && openAi.Requests.Count == 2, "too late");
         }));
         await SignInChecks.Check("setting the clock back does not make the five minutes longer", () => With(async flow =>
         {
             flow.Begin();
             flow.Clock.Move(TimeSpan.FromHours(-1));
             flow.Clock.Elapse(TimeSpan.FromMinutes(5));
-            SignInChecks.Require(await flow.Complete() == NewSignInResult.Failed && openAi.Attempts == 0, "too late");
+            SignInChecks.Require(await flow.Complete() == NewSignInResult.Ignored && openAi.Attempts == 0, "too late");
         }));
         await SignInChecks.Check("an answer that never comes ends the sign-in after ten seconds", () => With(async flow =>
         {
@@ -197,8 +202,8 @@ internal static class NewSignInChecks
         {
             flow.Begin();
             var denied = new Uri($"http://127.0.0.1:43210/auth/callback?error=access_denied&state={flow.Asked["state"]}");
-            SignInChecks.Require(await flow.Complete(denied) == NewSignInResult.Failed, "accepted");
-            SignInChecks.Require(await flow.Complete() == NewSignInResult.Failed && openAi.Attempts == 0, "still open");
+            SignInChecks.Require(await flow.Complete(denied) == NewSignInResult.Declined, "accepted");
+            SignInChecks.Require(await flow.Complete() == NewSignInResult.Ignored && openAi.Attempts == 0, "still open");
         }));
 
         // What comes back from OpenAI
@@ -226,6 +231,12 @@ internal static class NewSignInChecks
             ("an expired identity", flow => flow.Claims = claims => claims["exp"] = 1),
             ("an identity from the future", flow => flow.Claims = claims => claims["iat"] = 99999999999),
             ("an identity that is not valid yet", flow => flow.Claims = claims => claims["nbf"] = 99999999999),
+            ("no email", flow => flow.Claims = claims => claims.Remove("email")),
+            ("an email that is not verified", flow => flow.Claims = claims => claims["email_verified"] = false),
+            ("an email with a line break", flow => flow.Claims = claims => claims["email"] = "a@b\nc"),
+            ("an email with a quotation mark", flow => flow.Claims = claims => claims["email"] = "a\"@b"),
+            ("an email with other letters", flow => flow.Claims = claims => claims["email"] = "\u0430@b"),
+            ("a very long email", flow => flow.Claims = claims => claims["email"] = new string('a', 255)),
             ("no account", flow => flow.Claims = claims => claims.Remove("sub")),
             ("an account name with spaces", flow => flow.Subject = "account 1"),
             ("no identity", flow => flow.Tokens = tokens => tokens.Remove("id_token")),
@@ -311,15 +322,46 @@ internal static class NewSignInChecks
                 SignInChecks.Require(await Status(again) == "sign-in-needed" && await Token(again) is null, "used");
             }
         }));
-        await SignInChecks.Check("the issued client is kept even when the exchange fails", () => With(async flow =>
+        foreach (var (reason, spoil) in new (string, Action<Flow>)[]
+        {
+            ("OpenAI refuses the code", flow => flow.OpenAi.Status = 400),
+            ("OpenAI cannot be reached", flow => flow.OpenAi.Refuse = true),
+            ("the identity is for another client", flow => flow.Claims = claims => claims["aud"] = "client-1"),
+            ("the identity is for another sign-in", flow => flow.Claims = claims => claims["nonce"] = "x")
+        })
+            await SignInChecks.Check($"a client named by any local program is not saved when {reason}, and the first sign-in still works", () => With(async flow =>
+            {
+                flow.Begin();
+                var before = Record(flow);
+                flow.Client = "bogus-client"; // Another program has seen the link, so it knows the state.
+                spoil(flow);
+                SignInChecks.Require(await flow.Complete() == NewSignInResult.Failed && Record(flow) == before, "saved: " + Record(flow));
+                await SignOut(flow.Kept);
+                flow.Kept.Dispose();
+                openAi.Reset();
+                using var again = new GuardSignIn(flow.Home, flow.Clock, openAi.Transport);
+                var next = new Flow { OpenAi = openAi, Kept = again, Clock = flow.Clock, Home = flow.Home, New = new(again, flow.Clock, openAi.Transport) };
+                next.Begin();
+                SignInChecks.Require(next.Asked["client_id"] == "dynamic_agent_client", "asked with " + next.Asked["client_id"]);
+                SignInChecks.Require(await next.Complete() == NewSignInResult.Done && await Token(again) == "access-new", "the real sign-in failed");
+            }));
+        await SignInChecks.Check("a first sign-in that is cancelled at the end saves nothing", () => With(async flow =>
         {
             flow.Begin();
-            openAi.Status = 500;
-            SignInChecks.Require(await flow.Complete() == NewSignInResult.Failed, "accepted");
+            var before = Record(flow);
+            SignInChecks.Require(await flow.New.CompleteAsync(flow.Callback(), (_, _) => NewSignInResult.Failed) == NewSignInResult.Failed &&
+                Record(flow) == before, "saved: " + Record(flow));
+        }));
+        await SignInChecks.Check("a sign-out during a first sign-in leaves no client, before and after OpenAI answers", () => With(async flow =>
+        {
             flow.Begin();
-            SignInChecks.Require(flow.Asked["client_id"] == "client-1", "a second registration");
-            openAi.Status = 200;
-            SignInChecks.Require(await flow.Complete() == NewSignInResult.Done, "retry");
+            openAi.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completing = flow.Complete();
+            await Until(() => openAi.Requests.Count == 1, "no request");
+            var during = Record(flow);
+            await SignOut(flow.Kept);
+            openAi.Hold.SetResult();
+            SignInChecks.Require(await completing == NewSignInResult.Failed && !during.Contains("client-1") && !Record(flow).Contains("client-1"), "saved");
         }));
         await SignInChecks.Check("a sign-out during a sign-in wins", () => With(async flow =>
         {
@@ -461,6 +503,8 @@ internal static class NewSignInChecks
         File.WriteAllText(flow.Approval, change?.Invoke(text) ?? text);
         File.SetUnixFileMode(flow.Approval, (UnixFileMode)0b110_100_100);
     }
+
+    private static string Record(Flow flow) => File.ReadAllText(Path.Combine(flow.Home, AccountFile));
 
     // The installation's own identity, as the guard made it for the browser.
     private static string Host(Flow flow)

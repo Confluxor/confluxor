@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
@@ -49,22 +50,15 @@ internal static class SignInChecks
             Require(reply.Details?.EnumerateObject().Select(field => field.Name).SequenceEqual(["accessToken", "expiresUnixMs"]) == true &&
                 reply.Details?.GetProperty("expiresUnixMs").GetInt64() == session.Expires.ToUnixTimeMilliseconds(), "fields");
         });
-        await Check("the status and the record's text reveal no secret and no account", async () =>
+        await Check("the record's text reveals no secret and no account", () =>
         {
-            using var kept = Kept(Session(), openAi, out _);
-            var reply = await kept.StatusAsync(new("chatgpt", GuardOperation.Status), default);
-            Require(reply.Details?.GetRawText() == """{"state":"signed-in"}""", "status");
             Require(Session().ToString() == "ChatGPT sign-in", "text");
         });
-        await Check("details are refused where none are defined", async () =>
+        await Check("the sender's request for a token refuses details", async () =>
         {
             using var kept = Kept(Session(), openAi, out _);
             var details = JsonSerializer.SerializeToElement(new { a = 1 });
-            foreach (var reply in new[] { await kept.TokenAsync(new("chatgpt", GuardOperation.Token, details), default),
-                await kept.StatusAsync(new("chatgpt", GuardOperation.Status, details), default),
-                await kept.SignOutAsync(new("chatgpt", GuardOperation.SignOut, details), default) })
-                Require(reply.Refusal == GuardRefusal.InvalidRequest, "accepted");
-            Require(await Status(kept) == "signed-in", "signed out");
+            Require((await kept.TokenAsync(new("chatgpt", GuardOperation.Token, details), default)).Refusal == GuardRefusal.InvalidRequest, "accepted");
         });
         foreach (var (reason, wrong) in new (string, GuardSession)[]
         {
@@ -103,7 +97,8 @@ internal static class SignInChecks
                 using (Kept(Session(), openAi, out var home)) damage(FileOf(home));
                 using var again = new GuardSignIn(lastHome, TimeProvider.System, openAi.Transport);
                 Require(await Status(again) == "sign-in-needed" && await Token(again) is null, "used");
-                Require((await SignOut(again)).Refusal is null && await Status(again) == "signed-out" && !Exists(FileOf(lastHome)), "sign-out");
+                await SignOut(again);
+                Require(await Status(again) == "signed-out" && !Exists(FileOf(lastHome)), "sign-out");
             }
         });
         await Check("a folder that is not private, is linked or is already in use is refused", () =>
@@ -354,9 +349,10 @@ internal static class SignInChecks
                 () => { ended++; coveredThen = kept!.Covers(DateTimeOffset.UtcNow); }))
             {
                 kept.Keep(Session());
-                Require((await SignOut(kept)).Refusal is null && ended == 1 && !coveredThen, "calls");
+                await SignOut(kept);
+                Require(ended == 1 && !coveredThen, "calls");
                 Require(await Status(kept) == "signed-out" && await Token(kept) is null && Secrets(home) == 0, "file");
-                Require((await SignOut(kept)).Refusal is null, "a second sign-out failed");
+                await SignOut(kept); // A second one changes nothing.
             }
             using var again = new GuardSignIn(home, TimeProvider.System, openAi.Transport);
             Require(await Status(again) == "signed-out", "restart");
@@ -368,7 +364,7 @@ internal static class SignInChecks
             using var kept = Kept(Session(left: 60), openAi, out var home);
             var asking = Token(kept);
             await Until(() => openAi.Requests.Count == 1, "no renewal");
-            Require((await SignOut(kept).WaitAsync(TimeSpan.FromSeconds(3))).Refusal is null, "it had to wait");
+            await SignOut(kept).WaitAsync(TimeSpan.FromSeconds(3)); // It does not wait for OpenAI.
             openAi.Hold.SetResult();
             Require(await asking is null && await Status(kept) == "signed-out" && !File.Exists(FileOf(home)), "came back");
         });
@@ -383,20 +379,22 @@ internal static class SignInChecks
             openAi.Hold.SetResult();
             Require(await asking == "newer" && await Token(kept) == "newer" && File.ReadAllText(FileOf(home)).Contains("newer"), "overwritten");
         });
-        await Check("a sign-out also removes a half-written file, and says when it fails", async () =>
+        await Check("a sign-out also removes a half-written file, and goes on until it can", async () =>
         {
             using var kept = Kept(Session(), openAi, out var home);
             var staged = Path.Combine(home, "." + GuardSignIn.FileName + ".stage");
             File.WriteAllText(staged, "secret");
             File.SetUnixFileMode(home, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Task ending;
             try
             {
-                var said = false;
-                try { said = (await SignOut(kept)).Refusal is null; } catch (IOException) { }
-                Require(!said && await Token(kept) is null, "claimed success or kept the token");
+                ending = SignOut(kept);
+                await Task.Delay(1500);
+                Require(!ending.IsCompleted && await Status(kept) == "signing-out" && await Token(kept) is null, "claimed success or kept the token");
             }
             finally { File.SetUnixFileMode(home, Private | UnixFileMode.UserExecute); }
-            Require((await SignOut(kept)).Refusal is null && Secrets(home) == 0, "left behind");
+            await ending;
+            Require(await Status(kept) == "signed-out" && Secrets(home) == 0, "left behind");
         });
         await Check("a half-written file from a crash is removed at the start", () =>
         {
@@ -426,11 +424,28 @@ internal static class SignInChecks
         await Check("the program keeps the sign-in when its settings name a folder", async () =>
         {
             var me = PosixPrivateStorage.User;
-            string home = Folder(), socket = Folder(), settings = Path.Combine(fixture, "sign-in-settings.json");
+            string home = Folder(), socket = Folder(), sender = Folder(), settings = Path.Combine(fixture, "sign-in-settings.json"), file = Path.Combine(sender, "program");
+            File.WriteAllText(file, "sender");
             using (var kept = new GuardSignIn(home, TimeProvider.System, openAi.Transport)) kept.Keep(Session());
-            File.WriteAllText(settings, JsonSerializer.Serialize(new { version = 1, ownerUserId = me + 1, senderUserId = me + 2,
-                guardUserId = me, socketDirectory = socket, signInDirectory = home }));
-            File.SetUnixFileMode(settings, Private);
+            using var owner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var q = owner.ExportParameters(false).Q;
+            var all = new JsonObject
+            {
+                ["version"] = 1, ["ownerUserId"] = me + 1, ["senderUserId"] = me + 2, ["guardUserId"] = me, ["socketDirectory"] = socket,
+                ["signInDirectory"] = home, ["ownerApprovalKey"] = Base64Url.EncodeToString([4, .. q.X!, .. q.Y!]), ["proofKeyDirectory"] = Folder(),
+                ["proof"] = new JsonObject { ["deployment"] = Guid.NewGuid(), ["provider"] = "chatgpt-direct", ["model"] = "model-1",
+                    ["routeSha256"] = new string('A', 64), ["destination"] = "https://api.openai.com/v1/responses", ["senderDirectory"] = sender,
+                    ["tlsHelperFile"] = file, ["networkLimitFile"] = file }
+            };
+            foreach (var missing in new[] { "signInDirectory", "ownerApprovalKey", "proofKeyDirectory", "proof" })
+            {
+                var some = all.DeepClone().AsObject();
+                some.Remove(missing);
+                File.WriteAllText(settings, some.ToJsonString());
+                File.SetUnixFileMode(settings, Private);
+                Throws<InvalidDataException>(() => GuardConfiguration.Load(settings));
+            }
+            File.WriteAllText(settings, all.ToJsonString());
             using var guard = Start(settings);
             try
             {
@@ -484,9 +499,9 @@ internal static class SignInChecks
     }
 
     internal static async Task<string?> Status(GuardSignIn kept) =>
-        (await kept.StatusAsync(new("chatgpt", GuardOperation.Status), default)).Details?.GetProperty("state").GetString();
+        await Task.FromResult(kept.View().State);
 
-    internal static Task<GuardReply> SignOut(GuardSignIn kept) => kept.SignOutAsync(new("chatgpt", GuardOperation.SignOut), default);
+    internal static Task SignOut(GuardSignIn kept) => kept.SignOut().WaitAsync(TimeSpan.FromSeconds(20));
 
     private static async Task<Socket> Ask(string path, GuardOperation operation)
     {
@@ -564,6 +579,10 @@ internal static class SignInChecks
         internal TaskCompletionSource? Hold { get; set; }
         internal Func<Seen, string?>? Route { get; set; }
         internal string Models { get; set; } = "";
+        internal List<Seen> Endings { get; private set; } = []; // What a sign-out sends. It is not part of Requests.
+        internal int EndStatus { get; set; }
+        internal TaskCompletionSource? EndHold { get; set; }
+        internal Func<string, string> Metadata { get; set; } = text => text;
         internal int Status { get; set; }
         internal int Seconds { get; set; }
         internal string Type { get; set; } = "";
@@ -585,7 +604,10 @@ internal static class SignInChecks
         {
             Requests = [];
             attempts = 0;
-            Hold = null;
+            Hold = EndHold = null;
+            Endings = [];
+            EndStatus = 200;
+            Metadata = text => text;
             Route = null;
             Models = ModelList;
             Status = 200;
@@ -626,6 +648,7 @@ internal static class SignInChecks
                 await tls.AuthenticateAsServerAsync(certificate);
                 using var reader = new StreamReader(tls, Encoding.ASCII);
                 var line = await reader.ReadLineAsync() ?? "";
+                if (line == "") return; // The client left without a request, for example because of the certificate.
                 string host = "", authorization = "", header;
                 var length = 0;
                 while ((header = await reader.ReadLineAsync() ?? "") != "")
@@ -636,6 +659,17 @@ internal static class SignInChecks
                 }
                 var body = new char[length];
                 if (length > 0) await reader.ReadBlockAsync(body); // With nothing to read it would wait for more.
+                if (line is "GET /.well-known/openid-configuration HTTP/1.1" or "POST /end HTTP/1.1")
+                {
+                    Endings.Add(new(line, host, new string(body), authorization));
+                    var post = line.StartsWith("POST ");
+                    if (post && EndHold is { } holding) await holding.Task;
+                    if (Drop) return;
+                    var said = post ? "" : Metadata("""{"issuer":"https://auth.openai.com","revocation_endpoint":"https://auth.openai.com/end","other":1}""");
+                    await tls.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(post ? EndStatus : 200)} Answer\r\nContent-Type: application/json\r\nLocation: /elsewhere\r\n" +
+                        $"Content-Length: {said.Length}\r\nConnection: close\r\n\r\n{said}"));
+                    return;
+                }
                 Requests.Add(new(line, host, new string(body), authorization));
                 if (Hold is { } hold) await hold.Task;
                 if (Drop) return;

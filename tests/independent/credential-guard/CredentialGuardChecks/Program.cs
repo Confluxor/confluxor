@@ -16,6 +16,8 @@ if (OperatingSystem.IsWindows() || PosixPrivateStorage.User == 0 || args.Length 
 if (args is [_, "exit"]) return await ExitChecks.Run(args[0]);
 if (args is [_, "sign-in"]) return await SignInChecks.Run(args[0]);
 if (args is [_, "model"]) return await ModelChecks.Run(args[0]);
+if (args is [_, "portal"]) return await PortalChecks.Run(args[0]);
+if (args is [_, "proof"]) return await ProofChecks.Run(args[0]);
 if (args is [_, "new-sign-in"]) return await NewSignInChecks.Run(args[0]);
 
 const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -27,7 +29,8 @@ var asSender = new GuardCallers(me + 1, me, me + 2);
 var asStranger = new GuardCallers(me + 1, me + 2, me + 3);
 int passed = 0, failed = 0, folders = 0;
 
-GuardOperation[] ownerOperations = [GuardOperation.Announce, GuardOperation.Renew, GuardOperation.SignIn, GuardOperation.Status, GuardOperation.SignOut];
+GuardOperation[] ownerOperations = [GuardOperation.Announce, GuardOperation.Renew, GuardOperation.SignIn, GuardOperation.Status, GuardOperation.SignOut,
+    GuardOperation.Cancel, GuardOperation.Confirm, GuardOperation.Challenge, GuardOperation.Approve, GuardOperation.Decline];
 GuardOperation[] senderOperations = [GuardOperation.Token, GuardOperation.Connect];
 
 // Messages
@@ -35,7 +38,8 @@ await Check("every operation has one fixed name", () =>
 {
     foreach (var (name, operation) in new[] { ("announce", GuardOperation.Announce), ("renew", GuardOperation.Renew), ("token", GuardOperation.Token),
         ("connect", GuardOperation.Connect), ("sign-in", GuardOperation.SignIn), ("status", GuardOperation.Status),
-        ("sign-out", GuardOperation.SignOut) })
+        ("sign-out", GuardOperation.SignOut), ("cancel", GuardOperation.Cancel), ("confirm", GuardOperation.Confirm),
+        ("challenge", GuardOperation.Challenge), ("approve", GuardOperation.Approve), ("decline", GuardOperation.Decline) })
     {
         var read = GuardMessages.ReadRequest(Bytes($$"""{"version":1,"provider":"chatgpt","operation":"{{name}}"}"""));
         Require(read is { Provider: "chatgpt", Details: null } && read.Operation == operation, name);

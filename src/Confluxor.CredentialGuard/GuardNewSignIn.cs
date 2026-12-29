@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace Confluxor.CredentialGuard;
 
-internal enum NewSignInResult { Done, Failed, AnotherAccount }
+internal enum NewSignInResult { Done, Failed, AnotherAccount, Declined, Ignored } // Ignored: no answer to an open sign-in.
 
 /// <summary>
 /// Signs in with ChatGPT: the address for the browser, the exchange of the returned code, and the check of the returned
@@ -48,21 +48,22 @@ internal sealed class GuardNewSignIn(GuardSignIn kept, TimeProvider clock, Func<
     }
 
     /// <summary>Finishes the sign-in with the address that the browser returned to.</summary>
-    internal async Task<NewSignInResult> CompleteAsync(Uri returned)
+    /// <param name="accept">Keeps the checked sign-in. Without it, the guard's own store does so directly.</param>
+    internal async Task<NewSignInResult> CompleteAsync(Uri returned, Func<GuardSession, int, NewSignInResult>? accept = null)
     {
         Pending mine;
         Dictionary<string, string> answer;
         lock (gate)
         {
             // Any local program can call the return address. A wrong call must not end the owner's sign-in.
-            if (pending is null || Accepted(returned, pending) is not { } fields) return NewSignInResult.Failed;
+            if (pending is null || Accepted(returned, pending) is not { } fields) return NewSignInResult.Ignored;
             (mine, answer, pending) = (pending, fields, null);
         }
-        if (answer.ContainsKey("error")) return NewSignInResult.Failed;
+        if (answer.TryGetValue("error", out var error)) return error == "access_denied" ? NewSignInResult.Declined : NewSignInResult.Failed;
+        // Until the identity proves it, this is only a claim: any local program that saw the link can send one. Only Accept saves it.
         var client = answer.GetValueOrDefault("client_id") ?? mine.Client!;
         try
         {
-            if (mine.Client is null) kept.Issued(client);
             using var exchange = new HttpRequestMessage(HttpMethod.Post, GuardRenewal.Address)
             {
                 Content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -75,10 +76,10 @@ internal sealed class GuardNewSignIn(GuardSignIn kept, TimeProvider clock, Func<
             using var ask = new HttpRequestMessage(HttpMethod.Get, Keys);
             using var keys = await Fetch(ask);
             var now = clock.GetUtcNow();
-            if (Subject(tokens.RootElement.GetProperty("id_token").GetString()!, client, mine.Nonce, keys.RootElement, now) is not { } subject)
+            if (Identity(tokens.RootElement.GetProperty("id_token").GetString()!, client, mine.Nonce, keys.RootElement, now) is not var (subject, email))
                 return NewSignInResult.Failed;
-            var blank = new GuardSession(1, mine.Host, client, subject, "", "", now, now, []);
-            return GuardRenewal.Read(tokens.RootElement, blank, now) is { } session ? kept.Accept(session, mine.Change) : NewSignInResult.Failed;
+            var blank = new GuardSession(1, mine.Host, client, subject, "", "", now, now, [], Email: email);
+            return GuardRenewal.Read(tokens.RootElement, blank, now) is { } session ? (accept ?? ((next, since) => kept.Accept(next, since)))(session, mine.Change) : NewSignInResult.Failed;
         }
         catch (Exception) { return NewSignInResult.Failed; } // An answer that breaks any rule is not a sign-in.
     }
@@ -102,7 +103,7 @@ internal sealed class GuardNewSignIn(GuardSignIn kept, TimeProvider clock, Func<
             GuardSession.Label(client) && (mine.Client ?? client) == client ? fields : null;
     }
 
-    private static string? Subject(string compact, string client, string nonce, JsonElement keys, DateTimeOffset now)
+    private static (string Subject, string Email)? Identity(string compact, string client, string nonce, JsonElement keys, DateTimeOffset now)
     {
         if (compact.Split('.') is not [var first, var second, var third]) return null;
         using var parsedHeader = JsonDocument.Parse(Base64Url.DecodeFromChars(first), Strict);
@@ -123,10 +124,12 @@ internal sealed class GuardNewSignIn(GuardSignIn kept, TimeProvider clock, Func<
         var audience = claims.GetProperty("aud");
         if (audience.ValueKind == JsonValueKind.Array && audience.GetArrayLength() == 1) audience = audience[0];
         var seconds = now.ToUnixTimeSeconds();
-        return Text(claims, "iss") == Issuer && audience.ValueKind == JsonValueKind.String && audience.GetString() == client &&
+        // The owner confirms by this address, so OpenAI must have checked it. The subject stays what identifies the account.
+        return Text(claims, "email") is { } email && claims.TryGetProperty("email_verified", out var verified) &&
+            verified.ValueKind == JsonValueKind.True && Text(claims, "sub") is { } subject && Text(claims, "iss") == Issuer && audience.ValueKind == JsonValueKind.String && audience.GetString() == client &&
             (!claims.TryGetProperty("azp", out var party) || party.GetString() == client) && Text(claims, "nonce") == nonce &&
             claims.GetProperty("exp").GetInt64() > seconds && claims.GetProperty("iat").GetInt64() <= seconds &&
-            (!claims.TryGetProperty("nbf", out var start) || start.GetInt64() <= seconds) ? Text(claims, "sub") : null;
+            (!claims.TryGetProperty("nbf", out var start) || start.GetInt64() <= seconds) ? (subject, email) : null;
     }
 
     private async Task<JsonDocument> Fetch(HttpRequestMessage request)

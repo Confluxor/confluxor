@@ -5,6 +5,9 @@ using System.Text.Json;
 
 namespace Confluxor.CredentialGuard;
 
+/// <summary>When ChatGPT confirmed the model, on both clocks, and for which sign-in (see <see cref="GuardSignIn.IsCurrent"/>).</summary>
+internal sealed record GuardObservation(DateTimeOffset At, long Counter, int SignIn);
+
 /// <summary>
 /// Asks ChatGPT whether the kept sign-in can still use the model. It asks at most once in 15 seconds, and all waiting
 /// requests share the answer. After failures it waits longer.
@@ -18,14 +21,14 @@ internal sealed class GuardModelCheck(GuardSignIn signIn, string model, TimeProv
     private static readonly TimeSpan Between = TimeSpan.FromSeconds(15), LongestWait = TimeSpan.FromMinutes(5);
     private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
 
-    private sealed record Attempt(DateTimeOffset Began, long BeganCounter, int SignIn, TimeSpan Wait, DateTimeOffset? Confirmed);
+    private sealed record Attempt(DateTimeOffset Began, long BeganCounter, int SignIn, TimeSpan Wait, GuardObservation? Confirmed);
 
     private readonly Lock gate = new();
     private Task<Attempt>? running;
     private Attempt? last;
 
     /// <summary>When ChatGPT last confirmed the model for the present sign-in, or null when it did not.</summary>
-    internal async Task<DateTimeOffset?> ObserveAsync(CancellationToken token)
+    internal async Task<GuardObservation?> ObserveAsync(CancellationToken token)
     {
         Task<Attempt> mine;
         lock (gate)
@@ -47,8 +50,8 @@ internal sealed class GuardModelCheck(GuardSignIn signIn, string model, TimeProv
         return clock.GetUtcNow() - attempt.Began >= wait || clock.GetElapsedTime(attempt.BeganCounter) >= wait;
     }
 
-    private DateTimeOffset? Usable(Attempt attempt) =>
-        attempt.Confirmed <= clock.GetUtcNow() && signIn.IsCurrent(attempt.SignIn) ? attempt.Confirmed : null;
+    private GuardObservation? Usable(Attempt attempt) =>
+        attempt.Confirmed?.At <= clock.GetUtcNow() && signIn.IsCurrent(attempt.SignIn) ? attempt.Confirmed : null;
 
     private async Task<Attempt> Ask(Attempt? before)
     {
@@ -57,7 +60,7 @@ internal sealed class GuardModelCheck(GuardSignIn signIn, string model, TimeProv
         var current = await signIn.CurrentAsync();
         var (began, counter) = (clock.GetUtcNow(), clock.GetTimestamp());
         if (current is not var (session, change)) return new(began, counter, 0, TimeSpan.Zero, null);
-        var confirmed = await Confirmed(session) ? clock.GetUtcNow() : (DateTimeOffset?)null;
+        var confirmed = await Confirmed(session) ? new GuardObservation(clock.GetUtcNow(), clock.GetTimestamp(), change) : null;
         var wait = confirmed is null && before is { Confirmed: null } && before.SignIn == change ? before.Wait * 2 : Between;
         var attempt = new Attempt(began, counter, change, wait < LongestWait ? wait : LongestWait, confirmed);
         lock (gate) last = attempt;

@@ -13,7 +13,8 @@ internal sealed record GuardCallers(uint Owner, uint Sender, uint Guard)
     // The owner's account must never receive the access token or the way out. The sender must never manage the sign-in.
     internal static bool MayAsk(GuardCaller caller, GuardOperation operation) => operation switch
     {
-        GuardOperation.Announce or GuardOperation.Renew or GuardOperation.SignIn or GuardOperation.Status or GuardOperation.SignOut =>
+        GuardOperation.Announce or GuardOperation.Renew or GuardOperation.SignIn or GuardOperation.Status or GuardOperation.SignOut or
+            GuardOperation.Cancel or GuardOperation.Confirm or GuardOperation.Challenge or GuardOperation.Approve or GuardOperation.Decline =>
             caller == GuardCaller.Owner,
         GuardOperation.Token or GuardOperation.Connect => caller == GuardCaller.Sender,
         _ => false

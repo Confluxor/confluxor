@@ -96,6 +96,16 @@ internal sealed class GuardExit(GuardAdmission admit, TimeProvider clock, Func<C
         foreach (var call in calls) call.End();
     }
 
+    /// <summary>Waits until no connection to the provider is left.</summary>
+    internal async Task ClosedAsync()
+    {
+        while (true)
+        {
+            lock (gate) if (open.Count == 0) return;
+            await Task.Delay(20);
+        }
+    }
+
     private GuardRefusal? Announce(GuardPermit permit)
     {
         lock (gate)

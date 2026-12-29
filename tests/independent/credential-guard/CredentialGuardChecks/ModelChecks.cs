@@ -18,7 +18,7 @@ internal static class ModelChecks
             using var kept = Kept(Session(left), openAi, out _, clock);
             await body(new(kept, "model-1", clock, openAi.Transport), kept, clock);
         }
-        static Task<DateTimeOffset?> Observe(GuardModelCheck check) => check.ObserveAsync(default).WaitAsync(TimeSpan.FromSeconds(25));
+        static async Task<DateTimeOffset?> Observe(GuardModelCheck check) => (await check.ObserveAsync(default).WaitAsync(TimeSpan.FromSeconds(25)))?.At;
 
         await SignInChecks.Check("a listed model is confirmed with exactly the known request, and the time is when the answer came", () => With(async (check, _, clock) =>
         {
@@ -36,7 +36,8 @@ internal static class ModelChecks
         await SignInChecks.Check("without a sign-in nothing is sent", () => With(async (check, kept, _) =>
         {
             await SignOut(kept);
-            SignInChecks.Require(await Observe(check) is null && openAi.Attempts == 0, "sent");
+            var before = openAi.Attempts; // The sign-out itself asked OpenAI to end the session.
+            SignInChecks.Require(await Observe(check) is null && openAi.Attempts == before && openAi.Requests.Count == 0, "sent");
         }));
         await SignInChecks.Check("a token that is nearly over is renewed first", () => With(async (check, _, _) =>
         {

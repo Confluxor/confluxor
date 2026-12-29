@@ -364,6 +364,19 @@ internal static class ExitChecks
             clock.Elapse(TimeSpan.FromSeconds(15));
             Require(!call.Current, "past the permit");
         });
+        await Check("a call never lasts more than 900 seconds, also when its permit seems to allow more", () =>
+        {
+            var clock = new MovedClock();
+            var call = new GuardCall(Permit(clock.GetUtcNow(), seconds: 2000), clock); // As when the clock was set back after the announcement.
+            for (var i = 0; i < 18; i++)
+            {
+                Require(call.Extend(clock.GetUtcNow().AddSeconds(59)) && call.Current, "ended early");
+                clock.Elapse(TimeSpan.FromSeconds(49));
+            }
+            Require(call.Extend(clock.GetUtcNow().AddSeconds(59)), "ended before 900 seconds");
+            clock.Elapse(TimeSpan.FromSeconds(20));
+            Require(!call.Current, "past 900 seconds");
+        });
         await Check("a call that was over once stays over when the clock is set back", () =>
         {
             foreach (var look in new Func<GuardCall, bool>[] { call => call.Current, call => call.Extend(DateTimeOffset.UtcNow.AddSeconds(100)) })
@@ -400,7 +413,11 @@ internal static class ExitChecks
             await using var first = await guard.Call(Permit(DateTimeOffset.UtcNow), openAi.Certificate);
             await using var second = await guard.Call(Permit(DateTimeOffset.UtcNow), openAi.Certificate);
             var timer = Stopwatch.StartNew();
+            var closed = guard.Exit.ClosedAsync();
+            await Task.Delay(100);
+            Require(!closed.IsCompleted, "said to be closed while calls are open");
             guard.Exit.CloseAll();
+            await closed.WaitAsync(TimeSpan.FromSeconds(5));
             Require(await Ended(first.Tls!) && await Ended(second.Tls!) && timer.Elapsed < TimeSpan.FromMilliseconds(800), "took " + timer.Elapsed);
             await Until(() => openAi.Open == 0, "still open at OpenAI");
         });

@@ -4,9 +4,9 @@ using System.Text.Unicode;
 
 namespace Confluxor.CredentialGuard;
 
-internal enum GuardOperation { Announce, Renew, Token, Connect, SignIn, Status, SignOut }
+internal enum GuardOperation { Announce, Renew, Token, Connect, SignIn, Status, SignOut, Cancel, Confirm, Challenge, Approve, Decline }
 
-internal enum GuardRefusal { InvalidRequest, NotPermitted, Busy, Unavailable }
+internal enum GuardRefusal { InvalidRequest, NotPermitted, Busy, Unavailable, Outdated, Conflict }
 
 internal sealed record GuardRequest(string Provider, GuardOperation Operation, JsonElement? Details = null);
 
@@ -32,13 +32,16 @@ internal static class GuardMessages
     private static readonly (string Name, GuardOperation Operation)[] Operations =
     [
         ("announce", GuardOperation.Announce), ("renew", GuardOperation.Renew), ("token", GuardOperation.Token), ("connect", GuardOperation.Connect),
-        ("sign-in", GuardOperation.SignIn), ("status", GuardOperation.Status), ("sign-out", GuardOperation.SignOut)
+        ("sign-in", GuardOperation.SignIn), ("status", GuardOperation.Status), ("sign-out", GuardOperation.SignOut),
+        ("cancel", GuardOperation.Cancel), ("confirm", GuardOperation.Confirm), ("challenge", GuardOperation.Challenge),
+        ("approve", GuardOperation.Approve), ("decline", GuardOperation.Decline)
     ];
 
     private static readonly (string Name, GuardRefusal Refusal)[] Refusals =
     [
         ("invalid-request", GuardRefusal.InvalidRequest), ("not-permitted", GuardRefusal.NotPermitted),
-        ("busy", GuardRefusal.Busy), ("unavailable", GuardRefusal.Unavailable)
+        ("busy", GuardRefusal.Busy), ("unavailable", GuardRefusal.Unavailable),
+        ("outdated", GuardRefusal.Outdated), ("conflict", GuardRefusal.Conflict)
     ];
 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.General)
@@ -78,6 +81,13 @@ internal static class GuardMessages
     // A missing field is Undefined. A field that says null is not the same and is refused.
     private static bool ObjectOrNothing(JsonElement details) => details.ValueKind is JsonValueKind.Undefined or JsonValueKind.Object;
     private static JsonElement? Given(JsonElement details) => details.ValueKind == JsonValueKind.Undefined ? null : details;
+
+    /// <summary>A request's details in exactly the given form, or null.</summary>
+    internal static T? Details<T>(JsonElement? details) where T : class
+    {
+        try { return details?.Deserialize<T>(Json); }
+        catch (JsonException) { return null; }
+    }
 
     private static T? Read<T>(ReadOnlySpan<byte> message) where T : class
     {
