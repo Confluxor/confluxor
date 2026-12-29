@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, record, rows, sameId, scopedRequest, utcTimestamp, uuid, workspacePath } from '../api';
-import { ownerRegistrationAvailable, signIn } from '../auth';
+import { ownerRegistrationAvailable, signIn, type OwnerAction } from '../auth';
 import { useScope } from '../session';
 import { Feedback, Panel, Table } from '../ui';
 import { downloadGovernancePage } from './governance-download';
@@ -24,23 +24,28 @@ export function exceptionHistory(raw: unknown, workspace: string, grant: string)
   return { workspace, grant, rows: decisions, source, nextAfter: page.nextAfter };
 }
 
-export function ExceptionHistory({ workspace }: { workspace: string }) {
+export function ExceptionHistory({ workspace, resume }: {
+  workspace: string; resume?: Extract<OwnerAction, { purpose: 'exception' }>;
+}) {
   const { signal: lifetime } = useScope();
-  const [available, setAvailable] = useState<boolean | null>(null);
-  const [grant, setGrant] = useState('');
+  const [available, setAvailable] = useState<boolean | null>(resume ? false : null);
+  const [grant, setGrant] = useState(resume?.grant ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const [page, setPage] = useState<ReturnType<typeof exceptionHistory>>();
   const active = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (resume) return () => active.current?.abort();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, lifetime]);
     void ownerRegistrationAvailable(signal, 'exception').then(native => {
       if (!signal.aborted) setAvailable(native);
     }).catch(() => undefined);
     return () => { controller.abort(); active.current?.abort(); };
-  }, [lifetime]);
+  }, [lifetime, resume]);
+  // Continue the exact read whose owner redirect just completed, using its one-use proof.
+  useEffect(() => { if (resume) void load(resume.after); }, []);
 
   async function load(after?: string) {
     const selected = grant.trim().toLowerCase();
@@ -53,7 +58,8 @@ export function ExceptionHistory({ workspace }: { workspace: string }) {
     setError(undefined);
     let revoke: (() => Promise<void>) | undefined;
     try {
-      const proof = await signIn(signal, 'exception', available === true);
+      const proof = await signIn(signal, 'exception', available === true, undefined,
+        { purpose: 'exception', workspace, grant: selected, after });
       if (!proof) return;
       revoke = proof.revoke;
       const request = scopedRequest(proof.secret, signal, () => undefined);

@@ -14,6 +14,7 @@ const actor = '00000000-0000-0000-0000-000000000003';
 const task = '00000000-0000-0000-0000-000000000004';
 const run = '00000000-0000-0000-0000-000000000005';
 const proof = 'a'.repeat(64);
+const issuer = 'https://issuer.test';
 const origin = 'https://console.test';
 const base = '/api/v1/workspaces/' + first;
 const path = base + '/backlog/' + task + '/runs/' + run;
@@ -27,9 +28,26 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
 
+const startSignIn = auth.signIn;
+/** Runs the real redirect, callback and code exchange. Only the browser navigation is simulated. */
 function oauth(expiresIn = 600, canReadIdentity = true) {
-  vi.spyOn(auth,'signIn').mockResolvedValue({secret:'fixture-secret',expires:Date.now()+expiresIn*1000,canReadIdentity});
-  return (url: string) => url.endsWith('/identity') ? json({principalId:actor}) : undefined;
+  vi.spyOn(auth,'signIn').mockImplementation(async (signal,purpose = 'session',native = false) => {
+    let target = '';
+    const completed = await startSignIn(signal,purpose,native,url => { target = url; });
+    if (completed) return completed;
+    history.replaceState(null,'','/console/callback?code=fixture-code&state='+new URL(target).searchParams.get('state'));
+    const { ok, returnTo } = await auth.callback();
+    history.replaceState(null,'',returnTo);
+    if (!ok) throw new Error('Fixture sign-in failed');
+    return auth.takeCompletedSignIn(purpose) ?? null;
+  });
+  return (url: string) => {
+    if (url.endsWith('/registration')) return json({issuer,discovery:issuer+'/metadata',authorizationEndpoint:issuer+'/authorize',tokenEndpoint:issuer+'/token',
+      redirectUri:origin+'/console/callback',clientId:'synthetic',resource:'urn:confluxor',resourceParameter:'resource',scope:canReadIdentity ? 'identity:read workspace:read' : 'workspace:read'});
+    if (url.endsWith('/metadata')) return json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',code_challenge_methods_supported:['S256']});
+    if (url.endsWith('/token')) return json({token_type:'bearer',access_token:'fixture-secret',expires_in:expiresIn});
+    if (url.endsWith('/identity')) return json({principalId:actor});
+  };
 }
 it('legacy platform entry shares sign-in and cannot materialize instance authority', async () => {
   history.replaceState(null,'','/console/platform/configuration');
@@ -84,7 +102,7 @@ it('switches modes with one identity and revalidates authority before remounting
   await screen.findByRole('heading',{name:'Workspace administration denied'});
   expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
   expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/membership'))).toHaveLength(3);
-  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(0);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
 });
 it('clears tenant data when a concealed refusal is confirmed by the membership endpoint', async () => {
   history.replaceState(null,'','/console/user/'+first+'/tasks');
@@ -178,7 +196,7 @@ it.each([401,403,404])('keeps a signed-in workspace member out of Admin after a 
   expect(screen.queryByRole('heading',{name:'System settings'})).toBeNull();
   fireEvent.click(screen.getByRole('link',{name:'User mode'}));
   await screen.findByRole('heading',{name:'Engineering overview'});
-  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(0);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
 });
 
 it('opens a provisioned workspace and makes an invited principal accept the recorded revision before User content', async () => {
@@ -257,7 +275,7 @@ it('expires a verified session locally and removes workspace data without a seco
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Session expired'), { timeout:2_000 });
   expect(screen.queryByText('Expiring fixture task')).toBeNull();
   expect(screen.getByRole('button',{name:'Sign in'})).toBeTruthy();
-  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(0);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
 });
 
 it('reconciles the existing exact draft after an unavailable publication response without publishing again', async () => {

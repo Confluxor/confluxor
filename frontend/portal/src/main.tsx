@@ -14,7 +14,7 @@ async function start() {
   }
   const result = await callback();
   history.replaceState(null, '', result.returnTo);
-  root.render(<App callbackError={!result.ok} />);
+  root.render(<App callbackError={!result.ok} ownerAction={result.ownerAction} />);
 }
 
 void start();

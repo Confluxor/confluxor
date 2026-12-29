@@ -71,6 +71,7 @@ async function withDashboard(browser: Browser, f: Fixture, area: 'overview' | 'u
       return page.url();
     });
     const authUrl = new URL(authorization);
+    expect(authUrl.origin).toBe(f.issuer.origin);
     expect(authUrl.pathname).toBe(f.issuer.pathname + '/protocol/openid-connect/auth');
     expect(authUrl.searchParams.get('redirect_uri')).toBe(f.management.origin + '/console/callback');
     expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');

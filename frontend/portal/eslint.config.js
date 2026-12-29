@@ -5,7 +5,7 @@ export default [
   { files: ['**/*.{ts,tsx}'], rules: {
     'no-eval': 'error', 'no-implied-eval': 'error',
     'no-restricted-syntax': ['error', "JSXAttribute[name.name='dangerouslySetInnerHTML']",
-      "MemberExpression[property.name='localStorage']", "MemberExpression[property.name='sessionStorage']"],
+      "Identifier[name='localStorage']", "Identifier[name='sessionStorage']"],
   } },
-  { files: ['tests/**/*.ts'], rules: { 'no-restricted-syntax': 'off' } },
+  { files: ['tests/**/*.{ts,tsx}'], rules: { 'no-restricted-syntax': 'off' } },
 ];

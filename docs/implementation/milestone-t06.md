@@ -32,7 +32,11 @@ denied and transport outcomes have explicit nonzero statuses.
 The optional team portal uses a pinned public registration and Authorization Code
 Flow with PKCE S256 through a full-page redirect. State and verifier are kept in
 tab-scoped session storage and consumed at the callback; the access token stays
-in memory. The callback returns only to a same-origin portal path. Browser sign-in
+in memory. Owner reauthentication also stores its non-secret pending request: the
+expected principal, workspace name and operation ID, or the exception grant and
+cursor. The callback continues that request with the in-memory owner proof. The
+ordinary session ends at the redirect, so the user signs in again afterwards.
+The callback returns only to a same-origin portal path. Browser sign-in
 requires deployment-specific issuer CORS and approved callback registration.
 Configuring public endpoints does not establish live acceptance. Issue #85 replaces
 the popup callback relay while preserving normal, owner-bootstrap and owner-exception

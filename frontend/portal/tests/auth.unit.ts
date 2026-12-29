@@ -1,6 +1,6 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callback, setCurrentSignInSession, signIn, takeCompletedSignIn } from '../src/auth';
+import { callback, signIn, takeCompletedSignIn } from '../src/auth';
 
 const origin = 'https://console.test';
 const registration = { issuer:'https://issuer.test', discovery:'https://issuer.test/meta',
@@ -26,7 +26,6 @@ function transaction(overrides: Record<string, unknown> = {}) {
 beforeEach(() => { vi.stubGlobal('crypto',webcrypto); sessionStorage.clear(); history.replaceState(null,'','/console/user/workspace/tasks?filter=open#row'); });
 afterEach(() => {
   for (const purpose of ['session','bootstrap','exception'] as const) takeCompletedSignIn(purpose);
-  setCurrentSignInSession(undefined);
   vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState(null,'','/');
 });
 
@@ -98,20 +97,57 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
       sessionStorage.clear(); vi.restoreAllMocks();
     }
   });
-  it('restores the existing session and keeps owner proof in memory across a full-page owner redirect', async () => {
+  it('stores only the non-secret owner action and keeps owner proof in memory across the redirect', async () => {
     const ownerRegistration = { ...registration,scope:'installation:bootstrap',clientId:'fixture-owner',resource:'urn:owner',authenticationContext:'urn:assurance:owner' };
-    const active = {secret:'active-session-token',expires:Date.now()+60_000,canReadIdentity:true};
-    setCurrentSignInSession(active);
+    const principal = '00000000-0000-0000-0000-000000000001';
+    const ownerAction = { purpose:'bootstrap',principal,create:true,
+      intent:{operation:'00000000-0000-0000-0000-000000000002',displayName:'Café',expectedRevision:0,expectedOwner:principal} } as const;
     const redirect = vi.fn();
+    responseSequence(registration,metadata,secret);
+    transaction(); setCallback('s'.repeat(43));
+    await callback();
+    expect(takeCompletedSignIn('session')).toMatchObject({secret:secret.access_token});
     responseSequence(ownerRegistration,metadata,ownerRegistration,metadata,{...secret,scope:'installation:bootstrap'});
-    await expect(signIn(new AbortController().signal,'bootstrap',false,redirect)).resolves.toBeNull();
+    await expect(signIn(new AbortController().signal,'bootstrap',false,redirect,ownerAction)).resolves.toBeNull();
     const state = new URL(redirect.mock.calls[0]![0]!).searchParams.get('state')!;
-    expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toMatchObject({resumeSession:active});
+    const stored = sessionStorage.getItem(pendingKey)!;
+    expect(Object.keys(JSON.parse(stored)).sort()).toEqual(['createdAt','ownerAction','purpose','returnTo','state','verifier']);
+    expect(JSON.parse(stored).ownerAction).toEqual(ownerAction);
+    expect(stored).not.toContain(secret.access_token);
     setCallback(state);
-    await expect(callback()).resolves.toMatchObject({ok:true});
-    expect(sessionStorage.getItem(pendingKey)).toBeNull();
-    expect(takeCompletedSignIn('session')).toEqual(active);
+    await expect(callback()).resolves.toMatchObject({ok:true,ownerAction});
+    expect(sessionStorage.length).toBe(0);
+    expect(takeCompletedSignIn('session')).toBeUndefined();
     expect(takeCompletedSignIn('bootstrap')).toMatchObject({secret:secret.access_token,canReadIdentity:false});
+  });
+  it.each([undefined,{purpose:'exception'},{purpose:'bootstrap',principal:'bad',create:false},
+    {purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:true},
+  ])('refuses an owner callback with an unusable action before exchanging the code %#', async ownerAction => {
+    transaction({purpose:'bootstrap',ownerAction}); setCallback('s'.repeat(43));
+    const fetch = vi.spyOn(globalThis,'fetch');
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('refuses an owner proof that is already expired', async () => {
+    transaction({purpose:'bootstrap',ownerAction:{purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:false}});
+    setCallback('s'.repeat(43));
+    const ownerRegistration = { ...registration,scope:'installation:bootstrap',authenticationContext:'owner' };
+    responseSequence(ownerRegistration,metadata,{...secret,expires_in:0});
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(takeCompletedSignIn('bootstrap')).toBeUndefined();
+  });
+  it.each([{ token_type:'Basic' }, { access_token:null }, { access_token:'invalid header\n' }, { access_token:'x'.repeat(8186) }])('rejects unsafe token responses %#', async revision => {
+    transaction(); setCallback('s'.repeat(43));
+    const fetch = responseSequence(registration,metadata,{ ...secret,...revision });
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(takeCompletedSignIn('session')).toBeUndefined();
+  });
+  it('supports a token with no advertised expiry and no identity scope', async () => {
+    transaction(); setCallback('s'.repeat(43));
+    responseSequence({ ...registration,scope:'workspace:read' },metadata,{ ...secret,expires_in:null });
+    await expect(callback()).resolves.toMatchObject({ok:true});
+    expect(takeCompletedSignIn('session')).toMatchObject({expires:null,canReadIdentity:false});
   });
   it('ignores an external return target and completes only at the portal root', async () => {
     const fetch = responseSequence(registration,metadata,secret);
@@ -161,5 +197,24 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     await expect(callback()).resolves.toEqual({ok:false,returnTo:'/console'});
     expect(location.search).toBe('');
     expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  });
+});
+
+describe('fresh owner proof', () => {
+  const ownerRegistration = { ...registration,scope:'installation:bootstrap',clientId:'fixture-owner',resource:'urn:owner',authenticationContext:'urn:assurance:owner' };
+  const ownerAction = { purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:false } as const;
+  it.each([{ scope:'identity:read' }, { authenticationContext:'a b' }, { authenticationContext:'' }, { authenticationContext:'z'.repeat(513) }])('rejects alternate owner authority %#', async change => {
+    const redirect = vi.fn();
+    responseSequence({ ...ownerRegistration,...change },metadata);
+    await expect(signIn(new AbortController().signal,'bootstrap',false,redirect,ownerAction)).rejects.toThrow('Sign-in failed');
+    expect(redirect).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  });
+  it('rejects a bootstrap token returned with different scopes', async () => {
+    transaction({purpose:'bootstrap',ownerAction}); setCallback('s'.repeat(43));
+    const fetch = responseSequence(ownerRegistration,metadata,{ ...secret,scope:'installation:bootstrap workspace:admin' });
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(takeCompletedSignIn('bootstrap')).toBeUndefined();
   });
 });

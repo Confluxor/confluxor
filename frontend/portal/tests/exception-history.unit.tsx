@@ -50,5 +50,6 @@ it('uses fresh owner authorization for each page, exports ordered redacted JSON,
   await screen.findByRole('alert');
   expect(screen.queryByRole('table')).toBeNull();
   expect(signIn).toHaveBeenCalledTimes(2);
-  expect(signIn).toHaveBeenLastCalledWith(expect.any(AbortSignal), 'exception', false);
+  expect(signIn).toHaveBeenLastCalledWith(expect.any(AbortSignal), 'exception', false, undefined,
+    {purpose: 'exception', workspace, grant, after: cursor});
 });

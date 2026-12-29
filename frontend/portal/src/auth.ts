@@ -40,11 +40,17 @@ function ownerContext(config: ReturnType<typeof record>, purpose: OwnerPurpose) 
 
 type SignInPurpose = 'session' | OwnerPurpose;
 export type SignInResult = { secret: string; expires: number | null; canReadIdentity: boolean; revoke?: () => Promise<void> };
-type SessionResume = Pick<SignInResult, 'secret' | 'expires' | 'canReadIdentity'>;
-type PendingSignIn = { state: string; verifier: string; purpose: SignInPurpose; returnTo: string; createdAt: number; resumeSession?: SessionResume };
+export type SetupIntent = { operation: string; displayName: string; expectedRevision: 0; expectedOwner: string };
+/** The non-secret owner request that continues after its full-page redirect. It must never carry a credential. */
+export type OwnerAction =
+  { purpose: 'bootstrap'; principal: string; create: boolean; intent?: SetupIntent } |
+  { purpose: 'exception'; workspace: string; grant: string; after?: string };
+type PendingSignIn = { state: string; verifier: string; purpose: SignInPurpose; returnTo: string; createdAt: number; ownerAction?: OwnerAction };
 const pendingSignInKey = 'confluxor.portal.sign-in.v1';
 const completedSignIns = new Map<SignInPurpose, SignInResult>();
-let currentSession: SignInResult | undefined;
+// Only the one-use redirect transaction may use tab storage. Access tokens stay in memory.
+// eslint-disable-next-line no-restricted-syntax
+const transactionStore = () => sessionStorage;
 const localIdentityPath = '/api/v1/local-identity';
 export const isLocalIdentityOrigin = () => location.protocol === 'https:' && location.hostname === '127.0.0.1';
 
@@ -131,8 +137,27 @@ export function takeCompletedSignIn(purpose: SignInPurpose): SignInResult | unde
   return result && (result.expires === null || result.expires > Date.now()) ? result : undefined;
 }
 
-export function setCurrentSignInSession(session: SignInResult | undefined) {
-  currentSession = session;
+/** Ends every unused sign-in result, so later owner actions need a fresh owner sign-in. */
+export function discardCompletedSignIns() {
+  completedSignIns.clear();
+}
+
+function storedOwnerAction(purpose: OwnerPurpose, value: unknown): OwnerAction {
+  const action = record(value);
+  if (action.purpose !== purpose) throw new Error('Invalid owner action');
+  if (purpose === 'exception') {
+    const { workspace, grant, after } = action;
+    if (!uuid(workspace) || !uuid(grant) || after !== undefined && (typeof after !== 'string' || after.length > 128))
+      throw new Error('Invalid owner action');
+    return { purpose, workspace, grant, after };
+  }
+  const { principal: owner, create } = action;
+  if (!uuid(owner) || typeof create !== 'boolean' || create && action.intent === undefined) throw new Error('Invalid owner action');
+  if (action.intent === undefined) return { purpose, principal: owner, create };
+  const { operation, displayName, expectedRevision, expectedOwner } = record(action.intent);
+  if (!uuid(operation) || typeof displayName !== 'string' || !displayName || displayName.length > 128 ||
+      expectedRevision !== 0 || !sameId(expectedOwner, owner)) throw new Error('Invalid owner action');
+  return { purpose, principal: owner, create, intent: { operation, displayName, expectedRevision, expectedOwner: owner } };
 }
 
 function returnTarget(value: unknown): string | null {
@@ -188,18 +213,18 @@ async function exchangeCode(signal: AbortSignal, purpose: SignInPurpose, code: s
       ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };
 }
 
-export async function callback(): Promise<{ ok: boolean; returnTo: string }> {
+export async function callback(): Promise<{ ok: boolean; returnTo: string; ownerAction?: OwnerAction }> {
   const url = new URL(location.href);
   history.replaceState(null, '', '/console/callback');
   let pending: PendingSignIn | null = null;
   try {
-    const serialized = sessionStorage.getItem(pendingSignInKey);
-    sessionStorage.removeItem(pendingSignInKey);
+    const serialized = transactionStore().getItem(pendingSignInKey);
+    transactionStore().removeItem(pendingSignInKey);
     if (serialized) {
       const parsed: unknown = JSON.parse(serialized);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) pending = parsed as PendingSignIn;
     }
-  } catch { try { sessionStorage.removeItem(pendingSignInKey); } catch { /* Storage may be unavailable. */ } }
+  } catch { try { transactionStore().removeItem(pendingSignInKey); } catch { /* Storage may be unavailable. */ } }
   const returnTo = returnTarget(pending?.returnTo) ?? '/console';
   try {
     const code = url.searchParams.get('code');
@@ -210,16 +235,12 @@ export async function callback(): Promise<{ ok: boolean; returnTo: string }> {
       !/^[\w-]{43}$/.test(pending.verifier) || !['session', 'bootstrap', 'exception'].includes(pending.purpose) ||
       !Number.isSafeInteger(pending.createdAt) || Date.now() - pending.createdAt > 600_000 || Date.now() < pending.createdAt)
       throw new Error('Invalid callback');
+    const ownerAction = pending.purpose === 'session' ? undefined : storedOwnerAction(pending.purpose, pending.ownerAction);
     const result = await exchangeCode(new AbortController().signal, pending.purpose, code, pending.verifier);
+    // An already expired owner proof would immediately redirect again when its action continues.
+    if (ownerAction && result.expires !== null && result.expires <= Date.now()) throw new Error('Expired owner proof');
     completedSignIns.set(pending.purpose, result);
-    const resume = pending.resumeSession;
-    if (resume && typeof resume.secret === 'string' && resume.secret.length <= 8185 &&
-        /^[A-Za-z0-9._~+/-]+={0,8}$/.test(resume.secret) &&
-        (resume.expires === null || typeof resume.expires === 'number' && Number.isSafeInteger(resume.expires) && resume.expires > Date.now()) &&
-        typeof resume.canReadIdentity === 'boolean') {
-      completedSignIns.set('session', { ...resume });
-    }
-    return { ok: true, returnTo };
+    return { ok: true, returnTo, ownerAction };
   } catch {
     completedSignIns.clear();
     return { ok: false, returnTo };
@@ -227,7 +248,7 @@ export async function callback(): Promise<{ ok: boolean; returnTo: string }> {
 }
 
 export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'session', native = false,
-  redirect: (url: string) => void = url => location.assign(url)): Promise<SignInResult | null> {
+  redirect: (url: string) => void = url => location.assign(url), ownerAction?: OwnerAction): Promise<SignInResult | null> {
   if (native) return localSignIn(signal, purpose);
   const completed = takeCompletedSignIn(purpose);
   if (completed) return completed;
@@ -250,10 +271,8 @@ export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'sess
     signal.throwIfAborted();
     const pending: PendingSignIn = { state, verifier, purpose,
       returnTo: returnTarget(location.pathname + location.search + location.hash) ?? '/console', createdAt: Date.now(),
-      ...(purpose !== 'session' && currentSession ? { resumeSession: {
-        secret: currentSession.secret, expires: currentSession.expires, canReadIdentity: currentSession.canReadIdentity,
-      } } : {}) };
-    sessionStorage.setItem(pendingSignInKey, JSON.stringify(pending));
+      ...(ownerAction ? { ownerAction } : {}) };
+    transactionStore().setItem(pendingSignInKey, JSON.stringify(pending));
     savedState = state;
     signal.throwIfAborted();
     redirect(authorization.href);
@@ -261,8 +280,8 @@ export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'sess
   } catch (error) {
     if (savedState) {
       try {
-        const stored = JSON.parse(sessionStorage.getItem(pendingSignInKey) ?? 'null') as { state?: unknown } | null;
-        if (stored?.state === savedState) sessionStorage.removeItem(pendingSignInKey);
+        const stored = JSON.parse(transactionStore().getItem(pendingSignInKey) ?? 'null') as { state?: unknown } | null;
+        if (stored?.state === savedState) transactionStore().removeItem(pendingSignInKey);
       } catch { /* The transaction remains tab-scoped if storage becomes unavailable. */ }
     }
     if (signal.aborted) throw error;
