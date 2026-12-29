@@ -90,8 +90,9 @@ Start them again afterwards with `local start`. To remove the macOS runtime, run
 `/Applications/Confluxor/uninstall-confluxor.command`; it keeps local data. Both
 handle one macOS account only: the installer acts for the user at the console and
 the uninstaller for the user who runs it. Stop Confluxor in every other logged-in
-account first. A profile of another installation that only has its database
-running cannot be told apart, so it is stopped too.
+account first. The database does not run from an installation, so the Worker's
+launch file of its profile tells which installation it belongs to; a database
+without that file is treated as this installation's.
 
 Stop and remove only the enrolled application service, then remove the binary
 directories or uninstall the corresponding Windows/Debian package. For macOS

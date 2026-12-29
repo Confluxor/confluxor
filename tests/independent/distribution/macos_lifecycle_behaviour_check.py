@@ -28,8 +28,10 @@ def preinstall_text():
 class Host:
     """A temporary installation whose host and launchd are small shell scripts."""
 
-    def __init__(self, base, jobs, stop_status=0, stop_keeps=False, list_status=0):
+    def __init__(self, base, jobs, stop_status=0, stop_keeps=False, list_status=0, recorded=False):
         self.base = base
+        self.users = base / "users"
+        self.users.write_text("")
         self.installed = base / "Applications/Confluxor"
         (self.installed / "host").mkdir(parents=True)
         self.jobs = base / "jobs"
@@ -46,10 +48,20 @@ class Host:
             return f"{other if label.startswith(foreign) else self.installed}/Confluxor.Worker"
 
         self.jobs.write_text("".join(f"{label} {program(label)}\n" for label in jobs))
+        for label in jobs:
+            folder = base / "state" / label.rsplit(".", 1)[0] / "profile"
+            folder.mkdir(parents=True, exist_ok=True)
+            if recorded:
+                # What a start leaves beside every job: the program the Worker was started from.
+                worker = label.rsplit(".", 1)[0] + ".management"
+                (folder / f"{worker}.plist").write_text(
+                    f"<array>\n  <string>{program(worker)}</string>\n  <string>manage</string>\n</array>\n")
         self.program("launchctl", f"""
 if [[ $1 == asuser ]]; then shift 2; exec "$@"; fi
 if [[ $2 == */*/* ]]; then
     line="$(grep "^${{2##*/}} " "{self.jobs}")" || exit 113
+    label="${{2##*/}}"
+    printf '\\tpath = %s\\n' "{base}/state/${{label%.*}}/profile/$label.plist"
     printf '\\tprogram = %s\\n' "${{line#* }}"
 else
     [[ {list_status} == 0 ]] || exit {list_status}
@@ -57,11 +69,11 @@ else
 fi
 """)
         self.program("sudo", """
-while [[ $1 == -* ]]; do if [[ $1 == -u ]]; then shift; fi; shift; done
+while [[ $1 == -* ]]; do if [[ $1 == -u ]]; then echo "$2" >> "USERS"; shift; fi; shift; done
 if [[ $1 == /bin/rm ]]; then echo "$*" >> "REMOVED"; exit 0; fi
 case $1 in /usr/sbin/pkgutil) exit 0 ;; esac
 exec "$@"
-""".replace("REMOVED", str(self.removed)))
+""".replace("REMOVED", str(self.removed)).replace("USERS", str(self.users)))
         self.program("stat", "echo tester")
         self.program("id", "echo 501")
         self.program("uname", "echo 'Darwin arm64'")
@@ -176,6 +188,30 @@ class MacLifecycleBehaviourTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual([], host.stopped())
                 self.assertEqual([OTHER, OTHER_DATABASE], host.left())
+
+    def test_a_lone_database_of_another_installation_is_left_running(self):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host([OTHER_DATABASE], recorded=True)
+                result = host.run(text, answer)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual([], host.stopped())
+                self.assertEqual([OTHER_DATABASE], host.left())
+
+    def test_a_lone_database_of_this_installation_is_stopped(self):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host([NAMED_DATABASE, OTHER_DATABASE], recorded=True)
+                result = host.run(text, answer)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(["local --profile second stop"], host.stopped())
+                self.assertEqual([OTHER_DATABASE], host.left())
+
+    def test_the_installer_stops_services_as_the_console_user(self):
+        host = self.host([DEFAULT])
+        result = host.run(preinstall_text())
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["tester"], host.users.read_text().splitlines())
 
 
 if __name__ == "__main__":

@@ -185,10 +185,18 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(f"io.github.mmeshref.confluxor.{product}", package_info.get("identifier"))
             self.assertEqual("0.7.1", package_info.get("version"))
             scripts = package_info.find("scripts")
+            shipped = sorted(path.name for path in (component / "Scripts").glob("*"))
             if product == "cli":
                 self.assertIsNone(scripts)
+                self.assertEqual([], shipped)
             else:
-                self.assertEqual("./preinstall", scripts.find("preinstall").get("file"))
+                # Only the script that stops the running service is permitted.
+                self.assertEqual([("preinstall", "./preinstall")],
+                                 [(script.tag, script.get("file")) for script in scripts])
+                # A Mac can store the file's extended attributes beside it; that is not a script.
+                self.assertEqual(["preinstall"], [name for name in shipped if name != "._preinstall"])
+                self.assertEqual(INSTALLERS.macos_runtime_preinstall(),
+                                 (component / "Scripts/preinstall").read_text(encoding="utf-8"))
             if product == "cli":
                 self.assertIn("./private/etc/paths.d/confluxor-cli", files)
                 self.assertNotIn("onboarding.html", files)

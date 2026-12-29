@@ -37,16 +37,23 @@ profile_of() {
     if [[ $1 == org.confluxor.local.named.* ]]; then printf '%s\n' "${name#named.}"; else printf 'default\n'; fi
 }
 # The loaded jobs of this installation's profiles. A profile belongs to another
-# installation when its Worker or a sender runs from somewhere else. A profile that
-# only has its database loaded cannot be told apart, so it counts as this one.
+# installation when its Worker or a sender runs from somewhere else. The database
+# does not run from an installation, so the Worker's launch file beside its own tells
+# which one it belongs to. Without that file it counts as this one.
 installed_jobs() {
-    local listing label details loaded="" foreign=" "
+    local listing label details record loaded="" foreign=" "
     listing="$(/bin/launchctl print "gui/$UID")" || return 1
     while IFS= read -r label; do
         [[ -n $label ]] || continue
         details="$(/bin/launchctl print "gui/$UID/$label" 2>/dev/null)" || continue
         loaded="$loaded$label"$'\n'
-        [[ $label == *.postgres ]] || grep -qF "program = $root/" <<<"$details" || foreign="$foreign$(profile_of "$label") "
+        if [[ $label == *.postgres ]]; then
+            record="$(sed -n 's/^[[:space:]]*path = //p' <<<"$details")"
+            record="${record%.postgres.plist}.management.plist"
+            [[ ! -f $record ]] || grep -qF "<string>$root/" "$record" || foreign="$foreign$(profile_of "$label") "
+        else
+            grep -qF "program = $root/" <<<"$details" || foreign="$foreign$(profile_of "$label") "
+        fi
     done < <(grep -oE 'org\.confluxor\.local(\.named\.[^[:space:]]+)?\.(management|postgres|sender-metered|sender-subscription)' <<<"$listing" | sort -u)
     while IFS= read -r label; do
         [[ -z $label || $foreign == *" $(profile_of "$label") "* ]] || printf '%s\n' "$label"
