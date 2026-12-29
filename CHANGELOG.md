@@ -4,6 +4,8 @@
 
 - Add `ox_curl_transfer_connected_v1` to the native HTTPS bridge (Issue #55): one request to `api.openai.com` over a private Unix socket that the caller has already connected, with the existing TLS 1.3, hybrid key exchange, certificate, name and revocation checks. The caller keeps and closes its socket; the function works on its own copy and ends the connection. Existing exports behave as before and nothing calls the new one yet. The bridge's pinned digest changes when it is rebuilt.
 
+- Extend the native identity helper with the owner's ChatGPT approvals (Issue #55): a separate Secure Enclave key, a signed answer to the guard's short challenge, and a sign-in link that goes only to the browser. The existing commands are unchanged. No guard accepts these approvals yet, and the real Touch ID prompt is not tested yet. [Format](docs/implementation/personal-owner-approval-v1.md)
+
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
 - Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
