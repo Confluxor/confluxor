@@ -18,7 +18,7 @@ internal sealed partial class ConsolePortal
     private readonly string policy;
 
     internal ConsolePortal(string directory, string? registrationPath, string origin, string? configuredPublicOrigin,
-        string? ownerPath = null, OwnerReauthentication? owner = null)
+        string? ownerPath = null, OwnerReauthentication? owner = null, ManagementIdentity? identity = null)
     {
         if (!Path.IsPathFullyQualified(directory))
             throw new InvalidOperationException("The console asset directory must be absolute.");
@@ -57,19 +57,24 @@ internal sealed partial class ConsolePortal
         if (registrationPath is not null)
         {
             registration = ReadRegistration(registrationPath);
+            if (identity is not null) registration = identity.AdaptPortalRegistration(registration);
             policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback") + "; object-src 'none'";
         }
         if (ownerPath is not null)
         {
-            var value = ReadRegistration(ownerPath);
+            var configured = ReadRegistration(ownerPath);
+            var value = identity?.AdaptPortalRegistration(configured) ?? configured;
+            var ownerScope = value.ScopeMappings is { } mappings ? mappings.GetValueOrDefault(value.Scope) : value.Scope;
             if (registration is null || owner is null || value.ClientId == registration.ClientId ||
                 value.ClientId != owner.Client || value.Issuer != owner.Issuer || value.Resource != owner.Resource ||
-                value.Scope != "installation:bootstrap")
+                ownerScope != "installation:bootstrap")
                 throw new InvalidOperationException("The public owner registration requires the separately enrolled first-owner client.");
             var node = JsonSerializer.SerializeToNode(value, TeamPortalJson.Default.TeamPortalRegistration)!.AsObject();
             node["authenticationContext"] = owner.AuthenticationContext;
             ownerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
-            node["scope"] = "governance:exception";
+            node["scope"] = value.ScopeMappings is { } exceptionMappings
+                ? ApiScopeMappings.ToProviderScope("governance:exception", exceptionMappings)
+                : "governance:exception";
             exceptionOwnerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
             policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback", value) + "; object-src 'none'";
         }
@@ -80,6 +85,8 @@ internal sealed partial class ConsolePortal
             var value = JsonSerializer.Deserialize(Read(new FileInfo(path), 16_384), TeamPortalJson.Default.TeamPortalRegistration);
             if (value == null || value.RedirectUri != publicOrigin + "/console/callback")
                 throw new InvalidOperationException("The console callback must exactly match the configured public origin.");
+            if (value.ScopeMappings is not null)
+                throw new InvalidOperationException("Scope mappings belong to the identity issuer, not the console registration.");
             return value;
         }
     }

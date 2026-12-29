@@ -13,11 +13,13 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
     private sealed record PinnedKey(RSAParameters Parameters, string Algorithm, RSASignaturePadding Padding);
     private readonly IReadOnlyDictionary<string, PinnedKey> keys;
     private readonly HashSet<string> allowedClients;
+    private readonly IReadOnlyDictionary<string, string>? scopeMappings;
     public string Issuer { get; }
     internal bool HasKeyAliases { get; }
     internal bool ConstrainsClients => allowedClients.Count != 0;
 
-    protected OfflineRsaApiIssuer(string issuer, IEnumerable<ApiRsaKey> publicKeys, IEnumerable<string>? clients = null)
+    protected OfflineRsaApiIssuer(string issuer, IEnumerable<ApiRsaKey> publicKeys, IEnumerable<string>? clients = null,
+        IReadOnlyDictionary<string, string>? scopes = null)
     {
         if (!Uri.TryCreate(issuer, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0)
@@ -28,6 +30,7 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
         if (clientIds.Length > 32 || allowedClients.Count != clientIds.Length ||
             allowedClients.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 256))
             throw new ArgumentException("Invalid permitted issuer clients.");
+        scopeMappings = ApiScopeMappings.Validate(scopes);
         var keyMaterial = new HashSet<string>(StringComparer.Ordinal);
         keys = publicKeys.Take(33).ToDictionary(key => key.Id, key =>
         {
@@ -85,7 +88,11 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
                 return null;
             var issued = Timestamp(claims.GetProperty("iat"));
             var starts = claims.TryGetProperty("nbf", out var nbf) ? Timestamp(nbf) : issued;
-            return new(Issuer, subject, resource, scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToImmutableArray(),
+            var mappedScopes = scopeMappings is null
+                ? scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToImmutableArray()
+                : scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Where(scopeMappings.ContainsKey).Select(scope => scopeMappings[scope]).ToImmutableArray();
+            return new(Issuer, subject, resource, mappedScopes,
                 issued, starts, Timestamp(claims.GetProperty("exp")), CryptoEvidence.VerifiedClassical, kid)
             {
                 ClientId = Client(claims),
@@ -99,6 +106,8 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
             return null;
         }
     }
+
+    internal IReadOnlyDictionary<string, string>? ScopeMappings => scopeMappings;
 
     protected abstract bool IsAccessToken(JsonElement header, JsonElement claims);
 
@@ -142,14 +151,16 @@ public abstract class OfflineRsaApiIssuer : IApiIssuerAdapter
     }
 }
 
-public sealed class CognitoApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys, IEnumerable<string>? clients = null)
-    : OfflineRsaApiIssuer(issuer, keys, clients)
+public sealed class CognitoApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys, IEnumerable<string>? clients = null,
+    IReadOnlyDictionary<string, string>? scopes = null)
+    : OfflineRsaApiIssuer(issuer, keys, clients, scopes)
 {
     protected override bool IsAccessToken(JsonElement header, JsonElement claims) => Read(claims, "token_use") == "access";
 }
 
-public sealed class Auth0ApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys, IEnumerable<string>? clients = null)
-    : OfflineRsaApiIssuer(issuer, keys, clients)
+public sealed class Auth0ApiIssuer(string issuer, IEnumerable<ApiRsaKey> keys, IEnumerable<string>? clients = null,
+    IReadOnlyDictionary<string, string>? scopes = null)
+    : OfflineRsaApiIssuer(issuer, keys, clients, scopes)
 {
     protected override bool IsAccessToken(JsonElement header, JsonElement claims) => Read(header, "typ") == "at+jwt";
 
