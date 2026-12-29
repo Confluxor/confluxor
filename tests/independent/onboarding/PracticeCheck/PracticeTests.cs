@@ -49,6 +49,8 @@ internal sealed partial class MacLocalInstallation
             ("LeavesOutFilesTheBuildWouldRefuse", ProtectedNeighbours, false),
             ("RefusesCodeTooLargeForOneBuildRequest", OneRequest, false),
             ("GivesNoPracticeExceptionBesideARealProvider", NoExceptionBesideARealProvider, true),
+            ("RefusesAPortalRequestWithoutTheCommandLineClient", NoClient, false),
+            ("UsesTheCommandLineClientOfTheInstalledPackage", InstalledClient, false),
         };
         var passed = 0;
         var blocked = 0;
@@ -612,6 +614,32 @@ internal sealed partial class MacLocalInstallation
         File.WriteAllText(mine, "mine");
         await Refused(() => installation.ComposePractice(Guid.NewGuid(), Sample(), default), "already holds");
         Check(File.Exists(mine), "A hand-made file was deleted.");
+    }
+
+    // The code profile is saved through the client, so without one the setup would end with nothing to run.
+    private static async Task NoClient(string directory)
+    {
+        var installation = Installation(directory);
+        installation.practiceExists = _ => false;
+        installation.TakePracticeAnswer($"practice {Guid.NewGuid():D} {Guid.NewGuid():D}");
+        Task<bool>? setup = null;
+        installation.ComposeRequestedPractice(Guid.NewGuid(), default, ref setup);
+        Check(await setup!, "The window was not reopened.");
+        Check(installation.practiceError?.Contains("command line client") == true, $"Unexpected reason: {installation.practiceError}");
+        Check(!File.Exists(installation.FilePath("engineering/selection.json")), "Settings were written.");
+    }
+
+    // The packages install the client apart from the runtime.
+    private static Task InstalledClient(string directory)
+    {
+        const string packaged = "/usr/local/lib/confluxor/cli/confluxor";
+        var installation = Installation(directory);
+        installation.practiceExists = path => path == packaged;
+        Check(installation.PracticeClient() == packaged, $"Found {installation.PracticeClient() ?? "nothing"}.");
+        var beside = Path.Combine(directory, "cli", "confluxor");
+        installation.practiceExists = path => path == beside || path == packaged;
+        Check(installation.PracticeClient() == beside, "The client beside the runtime was not preferred.");
+        return Task.CompletedTask;
     }
 
     // A Build uses the local socket, so the setup must not follow a Docker context that points elsewhere.

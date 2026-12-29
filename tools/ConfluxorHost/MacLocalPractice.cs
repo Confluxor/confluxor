@@ -53,7 +53,21 @@ internal sealed partial class MacLocalInstallation
         if (answers) arguments.Add("--practice");
     }
 
-    partial void TakePracticeAnswer(string output) => practiceRequest = ReadPracticeRequest(output);
+    private string? practiceRefusal;
+
+    partial void TakePracticeAnswer(string output)
+    {
+        practiceRequest = ReadPracticeRequest(output);
+        // The code profile is saved through the client once the service runs, so ask for it before writing anything.
+        practiceRefusal = practiceRequest is not null && PracticeClient() is null
+            ? "A practice run needs the Confluxor command line client. Install the confluxor-cli package, then set up the practice run again."
+            : null;
+    }
+
+    // The client beside the runtime, or the one the macOS client package installs.
+    private string? PracticeClient() =>
+        new[] { Path.GetFullPath(Path.Combine(release, "..", "cli", "confluxor")), "/usr/local/lib/confluxor/cli/confluxor" }
+            .FirstOrDefault(practiceExists);
 
     partial void ComposeRequestedPractice(Guid deployment, CancellationToken token, ref Task<bool>? setup)
     {
@@ -66,6 +80,7 @@ internal sealed partial class MacLocalInstallation
         {
             try
             {
+                if (practiceRefusal is { } refusal) throw new LocalSetupException(refusal);
                 practiceReady = await ComposePractice(deployment, request, token);
                 practiceError = null;
                 practiceDraft = null;
@@ -395,8 +410,7 @@ internal sealed partial class MacLocalInstallation
     // The code profile is a project record, so it is saved through the local client once the service runs.
     private async Task SavePracticeProfile(PracticeSetup practice, CancellationToken token)
     {
-        var client = Path.GetFullPath(Path.Combine(release, "..", "cli", "confluxor"));
-        var saved = File.Exists(client) && (await Process(client,
+        var saved = PracticeClient() is { } client && (await Process(client,
             ["local", .. profileName is null ? Array.Empty<string>() : ["--profile", profileName],
                 "project", "save-profile", practice.Project.ToString("D"), "new", "0", "practice",
                 practice.Policy.ToString("D"), Guid.NewGuid().ToString("D")],
