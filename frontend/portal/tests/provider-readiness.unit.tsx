@@ -169,3 +169,20 @@ it.each([403, 404])('directs a member without provider access to an administrato
   expect(screen.queryByRole('list')).toBeNull();
   expect(signedOut).not.toHaveBeenCalled();
 });
+
+it('decodes an unavailable custody-check-failed refusal even when expiresAtUtc is in the future', () => {
+  const decoded = providerReadiness(
+    view(provider('unavailable', {
+      check: 'credential-custody',
+      status: 'unavailable',
+      reason: 'custody-check-failed',
+      expiresAtUtc: later,
+    })),
+    workspace,
+  );
+  expect(decoded.providers[0]!.status).toBe('unavailable');
+  const custody = decoded.providers[0]!.checks.find(item => item.name === 'credential-custody')!;
+  expect(custody.status).toBe('unavailable');
+  expect(custody.expiresAtUtc).toBe(later);
+  expect(custody.finding?.remedy).toBeTruthy();
+});

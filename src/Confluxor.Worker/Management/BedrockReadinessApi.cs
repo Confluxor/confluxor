@@ -98,10 +98,11 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
                 BedrockReadinessFailureCode.ReconcilerCustodyInvalid or
                 BedrockReadinessFailureCode.UnsafeCustodyPermissions);
 
-        bool hasSessionExpiredOrRevoked = report.SessionState is BedrockSessionState.Expired or BedrockSessionState.RevokedOrDenied ||
-            report.Findings.Any(f => f.Code is
-                BedrockReadinessFailureCode.SessionExpired or
-                BedrockReadinessFailureCode.SessionRevokedOrDenied);
+        bool hasSessionRevokedOrDenied = report.SessionState == BedrockSessionState.RevokedOrDenied ||
+            report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionRevokedOrDenied);
+
+        bool hasSessionExpired = report.SessionState == BedrockSessionState.Expired ||
+            report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionExpired);
 
         bool hasSenderMissingOrDenied = report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SenderRoleMissingOrDenied);
 
@@ -110,14 +111,14 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
             checks.Add(new("credential-custody", ProviderReadinessApi.Unavailable, "custody-configuration-invalid",
                 report.EvaluatedAtUtc, lastUsableAtUtc));
         }
-        else if (hasSessionExpiredOrRevoked)
-        {
-            checks.Add(new("credential-custody", ProviderReadinessApi.Stale, "credential-expired",
-                report.EvaluatedAtUtc, lastUsableAtUtc));
-        }
-        else if (hasSenderMissingOrDenied)
+        else if (hasSessionRevokedOrDenied || hasSenderMissingOrDenied)
         {
             checks.Add(new("credential-custody", ProviderReadinessApi.Unavailable, "custody-check-failed",
+                report.EvaluatedAtUtc, lastUsableAtUtc));
+        }
+        else if (hasSessionExpired)
+        {
+            checks.Add(new("credential-custody", ProviderReadinessApi.Stale, "credential-expired",
                 report.EvaluatedAtUtc, lastUsableAtUtc));
         }
         else if (report.CustodyVerified && report.SessionState is BedrockSessionState.Active or BedrockSessionState.ExpiringSoon)

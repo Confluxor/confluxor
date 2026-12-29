@@ -48,6 +48,7 @@ using static FixtureConstants;
     (nameof(BindingChangeDuringAsyncEvaluationDiscardsStaleSnapshot), BindingChangeDuringAsyncEvaluationDiscardsStaleSnapshot),
     (nameof(LongerRouteDeadlineComputesExactExpiresAtUtcAndStaleBoundary), LongerRouteDeadlineComputesExactExpiresAtUtcAndStaleBoundary),
     (nameof(HttpBedrockReadinessFlowsRedactedThroughSharedProviderReadiness), HttpBedrockReadinessFlowsRedactedThroughSharedProviderReadiness),
+    (nameof(HttpStsRejectionWithFutureExpiryMapsToUnavailableNotStale), HttpStsRejectionWithFutureExpiryMapsToUnavailableNotStale),
 ];
 
 var failed = 0;
@@ -1080,6 +1081,100 @@ static async Task LongerRouteDeadlineComputesExactExpiresAtUtcAndStaleBoundary()
     AssertEqual("stale", staleCustody.Status, "At exact expiration - 120s, credential-custody must flip stale.");
     AssertEqual("credential-expired", staleCustody.Reason, "Expected credential-expired reason.");
     AssertEqual(expectedLastUsable, staleCustody.ExpiresAtUtc, "Expected ExpiresAtUtc == expiration - 120s.");
+}
+
+static async Task HttpStsRejectionWithFutureExpiryMapsToUnavailableNotStale()
+{
+    var start = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+    var sessionTtl = TimeSpan.FromHours(1);
+    var maxCallDuration = TimeSpan.FromSeconds(120);
+    var expectedLastUsable = start + sessionTtl - maxCallDuration;
+
+    var clock = new FakeTimeProvider(start);
+    using var fixture = new BedrockFixtureDirectory(start, sessionTtl: sessionTtl);
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    var issuers = new TestIssuer(admin, clock);
+    var identity = new ManagementIdentity(
+        new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+        [issuers], "management");
+
+    var binding = new BedrockSnapshotBinding(
+        "cred-v1",
+        SupportedModelId,
+        ValidAccountId,
+        ValidRegion,
+        Endpoint: $"https://bedrock-runtime.{ValidRegion}.amazonaws.com/model/{SupportedModelId}/converse",
+        Protocol: "bedrock-converse-2023-09-30",
+        RouteFingerprint: new string('f', 64),
+        MaxCallDuration: maxCallDuration);
+    var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+    var awsHandler = new RecordingAwsHandler(start)
+    {
+        StsStatusCode = HttpStatusCode.Forbidden,
+        StsErrorCode = "ExpiredToken"
+    };
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => awsHandler);
+    var baseRequest = fixture.CreateValidRequest(start);
+    var bedrockRequest = baseRequest with { Model = baseRequest.Model with { MaxCallDuration = maxCallDuration } };
+
+    var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+    builder.Services.AddRouting();
+    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    await using var app = builder.Build();
+    BedrockReadinessEndpoint.MapRoutesForTesting(
+        app, identity,
+        (principal, ws) => principal == admin && ws == workspace,
+        ws => ws == workspace ? bedrockRequest : null,
+        renewalExecutor: null,
+        evaluator, store, "bedrock-fixture", p => p == "bedrock-fixture" ? binding : null,
+        _ => CryptoEvidence.VerifiedClassical, clock,
+        authorityStillCurrent: () => true,
+        mapSharedProviderReadiness: true,
+        sharedWorkspace: workspace,
+        sharedAdmin: admin);
+    await app.StartAsync();
+    try
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+        {
+            BaseAddress = new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+        };
+        async Task<(int Status, string Body)> Send(string path)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, path);
+            req.Headers.Authorization = new("Bearer", "admin");
+            using var res = await http.SendAsync(req);
+            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
+
+        var bedrockRes = await Send($"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/readiness");
+        AssertEqual(200, bedrockRes.Status, "GET #49 with STS 403 rejection must return 200 readiness report.");
+        var awsCallsAfterBedrock = awsHandler.Requests.Count;
+
+        var sharedRes = await Send($"/api/v1/configuration/workspaces/{workspace:D}/providers/readiness");
+        AssertEqual(200, sharedRes.Status, "GET #47 after STS 403 rejection must return 200.");
+        AssertEqual(awsCallsAfterBedrock, awsHandler.Requests.Count, "GET #47 must stay passive with zero extra AWS calls.");
+
+        using var doc = JsonDocument.Parse(sharedRes.Body);
+        var observedAtUtc = doc.RootElement.GetProperty("observedAtUtc").GetDateTimeOffset();
+        var provider = doc.RootElement.GetProperty("providers")[0];
+        AssertEqual("unavailable", provider.GetProperty("status").GetString(),
+            "STS rejection with future local expiry must keep provider unavailable.");
+        var custody = provider.GetProperty("checks").EnumerateArray()
+            .Single(c => c.GetProperty("check").GetString() == "credential-custody");
+        AssertEqual("unavailable", custody.GetProperty("status").GetString(),
+            "Immediate STS rejection must map to unavailable, not stale.");
+        AssertEqual("custody-check-failed", custody.GetProperty("reason").GetString(),
+            "Immediate STS rejection must report custody-check-failed.");
+        var expiresAtUtc = custody.GetProperty("expiresAtUtc").GetDateTimeOffset();
+        AssertEqual(expectedLastUsable, expiresAtUtc, "Last usable time should be preserved.");
+        AssertTrue(expiresAtUtc > observedAtUtc, "Future expiresAtUtc must remain valid on unavailable refusal.");
+    }
+    finally
+    {
+        await app.StopAsync();
+    }
 }
 
 static async Task HttpBedrockReadinessFlowsRedactedThroughSharedProviderReadiness()
