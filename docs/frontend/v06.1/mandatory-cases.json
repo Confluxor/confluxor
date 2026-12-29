@@ -904,7 +904,9 @@
     "tests/provider-sign-in.unit.tsx :: shows signing-out and only the actions that fit it": 1,
     "tests/provider-sign-in.unit.tsx :: shows the status without any action to a reader": 1,
     "tests/provider-sign-in.unit.tsx :: starts a sign-in with a new operation and the revision on screen, then cancels that sign-in": 1,
-    "tests/provider-sign-in.unit.tsx :: asks for the confirmation and says where to give it until the status changes": 1,
+    "tests/provider-sign-in.unit.tsx :: shows an open confirmation as such, without another request, and then its result": 1,
+    "tests/provider-sign-in.unit.tsx :: offers no confirmation while a sign-in is open in signed-in": 1,
+    "tests/provider-sign-in.unit.tsx :: offers no confirmation while a sign-in is open in confirmation-needed": 1,
     "tests/provider-sign-in.unit.tsx :: says when the session at OpenAI may remain after sign-out": 1,
     "tests/provider-sign-in.unit.tsx :: asks before it signs out and sends nothing when the owner backs out": 1,
     "tests/provider-sign-in.unit.tsx :: repeats a request whose answer was lost with the same operation": 1,
@@ -931,7 +933,10 @@
     "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 13": 1,
     "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 14": 1,
     "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 15": 1,
-    "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 16": 1
+    "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 16": 1,
+    "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 17": 1,
+    "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 18": 1,
+    "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 19": 1
   },
   "browser": {
     "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name": 1,

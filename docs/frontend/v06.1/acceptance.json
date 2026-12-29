@@ -2103,7 +2103,9 @@
           "tests/provider-sign-in.unit.tsx :: shows signing-out and only the actions that fit it",
           "tests/provider-sign-in.unit.tsx :: shows the status without any action to a reader",
           "tests/provider-sign-in.unit.tsx :: starts a sign-in with a new operation and the revision on screen, then cancels that sign-in",
-          "tests/provider-sign-in.unit.tsx :: asks for the confirmation and says where to give it until the status changes",
+          "tests/provider-sign-in.unit.tsx :: shows an open confirmation as such, without another request, and then its result",
+          "tests/provider-sign-in.unit.tsx :: offers no confirmation while a sign-in is open in signed-in",
+          "tests/provider-sign-in.unit.tsx :: offers no confirmation while a sign-in is open in confirmation-needed",
           "tests/provider-sign-in.unit.tsx :: says when the session at OpenAI may remain after sign-out",
           "tests/provider-sign-in.unit.tsx :: asks before it signs out and sends nothing when the owner backs out",
           "tests/provider-sign-in.unit.tsx :: repeats a request whose answer was lost with the same operation",
@@ -2130,7 +2132,10 @@
           "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 13",
           "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 14",
           "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 15",
-          "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 16"
+          "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 16",
+          "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 17",
+          "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 18",
+          "tests/provider-sign-in.unit.tsx :: rejects an unverifiable status 19"
         ]
       },
       "focusedEvidence": [

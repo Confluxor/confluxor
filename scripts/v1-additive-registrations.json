@@ -854,11 +854,11 @@
   },
   {
     "id": "v1-provider-sign-in",
-    "count": 77,
+    "count": 83,
     "mode": "dotnet",
     "project": "tests/independent/provider-sign-in/ProviderSignIn.csproj",
     "runOnly": true,
     "platform": "posix64",
-    "terminal": "Provider sign-in checks: 77 passed, 0 failed, 0 skipped."
+    "terminal": "Provider sign-in checks: 83 passed, 0 failed, 0 skipped."
   }
 ]
