@@ -23,6 +23,7 @@ var folder = Directory.CreateDirectory(Path.Combine(OperatingSystem.IsMacOS() ? 
 var grantPath = Path.Combine(folder.FullName, "grants.json");
 var activation = InstallationGrantActivation.First;
 var count = 0;
+var aborted = CancellationToken.None;
 string[] both = [InstallationManagementApi.ProviderSignInRead, InstallationManagementApi.ProviderSignInManage];
 
 try
@@ -233,6 +234,26 @@ try
     Check((await Act("cancel", uncertain)).Code == 200 && refused is not null, "Grants cannot change while the guard acts");
     guard.Acted = null;
 
+    // A caller that disconnects after the guard answered
+    foreach (var (outcome, revision) in new[] { (GovernanceOutcome.Resolved, (await Status()).Revision), (GovernanceOutcome.Conflict, known.Revision) })
+    {
+        var left = Guid.NewGuid();
+        using var caller = new CancellationTokenSource();
+        var disconnected = false;
+        journal.Appending = row =>
+        {
+            if (row.Request != left || row.Outcome != outcome) return;
+            caller.Cancel();
+            disconnected = aborted.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+        };
+        try { await Send(HttpMethod.Post, "/start", Command(left, revision), caller: caller.Token); }
+        catch (OperationCanceledException) { }
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!Volatile.Read(ref disconnected) || Outcomes(left).Length < 2) await Task.Delay(10, limit.Token);
+        Check(Outcomes(left)[^1] == outcome, $"The journal keeps a {outcome} answer when the caller disconnects before it is saved");
+    }
+    journal.Appending = null;
+
     Check(!journal.Rows.Any(row => JsonSerializer.Serialize(row).Contains(SyntheticGuard.Secret)), "The journal holds nothing that belongs to the guard");
 
     // Without a guard
@@ -256,17 +277,19 @@ try
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(options => { options.Limits.MaxRequestBodySize = 0; options.Listen(IPAddress.Loopback, 0); });
         var built = builder.Build();
+        built.Use((context, next) => { aborted = context.RequestAborted; return next(context); });
         InstallationManagementApi.MapWithInfrastructure(built, identity, journal, config, null, _ => Task.FromResult(true),
             _ => CryptoEvidence.VerifiedClassical, registry, _ => null, null, null, null, null, signInGuard: selected);
         await built.StartAsync();
         return built;
     }
-    async Task<(int Code, string Body)> Send(HttpMethod method, string path, string? body = null, string token = "owner", HttpClient? client = null)
+    async Task<(int Code, string Body)> Send(HttpMethod method, string path, string? body = null, string token = "owner", HttpClient? client = null,
+        CancellationToken caller = default)
     {
         using var message = new HttpRequestMessage(method, route + path);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body != null) message.Content = new StringContent(body, Encoding.UTF8, "application/json");
-        using var response = await (client ?? http).SendAsync(message);
+        using var response = await (client ?? http).SendAsync(message, caller);
         return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
     }
     GovernanceOutcome[] Outcomes(Guid operation) => journal.Rows.Where(row => row.Request == operation).Select(row => row.Outcome).ToArray();
@@ -457,10 +480,12 @@ sealed class FixtureIssuer : IApiIssuerAdapter
 
 sealed class Journal : IGovernanceDecisionJournal
 {
+    internal Action<GovernanceAttribution>? Appending;
     internal Action<GovernanceAttribution>? Appended;
     internal ConcurrentQueue<GovernanceAttribution> Rows { get; } = new();
     public Task RecordGovernanceDecisionAsync(GovernanceAttribution entry, SecurityDecision classification, CancellationToken token)
     {
+        Appending?.Invoke(entry);
         token.ThrowIfCancellationRequested();
         Rows.Enqueue(entry);
         Appended?.Invoke(entry);

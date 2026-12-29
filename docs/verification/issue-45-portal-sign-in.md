@@ -6,15 +6,14 @@ synthetic. No live inference, provider call or real account.
 
 | Check | Result |
 | --- | --- |
-| `python3 scripts/v1_additive.py v1-provider-sign-in` | 83 passed, 0 failed, 0 skipped |
+| `python3 scripts/v1_additive.py v1-provider-sign-in` | 85 passed, 0 failed, 0 skipped |
 | `npx vitest run` in `frontend/portal` | 954 passed, 0 failed |
 | `npx tsc --noEmit` and `npx eslint .` in `frontend/portal` | exit 0 |
 | `node tools/control-inventory.mjs --check` in `frontend/portal` | exit 0 |
 | `governance/development.py check` against `dev` | No immutable violations |
 
-The pull request checks do not run the first two suites. At `69d827fb`, before the
-last change, both also passed on macOS (77 and 949), the first with a direct
-temporary folder.
+The pull request checks do not run the first two suites. At `bb4ad7f9`, before the
+last change, both also passed on macOS (83 and 954).
 
 ## Not verified
 

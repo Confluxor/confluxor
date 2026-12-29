@@ -377,13 +377,15 @@ internal sealed partial class InstallationManagementApi
                     current.Revision, Deployment: deployment, Adapter: namesCredential || providerSignIn ? GovernanceAdapter.Credentials : null);
                 Task Record(GovernanceAttribution entry, bool allowed) => journal.RecordGovernanceDecisionAsync(entry,
                     allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied, context.RequestAborted);
-                async Task RecordCompletedHandoff(GovernanceAttribution disclosure)
+                async Task RecordCompleted(GovernanceAttribution entry, bool allowed)
                 {
-                    // The local write has already completed. A disconnect can no longer undo it.
+                    // The local write or the guard's answer has already completed. A disconnect can no longer undo it.
                     using var completion = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                    await journal.RecordGovernanceDecisionAsync(disclosure with { Outcome = GovernanceOutcome.Resolved },
-                        SecurityDecision.AuthorityAllowed, completion.Token);
+                    await journal.RecordGovernanceDecisionAsync(entry,
+                        allowed ? SecurityDecision.AuthorityAllowed : SecurityDecision.AuthorityDenied, completion.Token);
                 }
+                Task RecordCompletedHandoff(GovernanceAttribution disclosure) =>
+                    RecordCompleted(disclosure with { Outcome = GovernanceOutcome.Resolved }, true);
                 if (!personalCapacity || !permits) await Record(decision, permits);
                 if (!permits)
                 {
@@ -633,7 +635,7 @@ internal sealed partial class InstallationManagementApi
                 }
                 if (providerSignIn)
                 {
-                    var signIn = await ProviderSignInLifecycle(context, providerAction, signInGuard!, decision, Record,
+                    var signIn = await ProviderSignInLifecycle(context, providerAction, signInGuard!, decision, Record, RecordCompleted,
                         () => Authorize(scope) == actor && CanReadSignIn() && EpochCurrent() &&
                             InstallationGrantActivation.Read(path, deployment).Activation == current.Activation,
                         () => InstallationGrantActivation.Hold(path, writer:false));

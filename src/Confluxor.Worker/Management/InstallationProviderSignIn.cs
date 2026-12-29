@@ -58,7 +58,8 @@ internal sealed partial class InstallationManagementApi
     private sealed partial class ProviderSignInWire : JsonSerializerContext;
 
     private static async Task<GenerationReply> ProviderSignInLifecycle(HttpContext context, string? effect, IProviderSignInGuard guard,
-        GovernanceAttribution decision, Func<GovernanceAttribution, bool, Task> record, Func<bool> current, Func<IDisposable> hold)
+        GovernanceAttribution decision, Func<GovernanceAttribution, bool, Task> record,
+        Func<GovernanceAttribution, bool, Task> recordCompleted, Func<bool> current, Func<IDisposable> hold)
     {
         ProviderSignInRequest? request = null;
         if (effect is not null)
@@ -94,10 +95,16 @@ internal sealed partial class InstallationManagementApi
         {
             return await Unavailable();
         }
-        if (status is null) return request is null ? await Unavailable() : await Refuse(409, GovernanceOutcome.Conflict);
+        // The guard has answered, so a disconnect does not cancel the entry for its answer.
+        if (status is null)
+        {
+            if (request is null) return await Unavailable();
+            await recordCompleted(decision with { Outcome = GovernanceOutcome.Conflict }, false);
+            return new(409);
+        }
         if (!status.Valid) return await Unavailable();
         // The effect is recorded before delivery, which can still be refused.
-        if (request is not null) await record(decision with { Outcome = GovernanceOutcome.Resolved }, true);
+        if (request is not null) await recordCompleted(decision with { Outcome = GovernanceOutcome.Resolved }, true);
         return new(200, JsonSerializer.SerializeToUtf8Bytes(new ProviderSignInView(1, status.Revision, status.State,
             status.ConfirmByUtc, status.Attempt, status.LastAttempt, status.RemoteSignOut), ProviderSignInWire.Default.ProviderSignInView), request?.Operation);
 

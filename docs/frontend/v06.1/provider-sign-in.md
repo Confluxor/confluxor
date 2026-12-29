@@ -53,7 +53,8 @@ app in ChatGPT Settings.
   `cancel` ends an open sign-in, not an open confirmation.
 - A stale revision, a conflicting operation or a second open request returns 409.
 - The journal records the intent before the guard acts and the effect after it
-  answers. An action without an answer stays unconfirmed there.
+  answers. A caller that disconnects does not cancel the entry for the answer.
+  An action without an answer stays unconfirmed there.
 - A guard that fails, gives no answer in 5 seconds or reports an unknown state
   returns 503. The portal shows this as unavailable, never as signed out.
 - Sign-out reports `signing-out` until the guard reports that it has finished.
