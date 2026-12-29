@@ -19,11 +19,14 @@ V09_ARCHIVE_FILE = "tests/independent/pilot/test_v09_archive_output.py"
 V09_ARCHIVE_SUITE = "tests-independent-pilot-test_v09_archive_output"
 STAGED_INSTALL = "tests-independent-pilot-test_staged_runtime_install"
 TRUSTED_GATE = "tests-independent-governance-test_trusted_gate_targets"
+SCOPE_MAPPING = "tests-independent-identity-test_idp_issuer_scope_mapping"
+
 LATER_TESTS = {
     "tests/independent/governance/test_trusted_gate_targets.py",
     V09_ARCHIVE_FILE,
     "tests/independent/governance/test_engineering_custody.py",
     "tests/independent/governance/test_session_backup_ref.py",
+    "tests/independent/identity/test_idp_issuer_scope_mapping.py",
     "tests/independent/pilot/test_staged_runtime_install.py",
     FIXTURES + "/test_registration.py",
 }
@@ -81,10 +84,10 @@ class RegistrationContract(unittest.TestCase):
         historical = list(current.inventory())
         default = list(current.reference_inventory())
         retained = list(current.retained_v07_inventory())
-        self.assertEqual((255, 265, 267), (len(historical), len(default), len(default) + len(retained)))
-        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE},
+        self.assertEqual((256, 266, 268), (len(historical), len(default), len(default) + len(retained)))
+        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING},
                          {s.name for s in historical} - {s.name for s in old_inventory})
-        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, *LATER_REFERENCE},
+        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING, *LATER_REFERENCE},
                          {s.name for s in default if s.name not in APPROVED} - {s.name for s in old_default})
         self.assertEqual(10, next(s for s in historical if s.name == STAGED_INSTALL).expected_test_bodies)
         for name, count in (("v1-engineering-custody", 10), ("v1-session-backup-ref", 3)):
@@ -101,10 +104,10 @@ class RegistrationContract(unittest.TestCase):
             return row
 
         self.assertEqual(list(map(approved_history, old_inventory)), [dataclasses.asdict(s) for s in historical
-                         if s.name not in {V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE}])
+                         if s.name not in {V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING}])
         self.assertEqual([approved_history(suite) for suite in old_default if suite.name not in APPROVED],
                          [dataclasses.asdict(suite) for suite in default
-                          if suite.name not in {*APPROVED, V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, *LATER_REFERENCE}])
+                          if suite.name not in {*APPROVED, V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING, *LATER_REFERENCE}])
         self.assertEqual(list(map(dataclasses.asdict, baseline.retained_v07_inventory())), list(map(dataclasses.asdict, retained)))
         self.assertTrue(set(suite.name for suite in retained).isdisjoint(suite.name for suite in default))
         self.assertEqual(2, len(retained))

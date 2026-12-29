@@ -83,14 +83,6 @@ public sealed partial class ManagementIdentity
     internal bool SupportsWorkspaceClients =>
         issuers.All(issuer => issuer is not OfflineRsaApiIssuer offline || offline.ConstrainsClients);
 
-    internal TeamPortalRegistration AdaptPortalRegistration(TeamPortalRegistration registration)
-    {
-        var issuer = issuers.OfType<OfflineRsaApiIssuer>().SingleOrDefault(candidate => candidate.Issuer == registration.Issuer);
-        if (issuer?.ScopeMappings is not { } mappings) return registration with { ScopeMappings = null };
-        ApiScopeMappings.RequireMapped(registration.Scope, mappings);
-        return registration with { ScopeMappings = mappings };
-    }
-
     internal bool IsVerifiedUser(Guid principalId) => boundary.IsVerifiedUser(principalId) && credentialEpochCurrent?.Invoke() != false;
 
     internal static ManagementIdentity Load(string path) => Load(path, null);

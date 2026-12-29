@@ -5,7 +5,7 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = Path(__file__).with_name("IdpIssuerScopeMappingChecks") / "IdpIssuerScopeMappingChecks.csproj"
+PROJECT = ROOT / "tests/independent/identity-scopes/IdpIssuerScopeMappingChecks/IdpIssuerScopeMappingChecks.csproj"
 
 
 class IdpScopeMapping(unittest.TestCase):
