@@ -21,8 +21,9 @@ internal enum ProviderSignInAction { SignIn, Confirm, Cancel, SignOut }
 /// <summary>Sign-in, confirm and sign-out carry a new operation and the revision that the owner saw.
 /// Cancel names the operation of the sign-in to end, and no revision.</summary>
 internal sealed record ProviderSignInRequest(ProviderSignInAction Action, Guid Operation, string? ExpectedRevision);
-internal sealed record ProviderSignInAttempt(Guid Operation, DateTimeOffset ExpiresAtUtc);
-internal sealed record ProviderSignInResult(Guid Operation, string Result);
+/// <summary>An open request that the owner still has to finish. The kind is sign-in or confirm.</summary>
+internal sealed record ProviderSignInAttempt(string Kind, Guid Operation, DateTimeOffset ExpiresAtUtc);
+internal sealed record ProviderSignInResult(string Kind, Guid Operation, string Result);
 internal sealed record ProviderSignInStatus(string Revision, string State, DateTimeOffset? ConfirmByUtc,
     ProviderSignInAttempt? Attempt, ProviderSignInResult? LastAttempt, string? RemoteSignOut)
 {
@@ -31,8 +32,8 @@ internal sealed record ProviderSignInStatus(string Revision, string State, DateT
         State is "signed-out" or "signed-in" or "confirmation-needed" or "sign-in-needed" or "signing-out" &&
         (RemoteSignOut is null || (RemoteSignOut is "confirmed" or "unconfirmed") && State is "signed-out" or "signing-out") &&
         (ConfirmByUtc is null || ConfirmByUtc.Value.Offset == TimeSpan.Zero && State != "signed-out") &&
-        (Attempt is null || Attempt.Operation != Guid.Empty && Attempt.ExpiresAtUtc.Offset == TimeSpan.Zero && State != "signing-out") &&
-        (LastAttempt is null || LastAttempt.Operation != Guid.Empty && LastAttempt.Operation != Attempt?.Operation &&
+        (Attempt is null || Attempt.Kind is "sign-in" or "confirm" && Attempt.Operation != Guid.Empty && Attempt.ExpiresAtUtc.Offset == TimeSpan.Zero && State != "signing-out") &&
+        (LastAttempt is null || LastAttempt.Kind is "sign-in" or "confirm" && LastAttempt.Operation != Guid.Empty && LastAttempt.Operation != Attempt?.Operation &&
             LastAttempt.Result is "completed" or "cancelled" or "timed-out" or "declined" or "different-account" or "failed");
 }
 

@@ -13,7 +13,7 @@ const later = '2026-12-28T18:00:00Z';
 const signedIn = { version: 1, revision: 'a'.repeat(64), state: 'signed-in', confirmByUtc: later, attempt: null, lastAttempt: null,
   remoteSignOut: null };
 const signedOut = { ...signedIn, state: 'signed-out', confirmByUtc: null };
-const opened = { ...signedOut, revision: 'b'.repeat(64), attempt: { operation: attempt, expiresAtUtc: later } };
+const opened = { ...signedOut, revision: 'b'.repeat(64), attempt: { kind: 'sign-in', operation: attempt, expiresAtUtc: later } };
 const cap = (grants: string[], changed?: string) => ({ principal: actor, identityKind: 'user', authorizationVersion: 1, workspace: null,
   installationGrants: grants.map(operation => ({ operation, scope: 'installation', revision: (changed === operation ? 'b' : 'a').repeat(64) })) });
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
@@ -80,24 +80,33 @@ it('starts a sign-in with a new operation and the revision on screen, then cance
   const cancel = await button('Cancel sign-in');
   expect(sent).toEqual([{ path: 'start', body: { version: 1, operation: expect.stringMatching(/^[a-f0-9-]{36}$/), expectedRevision: signedOut.revision } }]);
   expect(screen.queryByRole('button', { name: 'Sign in to ChatGPT' })).toBeNull();
-  const cancelled = { ...signedOut, revision: 'c'.repeat(64), lastAttempt: { operation: attempt, result: 'cancelled' } };
+  const cancelled = { ...signedOut, revision: 'c'.repeat(64), lastAttempt: { kind: 'sign-in', operation: attempt, result: 'cancelled' } };
   guard.reply = () => { guard.status = cancelled; return json(cancelled); };
   fireEvent.click(cancel);
   await screen.findByText('The last sign-in was cancelled.');
   expect(sent[1]).toEqual({ path: 'cancel', body: { version: 1, operation: attempt } });
 });
 
-it('asks for the confirmation and says where to give it until the status changes', async () => {
-  const due = { ...signedIn, state: 'confirmation-needed' };
-  const guard = { status: due as unknown, reply: () => json(due) };
+it('shows an open confirmation as such, without another request, and then its result', async () => {
+  const due = { ...signedIn, state: 'confirmation-needed', confirmByUtc: null };
+  const asked = { ...due, revision: 'f'.repeat(64), attempt: { kind: 'confirm', operation: attempt, expiresAtUtc: later } };
+  const guard = { status: due as unknown, reply: () => { guard.status = asked; return json(asked); } };
   const { sent } = admin(guard);
   fireEvent.click(await button('Confirm account limits'));
-  await screen.findByText(/Confirm the account limits on the computer/);
+  await screen.findByText(/A confirmation is open/);
+  expect(document.body.textContent).not.toMatch(/sign-in is open/);
   expect(sent).toEqual([{ path: 'confirm', body: { version: 1, operation: expect.any(String), expectedRevision: due.revision } }]);
-  guard.status = { ...signedIn, revision: 'f'.repeat(64) };
+  expect(screen.getAllByRole('button').map(item => item.textContent)).toEqual(['Refresh sign-in status', 'Sign out']);
+  guard.status = { ...due, revision: 'e'.repeat(64), lastAttempt: { kind: 'confirm', operation: attempt, result: 'declined' } };
   fireEvent.click(await button('Refresh sign-in status'));
-  await screen.findByText('Signed in', { selector: '.badge' });
-  expect(screen.queryByText(/Confirm the account limits on the computer/)).toBeNull();
+  await screen.findByText('The last confirmation was declined.');
+  await button('Confirm account limits');
+});
+
+it.each(['signed-in', 'confirmation-needed'])('offers no confirmation while a sign-in is open in %s', async state => {
+  admin({ status: { ...signedIn, state, attempt: opened.attempt } });
+  await button('Cancel sign-in');
+  expect(screen.queryByRole('button', { name: 'Confirm account limits' })).toBeNull();
 });
 
 it('says when the session at OpenAI may remain after sign-out', async () => {
@@ -174,7 +183,7 @@ it('closes the sign-out question when the sign-in changes', async () => {
 
 it('reads the status again after a conflict and uses the new revision with a new operation', async () => {
   const guard = { status: signedOut as unknown, reply: () => {
-    guard.status = { ...signedOut, revision: 'd'.repeat(64), lastAttempt: { operation: attempt, result: 'failed' } };
+    guard.status = { ...signedOut, revision: 'd'.repeat(64), lastAttempt: { kind: 'sign-in', operation: attempt, result: 'failed' } };
     return json({}, 409);
   } };
   const { sent, reads } = admin(guard);
@@ -202,8 +211,10 @@ it('does not show fields that the status should not carry', async () => {
 
 it.each([{ version: 2 }, { revision: 'A'.repeat(64) }, { revision: null }, { state: 'toString' }, { confirmByUtc: 'soon' },
   { state: 'signed-out' }, { state: 'expired' }, { remoteSignOut: 'confirmed' }, { remoteSignOut: 'unconfirmed' }, { remoteSignOut: undefined },
-  { state: 'signed-out', confirmByUtc: null, remoteSignOut: 'unknown' }, { attempt: undefined }, { attempt: { operation: 'x', expiresAtUtc: later } },
-  { attempt: { operation: attempt, expiresAtUtc: null } }, { state: 'signing-out', attempt: opened.attempt },
-  { lastAttempt: { operation: attempt, result: 'renewed' } }, { lastAttempt: { result: 'failed' } }])('rejects an unverifiable status %#', change => {
+  { state: 'signed-out', confirmByUtc: null, remoteSignOut: 'unknown' }, { attempt: undefined }, { attempt: { kind: 'sign-in', operation: 'x', expiresAtUtc: later } },
+  { attempt: { kind: 'sign-in', operation: attempt, expiresAtUtc: null } }, { state: 'signing-out', attempt: opened.attempt },
+  { lastAttempt: { kind: 'sign-in', operation: attempt, result: 'renewed' } }, { lastAttempt: { kind: 'sign-in', result: 'failed' } },
+  { attempt: { operation: attempt, expiresAtUtc: later } }, { lastAttempt: { kind: 'sign-out', operation: attempt, result: 'failed' } },
+  { attempt: opened.attempt, lastAttempt: { kind: 'sign-in', operation: attempt, result: 'completed' } }])('rejects an unverifiable status %#', change => {
   expect(() => signInStatus({ ...signedIn, ...change })).toThrow(ApiError);
 });

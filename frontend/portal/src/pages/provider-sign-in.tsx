@@ -11,13 +11,14 @@ const states = {
   'sign-in-needed': ['Sign-in needed', 'The sign-in expired or was revoked. Sign in again to continue.'],
   'signing-out': ['Signing out', 'New calls are refused. Sign-out finishes when the sender has stopped and the credential is deleted.'],
 } as const;
+const kinds = { 'sign-in': 'sign-in', confirm: 'confirmation' } as const;
 const results = {
-  completed: 'The last sign-in completed.',
-  cancelled: 'The last sign-in was cancelled.',
-  'timed-out': 'The last sign-in timed out.',
-  declined: 'The last sign-in was declined.',
-  'different-account': 'The last sign-in used a different account, which needs administrator approval.',
-  failed: 'The last sign-in failed.',
+  completed: 'completed',
+  cancelled: 'was cancelled',
+  'timed-out': 'timed out',
+  declined: 'was declined',
+  'different-account': 'used a different account, which needs administrator approval',
+  failed: 'failed',
 } as const;
 type Effect = 'start' | 'confirm' | 'cancel' | 'sign-out';
 type Command = { operation: string; expectedRevision?: string };
@@ -32,16 +33,16 @@ export function signInStatus(raw: unknown) {
         (state === 'signed-out' || state === 'signing-out'))) throw invalid();
   const open = attempt === null ? null : record(attempt);
   const last = lastAttempt === null ? null : record(lastAttempt);
-  if (open && (!uuid(open.operation) || !utcTimestamp(open.expiresAtUtc) || state === 'signing-out') ||
-      last && (!uuid(last.operation) || !known(results, last.result))) throw invalid();
+  if (open && (!known(kinds, open.kind) || !uuid(open.operation) || !utcTimestamp(open.expiresAtUtc) || state === 'signing-out') ||
+      last && (!known(kinds, last.kind) || !uuid(last.operation) || !known(results, last.result) || last.operation === open?.operation)) throw invalid();
   return { revision, state, confirmByUtc, remoteSignOut,
-    attempt: open && { operation: open.operation as string, expiresAtUtc: open.expiresAtUtc as string },
-    lastResult: last && last.result as keyof typeof results };
+    attempt: open && { kind: open.kind as keyof typeof kinds, operation: open.operation as string, expiresAtUtc: open.expiresAtUtc as string },
+    last: last && { kind: last.kind as keyof typeof kinds, result: last.result as keyof typeof results } };
 }
 type Status = ReturnType<typeof signInStatus>;
 
 function SignInActions({ status, refetch }: { status?: Status; refetch: () => Promise<unknown> }) {
-  const effect = useAction<{ effect: Effect; revision: string }>();
+  const effect = useAction<Status>();
   const unanswered = useRef<{ effect: Effect; command: Command } | null>(null);
 
   function submit(next: Effect, { revision, attempt }: Status) {
@@ -55,7 +56,7 @@ function SignInActions({ status, refetch }: { status?: Status; refetch: () => Pr
       try {
         const answer = await request(route + '/' + next, signInStatus, { method: 'POST', body: { version: 1, ...command } });
         unanswered.current = null;
-        return { effect: next, revision: answer.revision };
+        return answer;
       } catch (error) {
         // A refusal is an answer. Only an uncertain request is repeated.
         if (error instanceof ApiError && [400, 409].includes(error.status)) unanswered.current = null;
@@ -68,10 +69,12 @@ function SignInActions({ status, refetch }: { status?: Status; refetch: () => Pr
 
   return <>
     {status && <div className="actions">
-      {status.attempt ? <button type="button" disabled={effect.busy} onClick={() => submit('cancel', status)}>Cancel sign-in</button> :
-        status.state !== 'signing-out' && <button type="button" className={confirmFirst ? undefined : 'primary'} disabled={effect.busy}
+      {status.attempt?.kind === 'sign-in' &&
+        <button type="button" disabled={effect.busy} onClick={() => submit('cancel', status)}>Cancel sign-in</button>}
+      {!status.attempt && status.state !== 'signing-out' &&
+        <button type="button" className={confirmFirst ? undefined : 'primary'} disabled={effect.busy}
           onClick={() => submit('start', status)}>{status.state === 'signed-out' ? 'Sign in to ChatGPT' : 'Sign in again'}</button>}
-      {(confirmFirst || status.state === 'signed-in') && <button type="button" className={confirmFirst ? 'primary' : undefined}
+      {!status.attempt && (confirmFirst || status.state === 'signed-in') && <button type="button" className={confirmFirst ? 'primary' : undefined}
         disabled={effect.busy} onClick={() => submit('confirm', status)}>Confirm account limits</button>}
       {/* A new revision closes the question, so it never applies to a newer sign-in. */}
       {status.state !== 'signed-out' && status.state !== 'signing-out' && <Confirm key={status.revision} label="Sign out"
@@ -80,8 +83,6 @@ function SignInActions({ status, refetch }: { status?: Status; refetch: () => Pr
       </Confirm>}
     </div>}
     <Feedback pending={effect.busy} error={effect.error}/>
-    {effect.result?.effect === 'confirm' && effect.result.revision === status?.revision &&
-      <p role="status">Confirm the account limits on the computer that runs Confluxor.</p>}
   </>;
 }
 
@@ -96,9 +97,9 @@ export function ProviderSignIn({ manage }: { manage: boolean }) {
       <p><Badge value={states[status.state][0]}/> {states[status.state][1]}</p>
       {status.remoteSignOut === 'unconfirmed' && <p className="notice">OpenAI did not confirm that its session ended. Disconnect the app in ChatGPT Settings.</p>}
       {status.confirmByUtc && <Facts data={{ confirmAccountLimitsBy: status.confirmByUtc }}/>}
-      {status.attempt ? <><p role="status">A sign-in is open. Finish it on the computer that runs Confluxor.</p>
-        <Facts data={{ signInEndsAt: status.attempt.expiresAtUtc }}/></> :
-        status.lastResult && <p>{results[status.lastResult]}</p>}
+      {status.attempt ? <><p role="status">A {kinds[status.attempt.kind]} is open. Finish it on the computer that runs Confluxor.</p>
+        <Facts data={{ [status.attempt.kind === 'confirm' ? 'confirmationEndsAt' : 'signInEndsAt']: status.attempt.expiresAtUtc }}/></> :
+        status.last && <p>The last {kinds[status.last.kind]} {results[status.last.result]}.</p>}
     </>}
     {manage && <SignInActions status={status} refetch={view.refetch}/>}
   </Panel>;

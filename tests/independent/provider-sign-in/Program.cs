@@ -17,7 +17,9 @@ if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("This f
 const string route = "/api/v1/platform/providers/sign-in";
 var owner = Guid.NewGuid();
 var other = Guid.NewGuid();
-var folder = Directory.CreateTempSubdirectory("provider-sign-in");
+// The default macOS temporary folder goes through a link, which the grant reader refuses.
+var folder = Directory.CreateDirectory(Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(),
+    "provider-sign-in-" + Guid.NewGuid().ToString("N")), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 var grantPath = Path.Combine(folder.FullName, "grants.json");
 var activation = InstallationGrantActivation.First;
 var count = 0;
@@ -76,7 +78,7 @@ try
     // Sign in
     var first = Guid.NewGuid();
     var opened = await Act("start", first, initial.Revision);
-    Check(opened is { Code: 200, State: "signed-out" } && opened.Attempt == first, "A sign-in opens and leaves the state signed out until it completes");
+    Check(opened is { Code: 200, State: "signed-out", Kind: "sign-in" } && opened.Attempt == first, "A sign-in opens and leaves the state signed out until it completes");
     Check(guard.Requests.Count == 1 && !guard.ActedWithoutIntent, "The journal holds the intent before the guard acts");
     await Sealed(first, opened);
     Check(Outcomes(first) is [GovernanceOutcome.Unconfirmed, GovernanceOutcome.Resolved, GovernanceOutcome.Unconfirmed, GovernanceOutcome.Resolved] &&
@@ -115,10 +117,18 @@ try
     }
     var confirmation = Guid.NewGuid();
     Check((await Act("confirm", confirmation, initial.Revision)).Code == 409, "An old page cannot ask for the confirmation");
-    Check((await Act("confirm", confirmation, (await Status()).Revision)).State == "confirmation-needed" && guard.Confirming,
-        "Asking for the confirmation does not confirm anything by itself");
-    guard.Confirm();
-    Check((await Status()) is { State: "signed-in", ConfirmBy: not null }, "The owner's confirmation makes the sign-in active and sets the next date");
+    var asked = await Act("confirm", confirmation, (await Status()).Revision);
+    Check(asked is { State: "confirmation-needed", Kind: "confirm" } && asked.Attempt == confirmation,
+        "Asking for the confirmation opens a request of its own kind and does not confirm anything by itself");
+    Check((await Act("start", Guid.NewGuid(), asked.Revision)).Code == 409 && (await Act("confirm", Guid.NewGuid(), asked.Revision)).Code == 409,
+        "No other request opens beside an open confirmation");
+    Check((await Act("cancel", confirmation)).Code == 409 && (await Status()).Attempt == confirmation, "Cancel ends a sign-in, not a confirmation");
+    guard.Finish(confirmation, "declined");
+    Check((await Status()) is { State: "confirmation-needed", Attempt: null, Last: "declined", LastKind: "confirm" }, "A declined confirmation is reported and changes nothing else");
+    confirmation = Guid.NewGuid();
+    await Act("confirm", confirmation, (await Status()).Revision);
+    guard.Finish(confirmation, "completed");
+    Check((await Status()) is { State: "signed-in", ConfirmBy: not null, Last: "completed", LastKind: "confirm" }, "The owner's confirmation makes the sign-in active and sets the next date");
     guard.Set("sign-in-needed");
     Check((await Act("confirm", Guid.NewGuid(), (await Status()).Revision)).Code == 409, "A confirmation cannot replace a sign-in that is needed");
     guard.Set("signed-in");
@@ -135,6 +145,7 @@ try
         "An old page cannot sign out a newer sign-in");
     var pending = Guid.NewGuid();
     var beside = await Act("start", pending, (await Status()).Revision);
+    Check((await Act("confirm", Guid.NewGuid(), beside.Revision)).Code == 409 && (await Status()).Attempt == pending, "No confirmation opens beside an open sign-in");
     var leaving = await Act("sign-out", Guid.NewGuid(), beside.Revision);
     Check(leaving is { Code: 200, State: "signing-out", Attempt: null }, "Sign-out ends an open sign-in and reports that it is still in progress");
     guard.Finish(pending, "completed");
@@ -174,10 +185,12 @@ try
     foreach (var (name, change) in new (string, Func<ProviderSignInStatus, ProviderSignInStatus>)[]
     {
         ("unknown state", value => value with { State = "ready" }), ("invalid revision", value => value with { Revision = SyntheticGuard.Secret }),
-        ("unknown result", value => value with { LastAttempt = new(Guid.NewGuid(), SyntheticGuard.Secret) }),
+        ("unknown result", value => value with { LastAttempt = new("sign-in", Guid.NewGuid(), SyntheticGuard.Secret) }),
         ("remote sign-out while signed in", value => value with { State = "signed-in", RemoteSignOut = "unconfirmed" }),
         ("unknown remote sign-out", value => value with { RemoteSignOut = SyntheticGuard.Secret }),
-        ("open sign-in while signing out", value => value with { State = "signing-out", Attempt = new(Guid.NewGuid(), DateTimeOffset.UtcNow) })
+        ("open sign-in while signing out", value => value with { State = "signing-out", Attempt = new("sign-in", Guid.NewGuid(), DateTimeOffset.UtcNow) }),
+        ("unknown kind of open request", value => value with { Attempt = new(SyntheticGuard.Secret, Guid.NewGuid(), DateTimeOffset.UtcNow) }),
+        ("unknown kind of result", value => value with { LastAttempt = new(SyntheticGuard.Secret, Guid.NewGuid(), "failed") })
     })
     {
         guard.Distort = change;
@@ -297,11 +310,12 @@ void Grants(string[] granted)
     activation = InstallationGrantActivation.Activate(grantPath, owner, activation, Convert.ToHexStringLower(SHA256.HashData(bytes))).ToString("D");
 }
 
-sealed record Reply(int Code, string Body, string Revision, string? State, Guid? Attempt, string? Last, string? ConfirmBy, string? RemoteSignOut)
+sealed record Reply(int Code, string Body, string Revision, string? State, Guid? Attempt, string? Last, string? ConfirmBy, string? RemoteSignOut,
+    string? Kind, string? LastKind)
 {
     internal static Reply Read((int Code, string Body) reply)
     {
-        if (reply.Code != 200) return new(reply.Code, reply.Body, "", null, null, null, null, null);
+        if (reply.Code != 200) return new(reply.Code, reply.Body, "", null, null, null, null, null, null, null);
         using var document = JsonDocument.Parse(reply.Body);
         var root = document.RootElement;
         var attempt = root.GetProperty("attempt");
@@ -309,7 +323,9 @@ sealed record Reply(int Code, string Body, string Revision, string? State, Guid?
         return new(200, reply.Body, root.GetProperty("revision").GetString()!, root.GetProperty("state").GetString(),
             attempt.ValueKind == JsonValueKind.Null ? null : attempt.GetProperty("operation").GetGuid(),
             last.ValueKind == JsonValueKind.Null ? null : last.GetProperty("result").GetString(), root.GetProperty("confirmByUtc").GetString(),
-            root.GetProperty("remoteSignOut").GetString());
+            root.GetProperty("remoteSignOut").GetString(),
+            attempt.ValueKind == JsonValueKind.Null ? null : attempt.GetProperty("kind").GetString(),
+            last.ValueKind == JsonValueKind.Null ? null : last.GetProperty("kind").GetString());
     }
 }
 
@@ -323,7 +339,6 @@ sealed class SyntheticGuard(Func<Guid, bool> intended) : IProviderSignInGuard
     internal ConcurrentQueue<ProviderSignInRequest> Requests { get; } = new();
     internal int Opened { get; private set; }
     internal bool ActedWithoutIntent { get; private set; }
-    internal bool Confirming { get; private set; }
     internal bool Silent { get; set; }
     internal Action? Acted { get; set; }
     internal Func<Exception>? Failure { get; set; }
@@ -354,7 +369,7 @@ sealed class SyntheticGuard(Func<Guid, bool> intended) : IProviderSignInGuard
         {
             if (request.Action == ProviderSignInAction.Cancel)
             {
-                if (status.Attempt?.Operation == request.Operation) Close("cancelled");
+                if (status.Attempt is { Kind: "sign-in" } open && open.Operation == request.Operation) Close("cancelled");
                 return status.LastAttempt?.Operation == request.Operation ? status : null;
             }
             if (seen.TryGetValue(request.Operation, out var earlier)) return earlier == request ? status : null;
@@ -362,13 +377,13 @@ sealed class SyntheticGuard(Func<Guid, bool> intended) : IProviderSignInGuard
             if (request.Action == ProviderSignInAction.SignIn)
             {
                 if (status.Attempt is not null) return null;
-                status = status with { Revision = Next(), Attempt = new(request.Operation, DateTimeOffset.UtcNow.AddMinutes(10)) };
+                status = status with { Revision = Next(), Attempt = new("sign-in", request.Operation, DateTimeOffset.UtcNow.AddMinutes(10)) };
                 Opened++;
             }
             else if (request.Action == ProviderSignInAction.Confirm)
             {
-                if (status.State is not ("signed-in" or "confirmation-needed")) return null;
-                Confirming = true;
+                if (status.Attempt is not null || status.State is not ("signed-in" or "confirmation-needed")) return null;
+                status = status with { Revision = Next(), Attempt = new("confirm", request.Operation, DateTimeOffset.UtcNow.AddMinutes(10)) };
             }
             else
             {
@@ -385,14 +400,12 @@ sealed class SyntheticGuard(Func<Guid, bool> intended) : IProviderSignInGuard
         lock (sync)
         {
             if (status.Attempt?.Operation != operation) return;
+            var kind = status.Attempt.Kind;
             Close(result);
-            if (result == "completed") status = status with { State = "confirmation-needed", ConfirmByUtc = null, RemoteSignOut = null };
+            if (result != "completed") return;
+            status = kind == "confirm" ? status with { State = "signed-in", ConfirmByUtc = DateTimeOffset.UtcNow.AddDays(30) } :
+                status with { State = "confirmation-needed", ConfirmByUtc = null, RemoteSignOut = null };
         }
-    }
-
-    internal void Confirm()
-    {
-        lock (sync) status = status with { Revision = Next(), State = "signed-in", ConfirmByUtc = DateTimeOffset.UtcNow.AddDays(30) };
     }
 
     internal void Set(string state, string? remoteSignOut = null)
@@ -411,7 +424,7 @@ sealed class SyntheticGuard(Func<Guid, bool> intended) : IProviderSignInGuard
     }
 
     private void Close(string result) =>
-        status = status with { Revision = Next(), LastAttempt = new(status.Attempt!.Operation, result), Attempt = null };
+        status = status with { Revision = Next(), LastAttempt = new(status.Attempt!.Kind, status.Attempt.Operation, result), Attempt = null };
     private static string Next() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 }
 

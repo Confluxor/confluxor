@@ -37,6 +37,9 @@ principal with the same grants and scopes is refused.
 The status has `revision`, `state`, `confirmByUtc`, `attempt`, `lastAttempt`
 and `remoteSignOut`. The state is `signed-out`, `signed-in`,
 `confirmation-needed`, `sign-in-needed` or `signing-out`.
+`attempt` is the open request and `lastAttempt` is the last one that ended. Each
+has a `kind`, `sign-in` or `confirm`. The portal offers no new sign-in or
+confirmation while a request is open.
 `remoteSignOut` says whether OpenAI confirmed that its session ended:
 `confirmed`, `unconfirmed` or null. It stays until the next sign-in, also after
 a guard restart. On `unconfirmed` the portal asks the owner to disconnect the
@@ -47,7 +50,8 @@ app in ChatGPT Settings.
 - A completed sign-in is `confirmation-needed` until the owner confirms the
   account limits.
 - `confirm` only asks the owner. The guard's native helper takes the answer.
-- A stale revision, a conflicting operation or a second open sign-in returns 409.
+  `cancel` ends an open sign-in, not an open confirmation.
+- A stale revision, a conflicting operation or a second open request returns 409.
 - The journal records the intent before the guard acts and the effect after it
   answers. An action without an answer stays unconfirmed there.
 - A guard that fails, gives no answer in 5 seconds or reports an unknown state
