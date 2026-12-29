@@ -854,7 +854,7 @@
   },
   {
     "id": "v1-51-macos-guide",
-    "count": 6,
+    "count": 7,
     "mode": "python",
     "platform": "posix64",
     "command": ["tests/independent/distribution/macos_guide_check.py", "-v"]
