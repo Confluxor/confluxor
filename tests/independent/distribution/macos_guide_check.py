@@ -52,6 +52,21 @@ class MacGuideTests(unittest.TestCase):
         for product in ("runtime", "cli"):
             self.assertIn(f"io.github.mmeshref.confluxor.{product}", guide)
 
+    def test_build_steps_match_the_build_tools(self):
+        guide = self.guide()
+        tools = read("scripts/distribution/build.py") + read("scripts/distribution/installers.py")
+        for script in ("build.py", "installers.py build"):
+            self.assertIn("scripts/distribution/" + script, guide)
+        section = guide.split("## Build the packages")[1].split("\n## ")[0]
+        flags = re.findall(r"(--[a-z][a-z-]+)", "".join(re.findall(r"```bash\n(.*?)```", section, re.S)))
+        for flag in {"--version", "--output", "--rid", "--with-portal", "--format", "--product", "--payload"}:
+            self.assertIn(flag, flags)
+        for flag in set(flags):
+            self.assertIn(f'"{flag}"', tools, flag)
+        self.assertIn("CONFLUXOR_ENGINEERING_CUSTODY", guide)
+        sdk = re.search(r'"version": "(\d+)', read("global.json")).group(1)
+        self.assertIn(f".NET SDK {sdk}", guide)
+
     def test_guide_holds_no_developer_paths(self):
         self.assertNotIn("/Users/", self.guide())
 

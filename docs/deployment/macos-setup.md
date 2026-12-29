@@ -6,10 +6,29 @@ This guide takes a Mac from nothing to a claimed personal workspace using the na
 
 - A Mac with Apple Silicon (`uname -m` prints `arm64`) and macOS 14 or later.
 - A regular macOS account. Do not run Confluxor as root. An administrator password is needed only to install or remove the packages.
-- PostgreSQL 17 tools. With Homebrew: `brew install postgresql@17`. Confluxor creates its own private database and does not use a running PostgreSQL service.
-- The packages and their `SHA256SUMS`, received over your trusted private channel, with the source revision you approved.
+- PostgreSQL 17 tools. With Homebrew: `brew install postgresql@17`. Confluxor creates its own private database and does not use a running PostgreSQL service. It can be installed beside another version, such as 18, without `--postgres-bin`.
+- The packages, their `SHA256SUMS` and `distribution.json`, received over your trusted private channel, with the source revision you approved. There are no published releases yet; if nobody supplies them, [build them](#build-the-packages).
 
-The packages are private, unsigned builds. Signing and public distribution are not available yet. Do not switch off Gatekeeper to work around this; if macOS refuses a package, stop and ask whoever supplied it. A maintainer builds them as described in the [distribution guide](distribution.md).
+The packages are private, unsigned builds. Signing and public distribution are not available yet. Do not switch off Gatekeeper to work around this; if macOS refuses a package, stop and ask whoever supplied it. A maintainer builds them as described below and in the [distribution guide](distribution.md).
+
+## Build the packages
+
+Skip this if you were given the packages. Building needs Git, Python 3 and .NET SDK 10; `brew install --cask dotnet-sdk` may install a newer major version, which this source does not accept. `--with-portal` also needs Node and npm.
+
+The checkout and both output folders must be inside one folder that only you can open (mode 700), named by `CONFLUXOR_ENGINEERING_CUSTODY`. It must not be in a temporary or cache location. From the checkout inside that folder:
+
+```bash
+export CONFLUXOR_ENGINEERING_CUSTODY="$(cd .. && pwd)"
+chmod 700 "$CONFLUXOR_ENGINEERING_CUSTODY"
+python3 -I -B scripts/distribution/build.py --version 0.7.0 --rid osx-arm64 --with-portal \
+  --output "$CONFLUXOR_ENGINEERING_CUSTODY/build"
+python3 -I -B scripts/distribution/installers.py build --format pkg --product runtime --rid osx-arm64 --version 0.7.0 \
+  --payload "$CONFLUXOR_ENGINEERING_CUSTODY/build" --output "$CONFLUXOR_ENGINEERING_CUSTODY/packages-runtime"
+python3 -I -B scripts/distribution/installers.py build --format pkg --product cli --rid osx-arm64 --version 0.7.0 \
+  --payload "$CONFLUXOR_ENGINEERING_CUSTODY/build" --output "$CONFLUXOR_ENGINEERING_CUSTODY/packages-cli"
+```
+
+`--payload` is the whole build output folder, not a folder inside it. `distribution.json` and `SHA256SUMS` for the archives are in `build/artifacts`.
 
 ## Verify what you received
 
@@ -37,8 +56,8 @@ The revision after `+` must match the approved one. Without the package, extract
 
 Open `/Applications/Confluxor/local-setup.command` in Finder, or run it in Terminal.
 
-1. In the menu, choose **1. Prepare a new private local database and HTTPS credentials** and answer `y`. Expect `The isolated PostgreSQL database is prepared`. Your data is in `~/.confluxor-local`.
-2. Open it again and choose **2. Start using your macOS account**. Approve the macOS prompt if one appears. Expect `Confluxor is ready at https://127.0.0.1:PORT`. Inference and publication stay disabled.
+1. In the menu, choose **1. Prepare a new private local database and HTTPS credentials** and answer `y`. Expect `The isolated PostgreSQL database is prepared`. Your data is in `~/.confluxor-local`; the message names the `profile` folder inside it.
+2. Open it again and choose **2. Start using your macOS account**. Approve the macOS prompt if one appears. Expect `Confluxor is ready at https://127.0.0.1:PORT`. It also prints `Inference remains disabled.`
 3. At any time, choose **3. Check local status**, or **4. Stop local services and preserve data** to stop.
 
 If preparation reports that PostgreSQL 17 was not found, install it and run step 1 again, or give its folder:
@@ -63,7 +82,7 @@ With Confluxor running (add `--profile NAME` after `local` for a named profile):
 confluxor local --owner bootstrap bootstrap status
 ```
 
-A new installation shows `state unclaimed` and an `owner` identifier. Create the workspace, with a new identifier from `uuidgen` as the operation, the owner shown above, and a name:
+The word `bootstrap` appears twice on purpose: it is the value of `--owner` and then the command. A new installation shows `state unclaimed` and an `owner` identifier. Create the workspace, with a new identifier from `uuidgen` as the operation, the owner shown above, and a name:
 
 ```bash
 confluxor local --owner bootstrap bootstrap personal-workspace "$(uuidgen | tr A-Z a-z)" OWNER "My workspace"
