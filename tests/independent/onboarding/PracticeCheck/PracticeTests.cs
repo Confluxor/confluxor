@@ -29,6 +29,8 @@ internal sealed partial class MacLocalInstallation
             ("TriesTheCheckBeforeSettingAnythingUp", FailingCheck, true),
             ("RefusesACheckTheBuildContainerWouldFail", ReadOnlyCheck, true),
             ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild, false),
+            ("KeepsTheUsersDockerSettingsOutOfTheTrial", NoUserDockerSettings, true),
+            ("RefusesAnImageWithAVolumeBeforeTheTrial", VolumeImage, false),
             ("ReplacesAnInterruptedAttempt", Resumes, true),
             ("PreservesExistingEngineeringFiles", Preserves, true),
             ("KeepsHandMadeFilesWhenASetupFails", KeepsHandMadeFiles, false),
@@ -515,6 +517,45 @@ internal sealed partial class MacLocalInstallation
         Check(!Directory.Exists(installation.FilePath("practice-check")), "The trial copy remained.");
         await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py"), default);
         Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
+    }
+
+    // Docker passes the proxies of a user's config.json into every container, passwords included.
+    private static async Task NoUserDockerSettings(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        var real = Environment.GetEnvironmentVariable("HOME");
+        var home = Directory.CreateDirectory(Path.Combine(directory, "home", ".docker")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(home, ".docker/config.json"),
+            """{"proxies":{"default":{"httpProxy":"http://user:not-a-real-password@proxy.invalid:3128"}}}""");
+        Environment.SetEnvironmentVariable("HOME", home);
+        try
+        {
+            await installation.ComposePractice(Guid.NewGuid(),
+                Own(folder, ["src/a.py"], "test -z \"${HTTP_PROXY:-}${http_proxy:-}\""), default);
+        }
+        finally { Environment.SetEnvironmentVariable("HOME", real); }
+    }
+
+    // Every Build refuses an image that declares a volume, and writes to one escape the workspace limit.
+    private static async Task VolumeImage(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        var real = Environment.GetEnvironmentVariable("HOME");
+        var home = Directory.CreateDirectory(Path.Combine(directory, "home", ".docker", "bin")).Parent!.Parent!.FullName;
+        var docker = Path.Combine(home, ".docker/bin/docker");
+        var calls = Path.Combine(directory, "calls");
+        File.WriteAllText(docker, $"#!/bin/sh\necho \"$*\" >> '{calls}'\ncase \"$*\" in *Volumes*) echo 1 ;; *) echo ok ;; esac\n");
+        File.SetUnixFileMode(docker, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        installation.practiceExists = path => path == docker || path == Path.Combine(home, ".docker/run/docker.sock");
+        Environment.SetEnvironmentVariable("HOME", home);
+        try
+        {
+            await Refused(() => installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"]), default), "declares a volume");
+        }
+        finally { Environment.SetEnvironmentVariable("HOME", real); }
+        Check(!File.ReadLines(calls).Any(line => line.Contains(" run ", StringComparison.Ordinal)), "The image was still run.");
     }
 
     // A Build runs read-only as an unprivileged user, so a check that needs more must be refused at setup.

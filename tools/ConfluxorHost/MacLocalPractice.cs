@@ -256,6 +256,10 @@ internal sealed partial class MacLocalInstallation
         {
             throw new LocalSetupException($"The container image is not on this Mac. Run: docker pull {image}");
         }
+        // A Build refuses such an image, and a volume is writable space outside the workspace limit.
+        if (await PracticeTool(docker, token, "--host", daemon, "image", "inspect", "--format",
+                "{{if .Config}}{{with index .Config \"Volumes\"}}{{len .}}{{else}}0{{end}}{{end}}", image) != "0")
+            throw new LocalSetupException("The container image declares a volume, which a Build refuses. Choose another image.");
         var own = request.Folder is null ? default((string[] Read, bool Git, string Request)?) : await ReadPracticeFolder(request, token);
 
         if (own is { } chosen) await TryPracticeCheck(docker, daemon, image, request.Folder!, chosen.Read, request.Check!, token);
@@ -442,7 +446,8 @@ internal sealed partial class MacLocalInstallation
         CancellationToken token)
     {
         var name = "confluxor-practice-check-" + Guid.NewGuid().ToString("N");
-        var environment = new Dictionary<string, string> { ["HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+        // As in a Build, Docker reads an empty private configuration: a user's own one can pass secrets into the container.
+        var configuration = Directory.CreateTempSubdirectory("confluxor-practice-docker-").FullName;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(PracticeCheckSeconds + 30));
         var start = new System.Diagnostics.ProcessStartInfo(docker)
@@ -450,8 +455,8 @@ internal sealed partial class MacLocalInstallation
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         start.Environment.Clear();
-        foreach (var item in environment) start.Environment[item.Key] = item.Value;
-        string[] arguments = ["--host", daemon, .. PracticeCheckArguments(image, name, check)];
+        string[] connection = ["--config", configuration, "--host", daemon];
+        string[] arguments = [.. connection, .. PracticeCheckArguments(image, name, check)];
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = System.Diagnostics.Process.Start(start) ?? throw new LocalSetupException("Docker is not running. Start it, then try again.");
         try
@@ -489,7 +494,8 @@ internal sealed partial class MacLocalInstallation
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             // Only needed after a timeout; a finished container has already removed itself.
-            await Process(docker, ["--host", daemon, "rm", "--force", name], CancellationToken.None, environment: environment);
+            await Process(docker, [.. connection, "rm", "--force", name], CancellationToken.None, environment: []);
+            Directory.Delete(configuration, true);
         }
     }
 
