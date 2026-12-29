@@ -115,15 +115,15 @@ it.each([401, 429, 503])('explains native authentication failure %s without disc
   expect((button as HTMLButtonElement).disabled).toBe(false);
 });
 
-it('retries a failed local profile and preserves synchronous OIDC popup on explicit absence', async () => {
-  const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+it('retries a failed local profile and leaves portal sign-in available on explicit absence', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response({}, 503)).mockResolvedValueOnce(response({}, 404));
+  const remote = vi.spyOn(await import('../src/auth'), 'signIn').mockResolvedValue(null);
   render(<App/>);
   fireEvent.click(await screen.findByRole('button', { name: 'Retry identity check' }));
   const button = await screen.findByRole('button', { name: 'Sign in' });
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(button);
-  expect(popup).toHaveBeenCalledOnce();
+  await waitFor(() => expect(remote).toHaveBeenCalledWith(expect.any(AbortSignal),'session',false));
 });
 
 it.each(['bootstrap', 'exception'] as const)('gets a fresh %s credential and withdraws it idempotently', async purpose => {
@@ -133,6 +133,8 @@ it.each(['bootstrap', 'exception'] as const)('gets a fresh %s credential and wit
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   expect(await ownerRegistrationAvailable(fixtureSignal(), purpose)).toBe(true);
   const proof = await signIn(fixtureSignal(), purpose, true);
+  expect(proof).not.toBeNull();
+  if (!proof) throw new Error('Expected a local credential.');
   expect(proof).toMatchObject({ secret, canReadIdentity: false });
   expect(fetch.mock.calls[1]?.[0]).toBe(endpoint);
   expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ purpose });

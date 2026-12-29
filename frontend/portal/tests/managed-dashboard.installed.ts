@@ -62,15 +62,15 @@ async function withDashboard(browser: Browser, f: Fixture, area: 'overview' | 'u
     const page = await context.newPage();
     const initial = await page.goto(new URL('/console/user/' + f.workspace + '/' + area, f.management).href);
     expect(initial?.status()).toBe(200);
-    const popup = await test.step('Activate the enabled sign-in button by keyboard', async () => {
+    const authorization = await test.step('Activate the enabled full-page sign-in by keyboard', async () => {
       const button = page.getByRole('button', { name: 'Sign in', exact: true });
       await expect(button).toBeEnabled();
-      const opened = page.waitForEvent('popup');
+      const opened = page.waitForURL(address => address.searchParams.get('response_type') === 'code');
       await button.press('Enter');
-      return await opened;
+      await opened;
+      return page.url();
     });
-    await popup.waitForURL(address => address.origin === f.issuer.origin);
-    const authUrl = new URL(popup.url());
+    const authUrl = new URL(authorization);
     expect(authUrl.pathname).toBe(f.issuer.pathname + '/protocol/openid-connect/auth');
     expect(authUrl.searchParams.get('redirect_uri')).toBe(f.management.origin + '/console/callback');
     expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
@@ -80,9 +80,9 @@ async function withDashboard(browser: Browser, f: Fixture, area: 'overview' | 'u
       new URL(response.url()).pathname === path && response.status() === 200);
     const bound = received('/api/v1/identity');
     const evidence = received(evidencePath);
-    await popup.locator('input[name=username]').fill(auth.username);
-    await popup.locator('input[name=password]').fill(auth.password);
-    await popup.locator('input[name=password]').press('Enter');
+    await page.locator('input[name=username]').fill(auth.username);
+    await page.locator('input[name=password]').fill(auth.password);
+    await page.locator('input[name=password]').press('Enter');
     const [identity, response] = await Promise.all([bound, evidence]);
     if ((await identity.json()).principalId !== f.actor.principal) throw new Error('Unexpected dashboard principal.');
     await use(page, response);

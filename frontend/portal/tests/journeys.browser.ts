@@ -19,9 +19,8 @@ async function state(request: APIRequestContext) { return (await request.get('/_
 async function signIn(page: Page, route: string, request: APIRequestContext, identity = 'engineer') {
   await fixture(request,{login:identity});
   await page.goto(route);
-  const popup = page.waitForEvent('popup');
   await page.getByRole('button',{ name:'Sign in', exact:true }).click();
-  await popup;
+  await expect(page.getByRole('button',{ name:'Sign in', exact:true })).toHaveCount(0);
 }
 async function confirm(page: Page, name: string) {
   await page.getByRole('button',{ name, exact:true }).click();
@@ -59,7 +58,7 @@ test.beforeEach(async ({ page, context, request, browserName, baseURL }) => {
   }
   const recordConsole = (message: ConsoleMessage) => {
     if (message.type() !== 'error') return;
-    // The pinned Firefox browser can report its own guessed favicon, including on the sign-in popup.
+    // The pinned Firefox browser can report its own guessed favicon during issuer navigation.
     if (iconEvidence && iconURL && firefoxGuessedIcon(message,iconURL.href)) {
       iconEvidence.notices++;
       return;

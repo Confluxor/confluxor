@@ -25,22 +25,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it.each(['valid','invalid'] as const)('renders only the %s callback result and removes the authorization parameters from browser history', async outcome => {
-  const state = 'x'.repeat(43);
-  const relay = vi.fn();
-  vi.stubGlobal('opener',{postMessage:relay});
-  vi.spyOn(window,'close').mockImplementation(() => undefined);
+it.each(['/console/callback?code=synthetic-code&state='+'x'.repeat(43),
+  '/console/callback?code=synthetic-code&state=short'])('refuses an unusable callback and offers sign-in again', async url => {
   const mount = document.createElement('div');
   mount.id = 'root';
   document.body.appendChild(mount);
-  history.replaceState(null,'','/console/callback?code=synthetic-code&state='+ (outcome === 'valid' ? state : 'short'));
+  history.replaceState(null,'',url);
   await act(async () => { await import('../src/main'); });
   expect(location.search).toBe('');
-  expect(screen.queryByRole('button',{name:'Sign in'})).toBeNull();
-  const status = screen.getByRole('status');
-  expect(status.textContent).toBe(outcome === 'valid' ? 'Return to the original portal tab.' : 'Invalid sign-in callback. Close this window and start again.');
-  if (outcome === 'valid') expect(relay).toHaveBeenCalledExactlyOnceWith({kind:'confluxor-console-code',code:'synthetic-code',state},location.origin);
-  else expect(relay).not.toHaveBeenCalled();
+  expect(location.pathname).toBe('/console/user');
+  expect(screen.getByRole('button',{name:'Sign in'})).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('Sign-in could not be completed');
 });
 
 it('mounts ordinary application routes behind sign-in and exposes no private controls', async () => {

@@ -29,10 +29,14 @@ as a command-line argument. Interactive publication approval requires the curren
 exact digest; noninteractive approval is unavailable. Waiting, stale/conflict,
 denied and transport outcomes have explicit nonzero statuses.
 
-The optional team portal uses a pinned public registration and PKCE. Tokens and
-callback state stay in memory, and are never stored in browser persistent storage.
-Browser sign-in requires deployment-specific issuer CORS and approved callback
-registration. Configuring public endpoints does not establish live acceptance.
+The optional team portal uses a pinned public registration and Authorization Code
+Flow with PKCE S256 through a full-page redirect. State and verifier are kept in
+tab-scoped session storage and consumed at the callback; the access token stays
+in memory. The callback returns only to a same-origin portal path. Browser sign-in
+requires deployment-specific issuer CORS and approved callback registration.
+Configuring public endpoints does not establish live acceptance. Issue #85 replaces
+the popup callback relay while preserving normal, owner-bootstrap and owner-exception
+sign-in contracts. Native local identity and CLI sign-in are unchanged.
 
 Protocol references: [OAuth security BCP](https://www.rfc-editor.org/rfc/rfc9700.html)
 and [PKCE](https://www.rfc-editor.org/rfc/rfc7636.html). Existing T01 and product crypto

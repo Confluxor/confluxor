@@ -26,26 +26,6 @@ function secureUrl(value: unknown) {
   return url;
 }
 
-export function callback() {
-  const url = new URL(location.href);
-  history.replaceState(null, '', '/console/callback');
-  const code = url.searchParams.get('code');
-  const state = url.searchParams.get('state');
-  if (!window.opener || url.pathname !== '/console/callback' || url.hash ||
-    url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1 ||
-    url.searchParams.has('error') || !code || code.length > 4096 || !state || !/^[\w-]{43}$/.test(state)) return false;
-  window.opener.postMessage({ kind: 'confluxor-console-code', code, state }, location.origin);
-  window.close();
-  return true;
-}
-
-export function callbackCode(event: MessageEvent, origin: string, popup: Window, state: string) {
-  const data = event.data;
-  return event.origin === origin && event.source === popup && data?.kind === 'confluxor-console-code' &&
-    data.state === state && typeof data.code === 'string' && data.code.length > 0 && data.code.length <= 4096
-    ? data.code as string : null;
-}
-
 const ownerPurposes = {
   bootstrap: { path: '/console/owner-registration', scope: 'installation:bootstrap' },
   exception: { path: '/console/exception-owner-registration', scope: 'governance:exception' },
@@ -60,6 +40,11 @@ function ownerContext(config: ReturnType<typeof record>, purpose: OwnerPurpose) 
 
 type SignInPurpose = 'session' | OwnerPurpose;
 export type SignInResult = { secret: string; expires: number | null; canReadIdentity: boolean; revoke?: () => Promise<void> };
+type SessionResume = Pick<SignInResult, 'secret' | 'expires' | 'canReadIdentity'>;
+type PendingSignIn = { state: string; verifier: string; purpose: SignInPurpose; returnTo: string; createdAt: number; resumeSession?: SessionResume };
+const pendingSignInKey = 'confluxor.portal.sign-in.v1';
+const completedSignIns = new Map<SignInPurpose, SignInResult>();
+let currentSession: SignInResult | undefined;
 const localIdentityPath = '/api/v1/local-identity';
 export const isLocalIdentityOrigin = () => location.protocol === 'https:' && location.hostname === '127.0.0.1';
 
@@ -140,73 +125,147 @@ export async function ownerRegistrationAvailable(signal: AbortSignal, purpose: O
   return false;
 }
 
-export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'session', native = false): Promise<SignInResult> {
-  if (native) return localSignIn(signal, purpose);
-  const popup = window.open('about:blank', '_blank', 'popup,width=600,height=750');
-  if (!popup) throw new ApiError(0, 'Allow the sign-in popup and try again.');
+export function takeCompletedSignIn(purpose: SignInPurpose): SignInResult | undefined {
+  const result = completedSignIns.get(purpose);
+  completedSignIns.delete(purpose);
+  return result && (result.expires === null || result.expires > Date.now()) ? result : undefined;
+}
+
+export function setCurrentSignInSession(session: SignInResult | undefined) {
+  currentSession = session;
+}
+
+function returnTarget(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 4096 || !value.startsWith('/console/')) return null;
   try {
-    const config = record(parse((await bounded(purpose === 'session' ? '/console/registration' : ownerPurposes[purpose].path, { signal }, 16_384)).body));
-    const context = purpose === 'session' ? null : ownerContext(config, purpose);
-    const issuer = secureUrl(config.issuer);
-    const discovery = secureUrl(config.discovery);
-    const authorization = secureUrl(config.authorizationEndpoint);
-    const token = secureUrl(config.tokenEndpoint);
-    const redirect = secureUrl(config.redirectUri);
-    const resourceParameter = text(config.resourceParameter);
-    const clientId = text(config.clientId);
-    const resource = text(config.resource);
-    const scope = text(config.scope);
-    if (redirect.href !== location.origin + '/console/callback' || discovery.origin !== issuer.origin ||
-      !['resource', 'audience'].includes(resourceParameter) ||
-      [clientId, resource, scope].some(value => !value.trim() || value.length > 2048 || /\p{Cc}/u.test(value))) throw new Error();
-    const metadata = record(parse((await bounded(discovery, { signal }, 65_536)).body));
-    if (metadata.issuer !== config.issuer || metadata.authorization_endpoint !== config.authorizationEndpoint ||
+    const url = new URL(value, location.origin);
+    if (url.origin !== location.origin || url.username || url.password || url.pathname === '/console/callback' ||
+        !url.pathname.startsWith('/console/')) return null;
+    return url.pathname + url.search + url.hash;
+  } catch { return null; }
+}
+
+function registrationConfig(config: ReturnType<typeof record>) {
+  const issuer = secureUrl(config.issuer);
+  const discovery = secureUrl(config.discovery);
+  const authorization = secureUrl(config.authorizationEndpoint);
+  const token = secureUrl(config.tokenEndpoint);
+  const redirect = secureUrl(config.redirectUri);
+  const resourceParameter = text(config.resourceParameter);
+  const clientId = text(config.clientId);
+  const resource = text(config.resource);
+  const scope = text(config.scope);
+  if (redirect.href !== location.origin + '/console/callback' || discovery.origin !== issuer.origin ||
+    !['resource', 'audience'].includes(resourceParameter) ||
+    [clientId, resource, scope].some(value => !value.trim() || value.length > 2048 || /\p{Cc}/u.test(value))) throw new Error('Invalid registration');
+  return { issuer, discovery, authorization, token, redirect, resourceParameter, clientId, resource, scope };
+}
+
+async function verifiedRegistration(signal: AbortSignal, purpose: SignInPurpose) {
+  const config = record(parse((await bounded(purpose === 'session' ? '/console/registration' : ownerPurposes[purpose].path, { signal }, 16_384)).body));
+  const context = purpose === 'session' ? null : ownerContext(config, purpose);
+  const selected = registrationConfig(config);
+  const metadata = record(parse((await bounded(selected.discovery, { signal }, 65_536)).body));
+  if (metadata.issuer !== config.issuer || metadata.authorization_endpoint !== config.authorizationEndpoint ||
       metadata.token_endpoint !== config.tokenEndpoint || !Array.isArray(metadata.code_challenge_methods_supported) ||
-      !metadata.code_challenge_methods_supported.includes('S256')) throw new Error();
+      !metadata.code_challenge_methods_supported.includes('S256')) throw new Error('Invalid issuer metadata');
+  return { ...selected, context };
+}
+
+async function exchangeCode(signal: AbortSignal, purpose: SignInPurpose, code: string, verifier: string): Promise<SignInResult> {
+  const registration = await verifiedRegistration(signal, purpose);
+  const result = record(parse((await bounded(registration.token, { signal, method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', client_id: registration.clientId,
+      redirect_uri: registration.redirect.href, code, code_verifier: verifier }),
+  }, 32_768)).body));
+  if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
+    !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error('Invalid token response');
+  if (purpose !== 'session' && result.scope !== undefined && result.scope !== ownerPurposes[purpose].scope) throw new Error('Invalid owner scope');
+  const expiry = result.expires_in;
+  return { secret: result.access_token, canReadIdentity: registration.scope.split(/\s+/).includes('identity:read'),
+    expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
+      ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };
+}
+
+export async function callback(): Promise<{ ok: boolean; returnTo: string }> {
+  const url = new URL(location.href);
+  history.replaceState(null, '', '/console/callback');
+  let pending: PendingSignIn | null = null;
+  try {
+    const serialized = sessionStorage.getItem(pendingSignInKey);
+    sessionStorage.removeItem(pendingSignInKey);
+    if (serialized) {
+      const parsed: unknown = JSON.parse(serialized);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) pending = parsed as PendingSignIn;
+    }
+  } catch { try { sessionStorage.removeItem(pendingSignInKey); } catch { /* Storage may be unavailable. */ } }
+  const returnTo = returnTarget(pending?.returnTo) ?? '/console';
+  try {
+    const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state');
+    if (url.pathname !== '/console/callback' || url.hash || url.searchParams.getAll('state').length !== 1 ||
+      url.searchParams.getAll('code').length !== 1 || url.searchParams.has('error') || !code || code.length > 4096 ||
+      !state || !/^[\w-]{43}$/.test(state) || !pending || pending.state !== state ||
+      !/^[\w-]{43}$/.test(pending.verifier) || !['session', 'bootstrap', 'exception'].includes(pending.purpose) ||
+      !Number.isSafeInteger(pending.createdAt) || Date.now() - pending.createdAt > 600_000 || Date.now() < pending.createdAt)
+      throw new Error('Invalid callback');
+    const result = await exchangeCode(new AbortController().signal, pending.purpose, code, pending.verifier);
+    completedSignIns.set(pending.purpose, result);
+    const resume = pending.resumeSession;
+    if (resume && typeof resume.secret === 'string' && resume.secret.length <= 8185 &&
+        /^[A-Za-z0-9._~+/-]+={0,8}$/.test(resume.secret) &&
+        (resume.expires === null || typeof resume.expires === 'number' && Number.isSafeInteger(resume.expires) && resume.expires > Date.now()) &&
+        typeof resume.canReadIdentity === 'boolean') {
+      completedSignIns.set('session', { ...resume });
+    }
+    return { ok: true, returnTo };
+  } catch {
+    completedSignIns.clear();
+    return { ok: false, returnTo };
+  }
+}
+
+export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'session', native = false,
+  redirect: (url: string) => void = url => location.assign(url)): Promise<SignInResult | null> {
+  if (native) return localSignIn(signal, purpose);
+  const completed = takeCompletedSignIn(purpose);
+  if (completed) return completed;
+  let savedState: string | undefined;
+  try {
+    const registration = await verifiedRegistration(signal, purpose);
 
     const state = encode(crypto.getRandomValues(new Uint8Array(32)));
     const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-    authorization.search = new URLSearchParams({ response_type: 'code', client_id: clientId,
-      redirect_uri: redirect.href, scope, [resourceParameter]: resource, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
-    if (context) {
+    const authorization = new URL(registration.authorization.href);
+    authorization.search = new URLSearchParams({ response_type: 'code', client_id: registration.clientId,
+      redirect_uri: registration.redirect.href, scope: registration.scope, [registration.resourceParameter]: registration.resource,
+      state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
+    if (registration.context) {
       authorization.searchParams.set('prompt', 'login');
       authorization.searchParams.set('max_age', '0');
-      authorization.searchParams.set('acr_values', context);
+      authorization.searchParams.set('acr_values', registration.context);
     }
     signal.throwIfAborted();
-    const code = await new Promise<string>((resolve, reject) => {
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(180_000)]);
-      const cleanup = () => {
-        window.removeEventListener('message', receive);
-        deadline.removeEventListener('abort', abort);
-        clearInterval(monitor);
-      };
-      const abort = () => { cleanup(); reject(deadline.reason); };
-      const receive = (event: MessageEvent) => {
-        const code = callbackCode(event, location.origin, popup, state);
-        if (code !== null) { cleanup(); resolve(code); }
-      };
-      const monitor = setInterval(() => {
-        if (popup.closed) { cleanup(); reject(new Error('Sign-in canceled')); }
-      }, 500);
-      window.addEventListener('message', receive);
-      deadline.addEventListener('abort', abort, { once: true });
-      popup.location.replace(authorization.href);
-    });
-    const result = record(parse((await bounded(token, { signal, method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId,
-        redirect_uri: redirect.href, code, code_verifier: verifier }),
-    }, 32_768)).body));
-    if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
-      !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error();
-    if (purpose !== 'session' && result.scope !== undefined && result.scope !== ownerPurposes[purpose].scope) throw new Error();
-    const expiry = result.expires_in;
-    return { secret: result.access_token, canReadIdentity: scope.split(/\s+/).includes('identity:read'), expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
-      ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };
+    const pending: PendingSignIn = { state, verifier, purpose,
+      returnTo: returnTarget(location.pathname + location.search + location.hash) ?? '/console', createdAt: Date.now(),
+      ...(purpose !== 'session' && currentSession ? { resumeSession: {
+        secret: currentSession.secret, expires: currentSession.expires, canReadIdentity: currentSession.canReadIdentity,
+      } } : {}) };
+    sessionStorage.setItem(pendingSignInKey, JSON.stringify(pending));
+    savedState = state;
+    signal.throwIfAborted();
+    redirect(authorization.href);
+    return null;
   } catch (error) {
+    if (savedState) {
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(pendingSignInKey) ?? 'null') as { state?: unknown } | null;
+        if (stored?.state === savedState) sessionStorage.removeItem(pendingSignInKey);
+      } catch { /* The transaction remains tab-scoped if storage becomes unavailable. */ }
+    }
     if (signal.aborted) throw error;
     throw new ApiError(0, 'Sign-in failed. Check the issuer registration or try signing in again.');
-  } finally { popup.close(); }
+  }
 }

@@ -54,6 +54,7 @@ export function ExceptionHistory({ workspace }: { workspace: string }) {
     let revoke: (() => Promise<void>) | undefined;
     try {
       const proof = await signIn(signal, 'exception', available === true);
+      if (!proof) return;
       revoke = proof.revoke;
       const request = scopedRequest(proof.secret, signal, () => undefined);
       const path = workspacePath(workspace) + '/governance/exception-history/' + selected +

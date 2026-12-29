@@ -59,11 +59,10 @@ async function withIdentity(browser: Browser, f: Fixture, actor: Actor, url: str
     const page = await context.newPage();
     const response = await page.goto(new URL(url, f.management).href);
     expect(response?.status()).toBe(200);
-    const popupPromise = page.waitForEvent('popup');
+    const authorization = page.waitForURL(candidate => candidate.searchParams.get('response_type') === 'code');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    const popup = await popupPromise;
-    await popup.waitForURL(candidate => candidate.origin === f.issuer.origin);
-    const approval = new URL(popup.url());
+    await authorization;
+    const approval = new URL(page.url());
     if (approval.origin !== f.issuer.origin ||
         approval.pathname !== f.issuer.pathname + '/protocol/openid-connect/auth' ||
         approval.searchParams.get('redirect_uri') !== f.management.origin + '/console/callback' ||
@@ -71,9 +70,9 @@ async function withIdentity(browser: Browser, f: Fixture, actor: Actor, url: str
         !/^[\w-]{43}$/.test(approval.searchParams.get('code_challenge') ?? ''))
       throw new Error('Browser sign-in did not use the exact approved issuer and S256 callback.');
     const identity = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/identity');
-    await popup.locator('input[name=username]').fill(credentials.username);
-    await popup.locator('input[name=password]').fill(credentials.password);
-    await popup.locator('input[name=password]').press('Enter');
+    await page.locator('input[name=username]').fill(credentials.username);
+    await page.locator('input[name=password]').fill(credentials.password);
+    await page.locator('input[name=password]').press('Enter');
     const bound = await identity;
     expect(bound.status()).toBe(200);
     if ((await bound.json()).principalId !== actor.principal) throw new Error('Browser principal did not match the authorized fixture identity.');

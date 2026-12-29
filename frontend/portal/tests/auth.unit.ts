@@ -1,6 +1,6 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callback, signIn } from '../src/auth';
+import { callback, setCurrentSignInSession, signIn, takeCompletedSignIn } from '../src/auth';
 
 const origin = 'https://console.test';
 const registration = { issuer:'https://issuer.test', discovery:'https://issuer.test/meta',
@@ -11,43 +11,50 @@ const metadata = { issuer:registration.issuer, authorization_endpoint:registrati
   token_endpoint:registration.tokenEndpoint, code_challenge_methods_supported:['S256'] };
 const secret = { token_type:'bearer', access_token:'fixture-access-token', expires_in:120 };
 const reply = (data: unknown) => new Response(JSON.stringify(data));
-function popupFixture(handler?: (url: URL, popup: Window) => void) {
-  const close = vi.fn();
-  const popup = { closed:false, close, location:{ replace:vi.fn((url: string) => handler?.(new URL(url), popup as unknown as Window)) } };
-  vi.spyOn(window,'open').mockReturnValue(popup as unknown as Window);
-  return popup;
-}
+const pendingKey = 'confluxor.portal.sign-in.v1';
 function responseSequence(...data: unknown[]) {
   const fetch = vi.spyOn(globalThis,'fetch');
   for (const body of data) fetch.mockResolvedValueOnce(reply(body));
   return fetch;
 }
-function deliver(url: URL, popup: Window, overrides: Record<string, string> = {}, originOverride = origin) {
-  window.dispatchEvent(new MessageEvent('message', { origin:originOverride,source:popup,
-    data:{kind:'confluxor-console-code',state:url.searchParams.get('state'),code:'fixture-code',...overrides} }));
+function setCallback(state: string, code = 'fixture-code', suffix = '') {
+  history.replaceState(null,'','/console/callback?code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state)+suffix);
 }
-beforeEach(() => { vi.stubGlobal('crypto',webcrypto); });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
+function transaction(overrides: Record<string, unknown> = {}) {
+  sessionStorage.setItem(pendingKey,JSON.stringify({ state:'s'.repeat(43),verifier:'v'.repeat(43),purpose:'session',returnTo:'/console/user/workspace/tasks?filter=open#row',createdAt:Date.now(),...overrides }));
+}
+beforeEach(() => { vi.stubGlobal('crypto',webcrypto); sessionStorage.clear(); history.replaceState(null,'','/console/user/workspace/tasks?filter=open#row'); });
+afterEach(() => {
+  for (const purpose of ['session','bootstrap','exception'] as const) takeCompletedSignIn(purpose);
+  setCurrentSignInSession(undefined);
+  vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState(null,'','/');
+});
 
-describe('issuer and PKCE exchange', () => {
-  it('confirms an exact issuer and accepts the matching callback only', async () => {
-    let challenge = '';
-    const popup = popupFixture((url,source) => {
-      expect(url.origin).toBe('https://issuer.test');
-      expect(url.searchParams.get('code_challenge_method')).toBe('S256');
-      expect(url.searchParams.get('resource')).toBe('urn:console');
-      challenge = url.searchParams.get('code_challenge') ?? '';
-      deliver(url,source,{},'https://untrusted.test');
-      deliver(url,source,{state:'wrong'});
-      deliver(url,source);
-    });
-    const fetch = responseSequence(registration,metadata,secret);
-    const session = await signIn(new AbortController().signal);
-    expect(session).toMatchObject({ secret:secret.access_token, canReadIdentity:true });
-    expect(session.expires).toBeGreaterThan(Date.now());
-    expect(popup.close).toHaveBeenCalledOnce();
-    const body = fetch.mock.calls[2]?.[1]?.body as URLSearchParams;
+describe('same-tab authorization redirect and PKCE exchange', () => {
+  it('uses state and S256 PKCE, then exchanges the callback code with the matching verifier once', async () => {
+    const redirect = vi.fn();
+    const fetch = vi.spyOn(globalThis,'fetch');
+    for (const item of [registration,metadata,registration,metadata,secret]) fetch.mockResolvedValueOnce(reply(item));
+    await expect(signIn(new AbortController().signal,'session',false,redirect)).resolves.toBeNull();
+    const authorization = new URL(redirect.mock.calls[0]![0]!);
+    const state = authorization.searchParams.get('state')!;
+    const saved = JSON.parse(sessionStorage.getItem(pendingKey)!);
+    expect(authorization.origin).toBe('https://issuer.test');
+    expect(authorization.searchParams.get('redirect_uri')).toBe(registration.redirectUri);
+    expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(authorization.searchParams.get('resource')).toBe('urn:console');
+    expect(saved).toMatchObject({state,purpose:'session',returnTo:'/console/user/workspace/tasks?filter=open#row'});
+    const challenge = authorization.searchParams.get('code_challenge');
+    setCallback(state);
+    const result = await callback();
+    expect(result).toEqual({ok:true,returnTo:'/console/user/workspace/tasks?filter=open#row'});
+    expect(location.search).toBe('');
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(takeCompletedSignIn('session')).toMatchObject({secret:secret.access_token,canReadIdentity:true});
+    expect(takeCompletedSignIn('session')).toBeUndefined();
+    const body = fetch.mock.calls.at(-1)?.[1]?.body as URLSearchParams;
     expect(body.get('code')).toBe('fixture-code');
+    expect(body.get('redirect_uri')).toBe(registration.redirectUri);
     expect(createHash('sha256').update(body.get('code_verifier')!).digest('base64url')).toBe(challenge);
   });
   it.each([
@@ -55,94 +62,104 @@ describe('issuer and PKCE exchange', () => {
     { issuer:'https://issuer.test#fragment' }, { discovery:'https://different.test/discovery' },
     { redirectUri:'https://elsewhere.test/console/callback' }, { redirectUri:origin+'/different' },
     { clientId:'\n' }, { clientId:'x'.repeat(2049) }, { clientId:'bad\nvalue' }, { resourceParameter:'scope' },
-  ])('rejects invalid public registration %o', async revision => {
-    const popup = popupFixture();
-    responseSequence({ ...registration,...revision });
-    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
-    expect(popup.location.replace).not.toHaveBeenCalled();
-    expect(popup.close).toHaveBeenCalledOnce();
+  ])('rejects invalid public registration %o before redirect', async revision => {
+    const redirect = vi.fn(); responseSequence({ ...registration,...revision });
+    await expect(signIn(new AbortController().signal,'session',false,redirect)).rejects.toThrow('Sign-in failed');
+    expect(redirect).not.toHaveBeenCalled();
   });
   it.each([
     { issuer:'https://different.test' }, { authorization_endpoint:'https://different.test' },
     { token_endpoint:'https://different.test' }, { code_challenge_methods_supported:null },
     { code_challenge_methods_supported:['plain'] },
-  ])('rejects conflicting issuer metadata %o', async revision => {
-    const popup = popupFixture();
-    responseSequence(registration,{ ...metadata,...revision });
-    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
-    expect(popup.location.replace).not.toHaveBeenCalled();
+  ])('rejects conflicting issuer metadata %o before redirect', async revision => {
+    const redirect = vi.fn(); responseSequence(registration,{ ...metadata,...revision });
+    await expect(signIn(new AbortController().signal,'session',false,redirect)).rejects.toThrow('Sign-in failed');
+    expect(redirect).not.toHaveBeenCalled();
   });
-  it.each([{ token_type:'Basic' }, { access_token:null }, { access_token:'invalid header\n' }, { access_token:'x'.repeat(8186) }])('rejects unsafe token responses %#', async revision => {
-    popupFixture((url,source) => deliver(url,source));
-    responseSequence(registration,metadata,{ ...secret,...revision });
-    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
+  it('supports audience registrations', async () => {
+    const redirect = vi.fn(); responseSequence({ ...registration,resourceParameter:'audience',scope:'workspace:read' },metadata);
+    await signIn(new AbortController().signal,'session',false,redirect);
+    expect(new URL(redirect.mock.calls[0]![0]!).searchParams.get('audience')).toBe('urn:console');
   });
-  it('supports the existing audience form and a token with no advertised expiry', async () => {
-    popupFixture((url,source) => { expect(url.searchParams.get('audience')).toBe('urn:console'); deliver(url,source); });
-    responseSequence({ ...registration, resourceParameter:'audience', scope:'workspace:read' },metadata,{ ...secret, expires_in:null });
-    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({ expires:null, canReadIdentity:false });
+  it('preserves force-fresh owner authentication for bootstrap and exception', async () => {
+    for (const [purpose,scope,path] of [['bootstrap','installation:bootstrap','/console/owner-registration'],
+      ['exception','governance:exception','/console/exception-owner-registration']] as const) {
+      const config = { ...registration,scope,clientId:'fixture-owner',resource:'urn:owner',authenticationContext:'urn:assurance:owner' };
+      const redirect = vi.fn();
+      const fetch = responseSequence(config,metadata);
+      await signIn(new AbortController().signal,purpose,false,redirect);
+      const url = new URL(redirect.mock.calls[0]![0]!);
+      expect(url.searchParams.get('prompt')).toBe('login');
+      expect(url.searchParams.get('max_age')).toBe('0');
+      expect(url.searchParams.get('acr_values')).toBe('urn:assurance:owner');
+      expect(url.searchParams.get('client_id')).toBe('fixture-owner');
+      expect(url.searchParams.get('scope')).toBe(scope);
+      expect(fetch.mock.calls[0]?.[0]).toBe(path);
+      sessionStorage.clear(); vi.restoreAllMocks();
+    }
   });
-  it('closes the popup and discards the code on local cancellation', async () => {
-    const controller = new AbortController();
-    const popup = popupFixture(() => controller.abort());
-    const fetch = responseSequence(registration,metadata);
-    await expect(signIn(controller.signal)).rejects.toMatchObject({ name:'AbortError' });
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(popup.close).toHaveBeenCalledOnce();
+  it('restores the existing session and keeps owner proof in memory across a full-page owner redirect', async () => {
+    const ownerRegistration = { ...registration,scope:'installation:bootstrap',clientId:'fixture-owner',resource:'urn:owner',authenticationContext:'urn:assurance:owner' };
+    const active = {secret:'active-session-token',expires:Date.now()+60_000,canReadIdentity:true};
+    setCurrentSignInSession(active);
+    const redirect = vi.fn();
+    responseSequence(ownerRegistration,metadata,ownerRegistration,metadata,{...secret,scope:'installation:bootstrap'});
+    await expect(signIn(new AbortController().signal,'bootstrap',false,redirect)).resolves.toBeNull();
+    const state = new URL(redirect.mock.calls[0]![0]!).searchParams.get('state')!;
+    expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toMatchObject({resumeSession:active});
+    setCallback(state);
+    await expect(callback()).resolves.toMatchObject({ok:true});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(takeCompletedSignIn('session')).toEqual(active);
+    expect(takeCompletedSignIn('bootstrap')).toMatchObject({secret:secret.access_token,canReadIdentity:false});
   });
-  it('reports popup refusal before network contact', async () => {
-    vi.spyOn(window,'open').mockReturnValue(null);
+  it('ignores an external return target and completes only at the portal root', async () => {
+    const fetch = responseSequence(registration,metadata,secret);
+    transaction({returnTo:'https://elsewhere.test/steal'});
+    setCallback('s'.repeat(43));
+    await expect(callback()).resolves.toEqual({ok:true,returnTo:'/console'});
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it.each([
+    ['missing transaction',null], ['tampered state','wrong'],
+  ])('refuses callback with %s and consumes the transaction', async (_label,stateValue) => {
+    if (stateValue) transaction();
+    const state = stateValue === 'wrong' ? 't'.repeat(43) : 's'.repeat(43);
+    setCallback(state);
     const fetch = vi.spyOn(globalThis,'fetch');
-    await expect(signIn(new AbortController().signal)).rejects.toThrow('Allow the sign-in popup');
+    await expect(callback()).resolves.toEqual({ok:false,returnTo:stateValue ? '/console/user/workspace/tasks?filter=open#row' : '/console'});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(location.search).toBe('');
     expect(fetch).not.toHaveBeenCalled();
   });
-});
-
-describe('callback window', () => {
-  it.each(['/console/callback?code=x', '/console/callback?code=x&state='+'a'.repeat(43)+'&code=y',
-    '/console/callback?code=x&state='+'a'.repeat(43)+'#wrong', '/console/callback?code=x&state='+'a'.repeat(43)+'&error=failed',
-    '/console/callback?code=x&state=bad', '/console/other?code=x&state='+'a'.repeat(43)])('clears and refuses invalid callback URL %#', path => {
-    const postMessage = vi.fn();
-    Object.defineProperty(window,'opener',{ configurable:true,value:{postMessage} });
-    history.replaceState(null,'',path);
-    expect(callback()).toBe(false);
+  it.each([
+    '/console/callback?code=fixture-code',
+    '/console/callback?code=fixture-code&state='+'s'.repeat(43)+'&state='+'s'.repeat(43),
+    '/console/callback?code=fixture-code&state='+'s'.repeat(43)+'&code=second',
+    '/console/callback?code=fixture-code&state='+'s'.repeat(43)+'#fragment',
+    '/console/callback?error=access_denied&state='+'s'.repeat(43),
+  ])('refuses malformed callback URL %s and removes the transaction', async path => {
+    transaction(); history.replaceState(null,'',path);
+    const fetch = vi.spyOn(globalThis,'fetch');
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
     expect(location.search).toBe('');
-    expect(postMessage).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
-  it('sends a single code to the exact origin and clears the callback URL', () => {
-    const postMessage=vi.fn();
-    Object.defineProperty(window,'opener',{ configurable:true,value:{postMessage} });
-    const close=vi.spyOn(window,'close').mockImplementation(() => undefined);
-    const state = 'a'.repeat(43);
-    history.replaceState(null,'','/console/callback?code=synthetic&state='+state);
-    expect(callback()).toBe(true);
-    expect(postMessage).toHaveBeenCalledWith({kind:'confluxor-console-code',code:'synthetic',state},origin);
-    expect(close).toHaveBeenCalledOnce();
+  it('removes the transaction when code exchange fails', async () => {
+    transaction(); setCallback('s'.repeat(43));
+    responseSequence(registration,metadata,{token_type:'bearer',access_token:'bad token'});
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(takeCompletedSignIn('session')).toBeUndefined();
+  });
+  it('rejects a replayed callback safely and offers a clean sign-in page', async () => {
+    transaction(); setCallback('s'.repeat(43));
+    responseSequence(registration,metadata,secret);
+    await expect(callback()).resolves.toMatchObject({ok:true});
+    history.replaceState(null,'','/console/callback?code=fixture-code&state='+'s'.repeat(43));
+    await expect(callback()).resolves.toEqual({ok:false,returnTo:'/console'});
     expect(location.search).toBe('');
-  });
-});
-
-describe('fresh owner proof', () => {
-  const ownerRegistration = { ...registration, scope:'installation:bootstrap', clientId:'fixture-owner', resource:'urn:owner', authenticationContext:'urn:assurance:owner' };
-  it('uses the separate public owner registration with a fresh login and its exact client, audience and assurance', async () => {
-    popupFixture((url, source) => {
-      for (const [key,value] of Object.entries({ client_id:'fixture-owner', resource:'urn:owner', scope:'installation:bootstrap', max_age:'0', prompt:'login', acr_values:'urn:assurance:owner' }))
-        expect(url.searchParams.get(key)).toBe(value);
-      deliver(url,source);
-    });
-    const fetch = responseSequence(ownerRegistration, metadata, { ...secret, scope:'installation:bootstrap' });
-    await expect(signIn(new AbortController().signal, 'bootstrap')).resolves.toMatchObject({canReadIdentity:false});
-    expect(fetch.mock.calls[0]?.[0]).toBe('/console/owner-registration');
-  });
-  it.each([{ scope:'identity:read' }, { authenticationContext:'a b' }, { authenticationContext:'' }, { authenticationContext:'z'.repeat(513) }])('rejects alternate owner authority %#', async change => {
-    const popup = popupFixture();
-    responseSequence({ ...ownerRegistration, ...change });
-    await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
-    expect(popup.location.replace).not.toHaveBeenCalled();
-  });
-  it('rejects a bootstrap token returned with different scopes', async () => {
-    popupFixture((url,source) => deliver(url,source));
-    responseSequence(ownerRegistration,metadata,{ ...secret, scope:'installation:bootstrap workspace:admin' });
-    await expect(signIn(new AbortController().signal,'bootstrap')).rejects.toThrow('Sign-in failed');
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
   });
 });

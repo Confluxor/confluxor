@@ -55,6 +55,7 @@ export function PersonalSetup({ principal, lifetime, open, local = false, accoun
     try {
       // Each user gesture gets a separate, short-lived owner token. Never reuse it for workspace APIs.
       const proof = await signIn(signal, 'bootstrap', available === true);
+      if (!proof) return;
       revoke = proof.revoke;
       const request = scopedRequest(proof.secret, signal, () => undefined);
       const current = await request('/api/v1/bootstrap/status', value => setupStatus(value, principal));

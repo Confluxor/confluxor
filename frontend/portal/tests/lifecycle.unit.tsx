@@ -4,6 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/app';
 import { record } from '../src/api';
+import * as auth from '../src/auth';
 import { createScope, DataScope, useRead } from '../src/session';
 import { CandidateReview } from '../src/pages/engineering-review';
 
@@ -13,10 +14,9 @@ const actor = '00000000-0000-0000-0000-000000000003';
 const task = '00000000-0000-0000-0000-000000000004';
 const run = '00000000-0000-0000-0000-000000000005';
 const proof = 'a'.repeat(64);
+const origin = 'https://console.test';
 const base = '/api/v1/workspaces/' + first;
 const path = base + '/backlog/' + task + '/runs/' + run;
-const issuer = 'https://issuer.test';
-const origin = 'https://console.test';
 const json = (value: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(value), { status });
 
 beforeEach(() => {
@@ -27,20 +27,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
 
-function oauth(expiresIn = 600) {
-  const popup = { closed:false,close:vi.fn(),location:{replace:(url: string) => {
-    const params = new URL(url).searchParams;
-    window.dispatchEvent(new MessageEvent('message',{origin,source:popup as unknown as Window,
-      data:{kind:'confluxor-console-code',code:'fixture-code',state:params.get('state')}}));
-  }}};
-  vi.spyOn(window,'open').mockReturnValue(popup as unknown as Window);
-  return (url: string) => {
-    if (url.endsWith('/registration')) return json({issuer,discovery:issuer+'/metadata',authorizationEndpoint:issuer+'/authorize',tokenEndpoint:issuer+'/token',
-      redirectUri:origin+'/console/callback',clientId:'synthetic',resource:'urn:confluxor',resourceParameter:'resource',scope:'identity:read workspace:read'});
-    if (url.endsWith('/metadata')) return json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',code_challenge_methods_supported:['S256']});
-    if (url.endsWith('/token')) return json({token_type:'bearer',access_token:'fixture-secret',expires_in:expiresIn});
-    if (url.endsWith('/identity')) return json({principalId:actor});
-  };
+function oauth(expiresIn = 600, canReadIdentity = true) {
+  vi.spyOn(auth,'signIn').mockResolvedValue({secret:'fixture-secret',expires:Date.now()+expiresIn*1000,canReadIdentity});
+  return (url: string) => url.endsWith('/identity') ? json({principalId:actor}) : undefined;
 }
 it('legacy platform entry shares sign-in and cannot materialize instance authority', async () => {
   history.replaceState(null,'','/console/platform/configuration');
@@ -95,7 +84,7 @@ it('switches modes with one identity and revalidates authority before remounting
   await screen.findByRole('heading',{name:'Workspace administration denied'});
   expect(screen.queryByRole('link',{name:'Members & access'})).toBeNull();
   expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/membership'))).toHaveLength(3);
-  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(0);
 });
 it('clears tenant data when a concealed refusal is confirmed by the membership endpoint', async () => {
   history.replaceState(null,'','/console/user/'+first+'/tasks');
@@ -189,7 +178,7 @@ it.each([401,403,404])('keeps a signed-in workspace member out of Admin after a 
   expect(screen.queryByRole('heading',{name:'System settings'})).toBeNull();
   fireEvent.click(screen.getByRole('link',{name:'User mode'}));
   await screen.findByRole('heading',{name:'Engineering overview'});
-  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(0);
 });
 
 it('opens a provisioned workspace and makes an invited principal accept the recorded revision before User content', async () => {
@@ -268,7 +257,7 @@ it('expires a verified session locally and removes workspace data without a seco
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Session expired'), { timeout:2_000 });
   expect(screen.queryByText('Expiring fixture task')).toBeNull();
   expect(screen.getByRole('button',{name:'Sign in'})).toBeTruthy();
-  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(0);
 });
 
 it('reconciles the existing exact draft after an unavailable publication response without publishing again', async () => {
@@ -391,7 +380,7 @@ it('checks current membership for each discovered workspace and drops withdrawn 
 
 it('binds a workspace-only registration to its first verified principal and rejects a later principal substitution', async () => {
   history.replaceState(null,'','/console/admin/'+first+'/setup');
-  const login = oauth();
+  const login = oauth(600,false);
   let principal = actor;
   const requests: string[] = [];
   vi.spyOn(globalThis,'fetch').mockImplementation(async input => {

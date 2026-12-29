@@ -1,7 +1,7 @@
 import { deferredPanel } from './pages/deferred-panel';
 import { createContext, Suspense, useContext, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
-import { accountSessionBridge, isLocalIdentityOrigin, localIdentityProfile, membership, principal, signIn, type Membership } from './auth';
+import { accountSessionBridge, isLocalIdentityOrigin, localIdentityProfile, membership, principal, setCurrentSignInSession, signIn, takeCompletedSignIn, type Membership, type SignInResult } from './auth';
 import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
@@ -131,7 +131,7 @@ function Directory({ user, open, expired }: { user: User; open: (workspace: stri
   const [directory] = useState(() => createScope(user.secret, '', expired, user.life.signal));
   return <DataScope scope={directory.scope}><WorkspaceDirectory open={open}/></DataScope>;
 }
-function Portal({ current }: { current: Route }) {
+function Portal({ current, callbackError }: { current: Route; callbackError: boolean }) {
   const [user, setUser] = useState<User | null>(null);
   const [known, setKnown] = useState<string[]>([]);
   const [personalEngineering, setPersonalEngineering] = useState<string>();
@@ -140,7 +140,8 @@ function Portal({ current }: { current: Route }) {
   const installation = useInstallation(native === false || accountBacked ? user : null);
   const [profileFailure, setProfileFailure] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
-  const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
+  const [login, setLogin] = useState<{ busy: boolean; error?: Error }>(() => ({ busy: false,
+    error: callbackError ? new Error('Sign-in could not be completed. Start again.') : undefined }));
   const [activeGrant, setActiveGrant] = useState<{ workspace: string; mode: Mode; admin: boolean } | null>(null);
   const holder = useRef<AbortController | null>(null);
   const revoke = useRef<(() => Promise<void>) | undefined>(undefined);
@@ -157,6 +158,7 @@ function Portal({ current }: { current: Route }) {
     holder.current = null;
     void revoke.current?.();
     revoke.current = undefined;
+    setCurrentSignInSession(undefined);
     setKnown([]);
     setPersonalEngineering(undefined);
     setActiveGrant(null);
@@ -187,14 +189,16 @@ function Portal({ current }: { current: Route }) {
     const expiration = setTimeout(() => logout(accountBacked ? undefined : 'Session expired. Sign in again.'), Math.max(0, user.expires - Date.now()));
     return () => clearTimeout(expiration);
   }, [user, accountBacked, logout]);
-  const authenticate = useCallback(async () => {
+  const authenticate = useCallback(async (completed?: SignInResult) => {
     if (native === null || holder.current && !holder.current.signal.aborted || accountBacked && !accountSessionBridge()) return;
     const life = new AbortController();
     holder.current = life;
     setLogin({ busy: true });
     try {
-      const result = await signIn(life.signal, 'session', native);
+      const result = completed ?? await signIn(life.signal, 'session', native);
+      if (!result) return;
       if (life.signal.aborted) { void result.revoke?.(); return; }
+      setCurrentSignInSession(result);
       revoke.current = result.revoke;
       const account = result.canReadIdentity ? await scopedRequest(result.secret, life.signal, () => undefined)('/api/v1/identity', principal) : null;
       if (life.signal.aborted) return;
@@ -204,6 +208,10 @@ function Portal({ current }: { current: Route }) {
       if (!life.signal.aborted) logout(error instanceof Error ? error.message : 'Sign-in unavailable.');
     }
   }, [native, accountBacked, logout]);
+  useEffect(() => {
+    const completed = takeCompletedSignIn('session');
+    if (completed) void authenticate(completed);
+  }, [authenticate]);
   useEffect(() => {
     if (accountBacked && !user && !login.busy && !login.error) void authenticate();
   }, [accountBacked, user, login.busy, login.error, authenticate]);
@@ -359,7 +367,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
   </Suspense></DataScope>;
 }
 
-export function App() {
+export function App({ callbackError = false }: { callbackError?: boolean }) {
   const [current, setCurrent] = useState(() => route(new URL(location.href)));
   useEffect(() => {
     const pop = () => {
@@ -377,5 +385,5 @@ export function App() {
     setCurrent(route(new URL(location.href)));
     window.scrollTo(0, 0);
   }
-  return <Navigation.Provider value={navigate}><Portal current={current} /></Navigation.Provider>;
+  return <Navigation.Provider value={navigate}><Portal current={current} callbackError={callbackError} /></Navigation.Provider>;
 }
