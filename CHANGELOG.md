@@ -1,5 +1,7 @@
 # Changelog
 
+- Add building blocks for a personal ChatGPT sender under its own account (Issue #55): the rule for three separate accounts from administrator-owned settings, the client for the guard's private socket, the sending order that asks the guard before the one-use permit is used up, the public route that the Worker reads instead of the sender's folder, the commands that start this sender, and the enrolment of the Worker's own token without reading that folder. Calls name the lasting route, so a renewed certificate or program needs no database change. They stay off without files that root installed, and nothing asks the guard for proofs yet, so no call can use them. [Details](docs/implementation/personal-sender.md)
+
 - Add version 1 of the signed proof for the personal ChatGPT sender and its offline verifier (Issue #55), disabled by default. No installed route reads it and no guard signs it yet. [Format](docs/implementation/personal-sender-proof-v1.md)
 
 - Add `ox_curl_transfer_connected_v1` to the native HTTPS bridge (Issue #55): one request to `api.openai.com` over a private Unix socket that the caller has already connected, with the existing TLS 1.3, hybrid key exchange, certificate, name and revocation checks. The caller keeps and closes its socket; the function works on its own copy and ends the connection. Existing exports behave as before and nothing calls the new one yet. The bridge's pinned digest changes when it is rebuilt.

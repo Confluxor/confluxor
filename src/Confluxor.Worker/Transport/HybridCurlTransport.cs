@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -33,12 +34,13 @@ internal sealed class HybridCurlTransport
     private readonly Transfer transfer;
     private readonly RevocationTransfer? revocationTransfer;
     private readonly TimedRevocationTransfer? timedRevocationTransfer;
+    private readonly ConnectedTransfer? connectedTransfer;
     internal HybridCurlSource? Source { get; }
 
     private HybridCurlTransport(Transfer transfer, HybridCurlSource? source, RevocationTransfer? revocationTransfer,
-        TimedRevocationTransfer? timedRevocationTransfer) =>
-        (this.transfer, Source, this.revocationTransfer, this.timedRevocationTransfer) =
-            (transfer, source, revocationTransfer, timedRevocationTransfer);
+        TimedRevocationTransfer? timedRevocationTransfer, ConnectedTransfer? connectedTransfer) =>
+        (this.transfer, Source, this.revocationTransfer, this.timedRevocationTransfer, this.connectedTransfer) =
+            (transfer, source, revocationTransfer, timedRevocationTransfer, connectedTransfer);
 
     /// <summary>Whether the pinned library applies a caller-selected whole-transfer bound.</summary>
     internal bool SupportsTimedRevocation => timedRevocationTransfer is not null;
@@ -75,7 +77,9 @@ internal sealed class HybridCurlTransport
                 ? Marshal.GetDelegateForFunctionPointer<RevocationTransfer>(symbol) : null;
             var timed = revocation is not null && NativeLibrary.TryGetExport(handle, "ox_curl_transfer_revocation_v2", out var timedSymbol)
                 ? Marshal.GetDelegateForFunctionPointer<TimedRevocationTransfer>(timedSymbol) : null;
-            return new(transfer, HybridCurlSource.TryLoad(handle), revocation, timed);
+            var connected = NativeLibrary.TryGetExport(handle, "ox_curl_transfer_connected_v1", out var connectedSymbol)
+                ? Marshal.GetDelegateForFunctionPointer<ConnectedTransfer>(connectedSymbol) : null;
+            return new(transfer, HybridCurlSource.TryLoad(handle), revocation, timed, connected);
         }
         catch
         {
@@ -144,6 +148,73 @@ internal sealed class HybridCurlTransport
         }
     }
 
+    internal void RequireConnectionSupport()
+    {
+        if (connectedTransfer is null)
+            throw new InvalidOperationException("The pinned HTTPS library cannot use an open connection.");
+    }
+
+    /// <summary>Lends the connection of one call to the native library, which works on its own copy and ends the
+    /// connection before it returns. The socket is closed here afterwards, like any other .NET socket.</summary>
+    internal sealed class OneCall(Socket connection)
+    {
+        private int used;
+
+        internal int Use(Func<int, int> call)
+        {
+            // The socket stays open during the call, so its state alone would allow a second request.
+            if (Interlocked.Exchange(ref used, 1) != 0 || connection.SafeHandle is not { IsInvalid: false, IsClosed: false } handle)
+                throw new HttpRequestException("The open connection was already used.");
+            var held = false;
+            try
+            {
+                handle.DangerousAddRef(ref held);
+                return call((int)handle.DangerousGetHandle());
+            }
+            finally
+            {
+                if (held) handle.DangerousRelease();
+                connection.Dispose();
+            }
+        }
+    }
+
+    /// <summary>One revocation-checked request over a private socket that is already connected. The handler owns the
+    /// socket, also when this method throws, and closes it when no request used it.</summary>
+    internal HttpMessageHandler HandlerOverConnection(Socket connection, Func<Uri, bool> permits, byte[] trustAnchorDer, byte[] crls,
+        int maximumResponse, int transferSeconds, int maximumRequest = DefaultMaximumRequest)
+    {
+        var call = new OneCall(connection);
+        try
+        {
+            RequireConnectionSupport();
+            RequireSupportedRequest(maximumRequest);
+            if (crls.Length is <= 0 or > 8 * 1024 * 1024 ||
+                transferSeconds is < 1 or > Confluxor.Core.PersonalBuildTechnicalBounds.TransportSeconds)
+                throw new InvalidOperationException("The revocation bundle or the transfer bound is outside its limit.");
+            using var root = X509CertificateLoader.LoadCertificate(trustAnchorDer);
+            byte[] rootPem = Encoding.ASCII.GetBytes(root.ExportCertificatePem());
+            return new HandlerImpl(TransferOverConnection, permits, rootPem, null, maximumResponse, maximumRequest, connection);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+
+        int TransferOverConnection(string url, string method, byte[] headers, byte[]? body, int bodyLength,
+            byte[]? rootBytes, int rootLength, byte[]? pin, Receive receive, Cancel cancel, out int status)
+        {
+            var received = 0;
+            var result = call.Use(number => connectedTransfer!(number, url, method, headers, body, bodyLength, rootBytes, rootLength, pin, crls,
+                crls.Length, transferSeconds, receive, cancel, out received));
+            status = received;
+            if (result is 35 or 60 or 82)
+                throw new HttpRequestException(HttpRequestError.SecureConnectionError, "TLS verification over the open connection failed.");
+            return result;
+        }
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Initialize();
 
@@ -159,6 +230,12 @@ internal sealed class HybridCurlTransport
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int TimedRevocationTransfer([MarshalAs(UnmanagedType.LPUTF8Str)] string url,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string method, byte[] headers, byte[]? body, int bodyLength,
+        byte[]? root, int rootLength, byte[]? pin, byte[] crls, int crlLength, int transferSeconds,
+        Receive receive, Cancel cancel, out int status);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int ConnectedTransfer(int socket, [MarshalAs(UnmanagedType.LPUTF8Str)] string url,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string method, byte[] headers, byte[]? body, int bodyLength,
         byte[]? root, int rootLength, byte[]? pin, byte[] crls, int crlLength, int transferSeconds,
         Receive receive, Cancel cancel, out int status);
@@ -184,8 +261,15 @@ internal sealed class HybridCurlTransport
     }
 
     private sealed class HandlerImpl(Transfer transfer, Func<Uri, bool> permits, byte[]? root, byte[]? pin, int maximumResponse,
-        int maximumRequest) : HttpMessageHandler
+        int maximumRequest, Socket? connection = null) : HttpMessageHandler
     {
+        // Closes a connection that no request used.
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) connection?.Dispose();
+            base.Dispose(disposing);
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.RequestUri is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0, Fragment.Length: 0 } uri ||
