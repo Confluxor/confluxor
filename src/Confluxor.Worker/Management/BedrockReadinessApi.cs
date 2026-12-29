@@ -27,16 +27,20 @@ public sealed record BedrockSnapshotBinding(
     string CredentialVersion,
     string Route,
     string AccountId,
-    string Region);
+    string Region,
+    string Endpoint = "",
+    string Protocol = NativeInferenceRoute.Converse,
+    string RouteFingerprint = "",
+    TimeSpan? MaxCallDuration = null);
 
 /// <summary>Thread-safe, in-process persisted snapshot store projecting Bedrock readiness into #47 without outbound calls.</summary>
 public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadinessSource
 {
-    private static readonly TimeSpan DefaultSenderRefusalMargin = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultSenderDeadlineWindow = TimeSpan.FromSeconds(PersonalBuildLimits.Compatibility.ExecutionSeconds);
     private sealed record StoredSnapshot(BedrockSnapshotBinding Binding, IReadOnlyList<PersistedProviderCheck> Checks);
 
     private readonly Func<string, BedrockSnapshotBinding?> currentBindingResolver;
-    private readonly TimeSpan senderRefusalMargin;
+    private readonly TimeSpan? configuredMaxCallDuration;
     private readonly ConcurrentDictionary<string, StoredSnapshot> snapshots = new(StringComparer.Ordinal);
 
     public BedrockPersistedReadinessStore(
@@ -45,9 +49,9 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
     {
         ArgumentNullException.ThrowIfNull(currentBindingResolver);
         this.currentBindingResolver = currentBindingResolver;
-        this.senderRefusalMargin = senderRefusalMargin ?? DefaultSenderRefusalMargin;
-        if (this.senderRefusalMargin < TimeSpan.Zero)
+        if (senderRefusalMargin is { } margin && margin < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(senderRefusalMargin), "Sender refusal margin cannot be negative.");
+        this.configuredMaxCallDuration = senderRefusalMargin;
     }
 
     public void Record(string providerId, BedrockSnapshotBinding binding, BedrockReadinessReport report)
@@ -56,9 +60,33 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(report);
 
-        var lastUsableAtUtc = report.RemainingSessionTtl is { } ttl
-            ? report.EvaluatedAtUtc + ttl - senderRefusalMargin
-            : (DateTimeOffset?)null;
+        var current = currentBindingResolver(providerId);
+        if (current is null || !Equals(binding, current))
+            return;
+
+        var routeDuration = binding.MaxCallDuration ?? configuredMaxCallDuration;
+        if (routeDuration is { } checkDuration && checkDuration < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(binding), "Route maxCallDuration cannot be negative.");
+
+        DateTimeOffset? lastUsableAtUtc;
+        if (report.RemainingSessionTtl is { } ttl)
+        {
+            if (routeDuration is { } duration)
+            {
+                var fromDuration = report.EvaluatedAtUtc + ttl - duration;
+                lastUsableAtUtc = report.ExpiresAtUtc is { } reportExp && reportExp < fromDuration
+                    ? reportExp
+                    : fromDuration;
+            }
+            else
+            {
+                lastUsableAtUtc = report.ExpiresAtUtc ?? (report.EvaluatedAtUtc + ttl - DefaultSenderDeadlineWindow);
+            }
+        }
+        else
+        {
+            lastUsableAtUtc = report.ExpiresAtUtc;
+        }
 
         var checks = new List<PersistedProviderCheck>();
 
@@ -245,7 +273,8 @@ public sealed partial class BedrockReadinessEndpoint
         bool credentialVerified,
         DateTimeOffset? credentialExpiresAtUtc,
         IProviderPersistedReadinessSource persistedEvidence,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool credentialFailed = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentNullException.ThrowIfNull(persistedEvidence);
@@ -255,9 +284,12 @@ public sealed partial class BedrockReadinessEndpoint
                 observedAtUtc, statusExpiresAtUtc, routeExpiresAtUtc)
             : null;
         var facts = new ProviderReadinessApi.ProviderFacts(providerId, funding, available, Stopped: false, model, route);
-        var credential = new ProviderReadinessApi.CredentialFacts(
-            credentialVerified ? ProviderReadinessApi.CredentialState.Verified : ProviderReadinessApi.CredentialState.Selected,
-            credentialExpiresAtUtc);
+        var credentialState = credentialFailed
+            ? ProviderReadinessApi.CredentialState.Failed
+            : credentialVerified
+                ? ProviderReadinessApi.CredentialState.Verified
+                : ProviderReadinessApi.CredentialState.Selected;
+        var credential = new ProviderReadinessApi.CredentialFacts(credentialState, credentialExpiresAtUtc);
         var limits = new ReservationLimits(ReservationLimitState.Current, ReservationLimitState.Current);
         var view = ProviderReadinessApi.Evaluate(
             facts, dispatchEnabled: true, policy: null, credential, limits, allowanceUsd: 5m, now,
@@ -279,7 +311,9 @@ public sealed partial class BedrockReadinessEndpoint
         Func<HttpContext, CryptoEvidence> transport,
         TimeProvider clock,
         Func<bool>? authorityStillCurrent = null,
-        bool mapSharedProviderReadiness = false)
+        bool mapSharedProviderReadiness = false,
+        Guid? sharedWorkspace = null,
+        Guid? sharedAdmin = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(identity);
@@ -289,10 +323,61 @@ public sealed partial class BedrockReadinessEndpoint
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(clock);
 
-        _ = mapSharedProviderReadiness;
         MapCore(app, identity, storage: null, grants: null, isAuthorizedAdmin,
             requestResolver, renewalExecutor, evaluator, snapshotStore, providerId, bindingResolver,
             transport, clock, personalOwner: null, authorityStillCurrent);
+
+        if (mapSharedProviderReadiness)
+        {
+            var observedAt = clock.GetUtcNow();
+            var sharedStore = new SharedReadinessTestStore(
+                providerId, sharedWorkspace, sharedAdmin, isAuthorizedAdmin, clock);
+            var activeActivation = Guid.NewGuid();
+            const string activeRevision = "test-grant-active";
+            var activeGrants = sharedWorkspace is { } ws && sharedAdmin is { } admin
+                ? new HashSet<InstallationManagementApi.Entry>
+                {
+                    new(admin, WorkspaceProviderPolicyApi.Grant, ws, ExpiresAtUtc: null)
+                }
+                : [];
+            var emptyGrants = new HashSet<InstallationManagementApi.Entry>();
+            var sharedAuthority = new ProviderReadinessApi.GrantAuthority(
+                Hold: () => new MemoryStream(),
+                Read: () => (authorityStillCurrent?.Invoke() ?? true) &&
+                    sharedWorkspace is { } w && sharedAdmin is { } a &&
+                    isAuthorizedAdmin(a, w)
+                        ? new InstallationManagementApi.Current(activeRevision, activeGrants, activeActivation)
+                        : new InstallationManagementApi.Current("revoked", emptyGrants, Guid.Empty));
+
+            ProviderReadinessApi.Map(
+                app,
+                identity,
+                sharedStore,
+                sharedAuthority,
+                installation: () => new ProviderReadinessApi.InstallationFacts(
+                    DispatchEnabled: true,
+                    [
+                        new ProviderReadinessApi.ProviderFacts(
+                            providerId,
+                            ExecutionFunding.MeteredMonetary,
+                            Available: true,
+                            Stopped: false,
+                            Model: sharedWorkspace is { } w ? requestResolver(w)?.Model.ModelId : null,
+                            Route: new ProviderReadinessApi.RouteFacts(
+                                Current: true,
+                                QualificationCurrent: true,
+                                TransportCurrent: true,
+                                Reference: new string('c', 64),
+                                ObservedAtUtc: observedAt,
+                                StatusExpiresAtUtc: observedAt.AddHours(2),
+                                ExpiresAtUtc: observedAt.AddHours(2)))
+                    ]),
+                credential: (_, _) => new ProviderReadinessApi.CredentialFacts(ProviderReadinessApi.CredentialState.Selected, null),
+                transport,
+                clock,
+                personalOwner: null,
+                persistedEvidence: snapshotStore);
+        }
     }
 
     internal static void Map(
@@ -350,6 +435,7 @@ public sealed partial class BedrockReadinessEndpoint
                 if (!CheckGrantAndMembership(workspace, auth.Actor!, auth.Permission!, auth.PersonalRead, out var currentCheck))
                     return Results.NotFound();
 
+                var capturedBinding = snapshotStore is not null ? bindingResolver(providerId) : null;
                 var evalRequest = requestResolver(workspace);
                 var report = evalRequest is null
                     ? NotConfiguredReport(clock.GetUtcNow())
@@ -359,9 +445,11 @@ public sealed partial class BedrockReadinessEndpoint
                     return Results.NotFound();
 
                 if (snapshotStore is not null && evalRequest is not null &&
-                    bindingResolver(providerId) is { } binding)
+                    capturedBinding is not null &&
+                    bindingResolver(providerId) is { } currentBinding &&
+                    Equals(capturedBinding, currentBinding))
                 {
-                    snapshotStore.Record(providerId, binding, report);
+                    snapshotStore.Record(providerId, capturedBinding, report);
                 }
 
                 var response = new BedrockReadinessApiResponse(BedrockReadinessAccessStatus.Ok, workspace, report);
@@ -570,6 +658,85 @@ public sealed partial class BedrockReadinessEndpoint
             ],
             EvaluatedAtUtc: now,
             ExpiresAtUtc: null);
+
+    private sealed class SharedReadinessTestStore : IWorkspaceProviderPolicies, IWorkspaceResponseDelivery, IAtomicSchedulingStorage
+    {
+        private readonly Func<Guid, Guid, bool> isAuthorizedAdmin;
+        private readonly SchedulingSnapshot snapshot;
+
+        internal SharedReadinessTestStore(
+            string providerId,
+            Guid? workspace,
+            Guid? admin,
+            Func<Guid, Guid, bool> isAuthorizedAdmin,
+            TimeProvider clock)
+        {
+            this.isAuthorizedAdmin = isAuthorizedAdmin;
+            var current = SchedulingSnapshot.Empty;
+            if (workspace is { } ws && admin is { } owner)
+            {
+                void Change(Func<SchedulingTransaction, SchedulingStatus> transition)
+                {
+                    var tx = SchedulingTransaction.ReadAtCurrentTime(current, clock);
+                    if (transition(tx) != SchedulingStatus.Applied)
+                        throw new InvalidOperationException("Shared readiness test fixture setup was refused.");
+                    current = tx.Snapshot;
+                }
+
+                Change(tx => tx.BootstrapWorkspace(ws, owner));
+                var money = new ResourceKey(ResourceKind.MonetarySpend, "USD");
+                Change(tx =>
+                {
+                    foreach (var resource in new[] { new ResourceKey(ResourceKind.ConcurrentExecutions), new ResourceKey(ResourceKind.OutputTokens), money })
+                    {
+                        tx.Configure(new(Guid.NewGuid(), CapacityScope.Global, null, resource, 20));
+                        tx.Configure(new(Guid.NewGuid(), CapacityScope.Provider, providerId, resource, 20));
+                    }
+                    tx.Configure(CapacityDefinition.WorkspaceFunding(Guid.NewGuid(), ws, money, 20));
+                    return SchedulingStatus.Applied;
+                });
+                Change(tx => tx.ChangeMemberCredit(ws, owner, owner,
+                    new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 5m, "fixture")));
+            }
+            snapshot = current;
+        }
+
+        public Task<WorkspaceProviderPolicyResult> ReadWorkspaceProviderPolicyAsync(
+            Guid workspace, Guid actor, Func<bool> current, CancellationToken token) =>
+            Task.FromResult<WorkspaceProviderPolicyResult>(
+                isAuthorizedAdmin(actor, workspace) && current() ? new(200, null) : new(404));
+
+        public Task<WorkspaceProviderPolicyResult> SetWorkspaceProviderPolicyAsync(
+            Guid workspace, Guid actor, Guid deployment, string grantRevision, string installationRevision,
+            ImmutableArray<string> installationProviders, WorkspaceProviderChange change,
+            Func<bool> current, CancellationToken token) =>
+            throw new InvalidOperationException("Readiness must not change policy.");
+
+        public Task<T> TransactAsync<T>(Func<SchedulingTransaction, T> transition, CancellationToken token = default) =>
+            throw new InvalidOperationException("Readiness must not open a scheduling transaction.");
+
+        public Task<SchedulingSnapshot> ReadAsync(CancellationToken token = default) =>
+            Task.FromResult(snapshot);
+
+        public async Task<SchedulingStatus> DeliverCheckedResponseAsync(
+            Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
+            Func<bool> current, Func<Func<bool>, CancellationToken, Task> begin, CancellationToken token)
+        {
+            if (projection is not WorkspaceProjection.ProviderPolicy policy ||
+                !isAuthorizedAdmin(actor, policy.Workspace) ||
+                !current())
+            {
+                return SchedulingStatus.Denied;
+            }
+            await begin(() => isAuthorizedAdmin(actor, policy.Workspace) && current(), token);
+            return SchedulingStatus.Applied;
+        }
+
+        public Task<SchedulingStatus> DeliverWorkspaceResponseAsync(
+            Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
+            Func<bool> current, Func<CancellationToken, Task> begin, CancellationToken token) =>
+            DeliverCheckedResponseAsync(actor, projection, payload, current, (_, ct) => begin(ct), token);
+    }
 
     private static string ScrubSecrets(string json)
     {

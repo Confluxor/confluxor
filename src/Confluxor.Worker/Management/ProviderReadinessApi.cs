@@ -184,27 +184,35 @@ internal static partial class ProviderReadinessApi
                 {
                     var index = IndexOf(builder, "credential-custody");
                     if (index < 0) continue;
+                    var effectiveExpiry = EarlierExpiry(builder[index].ExpiresAtUtc, item.ExpiresAtUtc);
                     if (item.Status == Unavailable &&
                         item.Reason is "custody-configuration-invalid" or "custody-check-failed" or "credential-not-enrolled" or "credential-withdrawn")
                     {
-                        builder[index] = new("credential-custody", Unavailable, item.Reason, item.ObservedAtUtc, item.ExpiresAtUtc);
+                        builder[index] = new("credential-custody", Unavailable, item.Reason, item.ObservedAtUtc, effectiveExpiry);
                     }
                     else if (item.Status == Stale && item.Reason == "credential-expired")
                     {
-                        builder[index] = new("credential-custody", Stale, "credential-expired", item.ObservedAtUtc, item.ExpiresAtUtc);
+                        builder[index] = new("credential-custody", Stale, "credential-expired", item.ObservedAtUtc, effectiveExpiry);
                     }
                     else if (item.Status == Verified && item.Reason is null &&
-                        liveCredential.State is not (CredentialState.Missing or CredentialState.Withdrawn))
+                        liveCredential.State is not (CredentialState.Missing or CredentialState.Withdrawn or CredentialState.Failed))
                     {
                         // Exact-time expiry boundary: no renewal margin inside the shared readiness evaluator.
-                        if (item.ExpiresAtUtc is { } exp && exp <= evaluatedAt)
+                        if (effectiveExpiry is { } exp && exp <= evaluatedAt)
                             builder[index] = new("credential-custody", Stale, "credential-expired", item.ObservedAtUtc, exp);
                         else
-                            builder[index] = new("credential-custody", Verified, null, item.ObservedAtUtc, item.ExpiresAtUtc);
+                            builder[index] = new("credential-custody", Verified, null, item.ObservedAtUtc, effectiveExpiry);
                     }
                 }
             }
             return builder.ToImmutable();
+
+            static DateTimeOffset? EarlierExpiry(DateTimeOffset? a, DateTimeOffset? b) => (a, b) switch
+            {
+                (null, var right) => right,
+                (var left, null) => left,
+                (var left, var right) => left <= right ? left : right
+            };
 
             static int IndexOf(ImmutableArray<Check>.Builder list, string name)
             {

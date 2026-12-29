@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
+using Confluxor.Core;
 using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
@@ -87,7 +88,8 @@ public sealed record BedrockModelSelectionInput(
     decimal MaximumUsd,
     LocalTokenQualification? LocalInputAccounting,
     BedrockTariffInput? Tariff,
-    bool RequireInputTokenCount = false);
+    bool RequireInputTokenCount = false,
+    TimeSpan? MaxCallDuration = null);
 
 public sealed record BedrockCustodyInput(
     string SenderCustodyDirectory,
@@ -125,6 +127,7 @@ public sealed record BedrockReadinessReport(
 public sealed class BedrockSetupReadinessEvaluator
 {
     private static readonly TimeSpan DefaultProactiveRenewalWindow = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan DefaultSenderDeadlineWindow = TimeSpan.FromSeconds(PersonalBuildLimits.Compatibility.ExecutionSeconds);
     private static readonly JsonSerializerOptions CredentialJsonOptions = new(JsonSerializerDefaults.Web)
     {
         AllowDuplicateProperties = false,
@@ -467,8 +470,12 @@ public sealed class BedrockSetupReadinessEvaluator
             .Distinct()
             .ToArray();
 
+        var maxCallDuration = request.Model.MaxCallDuration ?? DefaultSenderDeadlineWindow;
+        if (maxCallDuration < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(request), "Route maxCallDuration cannot be negative.");
+
         var lastUsableAtUtc = remainingTtl is { } remainingForExpiry
-            ? now + remainingForExpiry - TimeSpan.FromSeconds(30)
+            ? now + remainingForExpiry - maxCallDuration
             : (DateTimeOffset?)null;
 
         return new BedrockReadinessReport(
@@ -567,7 +574,7 @@ public sealed class BedrockSetupReadinessEvaluator
                     "scoped-aws",
                     model.InputBytes,
                     model.OutputTokens,
-                    TimeoutSeconds: 30,
+                    TimeoutSeconds: Math.Max(1, (int)Math.Ceiling((model.MaxCallDuration ?? DefaultSenderDeadlineWindow).TotalSeconds)),
                     Region: model.Region,
                     Funding: "metered")
                 {

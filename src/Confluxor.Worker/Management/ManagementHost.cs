@@ -946,7 +946,23 @@ public static class ManagementHost
                         var account = route.Evidence.BedrockPricing?.Account ?? string.Empty;
                         var region = native.Region ?? string.Empty;
                         var credVersion = references?.List().References.SingleOrDefault(r => r.Provider == provider)?.Version.ToString("D") ?? string.Empty;
-                        return new(credVersion, native.Model, account, region);
+                        var routeIdentity = string.Join('|',
+                            native.Protocol,
+                            native.Endpoint.AbsoluteUri,
+                            route.Endpoint.AbsoluteUri,
+                            native.Model,
+                            region,
+                            native.TimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            route.EvidenceDigest);
+                        return new(
+                            credVersion,
+                            routeIdentity,
+                            account,
+                            region,
+                            Endpoint: native.Endpoint.AbsoluteUri,
+                            Protocol: native.Protocol,
+                            RouteFingerprint: route.EvidenceDigest,
+                            MaxCallDuration: TimeSpan.FromSeconds(native.TimeoutSeconds));
                     }
                     var bedrockProviderId = engineeringProviders?.ListRegistered()
                         .FirstOrDefault(r => catalog?.CredentialRoute(r.Capabilities.ProviderId)?.Evidence.Native?.Protocol ==
