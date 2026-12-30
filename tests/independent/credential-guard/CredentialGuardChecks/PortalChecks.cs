@@ -639,6 +639,79 @@ internal static class PortalChecks
                 await Until(() => world.State().Result == "signed-out", "not finished");
                 SignInChecks.Require(await Ended(world) == "confirmed" && openAi.Endings.Count == 2 && !File.Exists(FileOf(world.Home)), "asked again or forgotten");
             }));
+        // A confirmed sign-out, and then a new sign-in that the guard cannot save.
+        async Task Unsaved(World world)
+        {
+            await world.SignIn();
+            await world.SignOut();
+            SignInChecks.Require(await Ended(world) == "confirmed", "fixture");
+            world.Flow.Follow(Link(await world.Approve(await world.Challenge("sign-in", await world.Start("sign-in")))));
+            File.SetUnixFileMode(world.Home, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try { await world.Browse(); }
+            finally { File.SetUnixFileMode(world.Home, (UnixFileMode)0b111_000_000); }
+        }
+        await SignInChecks.Check("a sign-in that cannot be saved ends the answer of the earlier sign-out, and the next sign-out does not reuse it", () => With(async world =>
+        {
+            await Unsaved(world);
+            var status = await world.Status();
+            SignInChecks.Require((string?)status["state"] == "sign-in-needed" && (string?)status["lastAttempt"]!["result"] == "failed" && status["remoteSignOut"] is null, status.ToJsonString());
+            await world.SignOut();
+            SignInChecks.Require(await Ended(world) == "unconfirmed" && openAi.Endings.Count == 2, "the next sign-out: " + await Ended(world));
+        }));
+        await SignInChecks.Check("a guard that stops during that next sign-out does not reuse the earlier answer either", () => With(async world =>
+        {
+            await Unsaved(world);
+            world.CallsEnded = new TaskCompletionSource().Task;
+            await world.Request(GuardOperation.SignOut);
+            SignInChecks.Require(File.Exists(Path.Combine(world.Home, GuardSignIn.EndingFileName)), "fixture");
+            world.CallsEnded = Task.CompletedTask;
+            world.Restart();
+            await Until(() => world.State().Result == "signed-out", "not finished");
+            SignInChecks.Require(await Ended(world) == "unconfirmed" && openAi.Endings.Count == 2, "after the restart: " + await Ended(world));
+        }));
+        await SignInChecks.Check("a next sign-out that cannot be saved at first does not reuse the earlier answer", () => With(async world =>
+        {
+            await Unsaved(world);
+            File.SetUnixFileMode(world.Home, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                await world.Request(GuardOperation.SignOut);
+                await Task.Delay(1500);
+                var status = await world.Status();
+                SignInChecks.Require((string?)status["state"] == "signing-out" && status["remoteSignOut"] is null, status.ToJsonString());
+            }
+            finally { File.SetUnixFileMode(world.Home, (UnixFileMode)0b111_000_000); }
+            await Until(() => world.State().Result == "signed-out", "never tried again");
+            SignInChecks.Require(await Ended(world) == "unconfirmed" && openAi.Endings.Count == 2, "the next sign-out: " + await Ended(world));
+        }));
+        await SignInChecks.Check("a second sign-out keeps the answer of the first, through the portal and directly", () => With(async world =>
+        {
+            await world.SignIn();
+            await world.SignOut();
+            await world.SignOut();
+            SignInChecks.Require(await Ended(world) == "confirmed", "through the portal: " + await Ended(world));
+            await world.Kept.SignOut();
+            SignInChecks.Require(await Ended(world) == "confirmed" && openAi.Endings.Count == 2, "directly: " + await Ended(world));
+            world.Restart();
+            SignInChecks.Require(await Ended(world) == "confirmed", "after a restart: " + await Ended(world));
+        }));
+        await SignInChecks.Check("while a sign-out goes on the status has no answer, also after a restart", () => With(async world =>
+        {
+            await world.SignIn();
+            await world.SignOut();
+            // The files as they are when the guard stops just before the end.
+            var note = Path.Combine(world.Home, GuardSignIn.EndingFileName);
+            File.WriteAllBytes(note, "{}"u8);
+            File.SetUnixFileMode(note, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var closed = new TaskCompletionSource();
+            world.CallsEnded = closed.Task;
+            world.Restart();
+            var status = await world.Status();
+            SignInChecks.Require((string?)status["state"] == "signing-out" && status["remoteSignOut"] is null, status.ToJsonString());
+            closed.SetResult();
+            await Until(() => world.State().Result == "signed-out", "not finished");
+            SignInChecks.Require(await Ended(world) == "confirmed" && openAi.Endings.Count == 2, "at the end: " + await Ended(world));
+        }));
         await SignInChecks.Check("a sign-out without a sign-in changes nothing", () => With(async world =>
         {
             SignInChecks.Require((await world.Request(GuardOperation.SignOut)).Refusal is null && await world.State() == "signed-out" &&

@@ -169,7 +169,7 @@ internal sealed class GuardSignIn : IDisposable
     {
         lock (gate)
             return (signingOut ? SigningOut : session is null && !unusable && !accountDamaged ? SignedOut : Usable is null ? SignInNeeded : SignedIn,
-                change, Usable?.Confirmed, Usable?.Email, account?.AccountSha256, account?.EndedAtProvider);
+                change, Usable?.Confirmed, Usable?.Email, account?.AccountSha256, session is null && !unusable && !signingOut ? account?.EndedAtProvider : null);
     }
 
     /// <summary>When the owner confirmed the app limit and "credits off" for exactly this sign-in, or null.</summary>
@@ -211,6 +211,11 @@ internal sealed class GuardSignIn : IDisposable
         lock (gate)
         {
             if (signingOut) return ending!;
+            if (session is null && !unusable && !accountDamaged)
+            {
+                change++; // Nothing is left to end, and the earlier answer stays. A sign-in that is still open must not be saved.
+                return Task.CompletedTask;
+            }
             // After an unclear renewal nobody knows which refresh token counts, so the end of the session cannot be confirmed.
             (var leaving, session) = (noted ? null : Usable, null);
             signingOut = true;
@@ -223,14 +228,16 @@ internal sealed class GuardSignIn : IDisposable
 
     private async Task End(GuardSession? leaving, bool noteSaved)
     {
-        // After a restart OpenAI may already have confirmed, so that only the files are left. A new sign-in clears that answer.
-        bool? confirmed = account?.EndedAtProvider == true ? true : null;
+        // After a restart OpenAI may already have confirmed, so that only the files are left. A new sign-out never reuses an answer.
+        bool? confirmed = noteSaved && account?.EndedAtProvider == true ? true : null;
         while (true)
         {
             try
             {
                 if (!noteSaved)
                 {
+                    // A sign-in that could not be saved leaves the earlier answer in the file. After a restart it would look like this one's.
+                    lock (gate) if (account?.EndedAtProvider is not null) SaveAccount(account with { EndedAtProvider = null });
                     PosixPrivateStorage.PublishReceipt(folder, EndingFileName, "{}"u8);
                     PosixPrivateStorage.Sync(folder);
                     noteSaved = true;

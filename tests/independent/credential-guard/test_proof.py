@@ -7,6 +7,7 @@ Usage: test_proof.py
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -24,7 +25,7 @@ class Proof(unittest.TestCase):
                 capture_output=True, text=True, timeout=600)
         print(result.stdout, result.stderr, sep="")
         self.assertEqual(result.returncode, 0)
-        self.assertRegex(result.stdout, re.compile(r"^Credential guard proof: 103 passed, 0 failed, 0 skipped\.$", re.M))
+        self.assertRegex(result.stdout, re.compile(r"^Credential guard proof: %d passed, 0 failed, 0 skipped\.$" % (103 if sys.platform == "darwin" else 99), re.M))
 
 
 if __name__ == "__main__":

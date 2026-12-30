@@ -1,6 +1,6 @@
 # Personal credential guard
 
-Status: built and tested offline against a simulated OpenAI ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs or starts the guard, and no real account was used. The [sender](personal-sender.md) has the code that uses it. The Worker does not ask it for proofs yet, and the portal does not use it yet. The hidden accounts it needs are still to be proven on an isolated test Mac.
+Status: built and tested offline against a simulated OpenAI ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs or starts the guard, and no real account was used. **It cannot connect to the real OpenAI yet**, see [known limit](#known-limit-certificate-revocation). The [sender](personal-sender.md) has the code that uses it. The Worker does not ask it for proofs yet, and the portal does not use it yet. The hidden accounts it needs are still to be proven on an isolated test Mac.
 
 The **guard** is a separate small program for a personal Mac. It keeps the ChatGPT sign-in, signs the short sender proof and is meant to be the sender's only way out to OpenAI. Its code is in `src/Confluxor.CredentialGuard`. It does not load the Worker or its database client. It compiles two existing source files for the private file checks, and the [proof format](personal-sender-proof-v1.md) that the Worker and the sender also use.
 
@@ -80,6 +80,8 @@ OpenAI replaces the refresh token at each renewal, so sending the old one twice 
 
 **The session at OpenAI:** the guard reads `https://auth.openai.com/.well-known/openid-configuration` and sends the refresh token to the `revocation_endpoint` that it names. It accepts only an address on that same host. A failure that may pass, such as no connection, is tried again for at most 10 seconds in all. If OpenAI does not confirm, the guard still removes the sign-in and reports `unconfirmed`. The owner should then disconnect the app in ChatGPT's settings. During or after an unclear renewal the guard no longer knows the right token, so it sends nothing and reports `unconfirmed`. A new sign-in in place of an earlier one does not end the earlier session.
 
+**Known limit:** when the private folder cannot be written, the guard cannot note that a new sign-in failed or that a sign-out began. If it then restarts, it goes on from what was last saved. After a sign-out that it could not note, the earlier sign-in is back, and the owner must sign out again. After a failed sign-in with no earlier one, the status is `signed-out` with the answer of the last sign-out that was saved. The token of the failed sign-in was not saved, but its session may stay open at OpenAI until it expires, so the owner should disconnect the app in ChatGPT's settings.
+
 ## The owner's requests
 
 The portal's requests reach the guard through the Worker ([issue #45](https://github.com/Confluxor/confluxor/issues/45)). Every accepted one returns the status.
@@ -97,7 +99,7 @@ The portal's requests reach the guard through the Worker ([issue #45](https://gi
 | `confirmBy` | Until when the confirmation counts, as Unix milliseconds. Only for `signed-in` |
 | `attempt` | The open request: its `kind`, which is `sign-in` or `confirm`, its `operation` and its `deadline` as Unix milliseconds, or null |
 | `lastAttempt` | The last finished one: its `kind`, its `operation` and its `result`, which is `completed`, `cancelled`, `timed-out`, `declined`, `different-account` or `failed`, or null |
-| `remoteSignOut` | Whether OpenAI confirmed the end of the session at the last sign-out: `confirmed` or `unconfirmed`. Null without a sign-out. It stays until the next sign-in, also after a restart |
+| `remoteSignOut` | Whether OpenAI confirmed the end of the session at the last sign-out: `confirmed` or `unconfirmed`. Null without a sign-out. It stays until the next sign-in, also after a restart. While the state is `signing-out` or `sign-in-needed` it is null |
 
 - **The same number again** returns the present status and starts nothing. A number that belonged to another kind of request gets `conflict`. The guard remembers the last 256 numbers, only in memory.
 - **An old revision** gets `outdated`, so an old page cannot sign out a newer sign-in.
@@ -150,6 +152,12 @@ Before the guard signs a proof, it asks ChatGPT whether the kept sign-in can sti
 - **No silent repeats:** .NET may send a request again by itself after a dropped connection. The guard allows one connection for each check and each renewal.
 
 The guard uses ordinary certificate checks here. The Worker's optional settings for a pinned root certificate and revocation list (`CONFLUXOR_CHATGPT_OAUTH_*`) are not supported in the guard yet.
+
+### Known limit: certificate revocation
+
+The guard refuses a certificate when the system cannot tell whether it was revoked. On macOS and Ubuntu that is the case today for `auth.openai.com` and `api.openai.com`, as in [issue #46](https://github.com/Confluxor/confluxor/issues/46). Their issuers only publish lists, and the guard does not download any. On Ubuntu, any certificate is refused when no current list is already stored on the computer. So the guard cannot sign in, renew, check the model or confirm a sign-out at OpenAI. Without the model check it signs no proof, and no call can start.
+
+The check stays on. A separate change, planned with the installer, will download the issuers' signed lists for the guard and the sender. It must be there before any live test.
 
 ## The signed proof
 
