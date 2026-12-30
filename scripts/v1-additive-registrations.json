@@ -861,7 +861,7 @@
   },
   {
     "id": "v1-43-macos-lifecycle-behaviour",
-    "count": 12,
+    "count": 15,
     "mode": "python",
     "platform": "posix64",
     "command": ["tests/independent/distribution/macos_lifecycle_behaviour_check.py", "-v"]

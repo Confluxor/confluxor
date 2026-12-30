@@ -28,7 +28,8 @@ def preinstall_text():
 class Host:
     """A temporary installation whose host and launchd are small shell scripts."""
 
-    def __init__(self, base, jobs, stop_status=0, stop_keeps=False, list_status=0, recorded=False):
+    def __init__(self, base, jobs, stop_status=0, stop_keeps=False, list_status=0, recorded=False,
+                 unreadable=(), vanishing=(), disabled=()):
         self.base = base
         self.users = base / "users"
         self.users.write_text("")
@@ -59,6 +60,11 @@ class Host:
         self.program("launchctl", f"""
 if [[ $1 == asuser ]]; then shift 2; exec "$@"; fi
 if [[ $2 == */*/* ]]; then
+    if [[ " {" ".join(unreadable)} " == *" ${{2##*/}} "* ]]; then exit 5; fi
+    if [[ " {" ".join(vanishing)} " == *" ${{2##*/}} "* ]]; then
+        grep -v "^${{2##*/}} " "{self.jobs}" > "{self.jobs}.next" || true
+        mv "{self.jobs}.next" "{self.jobs}"
+    fi
     line="$(grep "^${{2##*/}} " "{self.jobs}")" || exit 113
     label="${{2##*/}}"
     printf '\\tpath = %s\\n' "{base}/state/${{label%.*}}/profile/$label.plist"
@@ -66,6 +72,7 @@ if [[ $2 == */*/* ]]; then
 else
     [[ {list_status} == 0 ]] || exit {list_status}
     awk '{{ print "  1 0 " $1 }}' "{self.jobs}"
+    for label in {" ".join(disabled)}; do printf '\\t\\t"%s" => disabled\\n' "$label"; done
 fi
 """)
         self.program("sudo", """
@@ -179,6 +186,24 @@ class MacLifecycleBehaviourTests(unittest.TestCase):
 
     def test_services_that_cannot_be_listed_block_the_change(self):
         self.refuses([DEFAULT], list_status=1)
+
+    def test_a_listed_service_whose_details_cannot_be_read_blocks_the_change(self):
+        self.refuses([DEFAULT, DATABASE], unreadable=[DEFAULT, DATABASE])
+
+    def test_a_service_that_ends_while_it_is_being_read_does_not_block(self):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host([DEFAULT], vanishing=[DEFAULT])
+                result = host.run(text, answer)
+                self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_a_service_only_recorded_as_disabled_does_not_block(self):
+        for name, (text, answer) in self.scripts().items():
+            with self.subTest(name):
+                host = self.host([], disabled=[DEFAULT])
+                result = host.run(text, answer)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual([], host.stopped())
 
     def test_every_job_of_another_installation_is_left_alone(self):
         for name, (text, answer) in self.scripts().items():

@@ -86,6 +86,8 @@ is uncertain.
 
 The macOS runtime package stops this installation's running services before an
 upgrade replaces its files, and refuses to install if they cannot be stopped.
+The installer and the uninstaller also stop, without changing any file, if a
+service is still listed but its details cannot be read.
 Start them again afterwards with `local start`. To remove the macOS runtime, run
 `/Applications/Confluxor/uninstall-confluxor.command`; it keeps local data. Both
 handle one macOS account only: the installer acts for the user at the console and

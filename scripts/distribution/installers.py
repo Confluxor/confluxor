@@ -185,6 +185,10 @@ profile_of() {
     name="${name%.*}"
     if [[ $1 == org.confluxor.local.named.* ]]; then printf '%s\\n' "${name#named.}"; else printf 'default\\n'; fi
 }
+# A loaded job ends its line in the listing. An entry for a disabled job does not.
+still_listed() {
+    /usr/bin/awk -v label="$1" '$NF == label { found = 1 } END { exit !found }' <<<"$2"
+}
 # The loaded jobs of this installation's profiles. A profile belongs to another
 # installation when its Worker or a sender runs from somewhere else. The database
 # does not run from an installation, so the Worker's launch file beside its own tells
@@ -194,7 +198,12 @@ installed_jobs() {
     listing="$(as_user /bin/launchctl print "gui/$uid")" || return 1
     while IFS= read -r label; do
         [[ -n $label ]] || continue
-        details="$(as_user /bin/launchctl print "gui/$uid/$label" 2>/dev/null)" || continue
+        if ! details="$(as_user /bin/launchctl print "gui/$uid/$label" 2>/dev/null)"; then
+            # A job that ended since the listing is gone. One still listed may be running.
+            listing="$(as_user /bin/launchctl print "gui/$uid")" || return 1
+            ! still_listed "$label" "$listing" || return 1
+            continue
+        fi
         loaded="$loaded$label"$'\\n'
         if [[ $label == *.postgres ]]; then
             record="$(/usr/bin/sed -n 's/^[[:space:]]*path = //p' <<<"$details")"
