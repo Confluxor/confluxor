@@ -189,9 +189,11 @@ private nonisolated func codeFiles(_ folder: URL) -> [String] {
     return files.sorted()
 }
 
-// The host passes option pairs after the positional arguments and "--practice" last.
-private nonisolated func portalArguments(_ raw: [String]) -> (values: [String], practice: Bool, applyOff: Bool, options: [String: String]) {
+// The host passes option pairs after the positional arguments, then "--practice" or "--project-setup" last.
+private nonisolated func portalArguments(_ raw: [String]) -> (values: [String], practice: Bool, projectSetup: Bool, applyOff: Bool, options: [String: String]) {
     var values = raw
+    let projectSetup = values.last == "--project-setup"
+    if projectSetup { values.removeLast() }
     let practice = values.last == "--practice"
     if practice { values.removeLast() }
     var options: [String: String] = [:]
@@ -207,7 +209,7 @@ private nonisolated func portalArguments(_ raw: [String]) -> (values: [String], 
             break
         }
     }
-    return (values, practice, applyOff, options)
+    return (values, practice, projectSetup, applyOff, options)
 }
 
 // The window is a bare executable, so it draws its own Dock icon from the mark shipped with the console.
@@ -256,6 +258,7 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private(set) var failed = false
 
     private let practiceOffered: Bool
+    private let projectSetupOffered: Bool
     private let practiceSample: String?
     private let setupError: String?
     private var chosenFolder: URL?
@@ -264,10 +267,11 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private let applyOff: Bool
 
     init(origin: LoopbackOrigin, anchor: SecCertificate, rulesDirectory: URL, anchorPath: String, profileName: String?,
-         practiceOffered: Bool, practiceSample: String?, setupError: String?, draft: String?,
+         practiceOffered: Bool, projectSetupOffered: Bool, practiceSample: String?, setupError: String?, draft: String?,
          applyOff: Bool) {
         self.applyOff = applyOff
         self.practiceOffered = practiceOffered
+        self.projectSetupOffered = projectSetupOffered
         self.practiceSample = practiceSample
         self.setupError = setupError
         if let draft, let data = draft.data(using: .utf8),
@@ -304,6 +308,9 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
         if practiceOffered {
             configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "confluxorPractice")
             configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "confluxorFolder")
+        }
+        if projectSetupOffered {
+            configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "confluxorProjectSetup")
         }
         if let restoredDraft {
             configuration.userContentController.addUserScript(WKUserScript(source: "window.confluxorSetupDraft = \(restoredDraft)",
@@ -342,6 +349,7 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
         else { replyHandler(nil, "The personal session request was denied."); return }
         if message.name == "confluxorPractice" { practice(message.body, replyHandler: replyHandler); return }
         if message.name == "confluxorFolder" { chooseFolder(replyHandler: replyHandler); return }
+        if message.name == "confluxorProjectSetup" { projectSetup(replyHandler: replyHandler); return }
         guard message.name == "confluxorAccount",
               let purpose = message.body as? String, purpose == "session" || purpose == "bootstrap"
         else { replyHandler(nil, "The personal session request was denied."); return }
@@ -395,6 +403,20 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
         chosenFolder = folder
         chosenFiles = codeFiles(folder)
         replyHandler(["folder": folder.path, "files": chosenFiles], nil)
+    }
+
+    // A native confirmation precedes the restart; the host that opened this window performs it.
+    private func projectSetup(replyHandler: @escaping (Any?, String?) -> Void) {
+        guard projectSetupOffered else { replyHandler(nil, "The project setup request was denied."); return }
+        let alert = NSAlert()
+        alert.messageText = "Turn on project setup?"
+        alert.informativeText = "Confluxor will restart its local service so projects can be created. It does not start engineering work or spend money. This window closes and opens again."
+        alert.addButton(withTitle: "Turn on and restart")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { replyHandler(nil, "Project setup was cancelled."); return }
+        FileHandle.standardOutput.write(Data("project-setup\n".utf8))
+        replyHandler(true, nil)
+        stop()
     }
 
     // The page names a workspace and a project, and for the user's own folder the files and check it chose.
@@ -465,7 +487,7 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
 
 @MainActor
 private func run() throws -> Int32 {
-    let (arguments, practiceOffered, applyOff, options) = portalArguments(CommandLine.arguments)
+    let (arguments, practiceOffered, projectSetupOffered, applyOff, options) = portalArguments(CommandLine.arguments)
     guard arguments.count == 3 || arguments.count == 4 else { throw PortalError.origin }
     let origin = try LoopbackOrigin(arguments[1])
     let name = arguments.count == 4 ? arguments[3] : nil
@@ -477,7 +499,8 @@ private func run() throws -> Int32 {
 
     let app = NSApplication.shared
     let portal = Portal(origin: origin, anchor: anchor, rulesDirectory: directory, anchorPath: arguments[2], profileName: name,
-        practiceOffered: practiceOffered, practiceSample: options["--sample"],
+        practiceOffered: practiceOffered, projectSetupOffered: projectSetupOffered,
+        practiceSample: options["--sample"],
         setupError: options["--setup-error"], draft: options["--draft"], applyOff: applyOff)
     app.setActivationPolicy(.regular)
     app.delegate = portal

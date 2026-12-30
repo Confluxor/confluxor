@@ -1,5 +1,8 @@
 # Changelog
 
+- After a normal start on macOS, the personal portal window can turn on project setup: it confirms natively, then
+  restarts the same installation with engineering setup, so a project can be created without Terminal (refs #42).
+
 - A portal practice run now finds the command line client that the macOS package installs, and asks for it before setup when it is missing (refs #42).
 
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
