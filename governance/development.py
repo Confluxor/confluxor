@@ -89,7 +89,7 @@ def strict_baseline_hashes(manifest):
             "predecessorSha256": "d5b0ce85e9846cc08211ae712724dc6a3dcf5f3f7e9c1622acde9b6032ef0b31",
             "previousPublisherSha256": "d6a4931ece486833f51050c00399e35a535cd317b5cb02cf4a97a045eaeaeb98",
             "scheduledRefreshSha256": "c9112d4a6e22c6b726063c6f0f25c01cdd62e627440c7a14127d006a64f9aaa7",
-            "sha256": "2fdddafe328be4f33a3a3bc5fe81fe18cae77b82c1b8d5d227a8e1d3e9bd9ea5"
+            "sha256": "7fa2d2221f12824d94bee972204c31905461c61b125ddee803720cbe25828936"
         },
         ".github/workflows/test-integrity.yml": {
             "predecessorSha256": "119612d9103c26895c5bfd8328c0faf358421f398041579763fde56adbec61e0",

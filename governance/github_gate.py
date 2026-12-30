@@ -271,17 +271,34 @@ def check_id(repo_id, number, snapshot):
     return f"{repo_id}:{number}:{target}:{base}:{head}"
 
 
+def published_runs(repository, commit, target, reader):
+    name = TARGET_CHECKS[target]
+    query = urlencode(dict(check_name=name, filter="latest", per_page=100))
+    result = api(f"/repos/{repository}/commits/{commit}/check-runs?{query}", reader)
+    return [run for run in result["check_runs"] if run["head_sha"] == commit and run["name"] == name
+            and (run.get("app") or {}).get("slug") == PUBLISHER_APP]
+
+
+def head_passed(repository, snapshot, reader):
+    _, target, _, head, _, _ = snapshot
+    return any(run["conclusion"] == "success" for run in published_runs(repository, head, target, reader))
+
+
 def has_result(repository, repo_id, number, snapshot, reader):
     """Deduplicate only. GitHub still enforces the required check's source app."""
     _, target, _, _, merge, _ = snapshot
-    name = TARGET_CHECKS[target]
-    query = urlencode(dict(check_name=name, filter="latest", per_page=100))
-    result = api(f"/repos/{repository}/commits/{merge}/check-runs?{query}", reader)
-    return any(run["head_sha"] == merge and run["name"] == name
-               and (run.get("app") or {}).get("slug") == PUBLISHER_APP
-               and run.get("external_id") == check_id(repo_id, number, snapshot)
-               and run["status"] == "completed" and run["conclusion"] in ("success", "failure")
-               for run in result["check_runs"])
+    results = [run for run in published_runs(repository, merge, target, reader)
+               if run.get("external_id") == check_id(repo_id, number, snapshot)
+               and run["status"] == "completed" and run["conclusion"] in ("success", "failure")]
+    if not results:
+        return False
+    # The head is written after the merge result, so that write can be lost alone.
+    # A disagreement only causes a fresh evaluation. It never supplies a result.
+    if any(run["conclusion"] == "failure" for run in results):
+        return not head_passed(repository, snapshot, reader)
+    if any((run.get("output") or {}).get("summary") == NO_PROTECTED_CHANGES for run in results):
+        return head_passed(repository, snapshot, reader)
+    return True
 
 
 def discover(repository, repo_id, reader):
@@ -361,13 +378,7 @@ def record_on_head(repository, repo_id, number, publisher, snapshot, conclusion,
 
 def withdraw_head_success(repository, repo_id, number, reader, publisher, snapshot):
     """A refused or unfinished evaluation must not leave an earlier pass on the head."""
-    _, target, _, head, _, _ = snapshot
-    name = TARGET_CHECKS[target]
-    query = urlencode(dict(check_name=name, filter="latest", per_page=100))
-    result = api(f"/repos/{repository}/commits/{head}/check-runs?{query}", reader)
-    if any(run["head_sha"] == head and run["name"] == name
-           and (run.get("app") or {}).get("slug") == PUBLISHER_APP
-           and run["conclusion"] == "success" for run in result["check_runs"]):
+    if head_passed(repository, snapshot, reader):
         record_on_head(repository, repo_id, number, publisher, snapshot, "failure",
                        "A later evaluation did not pass. This replaces the earlier result.")
 
