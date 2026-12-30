@@ -419,7 +419,8 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             """, token, Uuid(rejection.Job.Work.Id), Small((short)rejection.Reason));
     }
 
-    public Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token)
+    public Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token,
+        (string Role, Guid Job)? onlyWhileLatest = null)
     {
         if (intent is not { Mode: WorkflowMode.Build, Policy.BuildPolicy: { } policy } ||
             reason is not (BuildReasonCode.AuthorityRevoked or BuildReasonCode.RunDeadlineExceeded or BuildReasonCode.ExecutionDeadlineExceeded or
@@ -437,12 +438,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
             var saved = await ReadRunIntentAsync(db, intent.Workspace, intent.Principal, intent.Operation, intent.Policy, ct);
             if (saved != (intent with { AcceptedProjection = null })) return false;
             if (await IsRunSupersededAsync(db, intent.Run, ct)) return true;
+            // Registration holds the same scheduler lock, so no successor can appear between this read and the update.
+            // A successor outdates the caller's deadline, but never a revocation or a run deadline that holds now.
+            var recorded = reason;
+            if (onlyWhileLatest is { } expected &&
+                await ReadLatestStageAttemptAsync(db, intent.Run, expected.Role, ct) != expected.Job)
+            {
+                if (await ReadBuildStageClockAsync(db, intent, policy.Digest(), ct) is not { } current) return false;
+                if (current.Revoked) recorded = BuildReasonCode.AuthorityRevoked;
+                else if (current.ObservedAt >= current.AdmittedAt.AddSeconds(policy.RunSeconds))
+                    recorded = BuildReasonCode.RunDeadlineExceeded;
+                else return false;
+            }
 
             var changed = await db.ExecuteAsync("""
                 UPDATE orchestration.engineering_runs SET state=$2, blocked_reason=$3, resume_to=state,
                     version=version+1, updated_at=GREATEST(updated_at,$4)
                 WHERE run_id=$1 AND policy_digest=$5 AND state >= $6 AND state <= $7
-                """, ct, Uuid(intent.Run), Small((short)BuildRunState.Blocked), Small((short)reason), Time(now),
+                """, ct, Uuid(intent.Run), Small((short)BuildRunState.Blocked), Small((short)recorded), Time(now),
                 Text(policy.Digest()), Small((short)BuildRunState.Admitted), Small((short)BuildRunState.Publishing));
             if (changed == 0)
                 return await db.ScalarAsync("""
@@ -452,7 +465,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IBuildRunFaultS
                 intent.Task, intent.Run, null, null, null, null, null, null, null, now, default, null, null)
                 {
                     Governance = new(GovernanceRule.EngineeringContinuation, GovernanceOutcome.Denied,
-                        Guid.NewGuid(), intent.Principal, After: (int)reason) { Workspace = intent.Workspace }
+                        Guid.NewGuid(), intent.Principal, After: (int)recorded) { Workspace = intent.Workspace }
                 }], ct);
             committing();
             await transaction.CommitAsync(ct);

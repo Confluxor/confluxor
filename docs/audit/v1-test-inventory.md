@@ -86,7 +86,7 @@ needs its own approval when the strict profile is restored. Until then the disab
 workflow would fail on the help tests. The local selector above is unaffected.
 
 **Renewed retry window (Issue #56, 27 December 2026).** New file:
-`tests/independent/v08/test_renewed_unsent_review_retry_window.py`, four installed journeys
+`tests/independent/v08/test_renewed_unsent_review_retry_window.py`, now six installed journeys
 with synthetic GitHub and model fixtures. **It is not registered yet:** registration changes
 protected files and needs its own approval. Until then `scripts/verify-v02.py` refuses to start
 (`registration differs`), so the cumulative run, `v08-registration-contract` and the independent
@@ -108,8 +108,8 @@ this refusal with and without the fix, but that failed run was not traced itself
 corrected here, so this test can still fail occasionally.
 
 An earlier version of the fix could block a run when the recovery registered its successor
-between two reads. The final version closes that gap. There is no deterministic test for it; the
-evidence is the code order and the 12 repeated runs.
+between two reads. The final version closes that gap. There is no deterministic test for that exact
+point; the evidence is the code order and the 12 repeated runs. A later gap is covered below.
 
 Related existing tests:
 - passed with the final fix: `PersonalNativeUnsentReviewInstalledJourney`, `TypedNativeUnsentReview`;
@@ -134,7 +134,47 @@ Related existing tests on the merged files:
 - `TypedNativeRetiredOutput`: the first run was interrupted when the Mac slept and
   failed; the rerun passed.
 
-Linux: the four new tests stop at their first step, because the shared fixture driver runs only on macOS.
+**Two more journeys after review (30 December 2026).** They are `RenewedRunWaitsUntilTheExactRetryCutoff`
+and `RetryRegisteredJustBeforeTheFault`. Their driver sets the time that the worker observes, and can hold
+real workers at a chosen point. The database keeps its own clock.
+
+Before, a worker looked at the latest attempt, read the deadline and recorded the fault in separate steps, so
+an old decision could block a run whose newer attempt was already registered. The fault now checks for a newer
+attempt of that stage under the scheduler lock:
+
+| What the older worker saw | Newer attempt registered |
+|---|---|
+| stage window closed (`ExecutionDeadlineExceeded`) | the run stays open |
+| run deadline passed, but it has not passed now | the run stays open |
+| run deadline passed, and it has passed now | the run blocks (`RunDeadlineExceeded`) |
+| installation, project or principal revoked | the run blocks (`AuthorityRevoked`) |
+
+Without a newer attempt nothing changes. The same check covers the older wait within one checkpoint, which has
+no race test of its own.
+
+Results on the reference Mac. The rows without the check and with a first version ran in private copies.
+
+| Product code | `RetryRegisteredJustBeforeTheFault` |
+|---|---|
+| without this check | failed as intended: the run blocked, although its retry had been sent and answered |
+| first version, which let a newer attempt override every reason | failed as intended: all three revocations and the passed run deadline were missed |
+| final version | passed; the retry was sent once and the run went on to verification |
+
+With the final version these also passed: `RenewedRunWaitsUntilTheExactRetryCutoff`; together in one run the
+fresh-stage limit and the renewed retry (`FreshReviewKeepsItsStartLimit`, `RenewedRunWaitsForItsApprovedRetry`,
+still waiting 7.15 s after the renewal, and `RenewedRunBlocksAfterItsRetryWindow`, blocked 10.59 s after it);
+`TypedNativeUnsentReview`; `TypedNativeUnsentAuthorBlocks`; `Confluxor.Workflows.Tests`; `scripts/verify.sh`.
+These passed with the first version and were not repeated: `RenewedUncertainRevisionWaitsForItsAuthorizedRetry`,
+`PersonalNativeUnsentReviewInstalledJourney`, `TypedNativeUncertainRevision` and `TypedNativeRetiredOutput`.
+
+Limits:
+- in the journey the retry is sent before the real window closes, and the old decision arrives after it. A
+  retry that is still queued when the window closes is not sent;
+- the workers are held before the fault transaction starts, so waiting for the lock itself is not tested;
+- a renewal alone, without a newer attempt yet, does not make an older deadline decision invalid;
+- `tests/independent/persistence/test_t05_postgresql.py` could not start: this Mac has no PostgreSQL 17 tools.
+
+Linux: the new tests stop at their first step, because the shared fixture driver runs only on macOS.
 
 Not run: the full cumulative regression, other platforms, any live provider or live GitHub.
 

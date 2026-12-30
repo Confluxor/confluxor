@@ -4,10 +4,12 @@ docs/troubleshooting.md: a successor must start by StageAvailableAt + ScheduleTo
 The installed journey seals 5/20/30 s for its review stage, so the start limit is 5 s and the retry
 window is 10 s after the renewal. A review without an earlier attempt keeps the start limit. The same
 window applies to a sent, unresolved attempt that a stage renewal named; the uncertain-revision scenario
-covers it, because a stage renewal refuses this journey's adopted author.
+covers it, because a stage renewal refuses this journey's adopted author. Two further scenarios control what the
+continuing worker observes: the exact end of the window, and a retry that is accepted while an older decision waits.
 """
 import importlib.util
 from pathlib import Path
+import threading
 import time
 import unittest
 from unittest import mock
@@ -249,6 +251,257 @@ class RenewedUncertainRevisionWaitsForItsAuthorizedRetry(inflight.TypedNativeUnc
                 mock.patch.object(self.runtime, "command", continue_past_the_start_limit):
             super().test_explicit_successor_retries_an_unresolved_revision_once()
         self.assertEqual(1, len(observed), "The background continuation ran past the start limit")
+
+
+# The scenario's driver gives the continuing worker its real database store behind a proxy. When asked, the proxy moves
+# the time the worker observes to the last moment at which a retry could still finish, plus an offset in ticks of 100 ns.
+# It can also hold the worker once, either after it read the stage's latest attempt or just before it records a fault.
+# Every other call, and every other process, is unchanged; the database keeps its own clock.
+CONTROLLED_STORE = r'''
+public class ControlledStore : System.Reflection.DispatchProxy
+{
+    private PostgreSqlOrchestrationPersistence inner = null!;
+
+    public static IAtomicSchedulingStorage Wrap(PostgreSqlOrchestrationPersistence store)
+    {
+        if ((Environment.GetEnvironmentVariable("FIXTURE_CUTOFF_OFFSET_TICKS") ??
+             Environment.GetEnvironmentVariable("FIXTURE_ATTEMPT_HOLD")) is null) return store;
+        var name = new System.Reflection.AssemblyName("ControlledStoreInterfaces");
+        var type = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(name, System.Reflection.Emit.AssemblyBuilderAccess.Run)
+            .DefineDynamicModule(name.Name!).DefineType("IControlledStore", System.Reflection.TypeAttributes.Public |
+                System.Reflection.TypeAttributes.Interface | System.Reflection.TypeAttributes.Abstract);
+        foreach (var contract in store.GetType().GetInterfaces()) type.AddInterfaceImplementation(contract);
+        var proxy = (ControlledStore)Create(type.CreateType(), typeof(ControlledStore));
+        proxy.inner = store;
+        return (IAtomicSchedulingStorage)(object)proxy;
+    }
+
+    protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? arguments) => method!.Name switch
+    {
+        nameof(IBuildStageOutputStore.ReadBuildStageClockAsync) =>
+            ObserveAsync((EngineeringRunIntent)arguments![0]!, (CancellationToken)arguments[1]!),
+        nameof(IBuildRunFaultStore.RecordBuildRunFaultAsync) =>
+            FaultAsync((EngineeringRunIntent)arguments![0]!, (BuildReasonCode)arguments[1]!, (CancellationToken)arguments[2]!,
+                ((string, Guid)?)arguments[3]),
+        nameof(IEngineeringSchedulingReads.ReadLatestStageAttemptAsync) =>
+            LatestAsync((Guid)arguments![0]!, (string)arguments[1]!, (CancellationToken)arguments[2]!),
+        _ => method.Invoke(inner, System.Reflection.BindingFlags.DoNotWrapExceptions, null, arguments, null)
+    };
+
+    private async Task<BuildStageClock?> ObserveAsync(EngineeringRunIntent intent, CancellationToken token)
+    {
+        if (await inner.ReadBuildStageClockAsync(intent, token) is not { } clock) return null;
+        if (Environment.GetEnvironmentVariable("FIXTURE_CUTOFF_OFFSET_TICKS") is not { } ticks) return clock;
+        var policy = intent.Policy.BuildPolicy!;
+        var limits = policy.Stage(clock.Stage);
+        var stageCloses = clock.StageAvailableAt.AddSeconds(limits.ScheduleToCloseSeconds);
+        var runCloses = clock.AdmittedAt.AddSeconds(policy.RunSeconds);
+        var cutoff = (stageCloses < runCloses ? stageCloses : runCloses).AddSeconds(-limits.StartToCloseSeconds);
+        if (clock.ObservedAt >= cutoff) throw new InvalidOperationException("The real retry window closed before the check.");
+        return clock with { ObservedAt = cutoff.AddTicks(long.Parse(ticks, CultureInfo.InvariantCulture)) };
+    }
+
+    private async Task<Guid?> LatestAsync(Guid run, string role, CancellationToken token)
+    {
+        var latest = await inner.ReadLatestStageAttemptAsync(run, role, token);
+        await HoldAsync("FIXTURE_ATTEMPT_HOLD", latest?.ToString("D") ?? "none", token);
+        return latest;
+    }
+
+    private static async Task HoldAsync(string point, string reached, CancellationToken token)
+    {
+        if (Environment.GetEnvironmentVariable(point) is not { } hold) return;
+        await File.WriteAllTextAsync(hold + ".partial", reached, token);
+        File.Move(hold + ".partial", hold + ".reached", true);
+        for (var waited = 0; !File.Exists(hold + ".release"); waited++)
+        {
+            if (waited == 3000) throw new TimeoutException("The held worker was never released.");
+            await Task.Delay(100, token);
+        }
+    }
+
+    private async Task<bool> FaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token,
+        (string, Guid)? onlyWhileLatest)
+    {
+        await HoldAsync("FIXTURE_FAULT_HOLD", reason.ToString(), token);
+        return await inner.RecordBuildRunFaultAsync(intent, reason, token, onlyWhileLatest);
+    }
+}
+'''
+
+
+class ControlledWorkerScenario(inflight.TypedNativeUnsentReview):
+    """The unsent-review scenario up to its renewal. The first continuation after it is the controlled worker."""
+    test_a_renewal_and_one_recovery_retry_a_later_review_that_was_never_sent = None
+
+    @classmethod
+    def setUpClass(cls):
+        compose = inflight.personal_catalogue_driver
+
+        def controlled(**options):
+            driver = inflight._replace_once(compose(**options), "new EngineeringWorkflowService(store, store,",
+                                            "new EngineeringWorkflowService(ControlledStore.Wrap(store), store,")
+            return driver + CONTROLLED_STORE
+
+        with mock.patch.object(inflight, "personal_catalogue_driver", controlled):
+            super().setUpClass()
+
+    def finish_unsent_review(self, run, env, state, run_id, *rest):
+        self.run_id, self.calls = uuid.UUID(run_id), state["calls"]
+        return super().finish_unsent_review(run, env, state, run_id, *rest)
+
+    def run_controlled(self, name):
+        command, renewed = self.runtime.command, []
+
+        def intercept(tool, *arguments, **options):
+            action = arguments[1] if len(arguments) > 1 else None
+            if action == "resume" and renewed:
+                def driver(chosen, **settings):
+                    return command(tool, arguments[0], chosen, *arguments[2:],
+                                   **{**options, "env": {**options["env"], **settings}})
+                self.verify_worker(driver)
+                raise RetryWindowVerified()
+            result = command(tool, *arguments, **options)
+            if action == "renew-uncertain-stage" and result.returncode == 0:
+                renewed.append(True)
+            return result
+
+        with mock.patch.object(self.runtime, "command", intercept), self.assertRaises(RetryWindowVerified):
+            self.scenario(name, launch=7, reply_at=0, lead_ms=0)
+
+    def position(self):
+        return self.query("SELECT state, coalesce(blocked_reason::text,'') FROM orchestration.engineering_runs "
+                          f"WHERE run_id='{self.run_id}'")
+
+    def reviews(self):
+        return self.query("SELECT state, dispatch_id IS NOT NULL, attempt FROM orchestration.scheduled_jobs "
+                          f"WHERE work_reference LIKE 'v02-stage:{self.run_id.hex}:%:review-revision-2:%' ORDER BY attempt")
+
+
+class RenewedRunWaitsUntilTheExactRetryCutoff(ControlledWorkerScenario):
+    def test_the_run_waits_at_the_cutoff_and_blocks_one_tick_later(self):
+        self.run_controlled("renewed-retry-cutoff")
+
+    def verify_worker(self, driver):
+        sent, reviews = len(self.calls), self.reviews()
+        for ticks, expected in ((-1, ["4", ""]), (0, ["4", ""]), (1, ["11", "12"])):
+            result = driver("resume", FIXTURE_CUTOFF_OFFSET_TICKS=str(ticks))
+            print(f"Worker at the cutoff {ticks:+d} tick: position={self.position()}", flush=True)
+            self.assertEqual((75, [expected]), (result.returncode, self.position()), (ticks, self.stages(result.stdout)))
+            self.assertEqual((sent, reviews), (len(self.calls), self.reviews()), "Nothing is registered or sent")
+
+
+class HeldWorker:
+    """One real continuation in its own process, held at a chosen point until it is released."""
+
+    def __init__(self, case, driver, name, point, **settings):
+        self.case, hold = case, case.local / f"held-{name}"
+        self.reached, self.release = Path(f"{hold}.reached"), Path(f"{hold}.release")
+        self.results = []
+        self.thread = threading.Thread(target=lambda: self.results.append(driver("resume", **{point: str(hold)}, **settings)))
+        self.thread.start()
+
+    def wait(self):
+        while not self.reached.exists():
+            self.case.assertTrue(self.thread.is_alive(), "The worker never reached its hold: " + str(
+                [(result.returncode, self.case.stages(result.stdout)) for result in self.results]))
+            time.sleep(0.1)
+        return self.reached.read_text()
+
+    def finish(self):
+        self.release.touch()
+        self.thread.join(120)
+        self.case.assertFalse(self.thread.is_alive())
+        result, = self.results
+        self.case.assertEqual(75, result.returncode, self.case.stages(result.stdout))
+
+
+class RetryRegisteredJustBeforeTheFault(ControlledWorkerScenario):
+    """Workers looked at the stage before an approved retry was registered, and act on what they saw only afterwards.
+
+    An older deadline decision must not block the run of the newer retry. A revocation, or a run deadline that has
+    really passed, still must. Each worker is real and saw the refused attempt as the latest one."""
+
+    RUN_SECONDS = 2400
+
+    def test_an_accepted_retry_is_not_blocked_by_an_older_decision(self):
+        self.run_controlled("renewed-retry-before-fault")
+
+    def verify_worker(self, driver):
+        sent, unsent = len(self.calls), str(uuid.UUID(self.calls[5]["dispatch"]))
+        (refused,), = self.query(f"SELECT job_id FROM orchestration.scheduled_jobs WHERE dispatch_id='{unsent}'")
+        (project, principal), = self.query("SELECT project_id, principal_id FROM orchestration.engineering_run_intents "
+                                           f"WHERE run_id='{self.run_id}'")
+        (self.available,), = self.query(f"SELECT updated_at FROM orchestration.engineering_runs WHERE run_id='{self.run_id}'")
+        scopes = {"installation": (1, "installation"), "project": (4, project), "principal": (5, principal)}
+        workers = {}
+        try:
+            # One after another: the Docker readiness check refuses a worker while another one is inside it.
+            held = {name: ("FIXTURE_ATTEMPT_HOLD", {}) for name in (*scopes, "expired")}
+            held["stage"] = "FIXTURE_FAULT_HOLD", {"FIXTURE_CUTOFF_OFFSET_TICKS": "1"}
+            held["run"] = "FIXTURE_FAULT_HOLD", {"FIXTURE_CUTOFF_OFFSET_TICKS": str(self.RUN_SECONDS * 10_000_000)}
+            saw = {}
+            for name, (point, settings) in held.items():
+                workers[name] = HeldWorker(self, driver, name, point, **settings)
+                saw[name] = workers[name].wait()
+            self.assertEqual({**dict.fromkeys((*scopes, "expired"), refused), "stage": "ExecutionDeadlineExceeded",
+                              "run": "RunDeadlineExceeded"}, saw)
+            self.assertEqual([["4", ""]], self.position())
+            recovered = driver("recover-uncertain-stage", FIXTURE_UNCERTAIN_DISPATCH=unsent)
+            self.assertEqual(77, recovered.returncode, self.stages(recovered.stdout))
+            self.assertEqual(2, len(self.reviews()), "The approved retry was accepted and registered")
+
+            for name, (kind, scope) in scopes.items():
+                with self.subTest(revoked=name):
+                    self.still_blocks(workers[name], "3",
+                        "INSERT INTO orchestration.engineering_revocations (revocation_id,scope_kind,scope_id,reason,revoked_at,"
+                        f"revoked_by) VALUES (gen_random_uuid(),{kind},'{scope}',3,clock_timestamp(),'{principal}')",
+                        f"DELETE FROM orchestration.engineering_revocations WHERE scope_kind={kind} AND scope_id='{scope}'")
+            # Only a changed admission time can make 40 minutes pass here; the original value is put back afterwards.
+            with self.subTest("the run deadline has really passed"):
+                (event, admitted), = self.query("SELECT event_id, payload->>'RecordedAt' FROM orchestration.clarification_events "
+                                                f"WHERE job_id='{self.run_id}' AND event_kind=8 ORDER BY job_version DESC LIMIT 1")
+                moved = ("UPDATE orchestration.clarification_events SET payload=jsonb_set(payload,'{RecordedAt}',%s) "
+                         f"WHERE event_id='{event}'")
+                self.still_blocks(workers["expired"], "6",
+                    moved % f"to_jsonb('{admitted}'::timestamptz - interval '{self.RUN_SECONDS} seconds')",
+                    moved % f"to_jsonb('{admitted}'::text)")
+            with self.subTest("the run deadline that the worker saw has not passed"):
+                workers["run"].finish()
+                position = self.position()
+                self.reopen()
+                self.assertEqual([["4", ""]], position, "The run keeps the retry")
+
+            # The retry is sent and answered before the window really closes. The oldest decision arrives only now.
+            resumed = driver("resume")
+            self.assertEqual((75, [["6", ""]]), (resumed.returncode, self.position()), self.stages(resumed.stdout))
+            workers["stage"].finish()
+            print(f"After the older decision: position={self.position()} sent={len(self.calls) - sent} "
+                  f"reviews={self.reviews()}", flush=True)
+            self.assertEqual([["6", ""]], self.position(), "The run keeps the retry that was sent before the fault")
+            self.assertEqual(sent + 1, len(self.calls), "The accepted retry is sent once")
+        finally:
+            for worker in workers.values():
+                worker.release.touch()
+            for worker in workers.values():
+                worker.thread.join(120)
+
+    def still_blocks(self, worker, reason, change, restore):
+        """Applies one fact without notifying other processes, releases its worker, and then puts the run back."""
+        replica = "SET session_replication_role=replica; "
+        self.query(replica + change)
+        try:
+            worker.finish()
+            position = self.position()
+        finally:
+            self.query(replica + restore)
+            self.reopen()
+        self.assertEqual([["11", reason]], position, "A newer retry does not keep this run open")
+
+    def reopen(self):
+        self.query("SET session_replication_role=replica; UPDATE orchestration.engineering_runs SET state=resume_to, "
+                   "resume_to=NULL, blocked_reason=NULL, version=version-1, "
+                   f"updated_at='{self.available}' WHERE run_id='{self.run_id}' AND state=11")
 
 
 if __name__ == "__main__":

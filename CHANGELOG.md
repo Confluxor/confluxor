@@ -15,7 +15,9 @@
   checkpoint has no attempt of the stage yet, so a background continuation applied the
   shorter start limit of a new stage and blocked the run with `ExecutionDeadlineExceeded`.
   It now waits for the approved recovery until no successor could start and finish, and
-  still never retries such an attempt by itself.
+  still never retries such an attempt by itself. An older deadline decision of a background
+  worker no longer blocks the run once a newer attempt of that stage is registered. A
+  revocation, or a run deadline that has really passed, still blocks it.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

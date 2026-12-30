@@ -56,11 +56,14 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringSch
         ReadEngineeringAsync((db, ct) => ReadPriorStageAsync(db, referencePrefix, ct), token);
 
     public Task<Guid?> ReadLatestStageAttemptAsync(Guid run, string role, CancellationToken token) =>
-        ReadEngineeringAsync(async (db, ct) => await db.ScalarAsync("""
+        ReadEngineeringAsync((db, ct) => ReadLatestStageAttemptAsync(db, run, role, ct), token);
+
+    private static async Task<Guid?> ReadLatestStageAttemptAsync(Session db, Guid run, string role, CancellationToken token) =>
+        await db.ScalarAsync("""
             SELECT job_id FROM orchestration.scheduled_jobs
             WHERE work_reference >= $1 AND work_reference < $2 AND split_part(work_reference,':',4)=$3
             ORDER BY attempt DESC NULLS LAST, job_id LIMIT 1
-            """, ct, Text($"v02-stage:{run:N}:"), Text($"v02-stage:{run:N};"), Text(role)) as Guid?, token);
+            """, token, Text($"v02-stage:{run:N}:"), Text($"v02-stage:{run:N};"), Text(role)) as Guid?;
 
     private static async Task<PriorEngineeringStage?> ReadPriorStageAsync(Session db, string referencePrefix,
         CancellationToken token, bool denyAmbiguity = false)

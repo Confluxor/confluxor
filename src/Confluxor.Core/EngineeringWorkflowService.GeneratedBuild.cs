@@ -676,7 +676,8 @@ public sealed partial class EngineeringWorkflowService
                         // blocks with the deadline reason (as an approved recovery would find), instead of
                         // remaining in its stage indefinitely. The attempt, its zero settlement and history stay.
                         if (senderConfirmedNotSent && stageRecovery is null && stageKind is { } unsentStage)
-                            await ReadDeadlinesAsync(unsentStage, ct, registeringSuccessor: true, ordinal: stagePosition?.Ordinal);
+                            await ReadDeadlinesAsync(unsentStage, ct, registeringSuccessor: true, ordinal: stagePosition?.Ordinal,
+                                waitingFor: (role, pending.Work.Id));
                         return (new(SchedulingStatus.Deferred, senderConfirmedNotSent ? SchedulingReason.PolicyDeferred : pending.Reason,
                             parent), default, null);
                     }
@@ -740,7 +741,8 @@ public sealed partial class EngineeringWorkflowService
                     checkpoint.Kind == ClarificationEventKind.AuthorityRenewed &&
                     checkpoint.Inputs.RenewedUncertainDispatch == latestDispatch))
                 {
-                    await ReadDeadlinesAsync(renewedStage, ct, registeringSuccessor: true, ordinal: stagePosition?.Ordinal);
+                    await ReadDeadlinesAsync(renewedStage, ct, registeringSuccessor: true, ordinal: stagePosition?.Ordinal,
+                        waitingFor: (role, latestAttempt));
                     return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred, parent), default, null);
                 }
             }
@@ -991,7 +993,8 @@ public sealed partial class EngineeringWorkflowService
         }
 
         async Task<BuildAttemptDeadlines?> ReadDeadlinesAsync(BuildStage stage, CancellationToken ct,
-            DateTimeOffset? queuedAt = null, bool registeringSuccessor = false, int? ordinal = null)
+            DateTimeOffset? queuedAt = null, bool registeringSuccessor = false, int? ordinal = null,
+            (string Role, Guid Job)? waitingFor = null)
         {
             if (stageOutputs is null || intent?.Intent.Policy.BuildPolicy is not { } lifecycle ||
                 await stageOutputs.ReadBuildStageClockAsync(intent.Intent, ct) is not { } stageClock) return null;
@@ -1002,7 +1005,7 @@ public sealed partial class EngineeringWorkflowService
                 await faults.RecordBuildRunFaultAsync(intent.Intent,
                     stageClock.Revoked ? BuildReasonCode.AuthorityRevoked :
                     stageClock.ObservedAt >= stageClock.AdmittedAt.AddSeconds(lifecycle.RunSeconds)
-                        ? BuildReasonCode.RunDeadlineExceeded : BuildReasonCode.ExecutionDeadlineExceeded, ct);
+                        ? BuildReasonCode.RunDeadlineExceeded : BuildReasonCode.ExecutionDeadlineExceeded, ct, waitingFor);
             return null;
         }
         static SchedulingResult Unavailable() => new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
