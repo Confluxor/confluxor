@@ -1,7 +1,3 @@
-#!/usr/bin/env dotnet
-#:property PublishAot=false
-#:project ../../../src/Confluxor.Worker/Confluxor.Worker.csproj
-
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
@@ -1902,7 +1898,7 @@ sealed class BedrockFixtureDirectory : IDisposable
 
     public BedrockFixtureDirectory(DateTimeOffset now, bool writeSenderCredential = true, TimeSpan? sessionTtl = null)
     {
-        Root = Path.Combine(Path.GetTempPath(), "confluxor-bedrock-v1008-" + Guid.NewGuid().ToString("N"));
+        Root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : "/tmp", "confluxor-bedrock-v1008-" + Guid.NewGuid().ToString("N"));
         SenderDirectory = Path.Combine(Root, "sender");
         StagingDirectory = Path.Combine(Root, "staging");
         LedgerDirectory = Path.Combine(Root, "ledger");
