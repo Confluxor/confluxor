@@ -4,6 +4,14 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const statuses = ['portal', 'partial', 'missing', 'cli-only', 'session'];
+// CLI-only exceptions the owner approved on issue #44. A new one needs a new owner decision.
+const approvedCliOnly = new Map([
+  ['issuer-check', 'Owner, 28 December 2026 (issue #44)'],
+  ['run export-intent', 'Owner, 28 December 2026 (issue #44)'],
+  ['platform qualification start', 'Owner, 30 December 2026 (issue #44)'],
+  ['platform qualification status', 'Owner, 30 December 2026 (issue #44)'],
+]);
+const filled = (value) => typeof value === 'string' && value.trim() !== '';
 
 export function catalogForms(source) {
   const block = /const string Catalog\s*=\s*"""([\s\S]*?)"""/.exec(source);
@@ -25,15 +33,20 @@ export function checkParity(source, matrix, register) {
   const known = new Map(register.capabilities.map((item) => [item.id, item.status]));
   const listed = new Set();
   const errors = [];
+  const kinds = new Map(forms.map((form) => [key(form), form.kind]));
   for (const row of matrix.commands) {
     const name = key(row);
     if (listed.has(name)) errors.push(`duplicate matrix row: ${name}`);
     listed.add(name);
+    if (kinds.has(name) && row.kind !== kinds.get(name)) errors.push(`kind differs from CLI catalog (${kinds.get(name)}): ${name}`);
+    for (const field of ['role', 'api']) if (!filled(row[field])) errors.push(`${field} required: ${name}`);
+    if (row.status === 'portal' && !filled(row.portal)) errors.push(`portal path required: ${name}`);
+    if (row.api?.includes('...')) errors.push(`incomplete API route: ${name}`);
     if (!statuses.includes(row.status)) errors.push(`unknown status: ${name}`);
     for (const id of row.capabilities) if (!known.has(id)) errors.push(`unknown capability ${id}: ${name}`);
     if (row.status === 'portal' && row.capabilities.length > 0 && row.capabilities.every((id) => known.get(id) === 'api-only')) errors.push(`portal row maps only to api-only capabilities: ${name}`);
-    if ((row.status !== 'portal' || row.capabilities.length === 0) && !row.note) errors.push(`note required: ${name}`);
-    if (row.status === 'cli-only' && !row.decision) errors.push(`owner decision required: ${name}`);
+    if ((row.status !== 'portal' || row.capabilities.length === 0) && !filled(row.note)) errors.push(`note required: ${name}`);
+    if (row.status === 'cli-only' && (!approvedCliOnly.has(row.command) || row.decision !== approvedCliOnly.get(row.command))) errors.push(`approved owner decision required: ${name}`);
   }
   const expected = new Set(forms.map(key));
   for (const name of expected) if (!listed.has(name)) errors.push(`command missing from matrix: ${name}`);

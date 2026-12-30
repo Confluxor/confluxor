@@ -40,4 +40,45 @@ describe('CLI and portal parity matrix', () => {
     find(value, 'balance').command = 'balance old';
     expect(checkParity(source, value, register)).toEqual(['command missing from matrix: balance', 'matrix row not in CLI catalog: balance old']);
   });
+
+  it.each(['pending', '   ', 'Owner, 1 January 2027 (issue #44)'])('rejects the CLI-only decision "%s"', (decision) => {
+    const value = matrix();
+    find(value, 'issuer-check').decision = decision;
+    expect(checkParity(source, value, register)).toEqual(['approved owner decision required: issuer-check REGISTRATION ISSUER_CA?']);
+  });
+
+  it('rejects a CLI-only exception the owner did not approve', () => {
+    const value = matrix();
+    Object.assign(find(value, 'balance'), { status: 'cli-only', decision: 'pending', note: 'Not approved.' });
+    expect(checkParity(source, value, register)).toEqual(['approved owner decision required: balance']);
+  });
+
+  it('rejects a whitespace-only rationale', () => {
+    const value = matrix();
+    find(value, 'issuer-check').note = '   ';
+    expect(checkParity(source, value, register)).toEqual(['note required: issuer-check REGISTRATION ISSUER_CA?']);
+  });
+
+  it('flags a write command recorded as a read', () => {
+    const value = matrix();
+    find(value, 'platform maintenance begin').kind = 'R';
+    expect(checkParity(source, value, register)).toEqual(['kind differs from CLI catalog (W): platform maintenance begin OPERATION MAINTENANCE_EPOCH']);
+  });
+
+  it('rejects a blank or incomplete API route', () => {
+    const value = matrix();
+    find(value, 'balance').api = ' ';
+    find(value, 'workspace list').api = '/session/...';
+    expect(checkParity(source, value, register)).toEqual(['incomplete API route: workspace list', 'api required: balance']);
+  });
+
+  it.each([
+    ['source sync', '/workspaces/{ws}/work-sources/{id}/sync'],
+    ['source reconcile', '/workspaces/{ws}/work-sources/{id}/sync?reconcile=true'],
+    ['platform models-receipt', '/platform/providers/{p}/models/receipt'],
+    ['platform provider-config input-limits', '/platform/provider-configuration/input-limits'],
+    ['platform provider-config input-limits set', '/platform/provider-configuration/input-limits'],
+  ])('records the route of %s', (command, route) => {
+    expect(find(matrix(), command).api).toBe(route);
+  });
 });
