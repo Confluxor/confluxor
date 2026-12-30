@@ -2,7 +2,7 @@
 
 > **Draft for issue #51. Not reviewed.** Steps were run on 28 December 2026 at
 > `dev` commit `f0dc1ba684dc6b24fa7927f760b3902f1795e348`. Step 1 was then
-> rewritten, and steps 1 to 4 were run again on 30 December 2026 at
+> rewritten, and all steps were run again on 30 December 2026 at
 > `0d69ded23f22f699a47da30e1e79c9fe9644e8f7`. The
 > [verification table](#what-was-verified) says what was and was not tested.
 
@@ -42,6 +42,9 @@ Install the system packages:
 sudo apt-get update
 sudo apt-get install -y git curl ca-certificates python3 gawk openssl libicu74
 ```
+
+On a minimal system, such as a container, `apt` can stop and ask for your time
+zone. Type a number from the list and press Enter.
 
 ## 1. Install the .NET 10 SDK
 
@@ -287,16 +290,19 @@ pending, a second `apply` commits nothing, and the last check prints
 All rows are for x64.
 
 **30 December 2026**, `dev` commit `0d69ded2`, SDK 10.0.405 in
-`/usr/share/dotnet`, clean `ubuntu:24.04` containers:
+`/usr/share/dotnet`, clean `ubuntu:24.04` containers on WSL2:
 
 | Step | Result |
 | --- | --- |
-| Steps 1 to 4 as written, by an ordinary user with `sudo` | Passed. Offline tests: 231, 94 and 74 passed, 0 failed. |
+| Steps 1 to 4 as written, pasted into a terminal by an ordinary user whose `sudo` asks for a password | Passed. Offline tests: 231, 94 and 74 passed, 0 failed. |
 | Ownership of `/usr/share/dotnet` | Everything belongs to `root:root`. The ordinary user cannot write to any of it. |
 | .NET child process with an empty environment (`env -i`), no file in `/etc/dotnet` | Starts |
 | `install_location` still names a home folder without .NET | The child process does not start, and 186 of 231 application tests pass. After the file is removed, it starts and 231 pass. |
 | Ubuntu's .NET 8 packages already installed | The child process does not start. After `dotnet-runtime-10.0` is added, it starts and 231 application tests pass. Other users still get Ubuntu's SDK 8.0.134. |
-| Step 5, publish and start the service | Passed. `/health/ready` and the portal page return 200. The portal files came from an earlier build. |
+| Ubuntu's .NET 10 packages already installed | Steps 1 to 4 passed with the changes from the table in step 1, with the same test counts. Other users still get Ubuntu's SDK 10.0.116. |
+| Step 5, portal | 913 unit tests, type check, lint and build passed, Node.js 24.24.0 |
+| Step 5, service | Passed. `/health/ready` and the portal page return 200, and Ctrl+C stops the service. |
+| Step 6, test database | Passed, PostgreSQL 17.12. 61 migrations, and the privilege check. |
 | Update and remove | Passed. 10.0.405 was installed next to 10.0.404 and is the one used. After the removal, no part of it is left. |
 
 **28 December 2026**, `dev` commit `f0dc1ba6`, with the SDK in a home folder:
@@ -306,13 +312,7 @@ All rows are for x64.
 | Repeated runs of the 231 application tests | Passed in 4 of 4 runs on a quiet machine. One earlier run, under heavy load, had one timeout. | Clean container |
 | Developer checks from the installation page (integrity, architecture, schema contract, portable tests) | Passed, 25 portable tests | WSL2 |
 | Portable suites, run one at a time by name | 21 of 37 passed, 14 did not compile, 2 need database settings. `T05ExactApprovalChecks` passes on fast storage and times out on a slow hard disk. | WSL2 |
-| Portal type check, lint, 913 unit tests and build | Passed, Node.js 24.24.0 | WSL2 |
-| Service and portal start, health checks | Passed | WSL2, also reached from Windows |
-| Portal pages in a browser | The sign-in page opens | Headless Chrome on Windows |
-| Test database, 61 migrations and privilege check | Passed, PostgreSQL 17.12 | Disposable Docker container |
-
-The containers' `apt-get` packages were installed with disk syncing turned off to
-save time.
+| Service reached from Windows, and portal pages in a browser | The sign-in page opens | WSL2, headless Chrome on Windows |
 
 **Not tested:** ARM64, other distributions for this source setup, native
 (non-WSL) Ubuntu, signing in, workspaces, engineering tasks, model providers,
