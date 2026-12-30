@@ -2,14 +2,16 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Confluxor.Core;
+using Confluxor.Core.Context;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
+using Confluxor.Worker.Management;
 using Confluxor.Worker.Workflows;
 
 // A Build that another worker already continues, or that waits for the checks of another Build, is in progress and never refused.
-const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 if (OperatingSystem.IsWindows())
 {
     Console.Error.WriteLine("Private candidate storage and the contained check lock require a POSIX host.");
@@ -22,6 +24,9 @@ try
 {
     await ConcurrentContinuations();
     await ContainedChecks();
+    await SingleAuthorBuilds();
+    await StockContainedCheck();
+    await ScheduledBuild();
 }
 finally { Directory.Delete(root, recursive: true); }
 Console.WriteLine($"V08 busy Build worker: {count} passed, 0 failed, 0 skipped.");
@@ -30,7 +35,7 @@ return 0;
 async Task ConcurrentContinuations()
 {
     var build = await SourceBuild.CreateAsync(root);
-    using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+    using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
 
     // The background worker runs the final check of this Build while the user's own request arrives.
     var run = await build.SubmitAsync();
@@ -73,6 +78,40 @@ async Task ConcurrentContinuations()
         "the waiting Build then finishes with its first claim and without repeating a stage");
     Check(build.Verifier is { Reservations: 2, UsedReservations: 2, ReleasedReservations: 2 },
         "each finished Build ran its final check under one reservation and released it");
+
+    // Repeating the submission or the request while the Build waits must not repeat any work.
+    run = await build.SubmitAsync();
+    build.Verifier.OtherBuildIsChecking = true;
+    await build.ContinueAsync(run, limit.Token);
+    var before = build.Store.Snapshot;
+    var repeats = new[] { await build.ContinueAsync(run, limit.Token), await build.ContinueAsync(run, limit.Token) };
+    Check(await build.RepeatSubmissionAsync(run) is { Status: SchedulingStatus.AlreadyApplied, Job: { State: ScheduledState.Queued } again } &&
+        again.Work.Id == run && repeats.All(result => result is { Status: SchedulingStatus.Deferred, Job.State: ScheduledState.Queued }) &&
+        build.Store.Snapshot is var after && after.Jobs.SequenceEqual(before.Jobs) && after.Accounts.SequenceEqual(before.Accounts) &&
+        after.Settlements.Length == before.Settlements.Length,
+        "repeated submissions of a waiting Build add no Build, stage, claim or charge");
+
+    // The Worker restarts while the Build waits. Nobody asks for the Build again.
+    build.Restart();
+    await build.WorkerTurnsAsync(run);
+    var stillWaiting = build.Job(run) is { State: ScheduledState.Queued, Claims: 0 };
+    build.Verifier.OtherBuildIsChecking = false;
+    await build.WorkerTurnsAsync(run);
+    Check(stillWaiting && build.Job(run) is { State: ScheduledState.Completed, Claims: 1 } && build.Stages(run).Length == 2,
+        "a waiting Build survives a restart and the background worker finishes it without another request");
+
+    run = await build.SubmitAsync();
+    build.Verifier.OtherBuildIsChecking = true;
+    await build.ContinueAsync(run, limit.Token);
+    var stranger = await build.CancelAsync(run, Guid.NewGuid());
+    var cancelled = await build.CancelAsync(run);
+    build.Verifier.OtherBuildIsChecking = false;
+    var checks = build.Verifier.Calls;
+    await build.WorkerTurnsAsync(run);
+    Check(stranger.Status == SchedulingStatus.NotFound && cancelled is { Status: SchedulingStatus.Applied, Job.State: ScheduledState.Cancelled } &&
+        (await build.ContinueAsync(run, limit.Token)).Status == SchedulingStatus.Denied && build.Verifier.Calls == checks &&
+        build.Job(run) is { State: ScheduledState.Cancelled, Claims: 0 },
+        "a waiting Build can be cancelled by its requester only, and is not checked afterwards");
 
     // Another worker claims or finishes this Build while the request already works from an earlier read. The points are
     // spread over the time before the request claims the Build itself.
@@ -120,42 +159,7 @@ async Task ConcurrentContinuations()
 
 async Task ContainedChecks()
 {
-    var directory = Directory.CreateDirectory(Path.Combine(root, "contained"), PrivateDirectory).FullName;
-    var state = Directory.CreateDirectory(Path.Combine(directory, "state"), PrivateDirectory).FullName;
-    var launcher = Path.Combine(directory, "synthetic-launcher");
-    // The helper models the engine boundary for one container at a time. It has no socket access.
-    await File.WriteAllTextAsync(launcher, """
-        #!/bin/sh
-        config=$2
-        shift 4
-        id=$(/bin/cat "$config/id")
-        case "$1/$2" in
-          image/inspect) echo 0 ;;
-          info/*) case "$3" in *SecurityOptions*) echo "name=rootless" ;; *) echo "fixture-engine linux" ;; esac ;;
-          container/create)
-            test ! -f "$config/phase" || exit 98
-            for argument do
-              case "$argument" in --label=org.orchestrix.build.owner=*) echo "${argument#*=org.orchestrix.build.owner=}" > "$config/owner" ;; esac
-            done
-            echo created > "$config/phase"; echo create >> "$config/calls"; echo "$id" ;;
-          container/start)
-            /bin/cat >/dev/null
-            echo running >> "$config/calls"
-            while test -f "$config/hold"; do /bin/sleep 0.05; done
-            echo exited > "$config/phase" ;;
-          container/inspect) printf '%s %s %s 0 false ""\n' "$id" "$(/bin/cat "$config/owner")" "$(/bin/cat "$config/phase")" ;;
-          container/ls) if test -f "$config/phase"; then echo "$id"; fi ;;
-          container/rm) /bin/rm "$config/phase"; echo remove >> "$config/calls" ;;
-          *) exit 97 ;;
-        esac
-        """);
-    File.SetUnixFileMode(launcher, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-    await File.WriteAllTextAsync(Path.Combine(directory, "id"), new string('a', 64) + "\n");
-    var hold = Path.Combine(directory, "hold");
-    var calls = Path.Combine(directory, "calls");
-    DockerBuildBackend Backend(string ownership) => new(launcher, Path.Combine(directory, "absent.sock"), directory,
-        "fixture/image@sha256:" + new string('a', 64),
-        ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("check", ["/usr/bin/check"]), true, ownership, "fixture-engine");
+    var engine = new SyntheticEngine(Directory.CreateDirectory(Path.Combine(root, "contained"), SyntheticEngine.Private).FullName);
     EngineeringBuildJob Job(IDisposable? reservation = null)
     {
         var tree = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("fixture.txt", [1]);
@@ -164,22 +168,21 @@ async Task ContainedChecks()
     }
     static bool Passed(ImmutableArray<EngineeringCheckEvidence> evidence) =>
         evidence is [{ Outcome: EngineeringCheckOutcome.Passed }];
-    using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+    using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
     Func<CancellationToken, Task<bool>> current = _ => Task.FromResult(true);
 
     // Each worker request creates or shares a backend for the same ownership directory.
-    var (first, second) = (Backend(state), Backend(state));
-    await File.WriteAllTextAsync(hold, "");
+    var (first, second) = (engine.Backend(), engine.Backend());
+    engine.Hold = true;
     var reservation = first.TryReserveCheck();
     var running = first.ExecuteAsync(Job(reservation), current, limit.Token);
-    while (!File.Exists(calls) || !(await File.ReadAllLinesAsync(calls, limit.Token)).Contains("running"))
-        await Task.Delay(20, limit.Token);
+    await engine.WaitForStartAsync(1, limit.Token);
     Check(await second.ReadyForBuildAsync(limit.Token), "a running check does not make the engine unavailable for another Build");
     Check(second.TryReserveCheck() is null, "only one Build at a time can reserve the contained checks");
     Check((await second.ExecuteAsync(Job(), current, limit.Token)).IsEmpty &&
-        (await File.ReadAllLinesAsync(calls)).SequenceEqual(["create", "running"]),
+        engine.Calls.SequenceEqual(["create", "running"]),
         "a check without the reservation starts nothing beside a running check");
-    File.Delete(hold);
+    engine.Hold = false;
     Check(Passed(await running) && second.TryReserveCheck() is null, "the reserved check passes and its caller still holds the reservation");
     reservation!.Dispose();
     var refused = await second.ExecuteAsync(Job(reservation), current, limit.Token);
@@ -195,13 +198,216 @@ async Task ContainedChecks()
             "readiness questions do not disturb a starting check");
     }
 
-    var open = Directory.CreateDirectory(Path.Combine(directory, "shared"), PrivateDirectory | UnixFileMode.GroupWrite).FullName;
-    File.SetUnixFileMode(open, PrivateDirectory | UnixFileMode.GroupWrite);
-    var unusable = Backend(open);
+    var open = Directory.CreateDirectory(Path.Combine(engine.Folder, "shared")).FullName;
+    File.SetUnixFileMode(open, SyntheticEngine.Private | UnixFileMode.GroupWrite);
+    var unusable = engine.Backend(open);
     using (var none = unusable.TryReserveCheck())
         Check(!await unusable.ReadyForBuildAsync(limit.Token) && none is not null &&
             (await unusable.ExecuteAsync(Job(none), current, limit.Token)).IsEmpty,
             "an ownership directory that others can write to is unavailable, not busy");
+}
+
+// A single author settles before the checks, so no queued job is left while its Build waits.
+async Task SingleAuthorBuilds()
+{
+    using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+    static bool Waits(SchedulingResult result) => result is { Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted } &&
+        EngineeringWorkflowApi.ReplyState(result) == "Queued";
+    foreach (var version in new[] { 1, 2 })
+    {
+        var build = new SingleAuthorBuild(Path.Combine(root, "single-" + version), version);
+        var run = await build.CaptureAsync();
+        using (build.Engine.Backend().TryReserveCheck())
+        {
+            var accepted = await build.ExecuteAsync(run, limit.Token);
+            await build.WorkerTurnAsync();
+            Check(Waits(accepted) && build.Job(run.Intent) is { State: ScheduledState.Completed, Claims: 1 } && build.Engine.Started == 0 &&
+                await build.ReadOutcomeAsync(run.Intent) is null,
+                $"a version {version} Build without stages is accepted and waits for the checks of another Build");
+        }
+        var settled = build.Job(run.Intent);
+        await build.WorkerTurnAsync();
+        Check(await build.ReadOutcomeAsync(run.Intent) is { } outcome && outcome.AuthorDispatch == settled.DispatchId &&
+            outcome.Checks is [{ Outcome: EngineeringCheckOutcome.Passed }] && build.Job(run.Intent) == settled && build.Engine.Started == 1,
+            $"the background worker finishes the waiting version {version} Build without another request");
+        await build.WorkerTurnAsync(600);
+        Check((await build.ExecuteAsync(run, limit.Token)).Status == SchedulingStatus.AlreadyApplied && build.Engine.Started == 1 &&
+            !build.Store.Outstanding(run.Intent.Run), $"the finished version {version} Build is reported and not checked again");
+    }
+
+    var single = new SingleAuthorBuild(Path.Combine(root, "single"), 1);
+    var direct = await single.CaptureAsync();
+    Check(await single.ExecuteAsync(direct, limit.Token) is { Status: SchedulingStatus.Applied, Job: null } && single.Engine.Started == 1 &&
+        !single.Store.Outstanding(direct.Intent.Run) && (await single.CancelAsync(direct.Intent)).Status == SchedulingStatus.Conflict,
+        "without another Build, the request itself still returns the outcome, which cannot be cancelled afterwards");
+
+    // Repeated submissions and requests.
+    var waiting = await single.CaptureAsync();
+    var other = single.Engine.Backend().TryReserveCheck();
+    await single.ExecuteAsync(waiting, limit.Token);
+    var before = single.Store.Snapshot;
+    var repeats = new[] { await single.ExecuteAsync(waiting, limit.Token), await single.ExecuteAsync(waiting, limit.Token) };
+    Check(repeats.All(Waits) && single.Store.Snapshot is var after && after.Jobs.SequenceEqual(before.Jobs) &&
+        after.Accounts.SequenceEqual(before.Accounts) && after.Settlements.SequenceEqual(before.Settlements),
+        "repeated requests for a waiting single-author Build add no Build, dispatch or charge");
+
+    // Restart while waiting.
+    single.Restart();
+    await single.WorkerTurnAsync();
+    var stillWaiting = single.Engine.Started == 1 && single.Store.Outstanding(waiting.Intent.Run);
+    other!.Dispose();
+    await single.WorkerTurnAsync();
+    Check(stillWaiting && await single.ReadOutcomeAsync(waiting.Intent) is not null && single.Engine.Started == 2,
+        "a waiting single-author Build survives a restart");
+
+    // The Worker stops during the check itself, and a second request sees that check as running.
+    var interrupted = await single.CaptureAsync();
+    single.Engine.Hold = true;
+    using (var stop = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
+    {
+        var request = single.ExecuteAsync(interrupted, stop.Token);
+        await single.Engine.WaitForStartAsync(3, limit.Token);
+        var second = await single.ExecuteAsync(interrupted, limit.Token);
+        Check(second.Status == SchedulingStatus.Deferred && EngineeringWorkflowApi.ReplyState(second) == "Verifying" &&
+            (await single.CancelAsync(interrupted.Intent)).Status == SchedulingStatus.Conflict,
+            "a request during the check itself is told that the check is running");
+        stop.Cancel();
+        try { await request; } catch (OperationCanceledException) { }
+    }
+    single.Engine.Hold = false;
+    single.Restart();
+    await single.WorkerTurnAsync();
+    var early = await single.ReadOutcomeAsync(interrupted.Intent);
+    await single.WorkerTurnAsync(180);
+    Check(early is null && await single.ReadOutcomeAsync(interrupted.Intent) is not null && single.Job(interrupted.Intent).Claims == 1,
+        "a check that a stopping Worker interrupted is repeated after the restart, without a new dispatch");
+
+    // Cancellation.
+    var unwanted = await single.CaptureAsync();
+    var started = single.Engine.Started;
+    SchedulingResult stranger, cancelled, again;
+    using (single.Engine.Backend().TryReserveCheck())
+    {
+        await single.ExecuteAsync(unwanted, limit.Token);
+        // A Build policy that changes meanwhile must not leave a Build that can neither continue nor be cancelled.
+        File.Move(single.PolicyFile, single.PolicyFile + ".withdrawn");
+        stranger = await single.CancelAsync(unwanted.Intent, Guid.NewGuid());
+        cancelled = await single.CancelAsync(unwanted.Intent);
+        again = await single.CancelAsync(unwanted.Intent);
+        File.Move(single.PolicyFile + ".withdrawn", single.PolicyFile);
+    }
+    Check(stranger.Status == SchedulingStatus.NotFound && cancelled.Status == SchedulingStatus.Applied &&
+        again.Status == SchedulingStatus.AlreadyApplied && EngineeringWorkflowApi.ReplyState(cancelled) == "Cancelled" &&
+        EngineeringWorkflowApi.ReplyState(again) == "Cancelled", "a waiting single-author Build can be cancelled by its requester only");
+    await single.WorkerTurnAsync(600);
+    Check((await single.ExecuteAsync(unwanted, limit.Token)).Status == SchedulingStatus.Denied && single.Engine.Started == started &&
+        await single.ReadOutcomeAsync(unwanted.Intent) is null, "a cancelled single-author Build is not checked, also not on request");
+
+    // Authority and policy are checked again before the Build continues.
+    var guarded = await single.CaptureAsync();
+    using (single.Engine.Backend().TryReserveCheck()) await single.ExecuteAsync(guarded, limit.Token);
+    single.Store.Authorized = false;
+    await single.WorkerTurnAsync();
+    var refused = await single.ExecuteAsync(guarded, limit.Token);
+    single.Store.Authorized = true;
+    File.Move(single.PolicyFile, single.PolicyFile + ".withdrawn");
+    await single.WorkerTurnAsync();
+    var withheld = single.Engine.Started == started && refused.Status == SchedulingStatus.Denied;
+    File.Move(single.PolicyFile + ".withdrawn", single.PolicyFile);
+    await single.WorkerTurnAsync();
+    Check(withheld && single.Engine.Started == started + 1 && await single.ReadOutcomeAsync(guarded.Intent) is not null,
+        "a waiting Build continues only under its current authority and Build policy");
+
+    // A check that really fails stays a refusal.
+    var broken = await single.CaptureAsync();
+    single.Engine.ExitCode = 1;
+    using (single.Engine.Backend().TryReserveCheck()) await single.ExecuteAsync(broken, limit.Token);
+    await single.WorkerTurnAsync();
+    single.Engine.ExitCode = 0;
+    await single.WorkerTurnAsync(600);
+    var failed = await single.ExecuteAsync(broken, limit.Token);
+    Check(failed is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.WorkUnavailable } && single.Engine.Started == started + 2 &&
+        !single.Store.Outstanding(broken.Intent.Run) && await single.ReadOutcomeAsync(broken.Intent) is null,
+        "a waiting Build whose checks then fail is refused and not repeated");
+}
+
+// A stock Build runs its own contained check after the source verifier. It uses the same engine lock.
+async Task StockContainedCheck()
+{
+    using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+    var engine = new SyntheticEngine(Directory.CreateDirectory(Path.Combine(root, "stock-engine"), SyntheticEngine.Private).FullName);
+    var build = await SourceBuild.CreateAsync(Directory.CreateDirectory(Path.Combine(root, "stock"), SyntheticEngine.Private).FullName, engine);
+    var run = await build.SubmitAsync();
+    var other = engine.Backend().TryReserveCheck();
+    var first = await build.ContinueAsync(run, limit.Token);
+    other!.Dispose();
+    other = null;
+    // The other Build starts its checks after this one has found the engine ready.
+    var second = await build.ContinueAsync(run, limit.Token, () =>
+    {
+        if (other is null && build.Stages(run) is { Length: 2 } stages && stages.All(stage => stage.State == ScheduledState.Completed))
+            other = engine.Backend().TryReserveCheck();
+        return true;
+    });
+    Check(new[] { first, second }.All(result => result is { Status: SchedulingStatus.Deferred, Job.State: ScheduledState.Queued }) &&
+        other is not null && build.Job(run).Claims == 0 && engine.Started == 0,
+        "a stock Build with its own contained check waits for the checks of another Build and keeps its claims");
+    other!.Dispose();
+    Check((await build.ContinueAsync(run, limit.Token)).Job?.State == ScheduledState.Completed && build.Job(run).Claims == 1 && engine.Started == 1,
+        "the stock Build then runs its contained check once under its own reservation");
+}
+
+async Task ScheduledBuild()
+{
+    var store = new FixtureStore();
+    var (workspace, owner) = (Guid.NewGuid(), Guid.NewGuid());
+    var source = new WorkSourceKey(workspace, Guid.NewGuid(), "fixture");
+    var task = await store.TransactAsync(tx =>
+    {
+        tx.BootstrapWorkspace(workspace, owner);
+        tx.ChangeMemberCredit(workspace, owner, owner, new(Guid.NewGuid(), MemberCreditChange.EnrolPilot, 10, "Offline"));
+        foreach (var scope in new[] { CapacityScope.Global, CapacityScope.Provider })
+        foreach (var resource in new[] { ResourceKind.ConcurrentExecutions, ResourceKind.OutputTokens })
+            tx.Configure(new(Guid.NewGuid(), scope, scope == CapacityScope.Global ? null : StockEngineeringCatalog.RehearsalProvider,
+                new(resource), 1000));
+        tx.ConfigureWorkSources([new(source, "fixture", TimeSpan.FromHours(1), [owner])]);
+        tx.ApplyWorkSourcePage(source, owner, 0, new([new("1", "BUG-1", "https://fixture.invalid/1", store.Now, store.Now, "v1",
+            "Fixture", null, "open", ["owner"])]), store.Now, null);
+        tx.SetSourceMapping(source, owner, "owner", owner, tx.ReadWorkSource(source, owner)!.Version);
+        return tx.ReadBacklog(workspace, owner, Guid.Empty, 1)!.Value.Single();
+    });
+    const string provider = StockEngineeringCatalog.RehearsalProvider;
+    var registry = new ProviderRegistry();
+    OfflineEngineeringProvider.Register(registry);
+    var tree = ImmutableDictionary<string, ImmutableArray<byte>>.Empty.Add("src/example.cs", [0]);
+    var work = new ScheduledWork(Guid.NewGuid(), provider, task.Id.ToString("D"), null, "fixture", task.Revision, ExecutionFunding.Local,
+        [new(new(ResourceKind.OutputTokens), 32)], store.Now);
+    var job = new EngineeringBuildJob(work.Id, task.Revision, ImmutableDictionary<string, string>.Empty.Add("repo", new string('a', 40)),
+        tree, tree.SetItem("src/example.cs", [1]), ["check"], TimeSpan.FromSeconds(10));
+    var step = new EngineeringWorkflowStep(new(1, "profile-v1", "Build", WorkflowMode.Build,
+        [WorkflowBoundary.Enqueue, WorkflowBoundary.Resume, WorkflowBoundary.Dispatch, WorkflowBoundary.Retry],
+        [new("acceptance", "Continue?", TimeSpan.FromMinutes(20), [new(ContextOrigin.OwnerDecision, "question-answer")], ["yes"])]),
+        ["repo"], [], [provider], [], 32, 5, ["check"]);
+    var action = new EngineeringWorkflowAction(WorkflowMode.Build, provider, ExecutionMode.PureInference, ["repo"], [], ["check"], 32, true, false)
+        { BuildInputDigest = EngineeringBuild.InputDigest(job) };
+    var engine = new SyntheticEngine(Directory.CreateDirectory(Path.Combine(root, "scheduled"), SyntheticEngine.Private).FullName);
+    var backend = engine.Backend();
+    var scheduler = new DurableScheduling(store);
+    var admitted = await new EngineeringWorkflowAdmission(scheduler, registry, new LocalEstimate(), backend)
+        .EnqueueAsync(workspace, task.Id, owner, work, step, action, []);
+    var question = store.Snapshot.Clarifications.Last();
+    var answered = await store.TransactAsync(tx => tx.AnswerQuestion(work.Id, question.Version, question.Inputs.Authority.Scope, owner,
+        new Dictionary<string, string> { ["acceptance"] = "yes" }));
+    if (admitted.Job?.State != ScheduledState.AwaitingClarification || answered.Job?.State != ScheduledState.Queued)
+        throw new InvalidOperationException($"The scheduled Build was not admitted: {admitted.Status}/{admitted.Reason}/{answered.Status}.");
+    var build = new ScheduledEngineeringBuild(scheduler, backend, new LocalPlan(new(job, step, action)), new LocalCandidates(), registry);
+    SchedulingResult waiting;
+    using (engine.Backend().TryReserveCheck()) waiting = await build.RunAsync(work, "worker", default);
+    var kept = store.Snapshot.Jobs.Single();
+    var finished = await build.RunAsync(work, "worker", default);
+    Check(waiting is { Status: SchedulingStatus.Deferred, Job.State: ScheduledState.Queued } && kept is { State: ScheduledState.Queued, Claims: 0 } &&
+        finished.Job is { State: ScheduledState.Completed, Claims: 1 } && engine.Started == 1,
+        "a scheduled Build waits for the checks of another Build and then finishes with its first claim");
 }
 
 void Check(bool passed, string name)
@@ -214,19 +420,20 @@ void Check(bool passed, string name)
 /// <summary>The production Build services with the offline provider, a real Git object store and an in-memory scheduler.</summary>
 sealed class SourceBuild
 {
-    private readonly EngineeringWorkflowService service;
+    private EngineeringWorkflowService service;
+    private readonly Func<HeldVerifier, EngineeringWorkflowService> start;
     private readonly Guid workspace, task, owner;
 
     internal FixtureStore Store { get; }
     internal HeldVerifier Verifier { get; }
 
-    private SourceBuild(FixtureStore store, HeldVerifier verifier, EngineeringWorkflowService service, Guid workspace, Guid task, Guid owner)
+    private SourceBuild(FixtureStore store, HeldVerifier verifier, Func<HeldVerifier, EngineeringWorkflowService> start, Guid workspace, Guid task, Guid owner)
     {
-        (Store, Verifier, this.service) = (store, verifier, service);
+        (Store, Verifier, this.start, service) = (store, verifier, start, start(verifier));
         (this.workspace, this.task, this.owner) = (workspace, task, owner);
     }
 
-    internal static async Task<SourceBuild> CreateAsync(string root)
+    internal static async Task<SourceBuild> CreateAsync(string root, SyntheticEngine? engine = null)
     {
         const string path = "src/ranges.py", function = "in_window";
         var git = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
@@ -263,7 +470,7 @@ sealed class SourceBuild
         var output = Directory.CreateDirectory(Path.Combine(root, "results"),
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
         var settings = Path.Combine(root, "catalog.json");
-        await File.WriteAllTextAsync(settings, new JsonObject
+        var configuration = new JsonObject
         {
             ["version"] = 2, ["profile"] = "offline-rehearsal", ["workspace"] = workspace.ToString(),
             ["connection"] = source.Connection.ToString(), ["container"] = source.Container, ["repository"] = "repo",
@@ -271,14 +478,22 @@ sealed class SourceBuild
             ["readPaths"] = new JsonArray(path), ["writablePaths"] = new JsonArray(path), ["checks"] = new JsonArray("source-sha256"),
             ["expectedSourceSha256"] = new JsonObject { [path] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(expected))) },
             ["outputDirectory"] = output
-        }.ToJsonString());
-        var catalog = StockEngineeringCatalog.Load(settings, store, clock);
-        var registry = new ProviderRegistry();
-        catalog.Register(registry);
-        var artifacts = new FileEngineeringCandidateStore(output);
-        var verifier = new HeldVerifier((IPureSourceBuildVerifier)catalog.Verifier!);
-        return new(store, verifier, new(store, new FixtureExecutionPersistence(), registry, catalog, catalog, clock,
-            backend: verifier, outputs: artifacts, generatedCandidates: artifacts), workspace, task, owner);
+        };
+        if (engine is not null)
+            configuration["dockerExecutableBuild"] = JsonSerializer.SerializeToNode(
+                engine.Configuration("/usr/bin/python3", "-I", "-B", "-c", "pass"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await File.WriteAllTextAsync(settings, configuration.ToJsonString());
+        var executions = new FixtureExecutionPersistence();
+        var inner = (IPureSourceBuildVerifier)StockEngineeringCatalog.Load(settings, store, clock).Verifier!;
+        return new(store, new HeldVerifier(inner), verifier =>
+        {
+            var catalog = StockEngineeringCatalog.Load(settings, store, clock);
+            var registry = new ProviderRegistry();
+            catalog.Register(registry);
+            var artifacts = new FileEngineeringCandidateStore(output);
+            return new(store, executions, registry, catalog, catalog, clock,
+                backend: verifier, outputs: artifacts, generatedCandidates: artifacts, executableCheck: catalog.ExecutableCheck);
+        }, workspace, task, owner);
 
         string Git(params string[] arguments)
         {
@@ -310,6 +525,22 @@ sealed class SourceBuild
     internal async Task<SchedulingResult> ContinueAsync(Guid run, CancellationToken token, Func<bool>? identity = null) =>
         (await service.ContinueAsync(workspace, task, owner, run, token, identity)).Status;
 
+    internal Task<SchedulingResult> RepeatSubmissionAsync(Guid run) =>
+        service.SubmitAsync(workspace, task, owner, run, WorkflowMode.Build, default);
+
+    internal Task<SchedulingResult> CancelAsync(Guid run, Guid? principal = null) =>
+        service.CancelAsync(workspace, task, principal ?? owner, run, default);
+
+    /// <summary>A new Worker process: only the records and the files on disk remain.</summary>
+    internal void Restart() => service = start(Verifier);
+
+    /// <summary>Gives the background worker enough turns to reach this Build among the other eligible ones.</summary>
+    internal async Task WorkerTurnsAsync(Guid run)
+    {
+        for (var turn = 0; turn <= Store.Snapshot.Jobs.Length && Job(run).State == ScheduledState.Queued; turn++)
+            await service.RunNextEngineeringAsync(default);
+    }
+
     internal ScheduledJob Job(Guid run) => Store.Snapshot.Jobs.Single(job => job.Work.Id == run);
 
     internal ScheduledJob[] Stages(Guid run) => [.. Store.Snapshot.Jobs.Where(job =>
@@ -322,6 +553,7 @@ sealed class HeldVerifier(IPureSourceBuildVerifier inner) : IPureSourceBuildVeri
     private (int Call, Hold Gate)? held;
     private int calls;
 
+    internal int Calls => calls;
     internal bool OtherBuildIsChecking { get; set; }
     internal bool Fails { get; set; }
     internal int Reservations { get; private set; }
@@ -381,10 +613,28 @@ sealed class HeldVerifier(IPureSourceBuildVerifier inner) : IPureSourceBuildVeri
     }
 }
 
-sealed class FixtureStore : IAtomicSchedulingStorage, IDispatchHandoffStorage
+sealed class LocalEstimate : IEngineeringWorkflowEstimate
+{
+    public MemberUsageQuote? Find(ScheduledWork work) => new("fixture-v1", work.EligibleAt, work.EligibleAt.AddMinutes(10), 5, true);
+}
+
+sealed class LocalPlan(EngineeringBuildPlan plan) : IEngineeringBuildPlans
+{
+    public Task<EngineeringBuildPlan?> ResolveAsync(ScheduledWork work, CancellationToken token) => Task.FromResult<EngineeringBuildPlan?>(plan);
+    public Task<bool> IsCurrentAsync(EngineeringBuildJob job, CancellationToken token) => Task.FromResult(true);
+}
+
+sealed class LocalCandidates : IEngineeringCandidateStore
+{
+    public Task<string> StageAsync(EngineeringCandidate candidate, CancellationToken token) => Task.FromResult("t04-candidate:fixture");
+    public Task<EngineeringCandidate?> ReadAcceptedAsync(SchedulingSnapshot snapshot, Guid run, CancellationToken token) =>
+        Task.FromResult<EngineeringCandidate?>(null);
+}
+
+class FixtureStore : IAtomicSchedulingStorage, IDispatchHandoffStorage
 {
     private readonly Lock gate = new();
-    internal DateTimeOffset Now { get; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    internal virtual DateTimeOffset Now => new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     internal SchedulingSnapshot Snapshot { get; private set; } = SchedulingSnapshot.Empty;
     // Another worker can act between two transactions, never inside one.
     internal bool InTransition { get; private set; }

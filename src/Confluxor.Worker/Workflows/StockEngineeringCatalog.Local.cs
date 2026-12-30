@@ -18,6 +18,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
     private const string LocalBuildReference = "v08-local:";
     private const string QualifiedIntentReference = "v09.1-qualified-intent:";
     private const int LocalOutputLimit = 8192;
+    // How soon a Build that waits for the checks of another Build asks again.
+    private static readonly TimeSpan CheckCapacityRetry = TimeSpan.FromSeconds(2);
     // One author/reviewer pair, at most one revision pair, and the verification lease.
     internal int RehearsalTokenCapacity => 5 * LocalOutputLimit;
     internal int PersonalBuildConcurrency => local.Values.Any(value => value.Configuration.ParallelAuthorPaths is { Length: > 0 }) ? 2 : 1;
@@ -610,25 +612,64 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
         if (plan.Policy.Apply(response) is not { } candidate) return denied;
         using var verificationLease = selected.Artifacts.TryHoldLocalVerification(binding.Intent.Run);
         if (verificationLease is null) return new(new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred));
+        // A remote Build is claimed before this call. A local one is recorded here, under its verification lock.
+        var queue = remote ? null : selected.Runs as IBuildVerificationQueue;
         if (await selected.Artifacts.ReadLocalReviewReceiptAsync(binding.Intent.Run, dispatch, remote, token) is { } existing)
         {
-            if (existing.Review.Candidate.RequiredChecksPassed(candidate.Checks))
-                return new(new(SchedulingStatus.AlreadyApplied), existing.Reference);
+            var accepted = existing.Review.Candidate.RequiredChecksPassed(candidate.Checks);
+            if (queue is not null)
+                await queue.CompleteLocalBuildVerificationAsync(binding, dispatch, accepted ? existing.Reference : null, token);
+            if (accepted) return new(new(SchedulingStatus.AlreadyApplied), existing.Reference);
             if (!remote || !existing.Review.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
                 return denied;
         }
-        // While the checks of another Build are running, a later continuation verifies this response.
+        // While the checks of another Build are running, this response waits and a worker verifies it later. The record is
+        // made before the checks start, so that a worker also continues them after this process stopped in between.
         using var checkReservation = selected.Backend.TryReserveCheck();
-        if (checkReservation is null) return new(new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred));
-        var reviewed = await EngineeringBuild.RunVerifiedReviewAsync(selected.Backend,
-            candidate with { CheckReservation = checkReservation }, _ => currentAuthority(), token);
+        if (queue is not null && !await queue.QueueLocalBuildVerificationAsync(binding, dispatch,
+                checkReservation is null ? CheckCapacityRetry : candidate.Timeout + TimeSpan.FromSeconds(30), token)) return denied;
+        if (checkReservation is null) return new(new(SchedulingStatus.Deferred, SchedulingReason.CapacityExhausted));
+        // The engine never starts the same attempt twice. A recorded Build can come here again after an interrupted attempt,
+        // so each of its attempts is a separate one.
+        var reviewed = await EngineeringBuild.RunVerifiedReviewAsync(selected.Backend, candidate with
+            { CheckReservation = checkReservation, VerificationAttempt = queue is null ? null : Guid.NewGuid() },
+            _ => currentAuthority(), token);
         checkReservation.Dispose();
         if (reviewed is null || !await currentAuthority() ||
             remote && reviewed.Candidate.Checks.Any(check => check.Outcome == EngineeringCheckOutcome.Incomplete))
+        {
+            // The caller is told that this local Build was refused. Only a new request may try it again.
+            if (queue is not null) await queue.QueueLocalBuildVerificationAsync(binding, dispatch, null, token);
             return new(unavailable);
+        }
         var reference = await selected.Artifacts.StageLocalReviewAsync(reviewed, dispatch, remote, token);
-        return reviewed.Candidate.RequiredChecksPassed(candidate.Checks)
-            ? new(new(SchedulingStatus.Applied), reference) : denied;
+        var passed = reviewed.Candidate.RequiredChecksPassed(candidate.Checks);
+        if (queue is not null)
+            await queue.CompleteLocalBuildVerificationAsync(binding, dispatch, passed ? reference : null, token);
+        return passed ? new(new(SchedulingStatus.Applied), reference) : denied;
+    }
+
+    public async Task<SchedulingStatus?> CancelIntentBuildChecksAsync(EngineeringIntentExecution binding, Guid dispatch,
+        CancellationToken token)
+    {
+        // This does not need the current Build policy: a Build that waited while its policy changed can still be cancelled.
+        if (storage is not IBuildVerificationQueue queue) return null;
+        var artifacts = new FileEngineeringCandidateStore(OutputDirectory, binding.Intent.Workspace);
+        // A worker holds this lock for a moment whenever it asks for the check capacity, and for as long as the checks run.
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            using var verificationLease = artifacts.TryHoldLocalVerification(binding.Intent.Run);
+            if (verificationLease is null)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), token);
+                continue;
+            }
+            if (await artifacts.ReadLocalReviewReceiptAsync(binding.Intent.Run, dispatch,
+                    binding.Intent.Policy.SourceKind == "remote-git", token) is not null) return null;
+            var cancelled = await queue.CancelBuildVerificationAsync(binding, dispatch, token);
+            return cancelled is SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied ? cancelled : null;
+        }
+        return null;
     }
 
     internal async Task<EngineeringCandidate?> ReadBuildActivityReviewAsync(

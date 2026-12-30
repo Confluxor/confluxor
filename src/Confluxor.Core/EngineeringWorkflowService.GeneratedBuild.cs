@@ -67,8 +67,13 @@ public sealed partial class EngineeringWorkflowService
             !policy.Baseline.Checks.SetEquals(admitted.Step.RequiredChecks) || !verifier.SupportsChecks(policy.Baseline.Checks) ||
             admitted.Action.BuildInputDigest != policy.Digest() || admitted.Step.Bind(admitted.Action) != checkpoint.Inputs.EngineeringPolicyDigest)
             return Unavailable();
-        if (supplemental is not null && (!await supplemental.ReadyAsync(token) || !await SourceCurrentAsync(token)))
-            return Unavailable();
+        if (supplemental is not null && !await supplemental.ReadyAsync(token))
+        {
+            // It is not ready while the checks of another Build are running on its engine. Then this Build waits.
+            using var free = supplemental.TryReserveCheck();
+            return free is null ? new(SchedulingStatus.Deferred, parent.Reason, parent) : Unavailable();
+        }
+        if (supplemental is not null && !await SourceCurrentAsync(token)) return Unavailable();
         if (graph?.QualifiedIntentGrant is { } qualifiedGrant &&
             (intent?.GrantRevision != qualifiedGrant || qualifiedStages is null)) return Unavailable();
         var parallel = !policy.ParallelAuthorPaths.IsEmpty;
@@ -425,7 +430,9 @@ public sealed partial class EngineeringWorkflowService
         }
         // While the checks of another Build are running, this one stays queued and keeps its claims for a later continuation.
         using var checkReservation = verifier.TryReserveCheck();
-        if (checkReservation is null) return new(SchedulingStatus.Deferred, parent.Reason, parent);
+        using var supplementalReservation = supplemental?.TryReserveCheck();
+        if (checkReservation is null || supplemental is not null && supplementalReservation is null)
+            return new(SchedulingStatus.Deferred, parent.Reason, parent);
         var lease = await scheduler.AcquireAsync(work.Id, Worker, Guid.NewGuid(), verificationLease, intent, token);
         if (lease is not { Status: SchedulingStatus.Applied, Job: { } leased }) return lease;
         reading.Observed = null;
@@ -459,8 +466,11 @@ public sealed partial class EngineeringWorkflowService
             if (supplemental is not null && accepted.RequiredChecksPassed(admitted.Step.RequiredChecks))
             {
                 using var checkSpan = EngineTrace.Start(EngineOperation.ManagedTool, work.Id);
+                // The reservation of the first verifier is already released, so this check runs under its own one.
                 var exit = await supplemental.ExecuteAsync(verificationJob with
-                    { Workspace = workspace, VerificationPolicyDigest = admitted.ComputePolicyDigest() }, CurrentAsync, verificationToken);
+                    { Workspace = workspace, VerificationPolicyDigest = admitted.ComputePolicyDigest(),
+                      CheckReservation = supplementalReservation }, CurrentAsync, verificationToken);
+                supplementalReservation?.Dispose();
                 if (exit is null || !await CurrentAsync(verificationToken)) return Unavailable();
                 accepted = accepted with { Checks = accepted.Checks.Add(new(IEngineeringExecutableCheck.EvidenceName, exit)) };
                 if (exit != 0)
