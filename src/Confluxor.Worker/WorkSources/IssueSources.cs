@@ -331,6 +331,8 @@ public sealed class GitHubIssueSource(HttpClient http, AuthenticationHeaderValue
         WorkSourceInvocation invocation, CancellationToken token) =>
         ReportAsync(() => ObserveAsync(trigger, invocation, token));
 
+    internal string Reference(SourceIssue issue) => $"{path}#{issue.Key}";
+
     /// <summary>Reads one imported issue again, or returns null when GitHub does not answer with it.</summary>
     internal Task<SourceIssue?> ReadCurrentIssueAsync(SourceIssue imported, WorkSourceInvocation invocation,
         CancellationToken token) => ReportAsync(async () =>

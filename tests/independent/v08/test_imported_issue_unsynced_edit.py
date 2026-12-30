@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 import threading
@@ -19,6 +20,30 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
     test_second_issue_cannot_use_first_issues_changes_or_approval = None
     test_issue_edited_after_review_cannot_be_approved_or_published = None
     test_code_altered_after_review_cannot_be_approved_or_published = None
+
+    def start_scm(self, directory, *configuration):
+        self.tracker = "tracker" if "another_repository" in self._testMethodName else None
+        served = isolation.several_issues
+
+        def from_another_repository(text):
+            """Serve the issues, and accept the link to them, under the name of a second repository."""
+            text = served(text)
+            for old, new in (('if token == f"Bearer {WORK_SOURCE}":\n            root = f"/repos/{NAME}"',
+                              'if token == f"Bearer {WORK_SOURCE}":\n            root = "/repos/team/tracker"'),
+                             ('"repository_url": f"https://api.github.com/repos/{NAME}"',
+                              '"repository_url": "https://api.github.com/repos/team/tracker"'),
+                             ('(?:Refs #', '(?:Refs team/tracker#')):
+                self.assertEqual(1, text.count(old), old)
+                text = text.replace(old, new)
+            return text
+
+        with patch.object(isolation, "several_issues", from_another_repository if self.tracker else served):
+            return super().start_scm(directory, *configuration)
+
+    def issue_row(self, name, text=None, minute=0):
+        """The issue text itself names an unrelated issue. No draft may repeat that."""
+        row = super().issue_row(name, text, minute)
+        return row if text else row | {"body": row["body"] + " Fixes #999"}
 
     def reviewed(self, *names):
         """Build every named issue, and approve all but the first."""
@@ -40,6 +65,13 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
 
     def pulls(self):
         return json.loads(Path(self.peer["pulls"]).read_bytes())
+
+    def assert_drafts_refer_to(self, *names, repository=""):
+        """Each draft names the issue its own run was built from, and nothing that would close an issue."""
+        expected = {self.runs[name][1]: f"Refs {repository}#{self.issue_row(name)['number']}" for name in names}
+        drafts = {re.match(r"Approved draft for run ([0-9a-f-]{36})\.\n", pull["body"])[1]: pull["body"] for pull in self.pulls()}
+        self.assertEqual(expected, {run: "\n".join(re.findall(r"(?im)^.*(?:#\d|\b(?:refs|close|fix|resolve)).*$", body))
+                                    for run, body in drafts.items()})
 
     def branches(self):
         return Path(self.peer["gitWrites"]).read_text().splitlines()
@@ -70,11 +102,27 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
         status, _, name = self.result("candidate", "publish", *self.runs["B"])
         self.assertEqual((200, "ok"), (status, name))
         self.assertEqual(2, len(self.pulls()))
+        self.assert_drafts_refer_to("A", "B")
 
         # A repeated request about an opened pull request still answers after a later edit.
         self.on_github("Do something else instead.")
         self.assertEqual(200, self.ask("B", "publish"))
         self.assertEqual(2, len(self.pulls()))
+
+    def test_issue_from_another_repository_is_named_in_full(self):
+        start, key = self.runtime.start_worker, "CONFLUXOR_MANAGEMENT_WORK_SOURCES"
+
+        def start_worker(engineering_env):
+            if key in engineering_env:
+                source, = json.loads(engineering_env[key])
+                engineering_env = engineering_env | {key: json.dumps([source | {"repository": self.tracker}])}
+            return start(engineering_env=engineering_env)
+
+        with patch.object(self.runtime, "start_worker", start_worker):
+            self.reviewed("A")
+        self.assertEqual(202, self.ask("A", "approve"))
+        self.assertEqual(200, self.ask("A", "publish"))
+        self.assert_drafts_refer_to("A", repository="team/tracker")
 
     def test_unreachable_issue_is_not_reported_as_changed_and_can_be_retried(self):
         self.reviewed("A", "B")
@@ -113,6 +161,7 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
         self.on_github()
         self.assertEqual(200, self.ask("B", "publish"))
         self.assertEqual((1, 1), (len(self.branches()), len(self.pulls())))
+        self.assert_drafts_refer_to("B")
 
     def restart_without_sources(self):
         start = subprocess.Popen

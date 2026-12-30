@@ -362,7 +362,7 @@ checkpoint and authorised answer validation. Resume rechecks permission,
 scope, budget and revision and queues once. Isolated jobs use scoped service
 identity. Approval, the branch push and the draft request each first compare an
 imported GitHub issue with its synced copy and stop when it changed or cannot be
-read. The publisher receives an exact candidate approval and reconciles
+read. The draft then refers to the issue that this last check confirmed. The publisher receives an exact candidate approval and reconciles
 uncertain publication before retry. Humans retain merge and release authority.
 [Planned trust and lifecycle diagrams](diagrams.md#planned-end-state)
 

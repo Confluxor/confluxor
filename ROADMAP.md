@@ -3,7 +3,8 @@
 > **Current reading note (27 December 2026):** [Current source and release status](docs/current-status.md) reconciles the now-public repository, `main` and `dev`, Issue #50/PR #60, and outstanding V1 work. Historical milestone plans below retain their original approval and evidence scopes. Public source access does not establish an official release.
 
 Issue #56, unsynced edits: approve and publish now check the issue on GitHub and refuse a
-changed one. Jira sources still rely on their last sync.
+changed one. The draft links to that issue with `Refs`. Jira sources still rely on their
+last sync and get no link.
 [Test record](docs/verification/issue-56-unsynced-issue-edit.md)
 
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed

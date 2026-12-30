@@ -175,7 +175,7 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
     }
 
     public async Task<TaskSourceState> CheckAsync(Guid workspace, Guid task, Guid requester, EngineeringRunIntent? intent,
-        Func<bool> current, CancellationToken token)
+        Func<bool> current, CancellationToken token, Action<string>? confirmed = null)
     {
         bool Authorized() => CredentialEpoch?.Invoke() != false && current();
         if (storage is not IImportedIssueReader reader || storage is not IWorkSourceDecisionStore decisions ||
@@ -195,10 +195,11 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
             var live = await ObserveIssueAsync(decisions, invocationStorage, request, imported.Checkpoint, Authorized,
                 invocation => github.ReadCurrentIssueAsync(synced, invocation, token), token);
             // Comments and labels also move the update time. Only what the Build was asked to do is compared.
-            return live is null ? TaskSourceState.Unavailable :
-                live.Title == synced.Title && live.Description == synced.Description && live.Status == synced.Status &&
-                live.Assignees.SequenceEqual(synced.Assignees, StringComparer.Ordinal)
-                    ? TaskSourceState.Current : TaskSourceState.Changed;
+            if (live is null) return TaskSourceState.Unavailable;
+            if (live.Title != synced.Title || live.Description != synced.Description || live.Status != synced.Status ||
+                !live.Assignees.SequenceEqual(synced.Assignees, StringComparer.Ordinal)) return TaskSourceState.Changed;
+            confirmed?.Invoke(github.Reference(live));
+            return TaskSourceState.Current;
         }
         catch (Exception error) when (error is HttpRequestException or JsonException or FormatException or
             KeyNotFoundException or InvalidOperationException or IOException or WorkSourceInvocationDenied or

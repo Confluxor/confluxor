@@ -32,7 +32,8 @@ if (args is ["other-source"])
     var stored = DispatchProxy.Create<IStore, StoredIssue>();
     ((StoredIssue)(object)stored).Issue = new(other.Single().Registration.Key, new(), null);
     Console.WriteLine(await new WorkSourceBacklog(stored, other, TimeProvider.System)
-        .CheckAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, () => true, default));
+        .CheckAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, () => true, default,
+            issue => Console.WriteLine("A draft would link to " + issue)));
     return 0;
 }
 if (args is not [var port, var workspaceText, var taskText, var ownerText, .. var actors] ||

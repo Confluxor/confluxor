@@ -66,4 +66,9 @@ public sealed record DraftPublicationIntent(DraftReviewManifest Manifest, string
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public BuildExecutionPolicy? ExecutionPolicy { get; init; }
+
+    /// <summary>Names the imported issue that the last source check confirmed, such as owner/repository#7.
+    /// Null for other work. The approval does not cover it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string?>? SourceReference { get; init; }
 }

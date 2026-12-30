@@ -16,6 +16,10 @@
   comment or label alone does not block. The CLI and portal say what to do next.
 - The owner or delegate of an imported task can now cause a read of that one issue. Every other
   read of a work source, including synchronization, still needs an administrator.
+- A draft pull request for an imported GitHub issue now links to it with `Refs #NUMBER`, or
+  `Refs OWNER/REPOSITORY#NUMBER` when the issue is in another repository. The issue is the one
+  that the last check before the draft confirmed. No closing keyword is used, so merging the
+  draft does not close the issue.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

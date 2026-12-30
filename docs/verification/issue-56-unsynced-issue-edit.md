@@ -56,6 +56,44 @@ the owner name another issue. It also fails in one that ignores delegates and in
 an accepted Build once its synced copy gets old. The routes also refused these people before this
 change. No decision about one issue can authorize an import, not even an administrator's.
 
+## Issue reference in the draft, 30 and 31 December 2026
+
+Local checks on the reference Mac, on uncommitted changes based on `ed840e3e`. The same fixtures
+were used: no live inference, no real GitHub effect and no spending. The second paragraph of the
+draft is now `Refs #<number>`, or `Refs <owner>/<repository>#<number>` when the issue is in another
+repository. The reference comes from the imported issue that the last check before the pull request confirmed,
+never from generated text. No closing keyword is used.
+
+| Check | Result |
+|---|---|
+| `test_t05_issue_reference.py`, before the fix | Failed: 4 of its 5 cases had no reference |
+| The same test with 11 more cases, before the format check | Failed: 10 malformed names reached the draft |
+| `test_t05_issue_reference.py`, after both changes | 1 passed, all 16 cases |
+| The two draft tests in `test_imported_issue_unsynced_edit.py`, before the fix | 2 failed: no `Refs #41` or `Refs #42` |
+| The test with an issue from another repository, before the fix | Failed: no `Refs team/tracker#41` |
+| `test_imported_issue_unsynced_edit.py`, after the fix | 7 passed, 0 failed, 0 skipped |
+| `test_imported_issue_read_authority.py` | 2 passed, 0 failed |
+| `test_imported_issue_isolation.py` from the issue text limit branch | 3 passed, 0 failed |
+| `DurableNativeDraftRecovery` and `DurableDraftEffectRefusal` | 8 passed, 0 failed |
+| `TypedNativeOpenFindings` in `test_personal_build_inflight_authority.py` | 1 passed |
+| GitHub label journey and `RemoteSourceDelivery` | 1 and 2 passed |
+| Five v06 PostgreSQL suites: pilot, publication commit, effect attribution, joined pilot refusals, governance effect | 6 passed, 0 failed |
+| `test_t05_boundaries.py` and `test_t05_serialization.py` | Passed |
+| WorkSources, Management and Workflows test projects, `scripts/verify.sh` | Passed |
+
+A first version changed the return value of the issue check and failed both tests in
+`test_imported_issue_read_authority.py`. The product code was corrected and the expected results of that test
+were not changed. It now also shows that a source other than GitHub gives no issue name.
+The publisher opens no draft when the issue name is anything but `<owner>/<repository>#<number>`. The
+import cannot produce such a name today. Each check also forgets the name that an earlier check
+confirmed. No test can show a difference for that, because a failed check already stops the draft.
+The text of every issue in `test_imported_issue_unsynced_edit.py` now contains `Fixes #999`, and no
+draft repeats it. All results after the fix are from the final code.
+Four v06 suites first stopped because the local browser helper was missing. They passed with a working one.
+
+The synthetic GitHub in `remote_scm_fixture.py` compares the draft text with a fixed pattern.
+Its pattern now also accepts the optional `Refs #<number>` line. This is a protected test change.
+
 ## Not run
 
 - `T05DraftPublisherChecks` passes its publication scenarios, then stops at its Git part
@@ -66,5 +104,7 @@ change. No decision about one issue can authorize an import, not even an adminis
 
 - An edit in the moment between the last check and the pull request is not noticed.
 - Jira and synthetic sources still rely on their last sync.
+- Drafts from Jira and synthetic sources, and from typed prompts, have no issue reference.
+- `test_t05_issue_reference.py` is not registered in the cumulative runner yet.
 - The two new test files import `test_imported_issue_isolation.py`, which arrives with the issue
   text limit branch. They are not registered in the cumulative runner yet.

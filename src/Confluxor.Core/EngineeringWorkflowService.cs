@@ -714,6 +714,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         }
         var claimed = !draft.Events.IsEmpty;
         var taskSource = TaskSourceState.Current;
+        string? taskReference = null;
         // An earlier request may already have opened the pull request. Finding it again needs no check of the issue.
         if (!claimed && !await TaskSourceCurrent(token))
         {
@@ -726,7 +727,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         var draftIntended = false;
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
-        var effect = intent with { ExecutionPolicy = buildIntent?.Policy.BuildPolicy };
+        // The source is checked again before the draft intent, so the draft names exactly the issue that passed.
+        var effect = intent with { ExecutionPolicy = buildIntent?.Policy.BuildPolicy, SourceReference = () => taskReference };
         var result = useScopedChecks
             ? await checkedPublisher!.ContinueWithEffectChecksAsync(effect, claimed, stages, StillCurrent,
                 VerifyEffect, ClaimBranch, Advance, token)
@@ -787,8 +789,13 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         async Task<bool> VerifyEffect(CancellationToken ct) =>
             await StillApproved(ct) && (draftIntended || await TaskSourceCurrent(ct)) && Controls.PublicationEnabled && hasCurrentIdentity();
 
-        async Task<bool> TaskSourceCurrent(CancellationToken ct) => (taskSource = await CheckTaskSourceAsync(
-            workspace, task, principal, buildIntent, hasCurrentIdentity, ct)) == TaskSourceState.Current;
+        async Task<bool> TaskSourceCurrent(CancellationToken ct)
+        {
+            taskReference = null;
+            taskSource = await CheckTaskSourceAsync(workspace, task, principal, buildIntent, hasCurrentIdentity, ct,
+                issue => taskReference = issue);
+            return taskSource == TaskSourceState.Current;
+        }
 
         async Task<bool> CheckRemoteApprovalAsync(CancellationToken ct) =>
             await StillCurrent(ct) && plans is IIntentDraftPublication remote &&
