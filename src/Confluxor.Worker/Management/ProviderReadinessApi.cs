@@ -129,6 +129,7 @@ internal static partial class ProviderReadinessApi
             _ when facts.InProcess => Now("credential-custody", NotRequired),
             CredentialState.Missing => Now("credential-custody", Unavailable, "credential-not-enrolled"),
             CredentialState.Withdrawn => Now("credential-custody", Unavailable, "credential-withdrawn"),
+            CredentialState.Failed => Now("credential-custody", Unavailable, "custody-check-failed"),
             _ when credential.ExpiresAtUtc <= now => Now("credential-custody", Stale, "credential-expired"),
             CredentialState.Verified => Now("credential-custody", Verified),
             CredentialState.Selected => Now("credential-custody", Configured, "custody-not-verified"),

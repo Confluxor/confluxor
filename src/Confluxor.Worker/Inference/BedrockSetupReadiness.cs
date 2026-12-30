@@ -767,19 +767,33 @@ public sealed class BedrockSetupReadinessEvaluator
                 var bytes = DedicatedProviderSender.Read(root, "bedrock-sender.json", 16384);
 
                 using var configReceipt = PosixPrivateStorage.OpenReceipt(root, "configuration.json");
-                if (configReceipt is not null)
+                if (configReceipt is null)
+                {
+                    addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
+                        "Active sender configuration.json is missing.",
+                        OperatorReauthGuidance());
+                    return (BedrockSessionState.Missing, null, null);
+                }
+
+                DedicatedProviderSender.Configuration? config;
+                try
                 {
                     var configBytes = DedicatedProviderSender.Read(root, "configuration.json", 16384);
-                    var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
-                    var expectedDigest = config?.Sender?.CredentialSha256;
-                    if (string.IsNullOrEmpty(expectedDigest) ||
-                        !string.Equals(expectedDigest, DedicatedProviderSender.Digest(bytes), StringComparison.Ordinal))
-                    {
-                        addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
-                            "Active bedrock-sender.json digest does not match sender configuration.json.",
-                            OperatorReauthGuidance());
-                        return (BedrockSessionState.Missing, null, null);
-                    }
+                    config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
+                }
+                catch (Exception error) when (error is JsonException or InvalidDataException)
+                {
+                    config = null;
+                }
+
+                var expectedDigest = config?.Sender?.CredentialSha256;
+                if (config is null || string.IsNullOrEmpty(expectedDigest) ||
+                    !string.Equals(expectedDigest, DedicatedProviderSender.Digest(bytes), StringComparison.Ordinal))
+                {
+                    addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
+                        "Active bedrock-sender.json digest does not match sender configuration.json.",
+                        OperatorReauthGuidance());
+                    return (BedrockSessionState.Missing, null, null);
                 }
                 return ParseCredentialBytes(bytes, now, secretsToRedact, addFinding);
             }
@@ -819,10 +833,10 @@ public sealed class BedrockSetupReadinessEvaluator
         List<string> secretsToRedact,
         Action<BedrockReadinessFailureCode, string, string, BedrockActionGuidance?> addFinding)
     {
-        AwsSigningCredential? parsed;
+        BedrockSignedTransport.Credential? parsed;
         try
         {
-            parsed = JsonSerializer.Deserialize<AwsSigningCredential>(bytes, CredentialJsonOptions);
+            parsed = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(bytes, QualifiedGateway.Json);
         }
         catch (JsonException)
         {
@@ -830,9 +844,11 @@ public sealed class BedrockSetupReadinessEvaluator
         }
 
         if (parsed is null ||
+            !GatewayInferenceProvider.ValidToken(parsed.AccessKeyId) ||
+            !GatewayInferenceProvider.ValidToken(parsed.SecretAccessKey) ||
+            !GatewayInferenceProvider.ValidToken(parsed.SessionToken) ||
             !AwsSigV4Signer.IsSafeCredentialValue(parsed.AccessKeyId, 128) ||
             !AwsSigV4Signer.IsSafeCredentialValue(parsed.SecretAccessKey, 256) ||
-            !AwsSigV4Signer.IsSafeCredentialValue(parsed.SessionToken, 8192) ||
             parsed.Expiration is not { } expiration)
         {
             addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
@@ -841,10 +857,13 @@ public sealed class BedrockSetupReadinessEvaluator
             return (BedrockSessionState.Missing, null, null);
         }
 
-        secretsToRedact.Add(parsed.AccessKeyId);
-        secretsToRedact.Add(parsed.SecretAccessKey);
-        if (parsed.SessionToken is not null)
-            secretsToRedact.Add(parsed.SessionToken);
+        var signingCredential = new AwsSigningCredential(
+            parsed.AccessKeyId, parsed.SecretAccessKey, parsed.SessionToken, expiration);
+
+        secretsToRedact.Add(signingCredential.AccessKeyId);
+        secretsToRedact.Add(signingCredential.SecretAccessKey);
+        if (signingCredential.SessionToken is not null)
+            secretsToRedact.Add(signingCredential.SessionToken);
 
         var remaining = expiration - now;
         if (remaining <= TimeSpan.Zero)
@@ -855,7 +874,7 @@ public sealed class BedrockSetupReadinessEvaluator
             return (BedrockSessionState.Expired, null, remaining);
         }
 
-        return (BedrockSessionState.Active, parsed, remaining);
+        return (BedrockSessionState.Active, signingCredential, remaining);
     }
 
     private static (byte[]? Spki, bool Unsafe) LoadPublicKeySpki(string path)

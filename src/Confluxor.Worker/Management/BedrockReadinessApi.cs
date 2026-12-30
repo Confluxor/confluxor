@@ -109,13 +109,16 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
             report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionExpired);
 
         bool hasSenderMissingOrDenied = report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SenderRoleMissingOrDenied);
+        bool hasStsUpstreamUnavailable = report.Findings.Any(f =>
+            f.Code == BedrockReadinessFailureCode.UpstreamVerificationUnavailable &&
+            string.Equals(f.Component, "sts", StringComparison.Ordinal));
 
         if (hasCustodyConfigInvalid)
         {
             checks.Add(new("credential-custody", ProviderReadinessApi.Unavailable, "custody-configuration-invalid",
                 report.EvaluatedAtUtc, lastUsableAtUtc));
         }
-        else if (hasSessionRevokedOrDenied || hasSenderMissingOrDenied)
+        else if (hasSessionRevokedOrDenied || hasSenderMissingOrDenied || hasStsUpstreamUnavailable)
         {
             checks.Add(new("credential-custody", ProviderReadinessApi.Unavailable, "custody-check-failed",
                 report.EvaluatedAtUtc, lastUsableAtUtc));
@@ -137,13 +140,16 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
                 BedrockReadinessFailureCode.MissingCostBound);
 
         bool hasUnsupportedModel = report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.UnsupportedModel);
+        bool hasModelUpstreamUnavailable = report.Findings.Any(f =>
+            f.Code == BedrockReadinessFailureCode.UpstreamVerificationUnavailable &&
+            !string.Equals(f.Component, "sts", StringComparison.Ordinal));
 
         if (missingLocalBound)
         {
             checks.Add(new("registration", ProviderReadinessApi.Unavailable, "cost-bound-missing",
                 report.EvaluatedAtUtc, null));
         }
-        else if (hasUnsupportedModel)
+        else if (hasUnsupportedModel || hasModelUpstreamUnavailable)
         {
             checks.Add(new("registration", ProviderReadinessApi.Unavailable, "route-unavailable",
                 report.EvaluatedAtUtc, null));

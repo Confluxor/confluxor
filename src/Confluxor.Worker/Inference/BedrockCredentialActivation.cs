@@ -120,9 +120,11 @@ public static class BedrockCredentialActivation
             var stagedBytes = DedicatedProviderSender.Read(staging, "bedrock-sender.json", MaximumDocumentBytes);
             var stagedCred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(stagedBytes, QualifiedGateway.Json);
             if (stagedCred is null ||
+                !GatewayInferenceProvider.ValidToken(stagedCred.AccessKeyId) ||
+                !GatewayInferenceProvider.ValidToken(stagedCred.SecretAccessKey) ||
+                !GatewayInferenceProvider.ValidToken(stagedCred.SessionToken) ||
                 !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.AccessKeyId, 128) ||
                 !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.SecretAccessKey, 256) ||
-                !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.SessionToken, 8192) ||
                 stagedCred.Expiration is not { } expiration)
                 return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
                     "Staged bedrock-sender.json is malformed or missing a short-lived STS session token/expiration.");

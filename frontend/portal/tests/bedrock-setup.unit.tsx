@@ -334,4 +334,29 @@ describe('ProviderReadiness integration for #49 closed reason codes', () => {
     const link = await screen.findByRole('link', { name: /open bedrock setup/i });
     expect(link.getAttribute('href')).toBe(`/console/admin/${workspace}/bedrock-setup`);
   });
+
+  it('shows unavailable instead of local checks passed during a Bedrock model outage and recovers after retry', async () => {
+    const recoveredPayload = {
+      ...makePayload('registration', 'route-unavailable'),
+      providers: [{
+        ...makePayload('registration', 'route-unavailable').providers[0]!,
+        status: 'live-qualification-pending',
+        checks: makePayload('registration', 'route-unavailable').providers[0]!.checks.map(item =>
+          item.check === 'registration' ? { ...item, status: 'verified', reason: null } : item),
+      }],
+    };
+    let currentPayload: unknown = makePayload('registration', 'route-unavailable');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonReply(currentPayload));
+
+    const { scope } = createScope('synthetic-token', workspace, vi.fn(), new AbortController().signal);
+    render(<DataScope scope={scope}><ProviderReadiness workspace={workspace} /></DataScope>);
+    fireEvent.click(screen.getByRole('button', { name: 'Check provider readiness' }));
+    await screen.findByText('Something required is missing or blocked.', { exact: false });
+    expect(screen.queryByText(/Local checks passed/i)).toBeNull();
+
+    currentPayload = recoveredPayload;
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck provider readiness' }));
+    await screen.findByText('Live qualification pending', { selector: 'h3 *' });
+    expect(screen.getByText(/Local checks passed/i)).toBeTruthy();
+  });
 });

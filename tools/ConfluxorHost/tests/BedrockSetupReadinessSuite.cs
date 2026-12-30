@@ -55,6 +55,10 @@ using static FixtureConstants;
     (nameof(PersistedSnapshotsAreIsolatedPerWorkspace), PersistedSnapshotsAreIsolatedPerWorkspace),
     (nameof(UpstreamOutagesReturnUpstreamUnavailableNotUnsupportedModelOrRevoked), UpstreamOutagesReturnUpstreamUnavailableNotUnsupportedModelOrRevoked),
     (nameof(CachedExpiredSnapshotDoesNotOverrideLiveCustodyFailure), CachedExpiredSnapshotDoesNotOverrideLiveCustodyFailure),
+    (nameof(SessionTokenBoundary4096Accepted4097RejectedPreservingActiveFiles), SessionTokenBoundary4096Accepted4097RejectedPreservingActiveFiles),
+    (nameof(MissingConfigurationAndExtraCredentialVersionFailClosedBeforeUpstream), MissingConfigurationAndExtraCredentialVersionFailClosedBeforeUpstream),
+    (nameof(HttpModelOutage429And503CarryUnavailableThroughSharedReadinessAndRecover), HttpModelOutage429And503CarryUnavailableThroughSharedReadinessAndRecover),
+    (nameof(LiveCustodyFailureWithPastAndExactBoundaryExpiryStaysUnavailable), LiveCustodyFailureWithPastAndExactBoundaryExpiryStaysUnavailable),
 ];
 
 var failed = 0;
@@ -1573,6 +1577,224 @@ Task CachedExpiredSnapshotDoesNotOverrideLiveCustodyFailure()
     var custody = shared.Checks.Single(c => c.Check == "credential-custody");
     AssertEqual("unavailable", custody.Status, "Live custody failure must remain unavailable, not be downgraded to stale.");
     AssertEqual("custody-check-failed", custody.Reason, "Live custody failure reason must be preserved.");
+    return Task.CompletedTask;
+}
+
+
+async Task SessionTokenBoundary4096Accepted4097RejectedPreservingActiveFiles()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    using var fixture = new BedrockFixtureDirectory(now);
+
+    var configPath = Path.Combine(fixture.SenderDirectory, "configuration.json");
+    var credPath = Path.Combine(fixture.SenderDirectory, "bedrock-sender.json");
+    var originalConfigBytes = File.ReadAllBytes(configPath);
+    var originalCredBytes = File.ReadAllBytes(credPath);
+    var initialDigest = Convert.ToHexString(SHA256.HashData(originalConfigBytes));
+
+    // 4097-char ASCII token must be rejected by activation and preserve both active files unchanged.
+    var token4097 = new string('A', 4097);
+    fixture.StageRenewal(now.AddHours(2), "ASIAIOSFODNN7BOUND1", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYBOUND1", token4097);
+    var rejected = BedrockCredentialActivation.Activate(
+        new(fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            initialDigest, ValidAccountId, SenderRoleArn), clock);
+    AssertTrue(!rejected.Activated, "4097-char session token must be rejected by activation.");
+    AssertTrue(originalConfigBytes.SequenceEqual(File.ReadAllBytes(configPath)),
+        "Rejected 4097-char activation must preserve active configuration.json.");
+    AssertTrue(originalCredBytes.SequenceEqual(File.ReadAllBytes(credPath)),
+        "Rejected 4097-char activation must preserve active bedrock-sender.json.");
+
+    // 4096-char ASCII token must succeed in activation and readiness.
+    var token4096 = new string('B', 4096);
+    fixture.StageRenewal(now.AddHours(2), "ASIAIOSFODNN7BOUND2", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYBOUND2", token4096);
+    var accepted = BedrockCredentialActivation.Activate(
+        new(fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            initialDigest, ValidAccountId, SenderRoleArn), clock);
+    AssertTrue(accepted.Activated, $"4096-char session token should activate: {accepted.Message}");
+    AssertTrue(BedrockCredentialActivation.VerifySenderConfigurationForTesting(fixture.SenderDirectory),
+        "4096-char activated files must pass strict sender verification.");
+
+    var handler = new RecordingAwsHandler(now);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+    var readyReport = await evaluator.EvaluateAsync(fixture.CreateValidRequest(now));
+    AssertEqual(BedrockSetupState.Ready, readyReport.State, "4096-char active session token must pass readiness.");
+
+    // 4097-char active session token with matching digest must fail readiness before any upstream call.
+    var cred4097Json = JsonSerializer.Serialize(new
+    {
+        accessKeyId = "ASIAIOSFODNN7BOUND3",
+        secretAccessKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYBOUND3",
+        sessionToken = token4097,
+        expiration = now.AddHours(2)
+    });
+    var digest4097 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cred4097Json)));
+    fixture.WritePrivateFile(fixture.SenderDirectory, "bedrock-sender.json", cred4097Json);
+    BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+        fixture.SenderDirectory, fixture.LedgerDirectory, ValidAccountId, ValidRegion,
+        SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn, digest4097, ValidDigest, now.AddDays(1));
+    var countBefore = handler.Requests.Count;
+    var badReport = await evaluator.EvaluateAsync(fixture.CreateValidRequest(now));
+    AssertEqual(BedrockSetupState.NotReady, badReport.State, "4097-char active session token must fail closed.");
+    AssertEqual(countBefore, handler.Requests.Count, "4097-char active session token must fail before any upstream AWS call.");
+}
+
+async Task MissingConfigurationAndExtraCredentialVersionFailClosedBeforeUpstream()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+
+    // 1. Missing configuration.json fails closed before any upstream AWS call.
+    using (var f1 = new BedrockFixtureDirectory(now))
+    {
+        File.Delete(Path.Combine(f1.SenderDirectory, "configuration.json"));
+        var handler1 = new RecordingAwsHandler(now);
+        var eval1 = new BedrockSetupReadinessEvaluator(clock, _ => handler1);
+        var report1 = await eval1.EvaluateAsync(f1.CreateValidRequest(now));
+        AssertEqual(BedrockSetupState.NotReady, report1.State, "Missing configuration.json must fail closed.");
+        AssertTrue(!report1.CustodyVerified, "Missing configuration.json must not report custody verified.");
+        AssertEqual(0, handler1.Requests.Count, "Missing configuration.json must fail before any upstream AWS request.");
+    }
+
+    // 2. Active bedrock-sender.json with extra Version field and matching configuration.json digest fails closed before upstream.
+    using (var f2 = new BedrockFixtureDirectory(now))
+    {
+        var extraFieldCred = JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            accessKeyId = SentinelAccessKeyId,
+            secretAccessKey = SentinelSecretKey,
+            sessionToken = SentinelSessionToken,
+            expiration = now.AddHours(1)
+        });
+        var matchingDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(extraFieldCred)));
+        f2.WritePrivateFile(f2.SenderDirectory, "bedrock-sender.json", extraFieldCred);
+        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            f2.SenderDirectory, f2.LedgerDirectory, ValidAccountId, ValidRegion,
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn, matchingDigest, ValidDigest, now.AddDays(1));
+
+        var handler2 = new RecordingAwsHandler(now);
+        var eval2 = new BedrockSetupReadinessEvaluator(clock, _ => handler2);
+        var report2 = await eval2.EvaluateAsync(f2.CreateValidRequest(now));
+        AssertEqual(BedrockSetupState.NotReady, report2.State, "Extra Version field in active bedrock-sender.json must fail closed.");
+        AssertTrue(!report2.CustodyVerified, "Extra Version field must not report custody verified.");
+        AssertEqual(0, handler2.Requests.Count, "Extra Version field must fail before any upstream AWS request.");
+    }
+}
+
+async Task HttpModelOutage429And503CarryUnavailableThroughSharedReadinessAndRecover()
+{
+    var start = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(start);
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    using var fixture = new BedrockFixtureDirectory(start, sessionTtl: TimeSpan.FromHours(1));
+    var binding = new BedrockSnapshotBinding("cred-v1", SupportedModelId, ValidAccountId, ValidRegion);
+    var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+
+    var currentModelStatus = HttpStatusCode.TooManyRequests;
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => new StatusStubAwsHandler(HttpStatusCode.OK, currentModelStatus));
+    var issuers = new TestIssuer(admin, clock);
+    var identity = new ManagementIdentity(
+        new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+        [issuers], "management");
+    var bedrockRequest = fixture.CreateValidRequest(start);
+
+    var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+    builder.Services.AddRouting();
+    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    await using var app = builder.Build();
+    var bedrockPath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/readiness";
+    var sharedPath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/readiness";
+
+    BedrockReadinessEndpoint.MapRoutesForTesting(
+        app, identity,
+        (principal, ws) => principal == admin && ws == workspace,
+        ws => ws == workspace ? bedrockRequest : null,
+        renewalExecutor: null,
+        evaluator, store, "bedrock-fixture", p => p == "bedrock-fixture" ? binding : null,
+        _ => CryptoEvidence.VerifiedClassical, clock,
+        authorityStillCurrent: () => true,
+        mapSharedProviderReadiness: true,
+        sharedWorkspace: workspace,
+        sharedAdmin: admin);
+
+    await app.StartAsync();
+    try
+    {
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var http = new HttpClient { BaseAddress = new Uri(address) };
+
+        async Task<JsonDocument> GetJson(string path)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, path);
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "admin");
+            using var res = await http.SendAsync(req);
+            AssertEqual(200, (int)res.StatusCode, $"Expected 200 for {path}.");
+            return JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        }
+
+        // 1. Both 429 and 503 model outages must propagate as unavailable / route-unavailable through #47.
+        foreach (var status in new[] { HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
+        {
+            currentModelStatus = status;
+            using var bedrockDoc = await GetJson(bedrockPath);
+            AssertEqual("notReady", bedrockDoc.RootElement.GetProperty("report").GetProperty("state").GetString(),
+                $"Model {status} must report notReady on #49.");
+
+            using var sharedDoc = await GetJson(sharedPath);
+            var provider = sharedDoc.RootElement.GetProperty("providers")[0];
+            AssertEqual("unavailable", provider.GetProperty("status").GetString(),
+                $"Model {status} must report unavailable on #47, never live-qualification-pending.");
+            var reg = provider.GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("check").GetString() == "registration");
+            AssertEqual("unavailable", reg.GetProperty("status").GetString(), $"Model {status} must mark registration unavailable.");
+            AssertEqual("route-unavailable", reg.GetProperty("reason").GetString(), $"Model {status} must use route-unavailable.");
+        }
+
+        // 2. Recovery after a successful retry restores #47 to live-qualification-pending.
+        currentModelStatus = HttpStatusCode.OK;
+        using var recoveredBedrock = await GetJson(bedrockPath);
+        AssertEqual("ready", recoveredBedrock.RootElement.GetProperty("report").GetProperty("state").GetString(),
+            "Successful retry must report ready on #49.");
+        using var recoveredShared = await GetJson(sharedPath);
+        var recoveredProvider = recoveredShared.RootElement.GetProperty("providers")[0];
+        AssertEqual("live-qualification-pending", recoveredProvider.GetProperty("status").GetString(),
+            "Successful retry must restore #47 to live-qualification-pending.");
+    }
+    finally
+    {
+        await app.StopAsync();
+    }
+}
+
+Task LiveCustodyFailureWithPastAndExactBoundaryExpiryStaysUnavailable()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var binding = new BedrockSnapshotBinding("cred-v1", SupportedModelId, ValidAccountId, ValidRegion);
+    var emptyStore = new BedrockPersistedReadinessStore(_ => null);
+    var cachedExpiredStore = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+    cachedExpiredStore.Record("bedrock-fixture", binding, new BedrockReadinessReport(
+        BedrockSetupState.NotReady, BedrockSessionState.Expired, ValidAccountId, ValidRegion, SupportedModelId,
+        TimeSpan.Zero, LocalAccountingVerified: true, CustodyVerified: true,
+        ObsoleteCounterConfigDetected: false, NonAwsProvidersUnaffected: true,
+        [new(BedrockReadinessFailureCode.SessionExpired, "sts", "Expired.")], [], now, now.AddMinutes(-5)));
+
+    foreach (var (label, expiry) in new[] { ("past", now.AddMinutes(-5)), ("exact-boundary", now) })
+    {
+        foreach (var (storeLabel, store) in new[] { ("without-cache", emptyStore), ("with-cached-expired", cachedExpiredStore) })
+        {
+            var shared = BedrockReadinessEndpoint.EvaluateSharedReadiness(
+                "bedrock-fixture", SupportedModelId, ExecutionFunding.MeteredMonetary,
+                available: true, hasRoute: true, now, now.AddHours(2), now.AddHours(2),
+                credentialVerified: false, credentialExpiresAtUtc: expiry, store, now, credentialFailed: true);
+
+            AssertEqual("unavailable", shared.Status, $"Failed credential ({label}, {storeLabel}) must be unavailable.");
+            var custody = shared.Checks.Single(c => c.Check == "credential-custody");
+            AssertEqual("unavailable", custody.Status, $"Failed credential ({label}, {storeLabel}) must keep credential-custody unavailable.");
+            AssertEqual("custody-check-failed", custody.Reason, $"Failed credential ({label}, {storeLabel}) must preserve custody-check-failed.");
+        }
+    }
+
     return Task.CompletedTask;
 }
 
