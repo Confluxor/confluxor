@@ -1,5 +1,7 @@
 # Changelog
 
+- Add an administrator's emergency stop for the personal ChatGPT sender (Issue #55): `withdraw` refuses new calls, ends the open ones, keeps the guard and the sender off after a restart and ends the sign-in. `reactivate` works at the earliest 15 minutes later, and the owner must then sign in and confirm again. Nobody has to create or delete the file `withdrawn` by hand any more. Checked offline only, because nothing installs these services yet. [Guide](docs/implementation/personal-sender-emergency-stop.md)
+
 - The personal ChatGPT sender under its own account can start inside the network limit that the installer will give it (Issue #55). Its check for links in the paths of its HTTPS library and certificate lists asked .NET for file attributes. .NET then asked macOS for the account's groups, which the limit refuses, and the sender ended. The check now asks only whether an entry is a link, and refuses the same paths as before. A test in a virtual Mac found this. [Details](docs/implementation/personal-sender.md)
 
 - The personal ChatGPT sender under its own account starts again after a power failure or a crash (Issue #55). It removes its own leftover socket, but only while it holds a lock on its private folder and when nothing answers there. The other senders behave as before. [Details](docs/implementation/personal-sender.md)

@@ -1376,3 +1376,13 @@ an integrity fault. Older runtimes could block the run permanently. Inspect
 the run's `engineering_runs` state and its governance events before deploying
 a corrected runtime.
 
+## The personal ChatGPT sender does not reactivate
+
+**Symptom.** `reactivate` answers `Not reactivated.` with a reason.
+
+**Cause and resolution.** After "Wait … more minutes", wait: every permit from
+before the stop must have ended. After "Run withdraw again", an earlier
+withdrawal was not complete, or the guard was started by hand. Run `withdraw`
+again, which starts the 15 minutes anew. Never delete the file `withdrawn` by
+hand. After "Another command is still working", wait until that command has ended.
+[Emergency stop](implementation/personal-sender-emergency-stop.md)

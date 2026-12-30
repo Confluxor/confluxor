@@ -199,6 +199,8 @@ The guard signs only when ChatGPT confirmed the model, the owner's confirmation 
 | `proofKeyDirectory` | The private folder of the proof key |
 | `proof` | What the installer fixes for the proof: `deployment`, `provider`, `model`, `routeSha256`, `destination`, `senderDirectory`, `tlsHelperFile`, `networkLimitFile` and optionally `profile` |
 
+The same program has the administrator's [emergency stop](personal-sender-emergency-stop.md), `withdraw` and `reactivate`.
+
 Without all four, every operation is `unavailable`. The guard refuses to start when:
 
 - the settings are invalid or have only some of the four, accounts other than root and the guard can change them, or others may add files to their folder;

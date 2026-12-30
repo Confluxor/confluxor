@@ -43,7 +43,7 @@ Without the settings, the existing rules apply: one account in the owner's home 
 
 1. Read the proof from the request header `Confluxor-Sender-Proof`. Exactly one header with 1 to 4096 printable characters is accepted. Anything else is refused with 403 before the permit is read. The proof is then checked once, also when the permit is refused later, so the sender never forgets a newer proof or the time that has passed.
 2. Check the permit, as today, with one difference: a call may last longer than its first proof, which the guard renews while the call runs. The proof must be current now. The permit must end before the owner's confirmation and the certificate do, and may last at most as long as the route allows.
-3. Check the withdrawal, then the proof against the pinned trust. Its account, model, address, installation and profile must also be those of the sender's configuration.
+3. Check the [withdrawal](personal-sender-emergency-stop.md), then the proof against the pinned trust. Its account, model, address, installation and profile must also be those of the sender's configuration.
 4. Ask the guard for the token. It must last until the permit's deadline.
 5. Ask the guard for the connection, naming the dispatch and the hash of the exact permit bytes.
 6. Pass the scheduler's check in the database, as today.
