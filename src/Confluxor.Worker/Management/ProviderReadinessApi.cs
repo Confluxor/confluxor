@@ -22,7 +22,7 @@ public sealed record PersistedProviderCheck(
 /// <summary>Supplies retained, provider-agnostic readiness checks without outbound calls or spending.</summary>
 public interface IProviderPersistedReadinessSource
 {
-    IReadOnlyList<PersistedProviderCheck> ReadPersistedChecks(string providerId, DateTimeOffset now);
+    IReadOnlyList<PersistedProviderCheck> ReadPersistedChecks(Guid workspaceId, string providerId, DateTimeOffset now);
 }
 
 /// <summary>
@@ -190,7 +190,8 @@ internal static partial class ProviderReadinessApi
                     {
                         builder[index] = new("credential-custody", Unavailable, item.Reason, item.ObservedAtUtc, effectiveExpiry);
                     }
-                    else if (item.Status == Stale && item.Reason == "credential-expired")
+                    else if (item.Status == Stale && item.Reason == "credential-expired" &&
+                        liveCredential.State is not (CredentialState.Missing or CredentialState.Withdrawn or CredentialState.Failed))
                     {
                         builder[index] = new("credential-custody", Stale, "credential-expired", item.ObservedAtUtc, effectiveExpiry);
                     }
@@ -298,7 +299,7 @@ internal static partial class ProviderReadinessApi
                     [.. installed.Providers.OrderBy(item => item.Provider, StringComparer.Ordinal).Select(item =>
                         Evaluate(item, installed.DispatchEnabled, read.Policy, credential(item.Provider, verifyCustody),
                             schedule.ReadReservationLimits(workspace, item.Provider, item.Funding), allowance, now,
-                            persistedEvidence?.ReadPersistedChecks(item.Provider, now)))]);
+                            persistedEvidence?.ReadPersistedChecks(workspace, item.Provider, now)))]);
                 return await WorkspaceResponse.Write(context, storage, actor.PrincipalId,
                     new WorkspaceProjection.ProviderPolicy(workspace, read.Policy?.Revision ?? 0, null), Current, payload,
                     ProviderReadinessWire.Default.View);

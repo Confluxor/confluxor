@@ -41,7 +41,7 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
 
     private readonly Func<string, BedrockSnapshotBinding?> currentBindingResolver;
     private readonly TimeSpan? configuredMaxCallDuration;
-    private readonly ConcurrentDictionary<string, StoredSnapshot> snapshots = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(Guid WorkspaceId, string ProviderId), StoredSnapshot> snapshots = new();
 
     public BedrockPersistedReadinessStore(
         Func<string, BedrockSnapshotBinding?> currentBindingResolver,
@@ -54,7 +54,10 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
         this.configuredMaxCallDuration = senderRefusalMargin;
     }
 
-    public void Record(string providerId, BedrockSnapshotBinding binding, BedrockReadinessReport report)
+    public void Record(string providerId, BedrockSnapshotBinding binding, BedrockReadinessReport report) =>
+        Record(Guid.Empty, providerId, binding, report);
+
+    public void Record(Guid workspaceId, string providerId, BedrockSnapshotBinding binding, BedrockReadinessReport report)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentNullException.ThrowIfNull(binding);
@@ -96,7 +99,8 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
                 BedrockReadinessFailureCode.ReconcilerKeySharesPermitAuthority or
                 BedrockReadinessFailureCode.CustodyTrustSeparationInvalid or
                 BedrockReadinessFailureCode.ReconcilerCustodyInvalid or
-                BedrockReadinessFailureCode.UnsafeCustodyPermissions);
+                BedrockReadinessFailureCode.UnsafeCustodyPermissions or
+                BedrockReadinessFailureCode.AccountMismatch);
 
         bool hasSessionRevokedOrDenied = report.SessionState == BedrockSessionState.RevokedOrDenied ||
             report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionRevokedOrDenied);
@@ -132,33 +136,52 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
                 BedrockReadinessFailureCode.MissingLocalAccountingBound or
                 BedrockReadinessFailureCode.MissingCostBound);
 
+        bool hasUnsupportedModel = report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.UnsupportedModel);
+
         if (missingLocalBound)
         {
             checks.Add(new("registration", ProviderReadinessApi.Unavailable, "cost-bound-missing",
                 report.EvaluatedAtUtc, null));
         }
+        else if (hasUnsupportedModel)
+        {
+            checks.Add(new("registration", ProviderReadinessApi.Unavailable, "route-unavailable",
+                report.EvaluatedAtUtc, null));
+        }
 
         // STS and model-access checks never satisfy live-provider-run.
-        snapshots[providerId] = new(binding, checks);
+        snapshots[(workspaceId, providerId)] = new(binding, checks);
     }
 
     public void Invalidate(string providerId)
     {
-        if (!string.IsNullOrWhiteSpace(providerId))
-            snapshots.TryRemove(providerId, out _);
+        if (string.IsNullOrWhiteSpace(providerId))
+            return;
+        foreach (var key in snapshots.Keys.Where(k => string.Equals(k.ProviderId, providerId, StringComparison.Ordinal)).ToArray())
+            snapshots.TryRemove(key, out _);
     }
 
-    public IReadOnlyList<PersistedProviderCheck> ReadPersistedChecks(string providerId, DateTimeOffset now)
+    public void Invalidate(Guid workspaceId, string providerId)
+    {
+        if (!string.IsNullOrWhiteSpace(providerId))
+            snapshots.TryRemove((workspaceId, providerId), out _);
+    }
+
+    public IReadOnlyList<PersistedProviderCheck> ReadPersistedChecks(string providerId, DateTimeOffset now) =>
+        ReadPersistedChecks(Guid.Empty, providerId, now);
+
+    public IReadOnlyList<PersistedProviderCheck> ReadPersistedChecks(Guid workspaceId, string providerId, DateTimeOffset now)
     {
         _ = now;
         if (string.IsNullOrWhiteSpace(providerId))
             return [];
-        if (!snapshots.TryGetValue(providerId, out var stored))
+        var key = (workspaceId, providerId);
+        if (!snapshots.TryGetValue(key, out var stored))
             return [];
         var current = currentBindingResolver(providerId);
         if (current is null || !Equals(stored.Binding, current))
         {
-            snapshots.TryRemove(providerId, out _);
+            snapshots.TryRemove(key, out _);
             return [];
         }
         return stored.Checks;
@@ -275,7 +298,8 @@ public sealed partial class BedrockReadinessEndpoint
         DateTimeOffset? credentialExpiresAtUtc,
         IProviderPersistedReadinessSource persistedEvidence,
         DateTimeOffset now,
-        bool credentialFailed = false)
+        bool credentialFailed = false,
+        Guid workspaceId = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentNullException.ThrowIfNull(persistedEvidence);
@@ -294,7 +318,7 @@ public sealed partial class BedrockReadinessEndpoint
         var limits = new ReservationLimits(ReservationLimitState.Current, ReservationLimitState.Current);
         var view = ProviderReadinessApi.Evaluate(
             facts, dispatchEnabled: true, policy: null, credential, limits, allowanceUsd: 5m, now,
-            persistedEvidence.ReadPersistedChecks(providerId, now));
+            persistedEvidence.ReadPersistedChecks(workspaceId, providerId, now));
         return new(view.Status, [.. view.Checks.Select(c =>
             new PersistedProviderCheck(c.Name, c.Status, c.Reason, c.ObservedAtUtc, c.ExpiresAtUtc))]);
     }
@@ -450,7 +474,7 @@ public sealed partial class BedrockReadinessEndpoint
                     bindingResolver(providerId) is { } currentBinding &&
                     Equals(capturedBinding, currentBinding))
                 {
-                    snapshotStore.Record(providerId, capturedBinding, report);
+                    snapshotStore.Record(workspace, providerId, capturedBinding, report);
                 }
 
                 var response = new BedrockReadinessApiResponse(BedrockReadinessAccessStatus.Ok, workspace, report);
@@ -540,7 +564,7 @@ public sealed partial class BedrockReadinessEndpoint
 
                 var result = renewalExecutor(workspace, renewalRequest);
                 if (result.Activated)
-                    snapshotStore?.Invalidate(providerId);
+                    snapshotStore?.Invalidate(workspace, providerId);
 
                 if (!currentCheck())
                     return Results.NotFound();

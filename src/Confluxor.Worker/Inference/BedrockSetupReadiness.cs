@@ -284,7 +284,6 @@ public sealed class BedrockSetupReadinessEvaluator
                     var (account, arn) = ParseCallerIdentity(stsBody);
                     if (account is null || arn is null)
                     {
-                        sessionState = BedrockSessionState.RevokedOrDenied;
                         AddFinding(
                             BedrockReadinessFailureCode.UpstreamVerificationUnavailable,
                             "sts",
@@ -356,12 +355,11 @@ public sealed class BedrockSetupReadinessEvaluator
                 }
                 else
                 {
-                    sessionState = BedrockSessionState.RevokedOrDenied;
                     AddFinding(
                         BedrockReadinessFailureCode.UpstreamVerificationUnavailable,
                         "sts",
                         "AWS STS identity verification returned an unexpected status.",
-                        OperatorReauthGuidance());
+                        ReadOnlyBaselineGuidance());
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -370,12 +368,11 @@ public sealed class BedrockSetupReadinessEvaluator
             }
             catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
             {
-                sessionState = BedrockSessionState.RevokedOrDenied;
                 AddFinding(
                     BedrockReadinessFailureCode.UpstreamVerificationUnavailable,
                     "sts",
                     "AWS STS identity verification was unavailable.",
-                    OperatorReauthGuidance());
+                    ReadOnlyBaselineGuidance());
             }
 
             if (stsOk && IsValidModelIdentifier(request.Model.ModelId))
@@ -404,6 +401,14 @@ public sealed class BedrockSetupReadinessEvaluator
                             "bedrock-control-plane",
                             "AWS Bedrock denied model metadata verification for the sender role.",
                             OperatorReauthGuidance());
+                    }
+                    else if (modelResponse.StatusCode == HttpStatusCode.TooManyRequests || (int)modelResponse.StatusCode >= 500)
+                    {
+                        AddFinding(
+                            BedrockReadinessFailureCode.UpstreamVerificationUnavailable,
+                            "bedrock-control-plane",
+                            "AWS Bedrock model control-plane verification was temporarily unavailable.",
+                            ReadOnlyBaselineGuidance());
                     }
                     else
                     {
@@ -714,6 +719,23 @@ public sealed class BedrockSetupReadinessEvaluator
                 using var root = PosixPrivateStorage.OpenDirectory(normalizedDir, requirePrivate: true);
                 PosixPrivateStorage.RequireExclusiveAcl(root);
 
+                using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
+                if (withdrawal is not null)
+                {
+                    addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
+                        "Bedrock sender is withdrawn and unavailable for dispatch.", OperatorReauthGuidance());
+                    return (BedrockSessionState.RevokedOrDenied, null, null);
+                }
+
+                using var pendingFence = PosixPrivateStorage.OpenReceipt(root, BedrockCredentialActivation.PendingFile);
+                if (pendingFence is not null)
+                {
+                    addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
+                        "Pending Bedrock credential activation fence is present; sender custody is incomplete.",
+                        OperatorReauthGuidance());
+                    return (BedrockSessionState.Missing, null, null);
+                }
+
                 if (!fileOrLinkExists)
                 {
                     addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
@@ -743,6 +765,22 @@ public sealed class BedrockSetupReadinessEvaluator
 
                 PosixPrivateStorage.RequireExclusiveAcl(receipt);
                 var bytes = DedicatedProviderSender.Read(root, "bedrock-sender.json", 16384);
+
+                using var configReceipt = PosixPrivateStorage.OpenReceipt(root, "configuration.json");
+                if (configReceipt is not null)
+                {
+                    var configBytes = DedicatedProviderSender.Read(root, "configuration.json", 16384);
+                    var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
+                    var expectedDigest = config?.Sender?.CredentialSha256;
+                    if (string.IsNullOrEmpty(expectedDigest) ||
+                        !string.Equals(expectedDigest, DedicatedProviderSender.Digest(bytes), StringComparison.Ordinal))
+                    {
+                        addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
+                            "Active bedrock-sender.json digest does not match sender configuration.json.",
+                            OperatorReauthGuidance());
+                        return (BedrockSessionState.Missing, null, null);
+                    }
+                }
                 return ParseCredentialBytes(bytes, now, secretsToRedact, addFinding);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)

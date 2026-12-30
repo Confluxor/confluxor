@@ -49,6 +49,12 @@ using static FixtureConstants;
     (nameof(LongerRouteDeadlineComputesExactExpiresAtUtcAndStaleBoundary), LongerRouteDeadlineComputesExactExpiresAtUtcAndStaleBoundary),
     (nameof(HttpBedrockReadinessFlowsRedactedThroughSharedProviderReadiness), HttpBedrockReadinessFlowsRedactedThroughSharedProviderReadiness),
     (nameof(HttpStsRejectionWithFutureExpiryMapsToUnavailableNotStale), HttpStsRejectionWithFutureExpiryMapsToUnavailableNotStale),
+    (nameof(RenewalProducesRealDedicatedSenderConfigurationAndRejectsExtraStagedFields), RenewalProducesRealDedicatedSenderConfigurationAndRejectsExtraStagedFields),
+    (nameof(ReadinessFailsClosedOnWithdrawnPendingFenceOrConfigDigestMismatch), ReadinessFailsClosedOnWithdrawnPendingFenceOrConfigDigestMismatch),
+    (nameof(AdapterMapsAccountMismatchAndUnsupportedModelToUnavailable), AdapterMapsAccountMismatchAndUnsupportedModelToUnavailable),
+    (nameof(PersistedSnapshotsAreIsolatedPerWorkspace), PersistedSnapshotsAreIsolatedPerWorkspace),
+    (nameof(UpstreamOutagesReturnUpstreamUnavailableNotUnsupportedModelOrRevoked), UpstreamOutagesReturnUpstreamUnavailableNotUnsupportedModelOrRevoked),
+    (nameof(CachedExpiredSnapshotDoesNotOverrideLiveCustodyFailure), CachedExpiredSnapshotDoesNotOverrideLiveCustodyFailure),
 ];
 
 var failed = 0;
@@ -815,7 +821,7 @@ static async Task HttpRoutesEnforce401_403_404ParityRenewalAndAuthorityRecheck()
         AssertEqual(200, okRead.Status, "GET readiness for authorized admin must return 200.");
         AssertTrue(okRead.NoStore, "GET readiness must send Cache-Control: no-store.");
         AssertTrue(!okRead.Body.Contains(SentinelSecretKey, StringComparison.Ordinal), "GET readiness must not leak secret key.");
-        AssertTrue(store.ReadPersistedChecks("bedrock-fixture", start).Count > 0, "GET readiness must persist snapshot for #47.");
+        AssertTrue(store.ReadPersistedChecks(workspace, "bedrock-fixture", start).Count > 0, "GET readiness must persist snapshot for #47.");
 
         AssertEqual(401, (await Send(HttpMethod.Post, renewPath, null, renewPayload)).Status, "POST renew without token must return 401.");
         AssertEqual(403, (await Send(HttpMethod.Post, renewPath, "limited", renewPayload)).Status, "POST renew without scope must return 403.");
@@ -825,7 +831,7 @@ static async Task HttpRoutesEnforce401_403_404ParityRenewalAndAuthorityRecheck()
         AssertEqual(200, okRenew.Status, "POST renew for authorized admin must return 200.");
         AssertTrue(okRenew.NoStore, "POST renew must send Cache-Control: no-store.");
         AssertTrue(!okRenew.Body.Contains("SECRET_RENEW_VALUE_9999", StringComparison.Ordinal), "POST renew must not leak staged secret.");
-        AssertEqual(0, store.ReadPersistedChecks("bedrock-fixture", start).Count, "POST renew must invalidate stale persisted snapshot.");
+        AssertEqual(0, store.ReadPersistedChecks(workspace, "bedrock-fixture", start).Count, "POST renew must invalidate stale persisted snapshot.");
 
         authorityCurrent = false;
         AssertEqual(404, (await Send(HttpMethod.Get, readPath, "admin")).Status, "Withdrawn authority must suppress readiness response.");
@@ -1376,6 +1382,200 @@ static void AssertEqual<T>(T expected, T actual, string message)
         throw new InvalidOperationException($"{message} Expected={expected}, Actual={actual}.");
 }
 
+
+Task RenewalProducesRealDedicatedSenderConfigurationAndRejectsExtraStagedFields()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    using var fixture = new BedrockFixtureDirectory(now);
+
+    AssertTrue(BedrockCredentialActivation.VerifySenderConfigurationForTesting(fixture.SenderDirectory),
+        "Initial fixture must pass DedicatedProviderSender strict configuration verification.");
+
+    var configPath = Path.Combine(fixture.SenderDirectory, "configuration.json");
+    var initialDigest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(configPath)));
+
+    var badStagedJson = JsonSerializer.Serialize(new
+    {
+        version = 1,
+        accessKeyId = "ASIAIOSFODNN7STAGED1",
+        secretAccessKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYSTAGED1",
+        sessionToken = "IQoJb3JpZ2luX2VjECstagedTokenValue1234567890",
+        expiration = now.AddHours(2)
+    });
+    fixture.WritePrivateFile(fixture.StagingDirectory, "bedrock-sender.json", badStagedJson);
+    var rejected = BedrockCredentialActivation.Activate(
+        new(fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            initialDigest, ValidAccountId, SenderRoleArn), clock);
+    AssertTrue(!rejected.Activated, "Staged credential with extra unmapped field must be rejected.");
+
+    fixture.StageRenewal(now.AddHours(2),
+        "ASIAIOSFODNN7STAGED2",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYSTAGED2",
+        "IQoJb3JpZ2luX2VjECstagedTokenValue9876543210");
+    var activated = BedrockCredentialActivation.Activate(
+        new(fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            initialDigest, ValidAccountId, SenderRoleArn), clock);
+    AssertTrue(activated.Activated, $"Valid renewal should succeed: {activated.Message}");
+    AssertTrue(BedrockCredentialActivation.VerifySenderConfigurationForTesting(fixture.SenderDirectory),
+        "Activated configuration.json and bedrock-sender.json must parse cleanly under DedicatedProviderSender.");
+    return Task.CompletedTask;
+}
+
+async Task ReadinessFailsClosedOnWithdrawnPendingFenceOrConfigDigestMismatch()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    var handler = new RecordingAwsHandler(now);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+
+    using (var f1 = new BedrockFixtureDirectory(now))
+    {
+        f1.WritePrivateFile(f1.SenderDirectory, "withdrawn", "revoked");
+        var r1 = await evaluator.EvaluateAsync(f1.CreateValidRequest(now));
+        AssertEqual(BedrockSetupState.NotReady, r1.State, "Withdrawn sender must fail closed.");
+        AssertTrue(!r1.CustodyVerified, "Withdrawn sender must not report custody verified.");
+        AssertEqual(BedrockSessionState.RevokedOrDenied, r1.SessionState, "Withdrawn sender must report RevokedOrDenied.");
+    }
+
+    using (var f2 = new BedrockFixtureDirectory(now))
+    {
+        f2.WritePrivateFile(f2.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
+        var r2 = await evaluator.EvaluateAsync(f2.CreateValidRequest(now));
+        AssertEqual(BedrockSetupState.NotReady, r2.State, "Pending activation fence must fail closed.");
+        AssertTrue(!r2.CustodyVerified, "Pending activation fence must not report custody verified.");
+    }
+
+    using (var f3 = new BedrockFixtureDirectory(now))
+    {
+        var tampered = JsonSerializer.Serialize(new
+        {
+            accessKeyId = "ASIAIOSFODNN7TAMPER1",
+            secretAccessKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYTAMPER1",
+            sessionToken = "IQoJb3JpZ2luX2VjECtamperedTokenValue1234567890",
+            expiration = now.AddHours(1)
+        });
+        f3.WritePrivateFile(f3.SenderDirectory, "bedrock-sender.json", tampered);
+        var r3 = await evaluator.EvaluateAsync(f3.CreateValidRequest(now));
+        AssertEqual(BedrockSetupState.NotReady, r3.State, "Mismatched credential digest must fail closed.");
+        AssertTrue(!r3.CustodyVerified, "Mismatched credential digest must not report custody verified.");
+    }
+}
+
+Task AdapterMapsAccountMismatchAndUnsupportedModelToUnavailable()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var binding = new BedrockSnapshotBinding("cred-v1", SupportedModelId, ValidAccountId, ValidRegion);
+    var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+
+    var accountMismatchReport = new BedrockReadinessReport(
+        BedrockSetupState.NotReady, BedrockSessionState.Active, "999999999999", ValidRegion, SupportedModelId,
+        TimeSpan.FromMinutes(45), LocalAccountingVerified: true, CustodyVerified: true,
+        ObsoleteCounterConfigDetected: false, NonAwsProvidersUnaffected: true,
+        [new(BedrockReadinessFailureCode.AccountMismatch, "sts", "Account mismatch.")], [], now, now.AddMinutes(45));
+    store.Record("bedrock-fixture", binding, accountMismatchReport);
+    var sharedAcc = BedrockReadinessEndpoint.EvaluateSharedReadiness(
+        "bedrock-fixture", SupportedModelId, ExecutionFunding.MeteredMonetary,
+        available: true, hasRoute: true, now, now.AddHours(2), now.AddHours(2),
+        credentialVerified: false, credentialExpiresAtUtc: now.AddMinutes(45), store, now);
+    AssertEqual("unavailable", sharedAcc.Status, "AccountMismatch must map to unavailable.");
+    var accCustody = sharedAcc.Checks.Single(c => c.Check == "credential-custody");
+    AssertEqual("unavailable", accCustody.Status, "AccountMismatch must set credential-custody unavailable.");
+    AssertEqual("custody-configuration-invalid", accCustody.Reason, "AccountMismatch must set custody-configuration-invalid.");
+
+    var unsupportedModelReport = new BedrockReadinessReport(
+        BedrockSetupState.NotReady, BedrockSessionState.Active, ValidAccountId, ValidRegion, null,
+        TimeSpan.FromMinutes(45), LocalAccountingVerified: true, CustodyVerified: true,
+        ObsoleteCounterConfigDetected: false, NonAwsProvidersUnaffected: true,
+        [new(BedrockReadinessFailureCode.UnsupportedModel, "bedrock-control-plane", "Model unsupported.")], [], now, now.AddMinutes(45));
+    store.Record("bedrock-fixture", binding, unsupportedModelReport);
+    var sharedModel = BedrockReadinessEndpoint.EvaluateSharedReadiness(
+        "bedrock-fixture", SupportedModelId, ExecutionFunding.MeteredMonetary,
+        available: true, hasRoute: true, now, now.AddHours(2), now.AddHours(2),
+        credentialVerified: false, credentialExpiresAtUtc: now.AddMinutes(45), store, now);
+    AssertEqual("unavailable", sharedModel.Status, "UnsupportedModel must map to unavailable.");
+    var regCheck = sharedModel.Checks.Single(c => c.Check == "registration");
+    AssertEqual("unavailable", regCheck.Status, "UnsupportedModel must set registration unavailable.");
+    AssertEqual("route-unavailable", regCheck.Reason, "UnsupportedModel must set route-unavailable.");
+    return Task.CompletedTask;
+}
+
+Task PersistedSnapshotsAreIsolatedPerWorkspace()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var wsA = Guid.NewGuid();
+    var wsB = Guid.NewGuid();
+    var binding = new BedrockSnapshotBinding("cred-v1", SupportedModelId, ValidAccountId, ValidRegion);
+    var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+
+    var readyReport = new BedrockReadinessReport(
+        BedrockSetupState.Ready, BedrockSessionState.Active, ValidAccountId, ValidRegion, SupportedModelId,
+        TimeSpan.FromMinutes(45), LocalAccountingVerified: true, CustodyVerified: true,
+        ObsoleteCounterConfigDetected: false, NonAwsProvidersUnaffected: true, [], [], now, now.AddMinutes(45));
+
+    store.Record(wsA, "bedrock-fixture", binding, readyReport);
+    AssertTrue(store.ReadPersistedChecks(wsA, "bedrock-fixture", now).Count > 0, "Workspace A should see its snapshot.");
+    AssertEqual(0, store.ReadPersistedChecks(wsB, "bedrock-fixture", now).Count, "Workspace B must not see Workspace A's snapshot.");
+
+    store.Record(wsB, "bedrock-fixture", binding, readyReport);
+    store.Invalidate(wsA, "bedrock-fixture");
+    AssertEqual(0, store.ReadPersistedChecks(wsA, "bedrock-fixture", now).Count, "Workspace A snapshot should be invalidated.");
+    AssertTrue(store.ReadPersistedChecks(wsB, "bedrock-fixture", now).Count > 0, "Invalidating Workspace A must not wipe Workspace B.");
+    return Task.CompletedTask;
+}
+
+async Task UpstreamOutagesReturnUpstreamUnavailableNotUnsupportedModelOrRevoked()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    using var fixture = new BedrockFixtureDirectory(now);
+
+    foreach (var status in new[] { HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
+    {
+        var handler = new StatusStubAwsHandler(HttpStatusCode.OK, status);
+        var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+        var report = await evaluator.EvaluateAsync(fixture.CreateValidRequest(now));
+        AssertEqual(BedrockSetupState.NotReady, report.State, $"Model {status} must be NotReady.");
+        AssertTrue(report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.UpstreamVerificationUnavailable),
+            $"Model {status} must report UpstreamVerificationUnavailable.");
+        AssertTrue(!report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.UnsupportedModel),
+            $"Model {status} must not report UnsupportedModel.");
+    }
+
+    var stsOutageHandler = new StatusStubAwsHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+    var stsEvaluator = new BedrockSetupReadinessEvaluator(clock, _ => stsOutageHandler);
+    var stsReport = await stsEvaluator.EvaluateAsync(fixture.CreateValidRequest(now));
+    AssertEqual(BedrockSetupState.NotReady, stsReport.State, "STS 503 must be NotReady.");
+    AssertTrue(stsReport.Findings.Any(f => f.Code == BedrockReadinessFailureCode.UpstreamVerificationUnavailable),
+        "STS 503 must report UpstreamVerificationUnavailable.");
+    AssertTrue(stsReport.SessionState != BedrockSessionState.RevokedOrDenied,
+        "STS 503 outage must not mark session RevokedOrDenied.");
+}
+
+Task CachedExpiredSnapshotDoesNotOverrideLiveCustodyFailure()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 2, 0, 0, TimeSpan.Zero);
+    var binding = new BedrockSnapshotBinding("cred-v1", SupportedModelId, ValidAccountId, ValidRegion);
+    var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+
+    var expiredReport = new BedrockReadinessReport(
+        BedrockSetupState.NotReady, BedrockSessionState.Expired, ValidAccountId, ValidRegion, SupportedModelId,
+        TimeSpan.Zero, LocalAccountingVerified: true, CustodyVerified: true,
+        ObsoleteCounterConfigDetected: false, NonAwsProvidersUnaffected: true,
+        [new(BedrockReadinessFailureCode.SessionExpired, "sts", "Expired.")], [], now, now.AddMinutes(-5));
+    store.Record("bedrock-fixture", binding, expiredReport);
+
+    var shared = BedrockReadinessEndpoint.EvaluateSharedReadiness(
+        "bedrock-fixture", SupportedModelId, ExecutionFunding.MeteredMonetary,
+        available: true, hasRoute: true, now, now.AddHours(2), now.AddHours(2),
+        credentialVerified: false, credentialExpiresAtUtc: null, store, now, credentialFailed: true);
+
+    var custody = shared.Checks.Single(c => c.Check == "credential-custody");
+    AssertEqual("unavailable", custody.Status, "Live custody failure must remain unavailable, not be downgraded to stale.");
+    AssertEqual("custody-check-failed", custody.Reason, "Live custody failure reason must be preserved.");
+    return Task.CompletedTask;
+}
+
 static class FixtureConstants
 {
     public const string ValidAccountId = "123456789012";
@@ -1509,18 +1709,18 @@ sealed class BedrockFixtureDirectory : IDisposable
         if (writeSenderCredential)
             WritePrivateFile(SenderDirectory, "bedrock-sender.json", credJson);
 
-        var configJson = JsonSerializer.Serialize(new
-        {
-            version = 1,
-            accountId = ValidAccountId,
-            region = ValidRegion,
-            model = SupportedModelId,
-            senderRoleArn = SenderRoleArn,
-            senderCredentialSha256 = credDigest,
-            permitLedgerDirectory = LedgerDirectory,
-            localAccounting = true
-        });
-        WritePrivateFile(SenderDirectory, "configuration.json", configJson);
+        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            SenderDirectory,
+            LedgerDirectory,
+            ValidAccountId,
+            ValidRegion,
+            SupportedModelId,
+            SupportedModelRevision,
+            PriceVersion,
+            SenderRoleArn,
+            credDigest,
+            ValidDigest,
+            now.AddDays(1));
     }
 
     public BedrockReadinessRequest CreateValidRequest(DateTimeOffset now)
@@ -1605,5 +1805,31 @@ sealed class BedrockFixtureDirectory : IDisposable
                 Directory.Delete(Root, recursive: true);
         }
         catch { }
+    }
+}
+
+sealed class StatusStubAwsHandler(HttpStatusCode stsStatus, HttpStatusCode modelStatus) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri?.AbsoluteUri ?? string.Empty;
+        if (uri.Contains("/foundation-models/", StringComparison.Ordinal))
+        {
+            var body = modelStatus == HttpStatusCode.OK
+                ? "{\"modelDetails\":{\"modelLifecycle\":{\"status\":\"ACTIVE\"}}}"
+                : "{\"message\":\"Service temporarily unavailable\"}";
+            return Task.FromResult(new HttpResponseMessage(modelStatus)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        }
+
+        var stsBody = stsStatus == HttpStatusCode.OK
+            ? $"<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetCallerIdentityResult><Account>{ValidAccountId}</Account><Arn>{SenderRoleArn}</Arn></GetCallerIdentityResult></GetCallerIdentityResponse>"
+            : "<ErrorResponse><Error><Code>ServiceUnavailable</Code></Error></ErrorResponse>";
+        return Task.FromResult(new HttpResponseMessage(stsStatus)
+        {
+            Content = new StringContent(stsBody, Encoding.UTF8, "application/xml")
+        });
     }
 }

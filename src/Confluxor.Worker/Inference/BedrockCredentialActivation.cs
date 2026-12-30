@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using Confluxor.Core;
 using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
@@ -98,21 +98,27 @@ public static class BedrockCredentialActivation
             var configBytes = DedicatedProviderSender.Read(root, "configuration.json", MaximumDocumentBytes);
             var currentDigest = DedicatedProviderSender.Digest(configBytes);
 
-            if (JsonNode.Parse(configBytes) is not JsonObject configObj)
-                return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
-                    "Sender configuration.json must be a JSON object.");
-
-            if (configObj["version"]?.GetValue<int>() != 1 ||
-                !string.Equals(configObj["accountId"]?.GetValue<string>(), request.ExpectedAccountId, StringComparison.Ordinal) ||
-                !string.Equals(configObj["senderRoleArn"]?.GetValue<string>(), request.ExpectedSenderRoleArn, StringComparison.Ordinal) ||
-                !string.Equals(configObj["permitLedgerDirectory"]?.GetValue<string>(), request.PermitLedgerDirectory, StringComparison.Ordinal) ||
-                configObj["localAccounting"]?.GetValue<bool>() != true ||
-                !AwsSigV4Signer.IsValidRegion(configObj["region"]?.GetValue<string>()))
+            var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
+            if (config is null ||
+                config.Version != 1 ||
+                config.Counter is not null ||
+                config.Route is not { Protocol: NativeInferenceRoute.Converse } route ||
+                !AwsSigV4Signer.IsValidRegion(route.Region) ||
+                route.LocalInputAccounting is null ||
+                config.Tariff is not { } tariff ||
+                !string.Equals(tariff.Account, request.ExpectedAccountId, StringComparison.Ordinal) ||
+                !string.Equals(tariff.Region, route.Region, StringComparison.Ordinal) ||
+                config.Sender is not { } senderBinding ||
+                !string.Equals(senderBinding.AssumedRoleArn, request.ExpectedSenderRoleArn, StringComparison.Ordinal) ||
+                !string.Equals(config.PermitLedgerDirectory, request.PermitLedgerDirectory, StringComparison.Ordinal) ||
+                !string.Equals(config.PermitLedgerIdentity, PosixPrivateStorage.Identity(ledger), StringComparison.Ordinal))
                 return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
                     "Sender configuration binding does not match the renewal request.");
 
+            route.Validate();
+
             var stagedBytes = DedicatedProviderSender.Read(staging, "bedrock-sender.json", MaximumDocumentBytes);
-            var stagedCred = JsonSerializer.Deserialize<AwsSigningCredential>(stagedBytes, JsonOptions);
+            var stagedCred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(stagedBytes, QualifiedGateway.Json);
             if (stagedCred is null ||
                 !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.AccessKeyId, 128) ||
                 !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.SecretAccessKey, 256) ||
@@ -125,8 +131,11 @@ public static class BedrockCredentialActivation
                 return Refused(BedrockReadinessFailureCode.SessionExpired,
                     "Staged Bedrock STS credential is expired or within the activation safety margin.");
 
-            configObj["senderCredentialSha256"] = DedicatedProviderSender.Digest(stagedBytes);
-            var nextConfigBytes = JsonSerializer.SerializeToUtf8Bytes(configObj);
+            var nextConfig = config with
+            {
+                Sender = senderBinding with { CredentialSha256 = DedicatedProviderSender.Digest(stagedBytes) }
+            };
+            var nextConfigBytes = JsonSerializer.SerializeToUtf8Bytes(nextConfig, QualifiedGateway.Json);
             var nextConfigDigest = DedicatedProviderSender.Digest(nextConfigBytes);
 
             using var pending = PosixPrivateStorage.OpenReceipt(root, PendingFile);
@@ -196,4 +205,95 @@ public static class BedrockCredentialActivation
 
     private static bool IsSha256Hex(string? value) =>
         value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+
+    /// <summary>Writes a real DedicatedProviderSender.Configuration fixture for external offline tests.</summary>
+    public static string WriteSenderConfigurationForTesting(
+        string senderDirectory,
+        string permitLedgerDirectory,
+        string accountId,
+        string region,
+        string modelId,
+        string modelRevision,
+        string priceVersion,
+        string senderRoleArn,
+        string senderCredentialSha256,
+        string authorizationKeySha256,
+        DateTimeOffset expiresAtUtc)
+    {
+        var endpoint = $"https://bedrock-runtime.{region}.amazonaws.com/model/{modelId}/converse";
+        var route = new NativeInferenceRoute(
+            "bedrock-fixture",
+            NativeInferenceRoute.Converse,
+            modelId,
+            "scoped-aws",
+            4096,
+            1024,
+            TimeoutSeconds: PersonalBuildLimits.Compatibility.ExecutionSeconds,
+            Region: region,
+            Funding: "metered")
+        {
+            LocalInputAccounting = new LocalTokenQualification(
+                "private-qwen-converse-wire-utf8-bound-v1",
+                modelId,
+                modelRevision,
+                endpoint,
+                authorizationKeySha256,
+                expiresAtUtc,
+                FramingTokens: 64),
+            RequireInputTokenCount = false
+        };
+        var tariff = new ProviderPreventiveLimits.BedrockTariff(
+            accountId,
+            region,
+            modelId,
+            endpoint,
+            priceVersion,
+            "standard-in-region-text-only-all-in-usd-v1",
+            0.50m,
+            1.50m,
+            0.01m,
+            authorizationKeySha256,
+            expiresAtUtc);
+        if (OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("POSIX private storage is required.");
+        string ledgerIdentity;
+        using (var ledgerHandle = PosixPrivateStorage.OpenDirectory(permitLedgerDirectory, requirePrivate: true))
+            ledgerIdentity = PosixPrivateStorage.Identity(ledgerHandle);
+        var config = new DedicatedProviderSender.Configuration(
+            Version: 1,
+            SenderUid: 1000,
+            WorkerUid: 1000,
+            Route: route,
+            AuthorizationKeySha256: authorizationKeySha256,
+            InputTokens: 4096,
+            ModelRevision: modelRevision,
+            PriceVersion: priceVersion,
+            EffectiveInput: null,
+            Tariff: tariff,
+            Sender: new DedicatedProviderSender.AwsIdentityBinding(senderRoleArn, senderCredentialSha256),
+            PermitLedgerDirectory: permitLedgerDirectory,
+            PermitLedgerIdentity: ledgerIdentity);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(config, QualifiedGateway.Json);
+        using var root = PosixPrivateStorage.OpenDirectory(senderDirectory, requirePrivate: true);
+        PosixPrivateStorage.PublishReceipt(root, "configuration.json", bytes);
+        return DedicatedProviderSender.Digest(bytes);
+    }
+
+    /// <summary>Verifies active configuration.json and bedrock-sender.json against DedicatedProviderSender's real strict parsers.</summary>
+    public static bool VerifySenderConfigurationForTesting(string senderDirectory)
+    {
+        if (OperatingSystem.IsWindows())
+            return false;
+        using var root = PosixPrivateStorage.OpenDirectory(senderDirectory, requirePrivate: true);
+        var configBytes = DedicatedProviderSender.Read(root, "configuration.json", MaximumDocumentBytes);
+        var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
+        if (config is null || config.Version != 1 || config.Counter is not null || config.Sender is null)
+            return false;
+        config.Route.Validate();
+        var credBytes = DedicatedProviderSender.Read(root, "bedrock-sender.json", MaximumDocumentBytes);
+        if (!string.Equals(DedicatedProviderSender.Digest(credBytes), config.Sender.CredentialSha256, StringComparison.Ordinal))
+            return false;
+        var cred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(credBytes, QualifiedGateway.Json);
+        return cred is not null && cred.Expiration is not null;
+    }
 }
