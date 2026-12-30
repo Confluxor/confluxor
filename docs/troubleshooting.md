@@ -202,6 +202,31 @@ finish in time. A successor must start by `StageAvailableAt + ScheduleToClose âˆ
 StartToClose` (for a 900 s author with a 1020 s stage, 120 s after the stage
 became available). Inspect the run and cancel it; nothing was sent or charged.
 
+## A Build stays in progress while another Build is checked
+
+**Symptom.** `run execute-intent` or `run continue` answers 202 `Deferred`, and
+the Build does not finish at once.
+
+**Cause.** The Worker checks one Build at a time. The state tells what the
+Build waits for:
+
+| State | Meaning |
+| --- | --- |
+| `Queued` | It waits, for example until the checks of another Build are done. |
+| `Leased` or `Dispatching` | Another request or the background worker is working on it. |
+| `Verifying` | Its author is finished and its own checks are outstanding or running. |
+
+**Remedy.** None is needed. The background worker continues the Build when the
+checks are free, also after a Worker restart. It checks the permissions, the
+profile and the Build policy again first. Repeating the command is safe and
+starts nothing twice. `run cancel` stops a Build that still waits.
+
+The run list shows a Build with a single author as `Completed` once its author is
+finished. Its candidate appears only after the checks have passed.
+
+A check that stops with its Worker or with the request that ran it is repeated
+about two and a half minutes after it started. A refused Build (422) is not repeated in the background.
+
 ## Long personal Build stages: execution-time preconditions
 
 These constraints admit a 900 s personal subscription stage only when their
@@ -1294,9 +1319,9 @@ review:
    approving operator to be an active workspace administrator.
 
 After the recovered review settles, the engineering pump may begin Docker
-verification by itself. A later `run continue` can then answer 422
-`unavailable` while verification holds the run. Check `run graph` for the
-`Verifying` lifecycle state instead of retrying.
+verification by itself. A later `run continue` then answers 202 with the
+current state, for example `Leased`, while verification holds the run. There
+is no need to repeat it. Check `run graph` for the `Verifying` lifecycle state.
 
 The attested non-send does not count against the attempt limit. A dispatch
 the sender may have claimed stays uncertain, and the lookup returns nothing

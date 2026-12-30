@@ -6,8 +6,20 @@
   only given for the current state, with every authority check repeated.
 - Accept a Build while another one is being checked. The Docker readiness question no longer
   takes the lock of a running check, and a Build now reserves that lock before it claims its
-  final verification. While another Build holds it, the Build stays queued, keeps its claims
-  and continues by itself. One Build is still checked at a time.
+  final verification. While another Build holds it, `execute` returns 202 with the state
+  `Queued`, and the background worker continues the Build by itself, also after a restart. One
+  Build is still checked at a time.
+  - A Build with stages stays queued and keeps its claims.
+  - A local Build with a single author has no stages, and its author is already finished when it
+    waits. Its outstanding checks are now recorded in the existing verification table, so the
+    worker continues them within seconds, without a second author call. A check that a stopping
+    Worker interrupted is repeated as a new attempt. No migration is needed.
+  - A `remote-git` Build with a single author continues through its existing retry, up to 30
+    seconds after the lock is free.
+  - A Build whose checks still wait can be cancelled, also when its author is already finished.
+    A check that is already running for such a Build cannot; that stays a conflict (409).
+  - A stock Build with its own contained check, and a scheduled Build, wait in the same way
+    instead of failing or using a claim.
 
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
