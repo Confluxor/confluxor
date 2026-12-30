@@ -1012,9 +1012,10 @@ public sealed partial class EngineeringWorkflowService
 
     private static bool ReviewAccepts(string response, string policy, string diff)
     {
+        if (!ModelJsonResponse.TryNormalize(response, out var normalized)) return false;
         try
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(response);
+            using var doc = System.Text.Json.JsonDocument.Parse(normalized);
             var root = doc.RootElement;
             return GeneratedBuildPolicy.Exact(root, "policy", "diff", "accepted") &&
                 root.GetProperty("policy").GetString() == policy && root.GetProperty("diff").GetString() == diff &&
