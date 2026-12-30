@@ -10,7 +10,16 @@ const registration = { issuer:'https://issuer.test', discovery:'https://issuer.t
 const metadata = { issuer:registration.issuer, authorization_endpoint:registration.authorizationEndpoint,
   token_endpoint:registration.tokenEndpoint, code_challenge_methods_supported:['S256'] };
 const secret = { token_type:'bearer', access_token:'fixture-access-token', expires_in:120 };
-const reply = (data: unknown) => new Response(JSON.stringify(data));
+const reply = (data: unknown) => data instanceof Response ? data : new Response(JSON.stringify(data));
+function registrationResponseOfSize(size: number) {
+  const value = { ...registration, discovery:'https://issuer.test/', padding:'' };
+  const base = JSON.stringify(value);
+  const padding = size - Buffer.byteLength(base);
+  if (padding < 0) throw new Error('Requested registration response size is too small.');
+  const body = JSON.stringify({ ...value, padding:'x'.repeat(padding) });
+  if (Buffer.byteLength(body) !== size) throw new Error('Registration fixture did not reach the requested byte size.');
+  return new Response(body);
+}
 function popupFixture(handler?: (url: URL, popup: Window) => void) {
   const close = vi.fn();
   const popup = { closed:false, close, location:{ replace:vi.fn((url: string) => handler?.(new URL(url), popup as unknown as Window)) } };
@@ -30,6 +39,26 @@ beforeEach(() => { vi.stubGlobal('crypto',webcrypto); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null,'','/'); });
 
 describe('issuer and PKCE exchange', () => {
+  it('accepts a registration response Below 16,384 bytes', async () => {
+    const popup = popupFixture((url,source) => deliver(url,source));
+    responseSequence(registrationResponseOfSize(12000),metadata,secret);
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:true});
+    expect(popup.location.replace).toHaveBeenCalledOnce();
+  });
+
+  it('accepts a registration response of exactly 16,384 bytes', async () => {
+    const popup = popupFixture((url,source) => deliver(url,source));
+    responseSequence(registrationResponseOfSize(16_384),metadata,secret);
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:true});
+    expect(popup.location.replace).toHaveBeenCalledOnce();
+  });
+  it('rejects a registration response of 16,385 bytes before redirecting', async () => {
+    const popup = popupFixture();
+    const fetch = responseSequence(registrationResponseOfSize(16_385));
+    await expect(signIn(new AbortController().signal)).rejects.toThrow('Sign-in failed');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(popup.location.replace).not.toHaveBeenCalled();
+  });
   it('confirms an exact issuer and accepts the matching callback only', async () => {
     let challenge = '';
     const popup = popupFixture((url,source) => {
@@ -165,9 +194,21 @@ describe('issuer scope mapping', () => {
     responseSequence({ ...registration, scopeMappings, ...change },metadata,secret);
     await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:false});
   });
-  it('keeps unmapped behavior when the Worker serves a null map', async () => {
+  it('accepts a registration without scope mappings and keeps pass-through behavior', async () => {
     popupFixture((url,source) => deliver(url,source));
     responseSequence({ ...registration, scopeMappings:null },metadata,secret);
+    await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:true});
+  });
+  it('accepts a registration with only the mappings required by its requested scopes', async () => {
+    const filteredMappings = {
+      [provider('workspace:read')]: 'workspace:read',
+      [provider('identity:read')]: 'identity:read',
+    };
+    popupFixture((url,source) => {
+      expect(url.searchParams.get('scope')).toBe(requested);
+      deliver(url,source);
+    });
+    responseSequence({ ...registration, scope:requested, scopeMappings:filteredMappings },metadata,secret);
     await expect(signIn(new AbortController().signal)).resolves.toMatchObject({canReadIdentity:true});
   });
   it.each([['bootstrap','installation:bootstrap'],['exception','governance:exception']] as const)('accepts the mapped %s owner scope', async (purpose,name) => {

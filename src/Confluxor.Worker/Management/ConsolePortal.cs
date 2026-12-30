@@ -8,10 +8,13 @@ namespace Confluxor.Worker.Management;
 /// <summary>Opt-in static build. Assets and public registration are supplied by the deployment operator.</summary>
 internal sealed partial class ConsolePortal
 {
+    internal const int MaximumRegistrationResponseBytes = 16_384; // Keep aligned with the frontend's registration fetch bound.
+
     private const string BasePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
     private readonly byte[] index;
     private readonly Dictionary<string, (byte[] Bytes, string MediaType)> assets = new(StringComparer.Ordinal);
     private readonly TeamPortalRegistration? registration;
+    private readonly byte[]? registrationResponse;
     private readonly byte[]? ownerRegistration;
     private readonly byte[]? exceptionOwnerRegistration;
     private readonly string origin;
@@ -58,6 +61,7 @@ internal sealed partial class ConsolePortal
         {
             registration = ReadRegistration(registrationPath);
             if (identity is not null) registration = identity.AdaptPortalRegistration(registration);
+            registrationResponse = SerializeRegistrationResponse(registration);
             policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback") + "; object-src 'none'";
         }
         if (ownerPath is not null)
@@ -69,13 +73,10 @@ internal sealed partial class ConsolePortal
                 value.ClientId != owner.Client || value.Issuer != owner.Issuer || value.Resource != owner.Resource ||
                 ownerScope != "installation:bootstrap")
                 throw new InvalidOperationException("The public owner registration requires the separately enrolled first-owner client.");
-            var node = JsonSerializer.SerializeToNode(value, TeamPortalJson.Default.TeamPortalRegistration)!.AsObject();
-            node["authenticationContext"] = owner.AuthenticationContext;
-            ownerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
-            node["scope"] = value.ScopeMappings is { } exceptionMappings
-                ? ApiScopeMappings.ToProviderScope("governance:exception", exceptionMappings)
-                : "governance:exception";
-            exceptionOwnerRegistration = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
+            ownerRegistration = SerializeOwnerRegistrationResponse(value, owner.AuthenticationContext);
+            var exceptionValue = identity?.AdaptPortalRegistration(configured, "governance:exception") ??
+                configured with { Scope = "governance:exception", ScopeMappings = null };
+            exceptionOwnerRegistration = SerializeOwnerRegistrationResponse(exceptionValue, owner.AuthenticationContext);
             policy = TeamPortal.ContentSecurityPolicy(registration, "/console/callback", value) + "; object-src 'none'";
         }
 
@@ -89,6 +90,24 @@ internal sealed partial class ConsolePortal
                 throw new InvalidOperationException("Scope mappings belong to the identity issuer, not the console registration.");
             return value;
         }
+    }
+
+    internal static byte[] SerializeRegistrationResponse(TeamPortalRegistration value) =>
+        EnforceRegistrationResponseLimit(JsonSerializer.SerializeToUtf8Bytes(value,
+            TeamPortalJson.Default.TeamPortalRegistration));
+
+    internal static byte[] SerializeOwnerRegistrationResponse(TeamPortalRegistration value, string authenticationContext)
+    {
+        var node = JsonSerializer.SerializeToNode(value, TeamPortalJson.Default.TeamPortalRegistration)!.AsObject();
+        node["authenticationContext"] = authenticationContext;
+        return EnforceRegistrationResponseLimit(System.Text.Encoding.UTF8.GetBytes(node.ToJsonString()));
+    }
+
+    private static byte[] EnforceRegistrationResponseLimit(byte[] bytes)
+    {
+        if (bytes.Length > MaximumRegistrationResponseBytes)
+            throw new InvalidOperationException($"Portal registration response exceeds {MaximumRegistrationResponseBytes} bytes.");
+        return bytes;
     }
 
     internal void Map(WebApplication app)
@@ -107,8 +126,8 @@ internal sealed partial class ConsolePortal
             "/console/workspace/{workspace:guid}/backlog/{task:guid}" })
             app.MapGet(route, (HttpContext context) => AllowedPage(context)
                 ? Reply(context, index, "text/html; charset=utf-8", false) : Results.NotFound());
-        app.MapGet("/console/registration", (HttpContext context) => Allowed(context) && registration is not null
-            ? Results.Json(registration, TeamPortalJson.Default.TeamPortalRegistration) : Results.NotFound());
+        app.MapGet("/console/registration", (HttpContext context) => Allowed(context) && registrationResponse is not null
+            ? Reply(context, registrationResponse, "application/json; charset=utf-8", false) : Results.NotFound());
         app.MapGet("/console/owner-registration", (HttpContext context) => Allowed(context) && ownerRegistration != null
             ? Reply(context, ownerRegistration, "application/json; charset=utf-8", false) : Results.NotFound());
         app.MapGet("/console/exception-owner-registration", (HttpContext context) => Allowed(context) && exceptionOwnerRegistration != null

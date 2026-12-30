@@ -20,7 +20,7 @@ class IdpScopeMapping(unittest.TestCase):
             [dotnet, "run", "--no-build", "--no-restore", "--project", str(PROJECT)],
             cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("IDP issuer scope mapping checks: 28 passed; 0 failed.", result.stdout)
+        self.assertIn("IDP issuer scope mapping checks: 36 passed; 0 failed.", result.stdout)
         print(result.stdout.strip())
 
 

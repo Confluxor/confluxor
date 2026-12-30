@@ -111,7 +111,9 @@ TeamPortalRegistration Registration(string scope) => new(cognito, "https://cogni
 var providerScope = "https://api.fixture.invalid/workspace:read https://api.fixture.invalid/workspace:join";
 var adapted = identity.AdaptPortalRegistration(Registration(providerScope));
 Need(adapted.Scope == providerScope &&
-    adapted.ScopeMappings?.Count == mappings.Count, "Portal registration must publish provider scopes and the Worker-owned map.");
+    adapted.ScopeMappings?.Count == 2 && adapted.ScopeMappings.ContainsKey("https://api.fixture.invalid/workspace:read") &&
+    adapted.ScopeMappings.ContainsKey("https://api.fixture.invalid/workspace:join"),
+    "Portal registration must publish only mappings for its requested provider scopes.");
 var cliSignIn = new PublicClientSignIn(new(new(cognito), new("https://cognito.fixture.invalid/discovery"),
     new("https://cognito.fixture.invalid/authorize"), new("https://cognito.fixture.invalid/token"), client,
     new("http://127.0.0.1:49152/callback/"), "resource", resource, adapted.Scope));
@@ -123,10 +125,78 @@ var exception = identity.AdaptPortalRegistration(Registration("https://api.fixtu
 Need(owner.Scope == "https://api.fixture.invalid/installation:bootstrap" &&
     exception.Scope == "https://api.fixture.invalid/governance:exception",
     "Owner bootstrap and exception registrations must preserve configured Cognito scope names.");
+Need(owner.ScopeMappings?.Count == 1 && owner.ScopeMappings.ContainsKey(owner.Scope) &&
+    exception.ScopeMappings?.Count == 1 && exception.ScopeMappings.ContainsKey(exception.Scope),
+    "Owner registrations must publish only the mapping required by each owner scope.");
+var exceptionFromBootstrap = identity.AdaptPortalRegistration(
+    Registration("https://api.fixture.invalid/installation:bootstrap"), "governance:exception");
+Need(exceptionFromBootstrap.Scope == "https://api.fixture.invalid/governance:exception" &&
+    exceptionFromBootstrap.ScopeMappings?.Count == 1 &&
+    exceptionFromBootstrap.ScopeMappings.ContainsKey(exceptionFromBootstrap.Scope),
+    "The generated exception owner response must replace bootstrap scope and retain only the exception mapping.");
 Need(mappings[owner.Scope] == "installation:bootstrap",
     "The configured provider owner scope must map to the canonical bootstrap authority.");
 Need(ApiScopeMappings.ToProviderScope("governance:exception", mappings) == exception.Scope,
     "The Worker-generated exception registration must use Cognito's full provider scope name.");
+
+var unrelatedTargets = new[]
+{
+    "platform:configuration:activate", "platform:configuration:plan", "platform:configuration:rollback",
+    "platform:configuration:stage", "platform:credentials:read", "platform:credentials:validate",
+    "platform:credentials:verify-custody", "platform:engineering:activate", "platform:engineering:read",
+    "platform:engineering:rollback", "platform:engineering:stage", "platform:execution:manage",
+    "platform:execution:read", "platform:finance:allocations:manage", "platform:finance:allocations:read",
+    "platform:finance:manage", "platform:finance:read"
+};
+var largeIssuerMap = new Dictionary<string, string>(mappings, StringComparer.Ordinal);
+for (var index = 0; index < unrelatedTargets.Length; index++)
+    largeIssuerMap.Add("https://api.fixture.invalid/" + new string('x', 980) + index, unrelatedTargets[index]);
+var largeMapRegistration = LoadIdentity(largeIssuerMap).AdaptPortalRegistration(Registration(providerScope));
+Need(largeIssuerMap.Count == 24 && largeMapRegistration.ScopeMappings?.Count == 2 &&
+    largeMapRegistration.ScopeMappings.Keys.All(key => key is "https://api.fixture.invalid/workspace:read" or
+        "https://api.fixture.invalid/workspace:join"),
+    "A large issuer map must exclude unrelated provider scopes from the portal response.");
+
+TeamPortalRegistration AtResponseSize(TeamPortalRegistration value, int size, bool ownerResponse = false)
+{
+    const string discoveryPrefix = "https://cognito.fixture.invalid/";
+    var baseValue = value with { Discovery = discoveryPrefix };
+    var baseSize = ownerResponse
+        ? ConsolePortal.SerializeOwnerRegistrationResponse(baseValue, "urn:assurance:owner").Length
+        : ConsolePortal.SerializeRegistrationResponse(baseValue).Length;
+    if (size < baseSize) throw new InvalidOperationException("The requested fixture response size is too small.");
+    return baseValue with { Discovery = discoveryPrefix + new string('x', size - baseSize) };
+}
+var sessionAtLimit = ConsolePortal.SerializeRegistrationResponse(
+    AtResponseSize(adapted, ConsolePortal.MaximumRegistrationResponseBytes));
+Need(sessionAtLimit.Length == ConsolePortal.MaximumRegistrationResponseBytes,
+    "Session registration responses at 16,384 UTF-8 bytes must be accepted.");
+var sessionBelowLimit = ConsolePortal.SerializeRegistrationResponse(
+    AtResponseSize(adapted, ConsolePortal.MaximumRegistrationResponseBytes - 1));
+Need(sessionBelowLimit.Length == ConsolePortal.MaximumRegistrationResponseBytes - 1,
+    "Session registration responses below 16,384 UTF-8 bytes must be accepted.");
+var sessionOverLimitRejected = false;
+try
+{
+    _ = ConsolePortal.SerializeRegistrationResponse(AtResponseSize(adapted,
+        ConsolePortal.MaximumRegistrationResponseBytes + 1));
+}
+catch (InvalidOperationException error) when (error.Message.Contains("exceeds 16384 bytes", StringComparison.Ordinal))
+{ sessionOverLimitRejected = true; }
+Need(sessionOverLimitRejected, "Session registration responses at 16,385 UTF-8 bytes must be rejected.");
+var ownerAtLimit = ConsolePortal.SerializeOwnerRegistrationResponse(
+    AtResponseSize(owner, ConsolePortal.MaximumRegistrationResponseBytes, true), "urn:assurance:owner");
+Need(ownerAtLimit.Length == ConsolePortal.MaximumRegistrationResponseBytes,
+    "Owner registration responses at 16,384 UTF-8 bytes must be accepted.");
+var ownerOverLimitRejected = false;
+try
+{
+    _ = ConsolePortal.SerializeOwnerRegistrationResponse(AtResponseSize(owner,
+        ConsolePortal.MaximumRegistrationResponseBytes + 1, true), "urn:assurance:owner");
+}
+catch (InvalidOperationException error) when (error.Message.Contains("exceeds 16384 bytes", StringComparison.Ordinal))
+{ ownerOverLimitRejected = true; }
+Need(ownerOverLimitRejected, "Owner registration responses at 16,385 UTF-8 bytes must be rejected.");
 var missingScopeRejected = false;
 try { _ = identity.AdaptPortalRegistration(Registration("https://api.fixture.invalid/workspace:unknown")); }
 catch (InvalidOperationException error) when (
@@ -136,9 +206,9 @@ Need(missingScopeRejected, "A missing portal scope mapping must stop startup wit
 
 TeamPortal.Validate(adapted with { RedirectUri = "https://console.fixture.invalid/team/callback" });
 Need(true, "The published registration must satisfy the portal's registration contract.");
-var wire = JsonSerializer.SerializeToUtf8Bytes(adapted, TeamPortalJson.Default.TeamPortalRegistration);
+var wire = ConsolePortal.SerializeRegistrationResponse(adapted);
 var roundTrip = JsonSerializer.Deserialize(wire, TeamPortalJson.Default.TeamPortalRegistration);
-Need(roundTrip?.ScopeMappings?.Count == mappings.Count, "The portal registration response must carry the map.");
+Need(roundTrip?.ScopeMappings?.Count == 2, "The portal registration response must carry its filtered map.");
 
 var duplicate = $$$"""
     {"Resource":{{{JsonSerializer.Serialize(resource)}}},"MaximumLifetimeSeconds":180,"Transport":"Classical","Signature":"Classical",
